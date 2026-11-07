@@ -77,8 +77,8 @@ layerSelector:
 
 {{/*
 Whether a component is enabled — reads `components.<name>.enabled`, the single
-on/off switch. `name` is the components.<key> name, which equals the component's
-chart name and is therefore what a dependsOn entry references. A component with
+on/off switch. `name` is the components.<key> name, which names the release and
+is what a dependsOn entry references. A component with
 no `enabled` key is force-enabled — except kagent-crds, which then follows
 components.kagent. Emits "true" when on, empty string otherwise.
 
@@ -116,6 +116,9 @@ Usage: include "agent-platform.componentEnabled" (dict "root" $root "name" "agen
 {{- /* The skill-manager serves agent-manager's skills: on with it, unless
        its own switch says otherwise. */ -}}
 {{- $on = eq (include "agent-platform.componentEnabled" (dict "root" $root "name" "agent-manager")) "true" }}
+{{- else if eq .name "mcp-kubernetes-valkey" }}
+{{- $oauth := dig "mcpKubernetes" "oauth" dict (index $root.Values "mcp-kubernetes" | default dict) -}}
+{{- $on = and (eq (include "agent-platform.componentEnabled" (dict "root" $root "name" "mcp-kubernetes")) "true") ($oauth.enabled | default false) (eq (dig "storage" "type" "valkey" $oauth) "valkey") (not (dig "storage" "valkey" "url" "" $oauth)) }}
 {{- else if eq .name "workspace-manager" }}
 {{- /* The workspace-manager follows the one switch workspaces.enabled
        (agent-platform.validateWorkspaces refuses an explicit value that
@@ -759,13 +762,20 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- $type := $storage.type | default "valkey" -}}
 {{- if eq $type "valkey" -}}
 {{- $own := $storage.valkey | default dict -}}
+{{- $store := index .root.Values "mcp-kubernetes-valkey" -}}
+{{- $auth := dig "valkey" "auth" dict $store -}}
+{{- $address := printf "%s:%v" (dig "valkey" "fullnameOverride" "mcp-kubernetes-valkey" $store) (dig "valkey" "service" "port" 6379 $store) -}}
 {{- $valkey := dict "keyPrefix" (printf "%s:mcp-kubernetes:" .root.Release.Namespace) -}}
-{{- range $key, $value := dict "url" (include "agent-platform.valkeyAddress" .root) "existingSecret" (include "agent-platform.valkeySecretName" .root) "secretKeyPassword" (include "agent-platform.valkeyPasswordKey" .root) -}}
+{{- range $key, $value := dict "url" $address "existingSecret" ($auth.usersExistingSecret | default "mcp-kubernetes-oauth") "secretKeyPassword" (dig "aclUsers" "default" "passwordKey" "valkey-password" $auth) -}}
 {{- if not (get $own $key) -}}{{- $_ := set $valkey $key $value -}}{{- end -}}
 {{- end -}}
 {{- if $own.keyPrefix -}}{{- $_ := set $valkey "keyPrefix" $own.keyPrefix -}}{{- end -}}
-{{- if and (not $own.url) (ne (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) "true") -}}
-{{- fail "mcp-kubernetes OAuth needs shared storage: enable the platform Valkey or set mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.url" -}}
+{{- if and (not $own.url) (ne (include "agent-platform.componentEnabled" (dict "root" .root "name" "mcp-kubernetes-valkey")) "true") -}}
+{{- fail "mcp-kubernetes OAuth needs shared storage: enable components.mcp-kubernetes-valkey or set mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.url" -}}
+{{- end -}}
+{{- if not $oauth.existingSecret -}}{{- $_ := set $oauthDerived "existingSecret" "mcp-kubernetes-oauth" -}}{{- end -}}
+{{- if and (not $own.existingSecretChecksum) (not $own.existingSecret) -}}
+{{- $_ := set $valkey "existingSecretChecksum" ($auth.usersExistingSecretChecksum | default "") -}}
 {{- end -}}
 {{- $_ := set $oauthDerived "encryptionKey" true -}}
 {{- $_ := set $oauthDerived "storage" (dict "type" "valkey" "valkey" $valkey) -}}
@@ -1417,14 +1427,6 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- $_ := set $valkeyDerived "extraInitContainers" (append $containers $conversion.container) -}}
 {{- end -}}
 {{- if $valkeyDerived -}}{{- $_ := set $derived "valkey" $valkeyDerived -}}{{- end -}}
-{{- $kubernetes := index .root.Values "mcp-kubernetes" | default dict -}}
-{{- $oauth := dig "mcpKubernetes" "oauth" dict $kubernetes -}}
-{{- if and (eq (include "agent-platform.componentEnabled" (dict "root" .root "name" "mcp-kubernetes")) "true") $oauth.enabled (eq (dig "storage" "type" "valkey" $oauth) "valkey") -}}
-{{- $clients := dig "ciliumNetworkPolicy" "ingress" "clients" list (.root.Values.valkey | default dict) -}}
-{{- $reader := dict "namespace" "" "matchLabels" (dict "app.kubernetes.io/name" "mcp-kubernetes") -}}
-{{- if not (has $reader $clients) -}}{{- $clients = append $clients $reader -}}{{- end -}}
-{{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
-{{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
 {{- $clients := dig "ciliumNetworkPolicy" "ingress" "clients" (dig "ciliumNetworkPolicy" "ingress" "clients" list (.root.Values.valkey | default dict)) $derived | deepCopy -}}
 {{- $client := dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "matchLabels" (dict "app.kubernetes.io/name" "credential-api") -}}
@@ -5167,6 +5169,7 @@ release opens the gateway's refusal egress exactly while the notices run. */ -}}
 {{- /* Derived component copies: only a leaf left at auto is written. */ -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "muster" "networkPolicy" "flavor") "value" $flavor) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "valkey" "ciliumNetworkPolicy" "enabled") "value" (eq $flavor "cilium")) -}}
+{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "mcp-kubernetes-valkey" "ciliumNetworkPolicy" "enabled") "value" (eq $flavor "cilium")) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "muster" "muster" "observability" "metrics" "prometheus" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "muster" "muster" "observability" "metrics" "prometheus" "prometheusRule" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "muster" "muster" "observability" "grafanaDashboard" "enabled") "value" $monitors) -}}
