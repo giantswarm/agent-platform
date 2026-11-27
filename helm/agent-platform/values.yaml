@@ -2521,8 +2521,10 @@ networkPolicy:
     # the chart derives them: the proxy pods of the public Gateway muster's
     # route attaches to (ingress.parentRefs, else the chart-owned edge, else
     # global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host
-    # <service>.<namespace>.svc[.cluster.local], that namespace on the URL's
-    # port. A list replaces the derived peers; [] renders no in-cluster leg.
+    # <service>.<namespace>.svc[.cluster.local], only that Service's backends
+    # on the URL's port. This also supplies backend ports for additional
+    # trusted issuer Services: set the target ports when a Service translates
+    # them. A list replaces derived peers; [] renders no in-cluster leg.
     inClusterPeers: null  # @schema type: [array, null]; item: object; itemRequired: [namespace, ports]; itemProperties: {"namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"}, "matchLabels": {"type": "object", "additionalProperties": {"type": "string"}}, "ports": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "maximum": 65535}}}
   # Substrate's credential provider (k8s-credential-provider, ate-system),
   # cilium flavor: Cilium FQDN selectors (matchName, matchPattern) it reaches
@@ -2835,8 +2837,8 @@ muster:  # @schema skipProperties: true; additionalProperties: true
   # OAuth resource-server protection is ON by default; the bundled Valkey
   # (see `valkey:` below) provides session storage. Operators must supply
   # the per-cluster OIDC fields below — muster's template-time fail-guards
-  # reject install otherwise. Flip `enabled: false` for dev installs that
-  # don't need OAuth.
+  # reject install otherwise. A single-replica dev install without OAuth
+  # sets server.enabled and server.encryptionKey to false.
   muster:
     oauth:
       server:
@@ -2854,6 +2856,10 @@ muster:  # @schema skipProperties: true; additionalProperties: true
         # registration-token, oauth-encryption-key, and valkey-password.
         # Ship via the umbrella's `extraObjects:` or pre-create out of band.
         existingSecret: ""
+        # The same stored key encrypts tokens and derives request-state sealing
+        # through HKDF. Preserve the Secret across replicas and upgrades.
+        # Disabling is supported with one replica.
+        encryptionKey: true
         storage:
           type: valkey
           valkey:

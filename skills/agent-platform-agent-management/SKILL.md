@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.3.2"
+  version: "3.3.3"
 ---
 
 # Managing agents and their building blocks
@@ -102,6 +102,12 @@ never assume an argument. The agent tools drop an unknown key without an error: 
 Follow `agent-platform-tools`' consent and retry rules. Do not report a session as
 started while its tool call awaits input, or retry with changed arguments.
 
+If an unchanged retry fails with invalid request state after reaching another
+Muster replica, ask the platform owner to check that all replicas read the same
+`oauth-encryption-key` from the existing OAuth Secret. This key also encrypts
+stored credentials; do not replace it to repair a retry. See
+`docs/authentication.md` for the platform wiring.
+
 ## The rules the tools do not tell you
 
 - Workspace CLI configuration belongs to the Harness's literal environment.
@@ -158,6 +164,12 @@ started while its tool call awaits input, or retry with changed arguments.
   to `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`;
   never ask the person for them. A change of a model's provider, or of a Vertex model's project,
   needs a new `credentialSecret` that does not exist yet.
+  A credential link belongs to the provider account's issuer and subject. The
+  person can open a link prepared in an MCP client through the portal using
+  that same provider account. Another connector can mean another subject;
+  sign in through the original connector when the operation names another login.
+  An uncertain save needs its existing consumer and receipt checked before a
+  replacement operation is prepared.
 - **System prompt**: role, voice and rules; knowledge goes into skills. Every agent with tools carries
   the meta-tool paragraph from `references/system-prompt.md`.
 - **Icon**: `iconUrl` only where the installation serves avatars; omit it otherwise.

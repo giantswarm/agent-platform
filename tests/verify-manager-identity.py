@@ -252,6 +252,15 @@ def main() -> None:
 
     print("--> derived: muster's login fills every manager; the routed ones get the route's base URL")
     rels = releases(meta, [*base, *ALL_ON, *LOGIN])
+    muster = rels["muster"]["muster"]
+    expect("Muster encryption enabled by default", muster["oauth"]["server"]["encryptionKey"], True)
+    expect("Muster uses the existing OAuth Secret", muster["oauth"]["server"]["existingSecret"], SECRET)
+    expect("Muster has no separate request-state configuration", "requestState" in muster, False)
+    disabled = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
+        "muster.replicaCount=1",
+        "muster.muster.oauth.server.encryptionKey=false",
+    )])["muster"]["muster"]
+    expect("Muster encryption can be disabled explicitly", disabled["oauth"]["server"]["encryptionKey"], False)
     for name in MANAGERS:
         f = filled(oauth(rels, name), name)
         expect(f"{name} issuer", f["issuer"], ISSUER)
@@ -315,9 +324,9 @@ def main() -> None:
         print(f"--> trusted issuers: {layout}'s egress reaches each issuer and key set host of oauth.resourceServer.trustedIssuers by name, an in-cluster one through its namespace, the login host once; an address fails the render")
         values = copy.deepcopy(rels["agent-platform-connectivity"])
         merge(values[layout]["oauth"], {"resourceServer": {"trustedIssuers": [
-            {"issuer": "https://Other.Example.com/", "jwksURI": "https://keys.example.net/jwks", "audiences": ["a"]},
-            {"issuer": "http://dex.idp.svc.cluster.local:5556/dex", "jwksURI": "http://dex.idp.svc.cluster.local:5556/dex/keys", "audiences": ["a"]},
-            {"issuer": ISSUER, "jwksURI": f"{ISSUER}/keys", "audiences": ["a"]},
+            {"issuer": "https://Other.Example.com:8443/", "jwksURI": "https://keys.example.net:9443/jwks", "audiences": ["a"]},
+            {"issuer": "https://dex.idp.svc.cluster.local:5556/dex", "jwksURI": "https://dex.idp.svc.cluster.local:5556/dex/keys", "audiences": ["a"]},
+            {"issuer": ISSUER, "jwksURI": f"https://{urllib.parse.urlparse(ISSUER).hostname}:9443/keys", "audiences": ["a"]},
         ]}})
         result = connectivity(conn, values, base)
         if result.returncode != 0:
@@ -326,15 +335,69 @@ def main() -> None:
                       and d["metadata"]["name"] == f"agent-platform-connectivity-{layout}-egress")["spec"]["egress"]
         names = [m["matchName"] for r in egress for m in r.get("toFQDNs", []) if "matchName" in m]
         expect(f"trusted issuers: {layout}: external hosts by name", sorted(n for n in names if n in ("other.example.com", "keys.example.net")), ["keys.example.net", "other.example.com"])
-        expect(f"trusted issuers: {layout}: the login host once", names.count(urllib.parse.urlparse(ISSUER).hostname), 1)
+        login_host = urllib.parse.urlparse(ISSUER).hostname
+        expect(f"trusted issuers: {layout}: the login host on distinct ports", names.count(login_host), 2)
+        for port in ("443", "9443"):
+            if not any({"matchName": login_host} in r.get("toFQDNs", []) and r.get("toPorts") == [{"ports": [{"port": port, "protocol": "TCP"}]}] for r in egress):
+                sys.exit(f"FAIL: trusted issuer endpoint {login_host}:{port} is not allowed for {layout}")
         expect(f"trusted issuers: {layout}: no FQDN rule for an in-cluster Service", [n for n in names if n.endswith(".svc.cluster.local")], [])
-        if not any(m.get("matchLabels") == {"io.kubernetes.pod.namespace": "idp"} for r in egress for m in r.get("toEndpoints", [])):
-            sys.exit(f"FAIL: trusted issuers: {layout}: no rule reaches the in-cluster issuer's namespace idp; egress is {egress}")
+        service = {"k8sService": {"serviceName": "dex", "namespace": "idp"}}
+        if not any(service in r.get("toServices", []) and r.get("toPorts") == [{"ports": [{"port": "5556", "protocol": "TCP"}]}] for r in egress):
+            sys.exit(f"FAIL: trusted issuers: {layout}: no rule reaches Service idp/dex on 5556; egress is {egress}")
+        for host, port in (("other.example.com", "8443"), ("keys.example.net", "9443")):
+            if not any({"matchName": host} in r.get("toFQDNs", []) and r.get("toPorts") == [{"ports": [{"port": port, "protocol": "TCP"}]}] for r in egress):
+                sys.exit(f"FAIL: trusted issuer endpoint {host}:{port} is not allowed for {layout}")
+        if any(m.get("matchLabels") == {"io.kubernetes.pod.namespace": "idp"} for r in egress for m in r.get("toEndpoints", [])):
+            sys.exit(f"FAIL: trusted issuers: {layout}: the entire idp namespace is allowed")
+        translated = copy.deepcopy(values)
+        translated["networkPolicy"]["identityProvider"]["inClusterPeers"] = [{"namespace": "idp", "matchLabels": {"app": "dex"}, "ports": [7443]}]
+        mapped = connectivity(conn, translated, base)
+        if mapped.returncode != 0:
+            sys.exit(f"FAIL: trusted issuer backend mapping: {mapped.stderr}")
+        mapped_rules = next(d for d in yaml.safe_load_all(mapped.stdout) if d and d.get("kind") == "CiliumNetworkPolicy" and d["metadata"]["name"] == f"agent-platform-connectivity-{layout}-egress")["spec"]["egress"]
+        peer = {"matchLabels": {"app": "dex", "io.kubernetes.pod.namespace": "idp"}}
+        if not any(peer in r.get("toEndpoints", []) and r.get("toPorts") == [{"ports": [{"port": "7443", "protocol": "TCP"}]}] for r in mapped_rules):
+            sys.exit(f"FAIL: trusted issuer backend peer and port are not used for {layout}")
+        if any(service in r.get("toServices", []) for r in mapped_rules):
+            sys.exit(f"FAIL: trusted issuer retains derived Service ports beside explicit peers for {layout}")
+        translated["networkPolicy"]["flavor"] = "kubernetes"
+        native = connectivity(conn, translated, base)
+        if native.returncode != 0:
+            sys.exit(f"FAIL: Kubernetes trusted issuer ports: {native.stderr}")
+        native_rules = next(d for d in yaml.safe_load_all(native.stdout) if d and d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == f"agent-platform-connectivity-{layout}-egress")["spec"]["egress"]
+        public_ports = {p["port"] for r in native_rules if any(t.get("ipBlock", {}).get("cidr") == "0.0.0.0/0" for t in r.get("to", [])) for p in r.get("ports", [])}
+        expect(f"{layout} Kubernetes additional issuer ports", {8443, 9443} <= public_ports, True)
+        native_peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "idp"}}, "podSelector": {"matchLabels": {"app": "dex"}}}
+        if not any(native_peer in r.get("to", []) and r.get("ports") == [{"port": 7443, "protocol": "TCP"}] for r in native_rules):
+            sys.exit(f"FAIL: Kubernetes trusted issuer backend peer is absent for {layout}")
+        translated["networkPolicy"]["identityProvider"]["inClusterPeers"] = None
+        unsupported = connectivity(conn, translated, base)
+        if unsupported.returncode == 0 or "NetworkPolicy cannot select a Service" not in unsupported.stderr:
+            sys.exit(f"FAIL: Kubernetes Service issuer needs an explicit backend peer for {layout}")
         values[layout]["oauth"]["resourceServer"]["trustedIssuers"].append({"issuer": "https://203.0.113.7/", "jwksURI": "https://203.0.113.7/keys", "audiences": ["a"]})
         result = connectivity(conn, values, base)
         if result.returncode == 0 or f"{layout}.oauth.resourceServer.trustedIssuers[3].issuer names an address (203.0.113.7)" not in result.stderr:
             sys.exit(f"FAIL: trusted issuers: {layout}: an address literal did not fail the render naming the entry\n{result.stderr}")
     print("ok: trusted issuers")
+
+    for layout in LAYOUT:
+        values = copy.deepcopy(rels["agent-platform-connectivity"])
+        values[layout]["oauth"] = {
+            "enabled": True,
+            "authorizationServer": {"enabled": False, "issuer": f"https://{layout}.ci.example.com"},
+            "resourceServer": {
+                "authorizationServers": [ISSUER],
+                "trustedIssuers": [{"issuer": ISSUER, "jwksURI": f"{ISSUER}/keys", "audiences": [CLIENT], "openIDProvider": True}],
+            },
+        }
+        result = connectivity(conn, values, base)
+        if result.returncode != 0:
+            sys.exit(f"FAIL: resource-server-only {layout} requires unused client credentials: {result.stderr}")
+        values[layout]["oauth"]["resourceServer"]["authorizationServers"] = []
+        result = connectivity(conn, values, base)
+        if result.returncode == 0 or "resource-server-only mode requires" not in result.stderr:
+            sys.exit(f"FAIL: resource-server-only {layout} accepted missing authorization servers")
+    print("ok: resource-server-only modes need trust and discovery, not OAuth client credentials")
 
     print("--> skill-manager off: no policy selects its pods")
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets("components.skill-manager.enabled=false")])

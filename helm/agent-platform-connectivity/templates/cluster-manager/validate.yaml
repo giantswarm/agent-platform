@@ -40,7 +40,11 @@ its CRD, or pool releases nothing reconciles.
     {{- if and (not (dig "authorizationServer" "issuer" "" $oauth)) (not (dig "baseURL" "" $oauth)) (not .Values.global.domain) }}
       {{- fail "cluster-manager.oauth.enabled is true but cluster-manager.oauth.authorizationServer.issuer (or its deprecated cluster-manager.oauth.baseURL) is empty and global.domain is not set: the resource server needs its public base URL — the chart derives https://<fullname>.<global.domain>" }}
     {{- end }}
-    {{- if eq (include "agent-platform.clusterManager.oauthProvider" .) "dex" }}
+    {{- if not (dig "authorizationServer" "enabled" true $oauth) }}
+      {{- if or (not (dig "resourceServer" "trustedIssuers" list $oauth)) (not (dig "resourceServer" "authorizationServers" list $oauth)) }}
+        {{- fail "cluster-manager resource-server-only mode requires oauth.resourceServer.trustedIssuers and oauth.resourceServer.authorizationServers" }}
+      {{- end }}
+    {{- else if eq (include "agent-platform.clusterManager.oauthProvider" .) "dex" }}
       {{- if not (include "agent-platform.clusterManager.issuerUrl" .) }}
         {{- fail "cluster-manager.oauth.enabled is true but cluster-manager.oauth.authorizationServer.upstream.issuer (or its deprecated cluster-manager.oauth.dex.issuerURL) is empty and global.identity.issuerUrl is not set: the resource server needs the login issuer — the meta chart fills it from muster.muster.oauth.server.dex.issuerUrl" }}
       {{- end }}

@@ -147,10 +147,7 @@ KAGENT = ["kagent-crds", "kagent"]
 # component -> the release its RANGE waits for. While nothing the range admits
 # is published, the forwarded block is rendered against the newest chart the
 # line has (see fallback()); the entry goes when the release exists.
-# cluster-manager waits for the release on mcp-oauth's values layout
-# (oauth.authorizationServer, oauth.resourceServer); through 0.39.x the schema
-# closes the oauth block.
-UNRELEASED: dict[str, str] = {"cluster-manager": "0.40.0-rc.1"}
+UNRELEASED: dict[str, str] = {}
 # component -> a published branch build that already carries the schema of the
 # release UNRELEASED waits for, when the newest release's schema would refuse a
 # value the meta chart forwards. The entry goes with the release.
@@ -260,6 +257,7 @@ ALL_ON_INPUTS = [
     # charts refuse to render at all.
     "--set", "muster.muster.oauth.server.dex.clientSecret=x",
     "--set", "muster.muster.oauth.server.registrationToken=x",
+    "--set", "muster.muster.oauth.server.existingSecret=agent-platform-idp",
     # valkey's ACL users need their passwords from somewhere (its own guard).
     "--set", "valkey.valkey.auth.usersExistingSecret=x",
     "--set", "mcp-kubernetes.mcpKubernetes.oauth.dex.clientSecret=x",
