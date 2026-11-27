@@ -110,7 +110,8 @@ Keep the same Secret and key across replicas and upgrades. Existing encrypted
 stores retain their format. Explicit `encryptionKey: false` remains supported
 with one replica; multiple replicas require the shared key. The no-OAuth kind
 example uses that single-replica configuration. An existing plaintext store
-requires a storage migration before enabling encryption.
+requires a storage migration before enabling encryption. Disabling encryption
+does not decrypt existing records; changing storage mode requires a migration.
 
 ## OAuth issuer connectivity
 
