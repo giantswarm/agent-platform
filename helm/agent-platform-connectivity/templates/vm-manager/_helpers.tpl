@@ -94,3 +94,14 @@ Rendered as YAML mapping entries; the caller provides the indentation.
 {{- $chart := include "agent-platform.vmManager.chartValues" . | fromJson -}}
 app.kubernetes.io/name: {{ dig "nameOverride" "" $chart | default "vm-manager" }}
 {{- end -}}
+
+{{/*
+The selector labels of the device plugin's pods, as the component chart stamps
+them on its DaemonSet (vm-manager device-plugin): app.kubernetes.io/name is
+the chart's name with -device-plugin.
+Rendered as YAML mapping entries; the caller provides the indentation.
+*/}}
+{{- define "agent-platform.vmManager.devicePluginPodSelector" -}}
+{{- $chart := include "agent-platform.vmManager.chartValues" . | fromJson -}}
+app.kubernetes.io/name: {{ dig "nameOverride" "" $chart | default "vm-manager" }}-device-plugin
+{{- end -}}
