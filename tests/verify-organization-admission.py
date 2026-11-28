@@ -765,7 +765,7 @@ def prove_flux_role():
          replace(secret("tenant-credential-from-git", from_git), as_=FLUX_SA, groups=(), dry=False))
     # agent-manager dry-runs a credential replacement as the person before
     # mode commit writes it to git (giantswarm/agent-platform#1527): a dry run
-    # writes nothing, and its answer is what the admin sent.
+    # writes nothing, and its answer holds no value the admin did not send.
     case("an organization admin's server-side dry run of a replacement of a Secret git applied is admitted",
          replace(secret("tenant-credential-from-git"), as_=admin[0], groups=admin[1]))
     # A delete answered with the stored Secret reads it: the admin, who may

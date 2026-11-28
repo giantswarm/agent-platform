@@ -95,12 +95,14 @@ these.
     change is admitted for every requester: agent-manager dry-runs a
     credential replacement as the person before mode commit writes it to git
     (giantswarm/agent-platform#1527). A dry run writes nothing, so nothing is
-    reverted at the next reconcile, and its answer shows the requester nothing
-    it could not read already: an update answers with what the requester
-    sent, and a patch, answered with the stored Secret, needs the patch right,
-    which agent-platform-secret-deletes already counts as a right to read the
-    Secret. agent-platform:admin holds create, update and delete on Secrets,
-    and no get or patch.
+    reverted at the next reconcile, and its answer shows the requester no
+    value it could not read already. An update answers with what the
+    requester sent and the stored Secret's metadata, whose managedFields tell
+    for each key sent only whether its value equals the stored one, as a real
+    update of a Secret people wrote does. A patch, answered with the stored
+    Secret, needs the patch right, which agent-platform-secret-deletes already
+    counts as a right to read the Secret. agent-platform:admin holds create,
+    update and delete on Secrets, and no get or patch.
   * A Secret delete answered with the Secret (Orphan or Foreground
     propagation, a finalizer, a DeleteCollection) is held in every namespace,
     organizations on or off: agent-platform-secret-deletes
@@ -779,10 +781,12 @@ spec:
     # save as the person before mode commit writes git
     # (giantswarm/agent-platform#1527). A server-side dry run writes nothing,
     # so nothing is reverted at the next reconcile, and its answer shows the
-    # requester nothing it could not read already: an update answers with
-    # what the requester sent, and a patch, answered with the stored Secret,
-    # needs the patch right, which agent-platform-secret-deletes already
-    # counts as a right to read it.
+    # requester no value it could not read already. An update answers with
+    # what the requester sent and the stored Secret's metadata, whose
+    # managedFields tell for each key sent only whether its value equals the
+    # stored one, as a real update of a Secret people wrote does. A patch,
+    # answered with the stored Secret, needs the patch right, which
+    # agent-platform-secret-deletes already counts as a right to read it.
     - name: not-dry-run
       expression: "!(has(request.dryRun) && request.dryRun)"
   validations:
