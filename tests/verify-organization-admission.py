@@ -38,6 +38,10 @@ policy holds:
 - agent-platform:organization-flux, bound there, lets the organization's Flux
   ServiceAccount write the organization's kinds in its namespace only, and
   bind no role but user and editor;
+- a Secret the organization's Kustomization applied is replaced by no one but
+  that Kustomization's ServiceAccount; a server-side dry run of the
+  replacement, which agent-manager runs as the person before mode commit
+  writes git, is admitted (giantswarm/agent-platform#1527);
 - only the operator sets, changes or removes the organization labels, and
   creates a namespace named agents-*;
 - on an Organization the operator adds and removes its finalizer and writes
@@ -289,9 +293,9 @@ def patch(kind, name, ns, body, as_=None, groups=("system:masters",)):
     return kubectl(args, None, as_, groups)
 
 
-def replace(obj, as_=None, groups=("system:masters",)):
+def replace(obj, as_=None, groups=("system:masters",), dry=True):
     """An update without a resourceVersion: what a writer who may not read the object sends."""
-    return kubectl(["replace", "-f", "-", "--dry-run=server"], yaml.safe_dump(obj), as_, groups)
+    return kubectl(["replace", "-f", "-"] + (["--dry-run=server"] if dry else []), yaml.safe_dump(obj), as_, groups)
 
 
 def delete(kind, name, ns, as_=None, groups=("system:masters",), cascade=None):
@@ -751,13 +755,19 @@ def prove_flux_role():
     must(create(secret("tenant-credential-from-git", from_git), dry=False), "create a Secret git applied")
     must(create(secret("tenant-credential-by-people"), dry=False), "create a Secret people wrote")
     admin = ("dana", ("acme-devs",))
+    # Real writes: the policy does not hold a dry run (below).
     case("an organization admin replaces no Secret git applied",
-         replace(secret("tenant-credential-from-git"), as_=admin[0], groups=admin[1]), "agent-platform-organization-git-secrets",
+         replace(secret("tenant-credential-from-git"), as_=admin[0], groups=admin[1], dry=False), "agent-platform-organization-git-secrets",
          f"is changed in git; refused: {ORG}/tenant-credential-from-git")
     case("an organization admin replaces a Secret people wrote",
-         replace(secret("tenant-credential-by-people"), as_=admin[0], groups=admin[1]))
+         replace(secret("tenant-credential-by-people"), as_=admin[0], groups=admin[1], dry=False))
     case("the organization's Flux ServiceAccount changes a Secret its Kustomization applied",
-         replace(secret("tenant-credential-from-git", from_git), as_=FLUX_SA, groups=()))
+         replace(secret("tenant-credential-from-git", from_git), as_=FLUX_SA, groups=(), dry=False))
+    # agent-manager dry-runs a credential replacement as the person before
+    # mode commit writes it to git (giantswarm/agent-platform#1527): a dry run
+    # writes nothing, and its answer is what the admin sent.
+    case("an organization admin's server-side dry run of a replacement of a Secret git applied is admitted",
+         replace(secret("tenant-credential-from-git"), as_=admin[0], groups=admin[1]))
     # A delete answered with the stored Secret reads it: the admin, who may
     # not get Secrets, deletes only with background propagation and only a
     # Secret no finalizer holds.

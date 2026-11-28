@@ -91,7 +91,16 @@ these.
     kustomize.toolkit.fluxcd.io/name and namespace fluxNamespace) is changed
     only by that Kustomization's ServiceAccount: anyone else's replacement
     would be reverted at the next reconcile, and admission sees the labels the
-    writer, who may not read Secrets, cannot.
+    writer, who may not read Secrets, cannot. A server-side dry run of the
+    change is admitted for every requester: agent-manager dry-runs a
+    credential replacement as the person before mode commit writes it to git
+    (giantswarm/agent-platform#1527). A dry run writes nothing, so nothing is
+    reverted at the next reconcile, and its answer shows the requester nothing
+    it could not read already: an update answers with what the requester
+    sent, and a patch, answered with the stored Secret, needs the patch right,
+    which agent-platform-secret-deletes already counts as a right to read the
+    Secret. agent-platform:admin holds create, update and delete on Secrets,
+    and no get or patch.
   * A Secret delete answered with the Secret (Orphan or Foreground
     propagation, a finalizer, a DeleteCollection) is held in every namespace,
     organizations on or off: agent-platform-secret-deletes
@@ -766,6 +775,16 @@ spec:
         'kustomize.toolkit.fluxcd.io/name' in oldObject.metadata.labels &&
         'kustomize.toolkit.fluxcd.io/namespace' in oldObject.metadata.labels &&
         oldObject.metadata.labels['kustomize.toolkit.fluxcd.io/namespace'] == {{ squote $fluxNs }}
+    # A real write only. agent-manager dry-runs every write of a credential
+    # save as the person before mode commit writes git
+    # (giantswarm/agent-platform#1527). A server-side dry run writes nothing,
+    # so nothing is reverted at the next reconcile, and its answer shows the
+    # requester nothing it could not read already: an update answers with
+    # what the requester sent, and a patch, answered with the stored Secret,
+    # needs the patch right, which agent-platform-secret-deletes already
+    # counts as a right to read it.
+    - name: not-dry-run
+      expression: "!(has(request.dryRun) && request.dryRun)"
   validations:
     # Only that Kustomization's ServiceAccount changes it: a replacement
     # anyone else writes, who may not read the Secret to see its labels,
