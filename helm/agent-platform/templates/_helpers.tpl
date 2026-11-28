@@ -5080,6 +5080,9 @@ Usage: include "agent-platform.agentManager.organizations" $root | fromJson
 {{- if and (not $on) (or (not (has "namespace" $variables)) (has "parent" $variables) (has "organization" $variables)) -}}
 {{- fail "agent-manager.credentials.uiURL needs a {namespace} expression and no {parent} or {organization} without agentPlatformOrganizations.enabled: installation model links name the kagent namespace, and agent-manager refuses any other template" -}}
 {{- end -}}
+{{- if and $on (has "parent" $variables) -}}
+{{- fail "agent-manager.credentials.uiURL must not have a {parent} expression with agentPlatformOrganizations.enabled: use {organization} or {namespace}. This chart's organizations have no parent namespace, and agent-manager 4 refuses {parent}" -}}
+{{- end -}}
 {{- end -}}
 {{- $own := dig "tenants" dict $am | default dict -}}
 {{- range $k, $_ := $own -}}
@@ -7068,7 +7071,7 @@ operator block's own. Without fluxNamespace there is no commit mode. */ -}}
 {{- end -}}
 {{- $_ := set $derived "commitMode" (dict
       "sourceRef" (dict "kind" ($source.kind | default "GitRepository") "name" $source.name)
-      "path" (printf "%s{parent}/{name}" ($orgs.fluxPathPrefix | default ""))
+      "path" (printf "%s{name}" ($orgs.fluxPathPrefix | default ""))
       "decryptionSecret" ($orgs.fluxDecryptionSecret | default "")) -}}
 {{- else if dig "commitMode" "sourceRef" "name" "" $own -}}
 {{- fail "agent-platform-operator.commitMode.sourceRef.name is set but agentPlatformOrganizations.fluxNamespace is not: commit mode needs the installation's Flux namespace, where the operator keeps the organizations' Kustomizations; set agentPlatformOrganizations.fluxNamespace and fluxSource, and leave agent-platform-operator.commitMode.sourceRef unset" -}}

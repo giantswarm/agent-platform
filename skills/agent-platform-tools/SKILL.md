@@ -2,7 +2,7 @@
 name: agent-platform-tools
 description: Use when a question is about tools on the Agent Platform — Muster's meta-tools and call_tool, finding or running a tool, what a toolset or preset resolves to, why a tool is missing, refused or asks for approval, a connector's Allow/Ask/Block settings and presets, connectors and signing in to one, workflows, or model-manager.
 metadata:
-  version: "3.4.1"
+  version: "3.5.0"
 ---
 
 # Tools on the Agent Platform
@@ -78,6 +78,16 @@ with its description, `toolset_unmatched` the selectors that selected nothing, `
 `toolset_bound`) what bounds you. It never widens your own toolset. Defining presets:
 https://docs.giantswarm.io/tutorials/agent-platform/toolset-presets/.
 
+## URL interactions and retries
+
+Muster and its downstream managers can ask for a URL interaction, including sign-in,
+consent or credential setup. Preserve the producer's message and show the URL for the
+person's consent; never open or accept it automatically. Acceptance agrees to navigation
+and does not prove the browser flow completed. Let the MCP client carry sealed
+`requestState` and `inputResponses` on the same call, without changing its arguments.
+These are protocol fields, never tool arguments. Decline or cancel stops that attempt.
+An invalid-state or sealing error is a failure, not permission to retry without state.
+
 ## Connectors (MCP servers)
 
 "Connector" names two things. A **Muster connector** is a Muster `MCPServer`, and an agent reaches
@@ -119,16 +129,17 @@ connector that does not work (a missing key, say): tell the person its `message`
 `RemoteMCPServer` that one HelmRelease renders with an agent of its name. It is no connector:
 offer and use only the entries without `musterBindingOf`, which marks it with the agent's name
 from agent-manager 3.3.4 (`musterBindingOf` in the tool's description). When no entry carries
-the field (an older agent-manager, or you may not list the namespace's Agents), leave out each
-entry named like an agent of the namespace.
+the field (an older agent-manager, or you may not list the organization's Agents), leave out each
+entry named like an agent of the organization. Every organization tool takes the organization by
+its name, `organization` (`agent-platform-organizations`).
 
 To replace a model key or an egress credential, read its Secret from the list:
 `x_agent-manager_list_model_configs` (each model with a key) and
 `x_agent-manager_list_egress_policies` (each destination with a credential) name it by
 `credentialSecret` and `credentialKey` — names only, never a value. Pass them as `secret` and `key`
 to `x_agent-manager_replace_organization_credential`, or as `credentialSecret` and `credentialKey`
-to `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`;
-never ask the person for them.
+to `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`,
+with the same `organization` as the list; never ask the person for them.
 
 Tools register live when a server connects. Adding connectors:
 https://docs.giantswarm.io/tutorials/agent-platform/managing-mcp-servers/ and

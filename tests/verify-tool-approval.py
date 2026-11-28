@@ -620,12 +620,12 @@ def check_agent_manager_tool_approval() -> None:
     am = "components.agent-manager.versionRange=>=3.6.0 <4.0.0-0"
     if release(["--set", am]).split() != ["toolApproval:", "enabled:", "false"]:
         fail(f"below muster's agent approval floor agent-manager must bind no settings (toolApproval.enabled false):\n{release(['--set', am])}")
-    on = release(["--set", am, "--set", "components.muster.versionRange=>=5.66.0 <6.0.0-0"])
+    on = release(["--set", am, "--set", "components.muster.versionRange=>=5.71.0 <6.0.0-0"])
     if on.split() != ["toolApproval:", "enabled:", "true"]:
         fail(f"from both floors agent-manager must bind approval settings:\n{on}")
     if release([]):
         fail("below agent-manager's tool approval floor its chart takes no muster.toolApproval")
-    own = release(["--set", am, "--set", "components.muster.versionRange=>=5.66.0 <6.0.0-0", "--set", "agent-manager.muster.toolApproval.enabled=false"])
+    own = release(["--set", am, "--set", "components.muster.versionRange=>=5.71.0 <6.0.0-0", "--set", "agent-manager.muster.toolApproval.enabled=false"])
     if "true" in own:
         fail(f"an own agent-manager.muster.toolApproval.enabled must stand:\n{own}")
     print("ok: agent-manager's muster.toolApproval.enabled is on from its floor and muster's, off below muster's, absent below its own, an own value stands")
@@ -640,7 +640,7 @@ def check_session_bindings() -> None:
         "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
         "--set", "muster.muster.oauth.server.baseUrl=https://muster.ci.example.com",
     ]
-    floor = ["--set", "components.muster.versionRange=>=5.66.0 <6.0.0-0"]
+    floor = ["--set", "components.muster.versionRange=>=5.71.0 <6.0.0-0"]
 
     def releases(args: list[str]) -> tuple[str, str]:
         out = render_meta([*base, *args])
@@ -742,16 +742,17 @@ def check_approval() -> None:
 
 
 # Test values for the floors this file's checks need, set in a copy of the
-# chart while the chart keeps them unset until their releases exist
-#.
-TEST_FLOORS = {"muster.governanceFloor": "5.65.0", "muster.agentApprovalFloor": "5.66.0",
-               "agentManager.toolApprovalFloor": "3.6.0", "muster.sessionBindingsPortFloor": "5.66.0",
-               "muster.trustedClientsFloor": "5.69.0"}
+# chart while the chart keeps them unset until their releases exist. They sit
+# above the floor of components.muster.versionRange, so the default render is
+# below every one of them.
+TEST_FLOORS = {"muster.governanceFloor": "5.70.0", "muster.agentApprovalFloor": "5.71.0",
+               "agentManager.toolApprovalFloor": "3.6.0", "muster.sessionBindingsPortFloor": "5.71.0",
+               "muster.trustedClientsFloor": "5.74.0"}
 
 # A muster below the trusted-clients floor and above the others: one that
 # issued handoff tickets without the workload review and the sign-in
 # confirmation.
-BELOW_TRUSTED = f"components.muster.versionRange=>=5.68.0 <{TEST_FLOORS['muster.trustedClientsFloor']}"
+BELOW_TRUSTED = f"components.muster.versionRange=>=5.73.0 <{TEST_FLOORS['muster.trustedClientsFloor']}"
 
 
 def with_test_floors(meta_dir: str, dst: str) -> str:
@@ -875,7 +876,7 @@ def check_default_agent_release_readable() -> None:
     by name (muster.toolApproval.platformReleases), so a session of the
     default agent can read its tool approval settings for every person."""
     am = "components.agent-manager.versionRange=>=3.6.0 <4.0.0-0"
-    musters = "components.muster.versionRange=>=5.66.0 <6.0.0-0"
+    musters = "components.muster.versionRange=>=5.71.0 <6.0.0-0"
 
     def releases(args: list[str]) -> str:
         out = render_meta([*DEFAULT_AGENT_ON, *args])
@@ -911,7 +912,7 @@ def check_default_agent_on_remote_target() -> None:
     labels name (<Flux namespace>/<target.name>-default-agent) and the
     release's own tools/toolset/default, and no platformReleases."""
     am = "components.agent-manager.versionRange=>=3.6.0 <4.0.0-0"
-    musters = "components.muster.versionRange=>=5.66.0 <6.0.0-0"
+    musters = "components.muster.versionRange=>=5.71.0 <6.0.0-0"
     target = ["--set", "gitops.target.kubeConfig.secretRef.name=wc1-kubeconfig", "--set", "gitops.target.name=wc1",
               "--set", "gitops.namespace=flux-giantswarm"]
 
