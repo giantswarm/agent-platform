@@ -46,7 +46,7 @@
 {{- if (index .Values.components "agent-manager").inKagentNamespace -}}{{- $ns = include "agent-platform.kagent.namespace" . -}}{{- end -}}
 {{- /* agent-manager's MCPServer uses its fullname, Service port and mcp.path.
 Its Service targets the container's named http port (8080). */ -}}
-{{- $url := printf "http://%s.%s.svc.cluster.local:%v%s" ($am.fullnameOverride | trunc 63 | trimSuffix "-") $ns (dig "service" "port" 8080 $am) (dig "mcp" "path" "/mcp" $am) -}}
+{{- $url := printf "http://%s.%s.svc.cluster.local:%v%s" ($am.fullnameOverride | default "agent-manager" | trunc 63 | trimSuffix "-") $ns (dig "service" "port" 8080 $am) (dig "mcp" "path" "/mcp" $am) -}}
 {{- $labels := dict "app.kubernetes.io/name" ($am.nameOverride | default "agent-manager" | trunc 63 | trimSuffix "-") "app.kubernetes.io/instance" "agent-manager" -}}
 {{- $backends = append $backends (dict "audience" "agent-manager" "url" $url "peer" (dict "namespace" $ns "podLabels" $labels "port" 8080)) -}}
 {{- end -}}

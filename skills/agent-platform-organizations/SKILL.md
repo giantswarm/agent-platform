@@ -163,11 +163,12 @@ its organization's own connectors. Choosing them for an agent: `agent-platform-a
 Where the installation enables durable runs, commit Procedures, Triggers and
 Queues in the organization's GitOps path. Flux applies them in that namespace
 with its organization ServiceAccount. Muster drives the runs and records their
-status and Observations. For a tool that needs the organization's Dex identity,
-register an MCPServer in the organization namespace with `spec.auth.principalAudience`
-and its allowed Service URL. The installation configures those audiences in muster.
+status and Observations. A tool that needs the organization's Dex identity is an
+MCPServer in the organization namespace with `spec.auth.principalAudience`. The
+platform team registers it there and allows its audience and Service URL in muster:
+the organization's Flux identity does not write MCPServers.
 
-When the installation's muster range supports principal audiences and Beekeeper
-is enabled, register its MCP endpoint with audience `beekeeper`.
-By default the URL is `http://beekeeper.beekeeper.svc.cluster.local:8080/mcp`.
-Use the configured Service port and release namespace if the installation changes them.
+Where Beekeeper is enabled, its MCPServer in the organization namespace uses the
+audience `beekeeper` and, by default, the URL
+`http://beekeeper.beekeeper.svc.cluster.local:8080/mcp` (another Service port or
+namespace if the installation changes them).

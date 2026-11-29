@@ -6,8 +6,9 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 
 Existing installations can upgrade with the default muster range. It keeps
 durable runs unavailable. Once the meta chart admits the first release with
-giantswarm/muster#1973, use its updated range or raise the minimum of
-`components.muster.versionRange` to that release. To enable the engine, follow
+the durable engine (giantswarm/muster#1934), use its updated range or raise
+the minimum of `components.muster.versionRange` to that release. To enable the
+engine, follow
 the [durable runs configuration](helm/agent-platform/README.md#durable-runs-with-muster).
 
 ## Optional Beekeeper coordinator

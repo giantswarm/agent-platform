@@ -16,8 +16,9 @@ ENGINE = [*AT_FLOOR, *ENABLE]
 SECRET = ["--set", "muster.muster.procedures.postgres.existingSecret=history"]
 WRITERS = "muster.procedures.admissionPolicy.definitionWriters"
 IDENTITY = "system:serviceaccount:flux-example:agents-example"
-# Replace this build of giantswarm/muster#1973 with the released chart when raising the floor.
-ENGINE_CHART_VERSION = "5.66.3-rc742e67ft20261129181930h8e38079"
+# The published dev build of the durable engine's chart (giantswarm/muster#1934, the top of its
+# pull request chain). Replace it with the released chart when raising the floor.
+ENGINE_CHART_VERSION = "5.66.3-rdb005c67t20261129210445had56050"
 
 
 def muster(*flags, **kwargs):

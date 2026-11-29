@@ -28,8 +28,9 @@ README.
 ## Durable runs with muster
 
 This release's default muster range cannot enable durable runs. Once the meta
-chart admits the first muster release with giantswarm/muster#1973, use its new
-default or raise the minimum of `components.muster.versionRange` to that release.
+chart admits the first muster release with the durable engine
+(giantswarm/muster#1934), use its new default or raise the minimum of
+`components.muster.versionRange` to that release.
 To opt in, set `muster.muster.procedures.enabled: true`
 and name the history database Secret in `muster.muster.procedures.postgres.existingSecret`.
 Configure egress to that database in `muster.networkPolicy.postgres` with its port
@@ -58,8 +59,10 @@ audience defaults to `beekeeper`.
 
 The coordinator's network policies default on with Cilium and take the muster
 release namespace as their MCP caller. On other clusters the installation
-supplies its own policies. Organizations register their own MCPServer with
-`spec.auth.principalAudience: beekeeper` and the coordinator's MCP Service URL.
+supplies its own policies. An organization reaches the coordinator through an
+MCPServer in its namespace with `spec.auth.principalAudience: beekeeper` and the
+coordinator's MCP Service URL. The installation writes that MCPServer: an
+organization's Flux identity does not write MCPServers.
 
 ## Air-gapped install from a mirror
 
