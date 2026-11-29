@@ -1652,9 +1652,7 @@ spec:
             requiredAudiences: []
           enabled: true
       oauth:
-        dex:
-          allowPrivateURLs: false
-        enabled: true
+        dex: {}
         provider: dex
       observability:
         otel:
@@ -3381,9 +3379,7 @@ spec:
           requiredAudiences: []
         enabled: true
     oauth:
-      dex:
-        allowPrivateURLs: false
-      enabled: true
+      dex: {}
       provider: dex
     observability:
       otel:

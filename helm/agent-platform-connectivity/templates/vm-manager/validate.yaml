@@ -20,24 +20,26 @@ CRD, or an image directory named twice.
     {{- fail "vm-manager.muster.mcpServer.enabled is true but components.muster.enabled is false: the MCPServer CRD ships with muster, so the CR has no API to map to. Turn on muster or set vm-manager.muster.mcpServer.enabled: false" }}
   {{- end }}
 
-  {{- /* The component release resolves its OAuth inputs through the chart's
+  {{- /* vm-manager is an OAuth resource server, always (no anonymous mode).
+         The component release resolves its OAuth inputs through the chart's
          global.identity / global.domain fallbacks; a missing one fails inside
          the child release, out of sight. Fail here, naming both keys. */ -}}
-  {{- if (include "agent-platform.vmManager.oauthEnabled" .) }}
-    {{- $oauth := dig "oauth" dict $chart }}
-    {{- if and (not (dig "baseURL" "" $oauth)) (not .Values.global.domain) }}
-      {{- fail "vm-manager.oauth.enabled is true but vm-manager.oauth.baseURL is empty and global.domain is not set: the resource server needs its public base URL" }}
+  {{- $oauth := dig "oauth" dict $chart }}
+  {{- if hasKey $oauth "enabled" }}
+    {{- fail "vm-manager.oauth.enabled is gone: vm-manager (0.30.0 and later) is an OAuth resource server, always, and its chart refuses the key. Remove it" }}
+  {{- end }}
+  {{- if and (not (dig "baseURL" "" $oauth)) (not .Values.global.domain) }}
+    {{- fail "vm-manager.oauth.baseURL is empty and global.domain is not set: vm-manager, an OAuth resource server, needs its public base URL" }}
+  {{- end }}
+  {{- if eq (dig "provider" "dex" $oauth) "dex" }}
+    {{- if not (include "agent-platform.vmManager.issuerUrl" .) }}
+      {{- fail "vm-manager.oauth.dex.issuerURL is empty and global.identity.issuerUrl is not set: vm-manager, an OAuth resource server, needs the login issuer" }}
     {{- end }}
-    {{- if eq (dig "provider" "dex" $oauth) "dex" }}
-      {{- if not (include "agent-platform.vmManager.issuerUrl" .) }}
-        {{- fail "vm-manager.oauth.enabled is true but vm-manager.oauth.dex.issuerURL is empty and global.identity.issuerUrl is not set: the resource server needs the login issuer" }}
-      {{- end }}
-      {{- if and (not (dig "dex" "clientID" "" $oauth)) (not .Values.global.identity.clientId) }}
-        {{- fail "vm-manager.oauth.enabled is true but vm-manager.oauth.dex.clientID is empty and global.identity.clientId is not set: the resource server needs the platform OAuth client" }}
-      {{- end }}
-      {{- if and (not (dig "existingSecret" "" $oauth)) (not (dig "dex" "clientSecret" "" $oauth)) (not .Values.global.identity.existingSecret) }}
-        {{- fail "vm-manager.oauth.enabled is true but none of vm-manager.oauth.existingSecret, vm-manager.oauth.dex.clientSecret or global.identity.existingSecret is set: the resource server needs the platform client's secret (key dex-client-secret)" }}
-      {{- end }}
+    {{- if and (not (dig "dex" "clientID" "" $oauth)) (not .Values.global.identity.clientId) }}
+      {{- fail "vm-manager.oauth.dex.clientID is empty and global.identity.clientId is not set: vm-manager, an OAuth resource server, needs the platform OAuth client" }}
+    {{- end }}
+    {{- if and (not (dig "existingSecret" "" $oauth)) (not (dig "dex" "clientSecret" "" $oauth)) (not .Values.global.identity.existingSecret) }}
+      {{- fail "none of vm-manager.oauth.existingSecret, vm-manager.oauth.dex.clientSecret or global.identity.existingSecret is set: vm-manager, an OAuth resource server, needs the platform client's secret (key dex-client-secret)" }}
     {{- end }}
   {{- end }}
 

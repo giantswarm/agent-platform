@@ -30,6 +30,17 @@ Every component ships its own CRDs and upgrades them with its release; there is 
 
 A CRD version change that needs more than an apply (a stored version dropped, as with kagent's `v1alpha2`) has its own entry below, with the hook that does it.
 
+## \<current\> → \<next\> (vm-manager 0.30: every request needs a token)
+
+This ships with the move of `components.vm-manager.versionRange` to `>=0.30.0 <0.31.0` (the component is off by default), never before it: the 0.29 chart defaults OAuth off, so without `oauth.enabled: true` it would serve anonymously. vm-manager is an OAuth resource server, always: it has no anonymous mode, `serve` does not start and the chart does not render without an identity provider, and the chart's schema refuses `oauth.enabled`, `oauth.allowPublicClientRegistration`, `oauth.dex.allowPrivateURLs` and `oauth.sso.allowPrivateIPs` (giantswarm/vm-manager#155). `GET /metrics` answers only a token too (giantswarm/vm-manager#315): the chart generates a scrape token into the Secret `vm-manager-metrics` and its ServiceMonitor scrapes with it; the connectivity chart admits `networkPolicy.mcpBackendScrapers` (alloy-metrics by default) on vm-manager's port while the ServiceMonitor renders.
+
+### Operator action
+
+- With vm-manager on: remove `vm-manager.oauth.enabled`, `vm-manager.oauth.allowPublicClientRegistration`, `vm-manager.oauth.dex.allowPrivateURLs` and `vm-manager.oauth.sso.allowPrivateIPs` from the installation's values; the connectivity chart fails the render naming `oauth.enabled` while it is set. The identity (`global.identity`, `global.domain`, or the block's own `oauth.*`) is required; an installation that ran vm-manager with OAuth off names it now.
+- The metrics agent reads the Secret `vm-manager-metrics` in the release namespace for the scrape: an agent that cannot read Secrets there shows the target down with 401.
+- A client that called vm-manager's API without a token (a script, a port-forward) sends an id_token of the identity provider for a trusted audience now.
+- An installation that pins the BOM: move `vm-manager` to `0.30.0`.
+
 ## \<current\> → \<next\> (agent chart 3.0: `muster.requireApproval` becomes `default: Ask`)
 
 Agent chart 3.0 removes `muster.requireApproval` and the default of `modelConfig.name`. `default: Ask` replaces `requireApproval: true`: muster asks a person before every tool call the agent makes through it, from every client. `agent-manager.agentChart.semver` moves the agents of the whole installation: agent-manager composes new agents on it, its migrate run (the connectivity release's start hook) rewrites the existing releases, and the agent-platform-operator moves each organization's chart source once migrate marks that organization ready.
