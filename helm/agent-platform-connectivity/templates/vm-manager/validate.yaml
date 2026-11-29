@@ -41,10 +41,49 @@ CRD, or an image directory named twice.
     {{- end }}
   {{- end }}
 
-  {{- /* The guests' egress blocks are CIDRs. */ -}}
-  {{- range concat ($vm.networkPolicy.guestEgress.cidrs | default list) ($vm.networkPolicy.guestEgress.except | default list) }}
-    {{- if not (regexMatch `^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$` .) }}
-      {{- fail (printf "vmManager.networkPolicy.guestEgress: %q is not an IPv4 CIDR" .) }}
+  {{- /* The guests' egress: no key admits every destination (the removed
+         cidrs/except pair did), the excluded and private blocks are IPv4
+         CIDRs, and a private block lies inside one private range and never
+         overlaps link-local or Azure's WireServer. */ -}}
+  {{- $guests := $vm.networkPolicy.guestEgress | default dict }}
+  {{- range $key := list "cidrs" "except" }}
+    {{- if and (hasKey $guests $key) (ne (kindOf (get $guests $key)) "invalid") }}
+      {{- fail (printf "vmManager.networkPolicy.guestEgress.%s is gone: the guests reach every public address and never the cluster's networks, link-local or Azure's WireServer. Name the cluster's networks outside the private ranges in excludedCIDRs and private destinations outside the cluster in privateCIDRs" $key) }}
+    {{- end }}
+  {{- end }}
+  {{- $cidrRe := `^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])/(?:3[0-2]|[12][0-9]|[1-9])$` }}
+  {{- range $guests.excludedCIDRs | default list }}
+    {{- if not (regexMatch $cidrRe (toString .)) }}
+      {{- fail (printf "vmManager.networkPolicy.guestEgress.excludedCIDRs: %q is not an IPv4 CIDR with a prefix of 1 to 32" .) }}
+    {{- end }}
+  {{- end }}
+  {{- range $guests.privateCIDRs | default list }}
+    {{- $cidr := toString . }}
+    {{- if not (regexMatch $cidrRe $cidr) }}
+      {{- fail (printf "vmManager.networkPolicy.guestEgress.privateCIDRs: %q is not an IPv4 CIDR with a prefix of 1 to 32: the guests reach each entry on every port" $cidr) }}
+    {{- end }}
+    {{- $parts := splitList "/" $cidr }}
+    {{- $octets := splitList "." (first $parts) }}
+    {{- $ip := add (mul (atoi (index $octets 0)) 16777216) (mul (atoi (index $octets 1)) 65536) (mul (atoi (index $octets 2)) 256) (atoi (index $octets 3)) }}
+    {{- $prefix := atoi (last $parts) }}
+    {{- range $name, $target := dict "the link-local range 169.254.0.0/16" (list 2851995648 16) "Azure's WireServer 168.63.129.16" (list 2822734096 32) }}
+      {{- $bits := min $prefix (index $target 1) }}
+      {{- $block := 1 }}
+      {{- range until (sub 32 $bits | int) }}{{ $block = mul $block 2 }}{{ end }}
+      {{- if eq (div $ip $block) (div (index $target 0) $block) }}
+        {{- fail (printf "vmManager.networkPolicy.guestEgress.privateCIDRs: %s overlaps %s, which the guests never reach" $cidr $name) }}
+      {{- end }}
+    {{- end }}
+    {{- $inside := false }}
+    {{- range list (list 167772160 8) (list 2886729728 12) (list 3232235520 16) (list 1681915904 10) }}
+      {{- $block := 1 }}
+      {{- range until (sub 32 (index . 1) | int) }}{{ $block = mul $block 2 }}{{ end }}
+      {{- if and (ge $prefix (index . 1)) (eq (div $ip $block) (div (index . 0) $block)) }}
+        {{- $inside = true }}
+      {{- end }}
+    {{- end }}
+    {{- if not $inside }}
+      {{- fail (printf "vmManager.networkPolicy.guestEgress.privateCIDRs: %s is not inside 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10: the list names private destinations, public ones are admitted already" $cidr) }}
     {{- end }}
   {{- end }}
 {{- end }}

@@ -86,6 +86,17 @@ muster decides Allow, Ask or Block for every tool call; the chart renders its go
 - The connectivity release no longer renders `agent-platform:muster-approval-binder`; the muster release binds `muster-approval-binder` in muster's namespace instead.
 - Clients (portal, klaus-gateway, kagent) retry an approved call as the same client of the same person; another client asks anew.
 
+## \<current\> → \<next\> (vm-manager: the guests' egress never reaches the cluster, the chart's own policy always on)
+
+The guests' traffic is userspace NAT out of the vm-manager pod, so its egress policy is theirs. With the platform's network policies on, `vmManager.networkPolicy.guestEgress` no longer takes `cidrs` and `except`, which admitted `0.0.0.0/0` with nothing excepted: the vm-manager egress policy admits every public address on every port and always excepts `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10` (the cluster's node, pod and Service networks), `169.254.0.0/16` (cloud metadata services) and Azure's WireServer `168.63.129.16/32`. The `vm-manager:` block no longer forwards `networkPolicy.enabled: false`, the chart's default until the vm-manager release that drops the key: from that release its own NetworkPolicy is always on (muster on the API port, DNS, the same public destinations for the guests). Both policies apply and carry the same guest rule, so neither re-admits the excepted ranges.
+
+### Operator action
+
+- With vm-manager off: none.
+- `vmManager.networkPolicy.guestEgress.cidrs` or `except` set: the render fails, naming them. Move a cluster network outside the private ranges to `excludedCIDRs` and a private destination outside the cluster the guests need to `privateCIDRs` (inside the private ranges, never link-local or the WireServer), and set the same `privateCIDRs` under `vm-manager.networkPolicy.privateCIDRs` for the chart's own policy.
+- An identity provider the vm-manager pod reaches inside the cluster (an issuer Service): `vm-manager.networkPolicy.egressPeers: [{namespace, matchLabels, ports}]` once the vm-manager chart takes it. A Prometheus that scrapes its ServiceMonitor: its namespace in `vm-manager.networkPolicy.ingressNamespaces`.
+- An earlier release of this chart forwards `vm-manager.networkPolicy.enabled: false`, which the vm-manager release without the key refuses: upgrade this chart first.
+
 ## \<current\> → \<next\> (vm-manager 0.29: guests run only signed code, pods only from signed layers)
 
 `components.vm-manager.versionRange` selects `>=0.29.0 <0.30.0` (the component is off by default). The chart's values are unchanged since 0.27. From 0.28.0 the guest image runs only code from its own signed dm-verity root and sysexts under IPE (giantswarm/vm-manager#266); vm-manager writes the image certificate the guest image artifact carries into each VM's UEFI db, so nothing is configured for it. From 0.29.0 a Kubernetes node runs pods only from container layers whose dm-verity root hash is signed with a trusted key (giantswarm/vm-manager#286). `create_vm` takes two optional arguments: `layer_certificates`, the installation's PEM certificates that layers may be signed with, and `cni_version`, the CNI sysext (default: the newest Cilium the image offers). Release guest images enroll no Giant Swarm layer certificate yet (giantswarm/architect-orb#1084), so a release node trusts only the certificates passed in `layer_certificates`.
@@ -1597,7 +1608,6 @@ giantswarm/agent-platform#439: on gazelle, whose fifteen workers are Karpenter s
 - **klaus-gateway needs chart 1.3.3 or later** (giantswarm/klaus-gateway#253): the earlier 1.x charts' generated schema declared `nodeSelector` and `affinity` with `additionalProperties: false`, so with the knob set the klaus-gateway release failed validation (`at '/nodeSelector': additional properties 'karpenter.sh/capacity-type' not allowed`). The meta chart's `components.klaus-gateway.versionRange: "1.x"` resolves 1.3.3; an installation that pins an older chart lifts the pin before setting the knob. The muster, valkey and kagent charts took the keys all along.
 - **Know what remains:** a spot reclaim still restarts everything else on the node (agent workers restore from checkpoints, the edge proxy has two replicas); an on-demand node can still fail. The component-side answers — klaus-gateway surviving a restart mid-turn and moving its link store off the RWO volume, mcp-oauth's token endpoint failing fast while Valkey is down — are tracked in those repos and complement the placement rather than replace it.
 - `make verify-disruption` asserts the merge (the four releases, a component's own keys first), the default (nothing forwarded), the hold-back from the connectivity release and the valkey guards.
-
 
 ## \<current\> → \<next\> (the Substrate line re-pins to `v0.0.27-gs.9`, the kagent line to `v0.11.0-gs.12`: a superseded template's crashed golden actor is collected and frees its worker)
 

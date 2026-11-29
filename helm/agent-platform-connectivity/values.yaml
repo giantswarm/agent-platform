@@ -2795,8 +2795,14 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
 # global.domain inside the chart (an installation that sets no global.* names
 # them here, as for model-manager above); muster forwards the session's
 # id_token (the MCPServer CR's auth block). vm-manager calls no Kubernetes API,
-# so no downstream OAuth and no RBAC. The chart's own NetworkPolicy stays off;
-# this chart renders the policies (vmManager below).
+# so no downstream OAuth and no RBAC. The chart's own NetworkPolicy is always
+# on from the vm-manager release that dropped its switch (off by default
+# before): muster on the API port, DNS, and the guests' public destinations,
+# never the cluster's networks, link-local or Azure's WireServer. An identity provider
+# served from the cluster is its networkPolicy.egressPeers entry ({namespace,
+# matchLabels, ports}); a scraper of the ServiceMonitor is its
+# networkPolicy.ingressNamespaces entry. This chart renders the platform's
+# policies on top (vmManager below); both apply.
 vm-manager:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: vm-manager
   persistence:
@@ -2813,8 +2819,6 @@ vm-manager:  # @schema skipProperties: true; additionalProperties: true
       auth:
         forwardToken: true
         requiredAudiences: []
-  networkPolicy:
-    enabled: false
 
 # The wiring this chart renders for the vm-manager component (it reads this
 # block, not the chart's). Inert while components.vm-manager.enabled is false. No route: the portal has no VM pages yet, and the MCP tools reach
@@ -2844,13 +2848,25 @@ vmManager:  # @schema skipProperties: true; additionalProperties: true
       additionalPeers: []
     # The guests' egress. A VM reaches whatever the pod reaches — the networks
     # are userspace NAT out of this pod, on every port and protocol — so the
-    # policy admits these blocks for the pod without a port list; `except`
-    # carves out what the guests must not reach (the node network, the pod
-    # CIDR). Empty `cidrs` leaves the guests with no network beyond their own.
+    # policy admits every public address for the pod without a port list:
+    # 0.0.0.0/0 except 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and
+    # 100.64.0.0/10 (they hold the node, pod and Service CIDRs), the
+    # link-local range 169.254.0.0/16 (cloud metadata services) and Azure's
+    # WireServer 168.63.129.16/32, always. The vm-manager chart's own policy
+    # carries the same guest rule; both apply, so neither re-admits the
+    # excepted ranges. Nothing here opens every destination.
     guestEgress:
-      cidrs:
-        - 0.0.0.0/0
-      except: []
+      # The cluster's networks outside those private ranges (a node, pod or
+      # Service CIDR in public address space), excepted as they are. IPv4
+      # CIDRs.
+      excludedCIDRs: []
+      # Private destinations outside the cluster the guests reach on every
+      # port: a VPC-peered registry. IPv4 CIDRs inside 10.0.0.0/8,
+      # 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10; never a cluster CIDR.
+      # The render refuses one that overlaps 169.254.0.0/16 or 168.63.129.16.
+      # The same list belongs in vm-manager.networkPolicy.privateCIDRs, which
+      # the chart's own policy reads.
+      privateCIDRs: []
 
 # === Agent manager (agent-manager) ===
 # Values forwarded verbatim to the agent-manager component release
