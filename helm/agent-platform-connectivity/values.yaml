@@ -2647,10 +2647,16 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
 # name is what the wiring below (network policies) targets, like
 # model-manager.fullnameOverride.
 #
-# The pod is a KVM node's: the chart runs it privileged — the container
-# runtime hands a privileged container the node's /dev/kvm and
-# /dev/vhost-vsock, nothing is mounted from the node, the chart has no
-# hostPath — and schedules it with `nodeSelector` on the nodes that have them.
+# The pod is a KVM node's, unprivileged (giantswarm/vm-manager#294): the
+# chart's device plugin (a DaemonSet on the same nodes) advertises
+# giantswarm.io/kvm where /dev/kvm and /dev/vhost-vsock exist and hands both
+# to the pod, which requests one; vm-manager runs as root with seven
+# capabilities (to start each VM's QEMU and swtpm as a user of its own) and
+# seccomp Unconfined, installing the runtime's default set plus AF_VSOCK on
+# itself. The chart schedules both with `nodeSelector` on the nodes that have
+# the devices. On a cluster enforcing the restricted Pod Security Standard,
+# the connectivity chart's PolicyExceptions name the rules the two break
+# (templates/vm-manager/policy-exceptions.yaml).
 # QEMU and swtpm are children of the process (no service manager in a pod): a
 # pod restart ends the VMs; their records and disks survive on a state claim
 # (persistence.existingClaim or persistence.create). The guest image (the base

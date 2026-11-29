@@ -3210,6 +3210,7 @@ spec:
       retries: 5
   dependsOn:
     - name: muster
+    - name: agent-platform-connectivity
   values:
     fullnameOverride: vm-manager
     global:
