@@ -4812,7 +4812,7 @@ The first muster release whose chart takes muster.mcpServerNamespaceSelector
 */}}
 {{- define "agent-platform.muster.organizationsFloor" -}}5.58.0{{- end -}}
 
-{{/* First muster chart with the durable engine and principal audience egress. */}}
+{{/* Placeholder for the first muster release with the durable engine and principal audience egress (giantswarm/muster#1973). */}}
 {{- define "agent-platform.muster.proceduresFloor" -}}5.67.0-rc.39{{- end -}}
 
 {{/*

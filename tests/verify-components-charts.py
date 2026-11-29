@@ -149,7 +149,6 @@ KAGENT = ["kagent-crds", "kagent"]
 # is published, the forwarded block is rendered against the newest chart the
 # line has (see fallback()); the entry goes when the release exists.
 UNRELEASED: dict[str, str] = {
-    "beekeeper": "1.0.0-rc.1",
     "muster": "5.67.0-rc.39",
 }
 # component -> a published branch build that already carries the schema of the

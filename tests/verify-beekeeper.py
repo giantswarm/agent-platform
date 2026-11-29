@@ -27,7 +27,7 @@ def check_release():
     spec = release(docs, "beekeeper")
     source = docs["OCIRepository", spec["chartRef"]["name"]]["spec"]
     assert source["url"] == "oci://gsoci.azurecr.io/charts/giantswarm/beekeeper"
-    assert source["ref"]["semver"] == ">=1.0.0-rc.1 <2.0.0-0"
+    assert source["ref"]["semver"] == ">=1.0.0-rc.2 <2.0.0-0"
     assert spec["targetNamespace"] == spec["storageNamespace"] == spec["releaseName"] == "beekeeper"
     assert spec["install"]["createNamespace"] and not spec.get("dependsOn")
     for action in ("install", "upgrade"):

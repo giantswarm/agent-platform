@@ -4,9 +4,11 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 
 ## Durable runs with muster
 
-The muster floor and example BOM move to 5.67.0-rc.39 for Procedures,
-ProcedureRuns, Triggers, Queues and Observations. Flux upgrades the CRDs with
-the muster release. Existing installations keep durable runs disabled.
+The muster floor and example BOM currently use 5.67.0-rc.39 as a placeholder.
+That published chart rejects the procedures switch, including an explicit
+false. Wait for the floor and BOM to select the first release carrying
+giantswarm/muster#1973 before upgrading. Flux then upgrades the Procedures,
+ProcedureRuns, Triggers, Queues and Observations CRDs with muster. Existing installations keep durable runs disabled.
 To opt in, configure the history database and its egress, authorize the Flux
 writers, then set `muster.muster.procedures.enabled: true`. See the
 [chart's installation instructions](helm/agent-platform/README.md#durable-runs-with-muster).
@@ -15,7 +17,7 @@ writers, then set `muster.muster.procedures.enabled: true`. See the
 
 Beekeeper is off by default. To install it, enable muster and organizations,
 check the Dex issuer, installation name and organization principals, then set
-`components.beekeeper.enabled: true`. The BOM pins the coordinator to 1.0.0-rc.1.
+`components.beekeeper.enabled: true`. The BOM pins the coordinator to 1.0.0-rc.2, the first chart with its network policies.
 Only the leader becomes Ready, so Flux skips the workload readiness wait on
 install and upgrade. Check the Service endpoints to verify leader readiness.
 

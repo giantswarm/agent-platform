@@ -505,7 +505,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.muster.ownedCrds[5] | string | `"observations.muster.giantswarm.io"` |  |
 | components.beekeeper.chart | string | `"beekeeper"` |  |
 | components.beekeeper.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.beekeeper.versionRange | string | `">=1.0.0-rc.1 <2.0.0-0"` |  |
+| components.beekeeper.versionRange | string | `">=1.0.0-rc.2 <2.0.0-0"` |  |
 | components.beekeeper.enabled | bool | `false` |  |
 | components.beekeeper.valuesFrom | string | `"beekeeper"` |  |
 | components.beekeeper.injectGlobal | bool | `false` |  |

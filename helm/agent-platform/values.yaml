@@ -497,9 +497,10 @@ components:  # @schema additionalProperties: true
     # key for every replica (giantswarm/muster#1929). 5.67.0-rc.15 to rc.18
     # refuse more than one replica without encryptionKey (giantswarm/muster#1919),
     # and an older chart keeps the tokens unencrypted; muster.replicaCount is 2.
-    # Floor 5.67.0-rc.39: durable Procedures, ProcedureRuns, Triggers, Queues
-    # and Observations (giantswarm/muster#1973). The child enables durable runs
-    # by default. The platform enables them only when the installation opts in.
+    # Floor 5.67.0-rc.39: placeholder for the first chart with Procedures,
+    # ProcedureRuns, Triggers, Queues and Observations (giantswarm/muster#1973).
+    # The published rc.39 predates the engine. Move the floor before release.
+    # The engine chart enables durable runs by default. The platform opts in.
     versionRange: ">=5.67.0-rc.39 <6.0.0-0"
     valuesFrom: muster
     # Reinsert the switch only on chart versions that accept it.
@@ -566,8 +567,8 @@ components:  # @schema additionalProperties: true
   beekeeper:  # @schema additionalProperties: true
     chart: beekeeper
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # Floor 1.0.0-rc.1: coordinator network policies (giantswarm/beekeeper#4052).
-    versionRange: ">=1.0.0-rc.1 <2.0.0-0"
+    # Floor 1.0.0-rc.2: coordinator network policies (giantswarm/beekeeper#4052).
+    versionRange: ">=1.0.0-rc.2 <2.0.0-0"
     enabled: false
     valuesFrom: beekeeper
     injectGlobal: false
