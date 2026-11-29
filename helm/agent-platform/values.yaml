@@ -213,7 +213,7 @@ gitops:
     helmImage:
       registry: gsoci.azurecr.io
       repository: giantswarm/alpine-k8s
-      tag: 1.37.2
+      tag: 1.37.3
   # === Self-management (the chart holds its own release) ===
   # Where the chart brings the engine, the engine also holds the chart: the
   # release renders its own OCIRepository + HelmRelease (both named after the
@@ -7323,7 +7323,7 @@ hooks:
   kubectlImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-k8s
-    tag: 1.37.2
+    tag: 1.37.3
   opensslImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-openssl
