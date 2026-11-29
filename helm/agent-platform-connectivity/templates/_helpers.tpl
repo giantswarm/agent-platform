@@ -297,12 +297,21 @@ this chart renders carries no muster URL. The agent chart's own default is the
 same URL on a default install (muster.fullnameOverride "muster", release
 namespace agent-platform, port 8090) — the value exists so an installation
 whose muster answers elsewhere changes it in one place.
+muster.mcpUrl, when set, is the URL: the meta chart derives it with
+agentPlatformOrganizations.enabled from its own copy, which also follows
+components.muster.inKagentNamespace and the platform's namespace, so
+agent-platform-tenant-remotemcpserver-target compares with the URL the agents
+are given.
 Usage: include "agent-platform.musterMcpUrl" .
 */}}
 {{- define "agent-platform.musterMcpUrl" -}}
 {{- if (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- with dig "mcpUrl" "" (.Values.muster | default dict) -}}
+{{- . -}}
+{{- else -}}
 {{- $ns := dig "muster" "targetNamespace" "" (.Values.components | default dict) | default .Release.Namespace -}}
 {{- printf "http://%s.%s.svc.cluster.local:%v/mcp" (include "agent-platform.musterFullname" .) $ns (include "agent-platform.musterServicePort" .) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

@@ -3,7 +3,10 @@
 (connector-manager plan, slice 10a; giantswarm/giantswarm#39598).
 
 The connectivity chart renders the policy with kagent and
-agentPlatformOrganizations.enabled, and none with the organizations off. On a local API server
+agentPlatformOrganizations.enabled, and none with the organizations off. With
+muster in the kagent namespace (components.muster.inKagentNamespace), the
+meta chart gives the connectivity release (muster.mcpUrl) the muster URL that
+agent-manager gives every agent, and the policy compares with it. On a local API server
 (tests/apiserver.py, with the audit log on at Metadata for RemoteMCPServers,
 kagent's RemoteMCPServer CRD at the floor of components.kagent-crds.versionRange),
 every write below is admitted, since the binding audits and warns only:
@@ -16,8 +19,9 @@ every write below is admitted, since the binding audits and warns only:
   annotation, with the policy's own message, never an evaluation error;
 - in the kagent namespace, labelled as an organization's too, the kagent
   controller's endpoint gets no warning;
+- an update that moves a RemoteMCPServer at muster to another URL is flagged;
 - a flagged RemoteMCPServer being deleted has its finalizer removed with no
-  warning.
+  warning, and a change of its spec.url is flagged.
 
 The API server's apiserver_validating_admission_policy_check_total then counts
 the policy with enforcement_action "audit", the series an alert reads.
@@ -90,6 +94,36 @@ def check_render(chart):
     if sorted(d["kind"] for d in objs) != ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"]:
         fail(f"with the organizations on, {POLICY} and its binding do not render: {[d['kind'] for d in objs]}")
     return objs
+
+
+def meta_render(meta, *extra):
+    r = subprocess.run([HELM, "template", "t", meta, "-n", "agent-platform", "-f", os.path.join(meta, "ci", "ci-values.yaml"),
+                        "--set", "kagent.fluxServiceAccountName=kagent-flux", "--set", "llmRouting.enabled=true",
+                        "--set", "global.domain=ci.example.com", "--set", "agentPlatformOrganizations.enabled=true",
+                        "--set", "agentPlatformOrganizations.fluxNamespace=flux-giantswarm",
+                        "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config",
+                        "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy", *extra],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f"helm template {meta} {' '.join(extra)}:\n{r.stderr}")
+    return {d["metadata"]["name"]: d["spec"] for d in yaml.safe_load_all(r.stdout) if d and d.get("kind") == "HelmRelease"}
+
+
+def check_meta(meta, chart):
+    """The meta chart hands the connectivity release the muster URL that
+    agent-manager gives the agents, also with muster in the kagent namespace,
+    where the connectivity chart alone cannot tell; the policy compares with
+    that value."""
+    releases = meta_render(meta, "--set", "components.muster.inKagentNamespace=true")
+    agents = releases["agent-manager"]["values"]["muster"]["url"]
+    given = releases["agent-platform-connectivity"]["values"].get("muster", {}).get("mcpUrl")
+    if ".kagent.svc" not in agents or given != agents:
+        fail(f"with muster in the kagent namespace, the connectivity release gets muster.mcpUrl {given}, agent-manager gives the agents {agents}")
+    vap = next(d for d in render(chart, *ORGS, "--set", f"muster.mcpUrl={given}") if d["kind"] == "ValidatingAdmissionPolicy")
+    muster = next(v["expression"] for v in vap["spec"]["variables"] if v["name"] == "muster")
+    if muster != f"url('{given}')":
+        fail(f"with muster.mcpUrl {given}, {POLICY} compares with {muster}")
+    print(f"ok:   with muster in the kagent namespace, {POLICY} compares with the agents' muster URL {agents}")
 
 
 def kagent_crd(meta):
@@ -185,13 +219,23 @@ def prove():
         headers = TOOLSET + [{"name": "Authorization", "valueFrom": {"type": kind, "name": "tenant-credential-x", "key": "k"}}]
         create(f"an organization's RemoteMCPServer at muster with a headersFrom {kind} is flagged",
                server(f"from-{kind.lower()}", ORG, MUSTER, headers), flagged=True)
+    must(kubectl(["create", "-f", "-"], yaml.safe_dump(server("moving", ORG, MUSTER, TOOLSET))), "create a RemoteMCPServer at muster")
+    case("an update that moves a RemoteMCPServer at muster to another URL is flagged", ORG, "moving", "patch",
+         kubectl(["patch", "remotemcpservers.api.kagent.dev", "moving", "-n", ORG, "--type=merge", "--dry-run=server",
+                  "-p", json.dumps({"spec": {"url": "https://mcp.example.com/mcp"}})]), flagged=True)
     create("the kagent controller's endpoint in the kagent namespace passes",
            server("kagent-tools", KAGENT, "http://kagent-controller.kagent.svc:8083/mcp"), flagged=False)
 
-    # A flagged object is admitted; once deleted, its finalizer goes without a warning.
-    must(kubectl(["create", "-f", "-"], yaml.safe_dump(server("leaving", ORG, "https://mcp.example.com/mcp", finalizers=["example.com/hold"]))),
-         "create the deleting RemoteMCPServer")
-    must(kubectl(["delete", "remotemcpservers.api.kagent.dev", "leaving", "-n", ORG, "--wait=false"]), "delete it")
+    # A flagged object is admitted; once deleted, its finalizer goes without a
+    # warning, and a spec change is still flagged. One object each: the audit
+    # events are told apart by object and verb.
+    for name in ("leaving", "leaving-changed"):
+        must(kubectl(["create", "-f", "-"], yaml.safe_dump(server(name, ORG, "https://mcp.example.com/mcp", finalizers=["example.com/hold"]))),
+             f"create the deleting RemoteMCPServer {name}")
+        must(kubectl(["delete", "remotemcpservers.api.kagent.dev", name, "-n", ORG, "--wait=false"]), f"delete {name}")
+    case("a flagged RemoteMCPServer being deleted is flagged when its spec.url changes", ORG, "leaving-changed", "patch",
+         kubectl(["patch", "remotemcpservers.api.kagent.dev", "leaving-changed", "-n", ORG, "--type=merge", "--dry-run=server",
+                  "-p", json.dumps({"spec": {"url": "https://other.example.com/mcp"}})]), flagged=True)
     case("a flagged RemoteMCPServer being deleted has its finalizer removed with no warning", ORG, "leaving", "patch",
          kubectl(["patch", "remotemcpservers.api.kagent.dev", "leaving", "-n", ORG, "--type=json",
                   "-p", json.dumps([{"op": "remove", "path": "/metadata/finalizers"}])]), flagged=False)
@@ -208,6 +252,7 @@ def main():
     global API
     meta, chart = sys.argv[1:3]
     objs = check_render(chart)
+    check_meta(meta, chart)
     crd = kagent_crd(meta)
     API = APIServer(audit_policy=AUDIT_POLICY)
     try:
