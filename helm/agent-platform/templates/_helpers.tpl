@@ -989,6 +989,9 @@ sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
 {{- $_ := set $derived "controller" (mergeOverwrite (get $derived "controller" | default dict) (dict "a2aGatewayUrl" .)) -}}
 {{- end -}}
 {{- end -}}
+{{- if eq .name "beekeeper" -}}
+{{- $derived = include "agent-platform.beekeeper.values" .root | fromJson -}}
+{{- end -}}
 {{- if eq .name "muster" -}}
 {{- $derived = include "agent-platform.muster.procedures" .root | fromJson -}}
 {{- /* The resource muster's OAuth server names in its protected resource

@@ -38,9 +38,25 @@ Flux usernames in `muster.procedures.admissionPolicy.definitionWriters`. With
 organizations enabled, each namespace in `muster.muster.oauth.server.organizationPrincipals`
 also contributes its Flux ServiceAccount from `agentPlatformOrganizations.fluxNamespace`.
 At least one writer is required. For organization principals, the platform adds
-the enabled agent-manager's MCP Service URL and pod destination to muster's
+the MCP Service URL and pod destination of each enabled backend (agent-manager
+or Beekeeper) to muster's
 `principalAudiences` and `networkPolicy.principalAudienceServers` allowlists.
 Installations can add other backends through those same muster values.
+
+## Beekeeper coordinator
+
+Set `components.beekeeper.enabled: true` on an installation with muster and
+organizations enabled. The coordinator installs in its own `beekeeper` namespace.
+Its values come from `beekeeper`. By default, `config.oidc.issuerURL` follows
+`global.identity.issuerUrl`, `config.installation` follows `backstage.installationName`,
+and `config.organizations` maps muster's organization names, namespaces and Dex
+client IDs. Set any of those fields directly to override it. The chart's OIDC
+audience defaults to `beekeeper`.
+
+The coordinator's network policies default on with Cilium and take the muster
+release namespace as their MCP caller. On other clusters the installation
+supplies its own policies. Organizations register their own MCPServer with
+`spec.auth.principalAudience: beekeeper` and the coordinator's MCP Service URL.
 
 ## Air-gapped install from a mirror
 
@@ -487,6 +503,21 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.muster.ownedCrds[3] | string | `"triggers.muster.giantswarm.io"` |  |
 | components.muster.ownedCrds[4] | string | `"queues.muster.giantswarm.io"` |  |
 | components.muster.ownedCrds[5] | string | `"observations.muster.giantswarm.io"` |  |
+| components.beekeeper.chart | string | `"beekeeper"` |  |
+| components.beekeeper.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.beekeeper.versionRange | string | `">=1.0.0-rc.1 <2.0.0-0"` |  |
+| components.beekeeper.enabled | bool | `false` |  |
+| components.beekeeper.valuesFrom | string | `"beekeeper"` |  |
+| components.beekeeper.injectGlobal | bool | `false` |  |
+| components.beekeeper.targetNamespace | string | `"beekeeper"` |  |
+| components.beekeeper.disableWait | bool | `true` |  |
+| components.beekeeper.crds | string | `"CreateReplace"` |  |
+| components.beekeeper.ownedCrds[0] | string | `"agentsessions.beekeeper.giantswarm.io"` |  |
+| components.beekeeper.ownedCrds[1] | string | `"agenttasks.beekeeper.giantswarm.io"` |  |
+| components.beekeeper.ownedCrds[2] | string | `"runners.beekeeper.giantswarm.io"` |  |
+| components.beekeeper.ownedCrds[3] | string | `"subscriptions.beekeeper.giantswarm.io"` |  |
+| components.beekeeper.gatedValues[0] | string | `"beekeeper"` |  |
+| components.beekeeper.gatedRoster | bool | `true` |  |
 | components.agentgateway.chart | string | `"agentgateway"` |  |
 | components.agentgateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
 | components.agentgateway.versionRange | string | `">=2.8.0 <3.0.0"` |  |
@@ -907,6 +938,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kyvernoPolicies.rules.app-armor | string | `"restrict-apparmor-profiles"` |  |
 | scheduling.singletons.nodeSelector | object | `{}` | Node labels the four stateful singletons (muster, muster-valkey, the kagent controller, klaus-gateway) must land on, merged into each component's own nodeSelector (its keys win). On a Karpenter spot installation: `karpenter.sh/capacity-type: on-demand`. Empty = as before. |
 | scheduling.singletons.tolerations | list | `[]` | Tolerations appended to the four singletons' own, for a dedicated, tainted on-demand pool. The fleet's NodePools carry no taint. |
+| beekeeper | object | `{}` | Coordinator chart overrides, forwarded when components.beekeeper.enabled is true. The platform supplies the installation, Dex issuer, organizations and policy peers. |
 | extraObjects | list | `[]` |  |
 | muster.enabled | bool | `true` |  |
 | muster.image.registry | string | `"gsoci.azurecr.io"` |  |

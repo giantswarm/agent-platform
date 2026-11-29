@@ -11,6 +11,14 @@ To opt in, configure the history database and its egress, authorize the Flux
 writers, then set `muster.muster.procedures.enabled: true`. See the
 [chart's installation instructions](helm/agent-platform/README.md#durable-runs-with-muster).
 
+## Optional Beekeeper coordinator
+
+Beekeeper is off by default. To install it, enable muster and organizations,
+check the Dex issuer, installation name and organization principals, then set
+`components.beekeeper.enabled: true`. The BOM pins the coordinator to 1.0.0-rc.1.
+Only the leader becomes Ready, so Flux skips the workload readiness wait on
+install and upgrade. Check the Service endpoints to verify leader readiness.
+
 ## CRDs on an upgrade, per install path
 
 Every component ships its own CRDs and upgrades them with its release; there is no CRD chart to upgrade first ([Reference: CRD lifecycle](docs/reference.md#crd-lifecycle)). Who applies a changed CRD, and what is left to the operator:

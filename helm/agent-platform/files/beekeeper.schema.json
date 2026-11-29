@@ -1,0 +1,36 @@
+{
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+        "service": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {"port": {"type": "integer"}}
+        },
+        "config": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+                "installation": {"type": "string"},
+                "oidc": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {"issuerURL": {"type": "string"}}
+                },
+                "organizations": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
+            }
+        },
+        "networkPolicy": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+                "enabled": {"type": "boolean"},
+                "muster": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {"namespace": {"type": "string"}}
+                }
+            }
+        }
+    }
+}

@@ -4691,6 +4691,10 @@ verify-s3-retention: ## Assert AWS backup and snapshot stores retain their bucke
 verify-muster-procedures: ## Check muster's durable runs, organization Flux writers and principal audience Service destinations.
 	@HELM="$(HELM)" python3 tests/verify-muster-procedures.py
 
+.PHONY: verify-beekeeper
+verify-beekeeper: ## Check the optional Beekeeper release, identity, organization mapping and network policies.
+	@HELM="$(HELM)" python3 tests/verify-beekeeper.py
+
 # --- verify-all --------------------------------------------------------------
 # Every offline assertion of this repository in one target, which is what CI
 # runs. The list is read out of this file, so a new verify-* target reaches CI

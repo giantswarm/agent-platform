@@ -1165,6 +1165,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | components.klaus-gateway.enabled | bool | `false` |  |
 | components.agent-sandbox.enabled | bool | `false` |  |
 | components.model-manager.enabled | bool | `true` |  |
+| components.beekeeper.enabled | bool | `false` |  |
 | components.agent-manager.enabled | bool | `false` |  |
 | components.default-agent.enabled | bool | `false` |  |
 | components.vm-manager.enabled | bool | `false` |  |
@@ -1318,6 +1319,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | dashboards.namespace | string | `""` |  |
 | dashboards.organization | string | `"Shared Org"` |  |
 | dashboards.folder | string | `"Agent Platform"` |  |
+| beekeeper | object | `{}` | Coordinator chart overrides, forwarded when components.beekeeper.enabled is true. The platform supplies the installation, Dex issuer, organizations and policy peers. |
 | dicebear | object | `{}` |  |
 | muster.enabled | bool | `true` |  |
 | muster.image.registry | string | `"gsoci.azurecr.io"` |  |

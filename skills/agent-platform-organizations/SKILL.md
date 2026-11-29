@@ -166,3 +166,7 @@ with its organization ServiceAccount. Muster drives the runs and records their
 status and Observations. For a tool that needs the organization's Dex identity,
 register an MCPServer in the organization namespace with `spec.auth.principalAudience`
 and its allowed Service URL. The installation configures those audiences in muster.
+
+If Beekeeper is enabled, register its MCP endpoint with audience `beekeeper`.
+By default the URL is `http://beekeeper.beekeeper.svc.cluster.local:8080/mcp`.
+Use the configured Service port and release namespace if the installation changes them.

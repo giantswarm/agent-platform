@@ -50,6 +50,14 @@ Its Service targets the container's named http port (8080). */ -}}
 {{- $labels := dict "app.kubernetes.io/name" ($am.nameOverride | default "agent-manager" | trunc 63 | trimSuffix "-") "app.kubernetes.io/instance" "agent-manager" -}}
 {{- $backends = append $backends (dict "audience" "agent-manager" "url" $url "peer" (dict "namespace" $ns "podLabels" $labels "port" 8080)) -}}
 {{- end -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "beekeeper") -}}
+{{- $ns := dig "beekeeper" "targetNamespace" "" .Values.components | default (include "agent-platform.targetNamespace" .) -}}
+{{- if .Values.components.beekeeper.inKagentNamespace -}}{{- $ns = include "agent-platform.kagent.namespace" . -}}{{- end -}}
+{{- $port := dig "service" "port" 8080 (.Values.beekeeper | default dict) -}}
+{{- $url := printf "http://beekeeper.%s.svc.cluster.local:%v/mcp" $ns $port -}}
+{{- $labels := dict "app.kubernetes.io/name" "beekeeper" "app.kubernetes.io/instance" "beekeeper" -}}
+{{- $backends = append $backends (dict "audience" "beekeeper" "url" $url "peer" (dict "namespace" $ns "podLabels" $labels "port" $port)) -}}
+{{- end -}}
 {{- if $backends -}}
 {{- $audiences := list -}}
 {{- $byName := dict -}}

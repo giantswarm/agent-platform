@@ -24,9 +24,25 @@ Flux usernames in `muster.procedures.admissionPolicy.definitionWriters`. With
 organizations enabled, each namespace in `muster.muster.oauth.server.organizationPrincipals`
 also contributes its Flux ServiceAccount from `agentPlatformOrganizations.fluxNamespace`.
 At least one writer is required. For organization principals, the platform adds
-the enabled agent-manager's MCP Service URL and pod destination to muster's
+the MCP Service URL and pod destination of each enabled backend (agent-manager
+or Beekeeper) to muster's
 `principalAudiences` and `networkPolicy.principalAudienceServers` allowlists.
 Installations can add other backends through those same muster values.
+
+## Beekeeper coordinator
+
+Set `components.beekeeper.enabled: true` on an installation with muster and
+organizations enabled. The coordinator installs in its own `beekeeper` namespace.
+Its values come from `beekeeper`. By default, `config.oidc.issuerURL` follows
+`global.identity.issuerUrl`, `config.installation` follows `backstage.installationName`,
+and `config.organizations` maps muster's organization names, namespaces and Dex
+client IDs. Set any of those fields directly to override it. The chart's OIDC
+audience defaults to `beekeeper`.
+
+The coordinator's network policies default on with Cilium and take the muster
+release namespace as their MCP caller. On other clusters the installation
+supplies its own policies. Organizations register their own MCPServer with
+`spec.auth.principalAudience: beekeeper` and the coordinator's MCP Service URL.
 
 ## Air-gapped install from a mirror
 

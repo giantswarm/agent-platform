@@ -149,6 +149,7 @@ KAGENT = ["kagent-crds", "kagent"]
 # is published, the forwarded block is rendered against the newest chart the
 # line has (see fallback()); the entry goes when the release exists.
 UNRELEASED: dict[str, str] = {
+    "beekeeper": "1.0.0-rc.1",
     "muster": "5.67.0-rc.39",
 }
 # component -> a published branch build that already carries the schema of the
@@ -249,6 +250,8 @@ QUICKSTART = [
 # for renders with a much smaller component set: viaMuster is tied to the
 # agent-platform-mcps component, which only the full set turns on.
 ALL_ON_INPUTS = [
+    # The coordinator takes its organization and Dex client from muster.
+    "-f", "tests/fixtures/muster-organization-principal.yaml",
     # Exercise durable history and admission against the same upstream chart
     # that will run with these forwarded values.
     "--set", "muster.muster.procedures.enabled=true",
