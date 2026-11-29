@@ -139,7 +139,10 @@ started while its tool call awaits input, or retry with changed arguments.
   `validate_agent` or `update_agent`: each name alone, once. On update the list replaces the
   agent's connectors, `[]` removes them, and an absent argument keeps them; `get_agent` and
   `list_agents` return them. The agent calls the connector itself with the connector's credential;
-  its host needs no `EgressPolicy`. Choose only a usable one (`agent-platform-tools`). Refused: a
+  its host needs no `EgressPolicy`. A connector that does not point at Muster, or that sends a
+  Secret or ConfigMap header, is admitted with a warning and recorded in the cluster's audit log;
+  a later release refuses it, so tell the person that the backend belongs in Muster as a
+  connector-manager connector. Choose only a usable one (`agent-platform-tools`). Refused: a
   name that does not exist, an agent on a coding Harness, in the platform namespace or on a
   workload cluster, and an agent's binding to Muster: the `RemoteMCPServer` that one HelmRelease
   renders with an agent of its name, which the list marks `musterBindingOf` from agent-manager

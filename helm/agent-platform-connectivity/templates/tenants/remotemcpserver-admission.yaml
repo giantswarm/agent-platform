@@ -1,0 +1,110 @@
+{{- /*
+An organization's RemoteMCPServer reaches its backend through muster
+(connector-manager plan, slice 10a; giantswarm/giantswarm#39598). A
+RemoteMCPServer that names another URL, or that sends a Secret or ConfigMap
+value as a header, bypasses muster: the backend is then neither a muster
+connector nor under its sign-in and access rules.
+
+agent-platform-tenant-remotemcpserver-target flags, in every organization
+namespace (agent-platform.orgNamespaces.selector: selected by the label, never
+listed) except the kagent namespace, the platform tenant, for every requester,
+a RemoteMCPServer:
+
+- whose spec.url is not muster's in-cluster MCP URL
+  (agent-platform.musterMcpUrl). The parsed scheme, host name and port are
+  compared exactly; the path is not. A URL without a scheme, or another
+  spelling of muster's Service (a short name, another port), is flagged;
+- whose headersFrom has an entry with valueFrom, of a Secret or a ConfigMap.
+  A literal value (the X-Muster-Toolset header that every agent's
+  RemoteMCPServer at muster sets) is admitted.
+
+The kagent namespace is outside its scope: the platform's own RemoteMCPServers
+there, the kagent controller's endpoint (http://kagent-controller.kagent.svc:8083/mcp)
+among them, are not flagged.
+
+The binding's validationActions is [Audit, Warn] (set in the binding below,
+in one place): a flagged RemoteMCPServer is admitted, its writer gets a warning,
+the API server's audit log records the failure (the
+validation.policy.admission.k8s.io/validation_failure annotation of the
+request's event, where the audit policy logs the request) and
+apiserver_validating_admission_policy_check_total counts it with
+enforcement_action "audit" and "warn". Nothing is refused. Slice 10
+(giantswarm/giantswarm#39276) changes the binding to [Deny].
+
+A write to an object already being deleted that leaves its spec as it is
+passes, so its controllers can release their finalizers, as in the other
+tenant policies. It reads the object untyped (apiVersions "*").
+
+It renders with kagent and agentPlatformOrganizations.enabled
+(agent-platform.tenants.modelConfigs). Those need llmRouting, which needs
+muster in this release (validate.yaml), so muster's URL is always known here.
+*/ -}}
+{{- if include "agent-platform.tenants.modelConfigs" . }}
+{{- $muster := include "agent-platform.musterMcpUrl" . }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-tenant-remotemcpserver-target
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      {{- include "agent-platform.orgNamespaces.selector" . | nindent 6 }}
+    resourceRules:
+      - apiGroups: ["api.kagent.dev"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["remotemcpservers"]
+  # The object read untyped: the policy admits every served version.
+  variables:
+    - name: spec
+      expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+    - name: muster
+      expression: {{ printf "url('%s')" $muster | quote }}
+    - name: target
+      expression: "'url' in variables.spec ? string(variables.spec.url) : ''"
+    - name: atMuster
+      expression: >-
+        isURL(variables.target) &&
+        url(variables.target).getScheme() == variables.muster.getScheme() &&
+        url(variables.target).getHostname() == variables.muster.getHostname() &&
+        url(variables.target).getPort() == variables.muster.getPort()
+    # The headers whose value comes from a Secret or a ConfigMap.
+    - name: fromRefs
+      expression: >-
+        'headersFrom' in variables.spec ?
+        dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom)).map(h, has(h.name) ? string(h.name) : '') : dyn([])
+    # A finalizer the writer sets holds an object in deletion indefinitely,
+    # so only a write that leaves the spec as it is passes there.
+    - name: releasing
+      expression: >-
+        has(object.metadata.deletionTimestamp) && request.operation == 'UPDATE' &&
+        variables.spec == (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
+  validations:
+    - expression: "variables.releasing || variables.atMuster"
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'in an Organization namespace a RemoteMCPServer reaches its backend through muster: set spec.url to %s, and add the backend as a muster connector through connector-manager (spec.url is ' + (variables.target == '' ? 'unset' : variables.target) + '). Written by ' + request.userInfo.username + ': ' + request.name" $muster }}
+    - expression: "variables.releasing || size(variables.fromRefs) == 0"
+      reason: Forbidden
+      messageExpression: >-
+        'in an Organization namespace a RemoteMCPServer sends no Secret or ConfigMap value as a header: muster holds the backend\'s credentials. Remove valueFrom from headersFrom (' +
+        variables.fromRefs.map(n, n == '' ? '<no name>' : n).join(', ') +
+        '; a literal value, such as X-Muster-Toolset, stays), and add the backend as a muster connector through connector-manager. Written by ' +
+        request.userInfo.username + ': ' + request.name
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-tenant-remotemcpserver-target
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  policyName: agent-platform-tenant-remotemcpserver-target
+  # Audit and warn only (slice 10a). giantswarm/giantswarm#39276 changes this
+  # to [Deny] once every organization's RemoteMCPServer points at muster.
+  validationActions: [Audit, Warn]
+{{- end }}
