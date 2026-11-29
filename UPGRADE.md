@@ -4,14 +4,11 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 
 ## Durable runs with muster
 
-The muster floor and example BOM currently use 5.67.0-rc.39 as a placeholder.
-That published chart rejects the procedures switch, including an explicit
-false. Wait for the floor and BOM to select the first release carrying
-giantswarm/muster#1973 before upgrading. Flux then upgrades the Procedures,
-ProcedureRuns, Triggers, Queues and Observations CRDs with muster. Existing installations keep durable runs disabled.
-To opt in, configure the history database and its egress, authorize the Flux
-writers, then set `muster.muster.procedures.enabled: true`. See the
-[chart's installation instructions](helm/agent-platform/README.md#durable-runs-with-muster).
+Existing installations can upgrade with the default muster range. It keeps
+durable runs unavailable. Once the meta chart admits the first release with
+giantswarm/muster#1973, use its updated range or raise the minimum of
+`components.muster.versionRange` to that release. To enable the engine, follow
+the [durable runs configuration](helm/agent-platform/README.md#durable-runs-with-muster).
 
 ## Optional Beekeeper coordinator
 

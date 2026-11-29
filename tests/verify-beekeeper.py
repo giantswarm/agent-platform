@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify Beekeeper opt-in, its chart inputs and its organization principal route."""
 
-from procedure_chart import CI, META, ORGS, PRINCIPAL, PRINCIPALS, connectivity, release, render, value
+from procedure_chart import AT_FLOOR, CI, META, ORGS, PRINCIPAL, PRINCIPALS, connectivity, release, render, value
 
 ON = ["--set", "components.beekeeper.enabled=true"]
 SECOND = {"organization": "second", "namespace": "agents-second", "clientId": "second-principal",
@@ -48,6 +48,9 @@ def check_release():
             assert all(s.get("namespace") != "beekeeper" for s in obj.get("subjects", []))
 
     muster = release(docs, "muster")["values"]
+    assert "principalAudiences" not in muster["muster"]["oauth"]["server"]
+    assert "principalAudienceServers" not in muster["networkPolicy"]
+    muster = release(render(META, *BASE, *AT_FLOOR), "muster")["values"]
     assert muster["muster"]["oauth"]["server"]["principalAudiences"] == [
         {"audience": "agent-manager", "urls": ["http://agent-manager.agent-platform.svc.cluster.local:8080/mcp"]},
         {"audience": "beekeeper", "urls": [URL]}]
@@ -73,7 +76,7 @@ def check_overrides():
     other = {"namespace": "tools", "port": 9292, "podLabels": {"app": "other"}}
     url = "http://beekeeper.coordination.svc.cluster.local:9095/mcp"
     own_url = "https://coordinator.example.com/mcp"
-    docs = render(META, *BASE, "--set", "components.beekeeper.targetNamespace=coordination,beekeeper.service.port=9095,"
+    docs = render(META, *BASE, *AT_FLOOR, "--set", "components.beekeeper.targetNamespace=coordination,beekeeper.service.port=9095,"
                   "components.agent-manager.enabled=false",
                   *value("muster.networkPolicy.principalAudienceServers", [other, peer]),
                   *value("muster.muster.oauth.server.principalAudiences", [{"audience": "beekeeper", "urls": [own_url]}]))
@@ -81,7 +84,7 @@ def check_overrides():
     assert values["networkPolicy"]["principalAudienceServers"] == [other, peer]
     assert values["muster"]["oauth"]["server"]["principalAudiences"] == [{"audience": "beekeeper", "urls": [own_url, url]}]
 
-    docs = render(META, *CI, *ORGS, *ON, *value("beekeeper.config.organizations", own))
+    docs = render(META, *CI, *ORGS, *ON, *AT_FLOOR, *value("beekeeper.config.organizations", own))
     assert release(docs, "beekeeper")["values"]["config"]["organizations"] == own
     values = release(docs, "muster")["values"]
     assert "principalAudiences" not in values["muster"]["oauth"]["server"]

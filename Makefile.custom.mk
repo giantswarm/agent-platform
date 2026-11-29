@@ -2929,11 +2929,12 @@ verify-kyverno: ## Assert the Kyverno PolicyExceptions of Agent Substrate: every
 # PRESETS_MUSTER_MIN holds the floor to. The customer BOM pins it. The chart
 # is pulled anonymously from gsoci to render its ConfigMap with the values the
 # meta chart forwards, so the check reads the real schema and template of that
-# version. Until the floor is published use the component check's development build.
+# version, not a copy. Recursive (=), so it is read only when a recipe uses it.
 PRESETS_MUSTER_MIN := 5.12.0
 # agent-platform.muster.presetIconsFloor, and a release below it.
 PRESETS_ICONS_MUSTER_MIN := 5.61.0
 PRESETS_ICONS_MUSTER_BELOW := 5.60.1
+PRESETS_MUSTER_VERSION = $(shell $(FLOORS) floor muster)
 # The muster chart's own render guards want the OAuth inputs an installation
 # supplies; these are placeholders for the render, not part of the assertion.
 PRESETS_MUSTER_SETS := --set muster.oauth.server.baseUrl=https://muster.ci.example.com --set muster.oauth.server.dex.issuerUrl=https://dex.ci.example.com --set muster.oauth.server.dex.clientId=platform --set muster.oauth.server.existingSecret=muster-oauth
@@ -2948,10 +2949,9 @@ verify-presets: ## Assert the infrastructure / agent-platform toolset presets re
 	@$(FLOORS) floor muster --min $(PRESETS_MUSTER_MIN)
 	@grep -qF "semver: \"$$($(FLOORS) range muster)\"" $(VERIFY_TMP)/vp-flux.out || { echo "FAIL: the muster OCIRepository does not carry components.muster.versionRange"; exit 1; }
 	@echo "ok: forwarded and floored"
+	@echo "--> muster $(PRESETS_MUSTER_VERSION) accepts the forwarded values and renders the presets into its ConfigMap"
 	@rm -rf $(VERIFY_TMP)/vp-muster-chart && mkdir -p $(VERIFY_TMP)/vp-muster-chart
-	@version=$$(python3 tests/verify-components-charts.py --floor-chart muster $(CHART_DIR)) || exit 1; \
-	  echo "--> muster $$version accepts the forwarded values and renders the presets into its ConfigMap"; \
-	  $(HELM) pull oci://gsoci.azurecr.io/charts/giantswarm/muster --version "$$version" --untar --untardir $(VERIFY_TMP)/vp-muster-chart >$(VERIFY_TMP)/vp-pull.out 2>&1 || { cat $(VERIFY_TMP)/vp-pull.out; exit 1; }
+	@$(HELM) pull oci://gsoci.azurecr.io/charts/giantswarm/muster --version $(PRESETS_MUSTER_VERSION) --untar --untardir $(VERIFY_TMP)/vp-muster-chart >$(VERIFY_TMP)/vp-pull.out 2>&1 || { cat $(VERIFY_TMP)/vp-pull.out; exit 1; }
 	@$(HELM) template muster $(VERIFY_TMP)/vp-muster-chart/muster --namespace agent-platform -f $(VERIFY_TMP)/vp-muster-values.yaml $(PRESETS_MUSTER_SETS) --show-only templates/configmap.yaml >$(VERIFY_TMP)/vp-cm.out 2>&1 || { cat $(VERIFY_TMP)/vp-cm.out; exit 1; }
 	@python3 tests/verify-toolset-presets.py configmap $(VERIFY_TMP)/vp-cm.out
 	@echo "--> a preset that redefines a built-in is refused by the meta chart before it reaches muster"

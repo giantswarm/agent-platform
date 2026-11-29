@@ -27,7 +27,10 @@ README.
 
 ## Durable runs with muster
 
-Durable runs are off by default. Set `muster.muster.procedures.enabled: true`
+This release's default muster range cannot enable durable runs. Once the meta
+chart admits the first muster release with giantswarm/muster#1973, use its new
+default or raise the minimum of `components.muster.versionRange` to that release.
+To opt in, set `muster.muster.procedures.enabled: true`
 and name the history database Secret in `muster.muster.procedures.postgres.existingSecret`.
 Configure egress to that database in `muster.networkPolicy.postgres` with its port
 and either a CIDR or a namespace and pod labels. The two muster replicas share
@@ -490,7 +493,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.flux.enabled | bool | `true` |  |
 | components.muster.chart | string | `"muster"` |  |
 | components.muster.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.muster.versionRange | string | `">=5.67.0-rc.39 <6.0.0-0"` |  |
+| components.muster.versionRange | string | `">=5.67.0-rc.19 <6.0.0-0"` |  |
 | components.muster.valuesFrom | string | `"muster"` |  |
 | components.muster.omitKeys[0] | string | `"muster.procedures.enabled"` |  |
 | components.muster.crds | string | `"CreateReplace"` |  |

@@ -497,11 +497,8 @@ components:  # @schema additionalProperties: true
     # key for every replica (giantswarm/muster#1929). 5.67.0-rc.15 to rc.18
     # refuse more than one replica without encryptionKey (giantswarm/muster#1919),
     # and an older chart keeps the tokens unencrypted; muster.replicaCount is 2.
-    # Floor 5.67.0-rc.39: placeholder for the first chart with Procedures,
-    # ProcedureRuns, Triggers, Queues and Observations (giantswarm/muster#1973).
-    # The published rc.39 predates the engine. Move the floor before release.
-    # The engine chart enables durable runs by default. The platform opts in.
-    versionRange: ">=5.67.0-rc.39 <6.0.0-0"
+    # Engine keys travel from agent-platform.muster.proceduresFloor on. Raise both floors to the first release with the engine.
+    versionRange: ">=5.67.0-rc.19 <6.0.0-0"
     valuesFrom: muster
     # Reinsert the switch only on chart versions that accept it.
     omitKeys: [muster.procedures.enabled]

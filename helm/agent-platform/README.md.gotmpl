@@ -13,7 +13,10 @@
 
 ## Durable runs with muster
 
-Durable runs are off by default. Set `muster.muster.procedures.enabled: true`
+This release's default muster range cannot enable durable runs. Once the meta
+chart admits the first muster release with giantswarm/muster#1973, use its new
+default or raise the minimum of `components.muster.versionRange` to that release.
+To opt in, set `muster.muster.procedures.enabled: true`
 and name the history database Secret in `muster.muster.procedures.postgres.existingSecret`.
 Configure egress to that database in `muster.networkPolicy.postgres` with its port
 and either a CIDR or a namespace and pod labels. The two muster replicas share

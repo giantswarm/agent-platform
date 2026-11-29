@@ -1,0 +1,8 @@
+# The muster BOM predates organizationPrincipals. Configure the coordinator directly.
+beekeeper:
+  config:
+    organizations:
+      - name: example
+        namespace: agents-example
+        principal:
+          clientID: example-principal

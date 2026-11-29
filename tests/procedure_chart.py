@@ -8,6 +8,7 @@ import yaml
 
 META = "helm/agent-platform"
 CONNECTIVITY = "helm/agent-platform-connectivity"
+AT_FLOOR = ["--set-string", "components.muster.versionRange=>=5.67.0-rc.99 <6.0.0-0"]
 MAP = "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"
 CI = ["-f", f"{META}/ci/ci-values.yaml", "--api-versions", MAP, "--set",
       "global.domain=example.com,kagent.fluxServiceAccountName=kagent-flux,llmRouting.enabled=true"]
@@ -22,8 +23,8 @@ def value(key, data):
     return ["--set-json", f"{key}={json.dumps(data)}"]
 
 
-def render(chart, *flags, values=None, refused=None):
-    cmd = [os.environ.get("HELM", "helm"), "template", "t", chart, "-n", "agent-platform", *flags]
+def render(chart, *flags, values=None, refused=None, name="t", namespace="agent-platform"):
+    cmd = [os.environ.get("HELM", "helm"), "template", name, chart, "-n", namespace, *flags]
     if values is not None:
         cmd += ["-f", "-"]
     result = subprocess.run(cmd, input=json.dumps(values), text=True, capture_output=True)
