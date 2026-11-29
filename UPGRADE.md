@@ -2,6 +2,15 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## Durable runs with muster
+
+The muster floor and example BOM move to 5.67.0-rc.39 for Procedures,
+ProcedureRuns, Triggers, Queues and Observations. Flux upgrades the CRDs with
+the muster release. Existing installations keep durable runs disabled.
+To opt in, configure the history database and its egress, authorize the Flux
+writers, then set `muster.muster.procedures.enabled: true`. See the
+[chart's installation instructions](helm/agent-platform/README.md#durable-runs-with-muster).
+
 ## CRDs on an upgrade, per install path
 
 Every component ships its own CRDs and upgrades them with its release; there is no CRD chart to upgrade first ([Reference: CRD lifecycle](docs/reference.md#crd-lifecycle)). Who applies a changed CRD, and what is left to the operator:

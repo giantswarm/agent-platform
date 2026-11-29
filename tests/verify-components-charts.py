@@ -108,6 +108,7 @@ in roster order that fails ends the run with its FAIL, as before.
 """
 
 import concurrent.futures
+import contextlib
 import email.utils
 import hashlib
 import importlib.util
@@ -148,11 +149,13 @@ KAGENT = ["kagent-crds", "kagent"]
 # is published, the forwarded block is rendered against the newest chart the
 # line has (see fallback()); the entry goes when the release exists.
 UNRELEASED: dict[str, str] = {
+    "muster": "5.67.0-rc.39",
 }
 # component -> a published branch build that already carries the schema of the
 # release UNRELEASED waits for, when the newest release's schema would refuse a
 # value the meta chart forwards. The entry goes with the release.
 RENDER_AGAINST: dict[str, str] = {
+    "muster": "5.66.3-rc742e67ft20261129181930h8e38079",
 }
 # The layer every OCIRepository of the meta chart selects, and the manifest
 # types a Helm chart artifact is fetched as.
@@ -246,6 +249,11 @@ QUICKSTART = [
 # for renders with a much smaller component set: viaMuster is tied to the
 # agent-platform-mcps component, which only the full set turns on.
 ALL_ON_INPUTS = [
+    # Exercise durable history and admission against the same upstream chart
+    # that will run with these forwarded values.
+    "--set", "muster.muster.procedures.enabled=true",
+    "--set", "muster.muster.procedures.postgres.existingSecret=history",
+    "--set", "muster.procedures.admissionPolicy.definitionWriters[0]=system:serviceaccount:flux-example:platform",
     # Every route the connectivity chart renders needs a public Gateway to
     # hang off (the chart's own guard); set once for all of them, the name is
     # immaterial to a render.
@@ -851,6 +859,15 @@ def main(meta: str) -> int:
 
 
 if __name__ == "__main__":
+    # A single component render in Make uses the same published floor or
+    # development build as the full component check.
+    if len(sys.argv) == 4 and sys.argv[1] == "--floor-chart":
+        name, meta = sys.argv[2:]
+        component = roster(meta)[name]
+        with contextlib.redirect_stdout(sys.stderr):
+            version = floor_chart(name, f"{component['repository']}/{component['chart']}", component["versionRange"])
+        print(version)
+        sys.exit(0)
     args = [a for a in sys.argv[1:] if a not in ("--strict", "--write")]
     STRICT, WRITE = "--strict" in sys.argv, "--write" in sys.argv
     if len(args) != 1 or (STRICT and WRITE):

@@ -56,7 +56,9 @@ agent-platform-organization-flux-writes pins the roleRef, and refuses a
 ServiceAccount token Secret). The admins are no file in git: they are the
 Organization's spec.admins. get, list and watch are what
 kustomize-controller reads before it applies and while it waits. Rendered
-with fluxNamespace, the only case in which the operator binds it.
+with fluxNamespace, the only case in which the operator binds it. With durable
+runs enabled, Flux also applies Procedures, Triggers and Queues. The engine
+writes ProcedureRuns, Observations and status.
 
 A `kustomization.yaml` in an organization's path can list another path's
 encrypted file, which the installation's key decrypts, and the members are
@@ -83,6 +85,11 @@ metadata:
   labels:
     {{- include "labels.common" . | nindent 4 }}
 rules:
+  {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (dig "muster" "procedures" "enabled" false (.Values.muster | default dict)) }}
+  - apiGroups: ["muster.giantswarm.io"]
+    resources: ["procedures", "triggers", "queues"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  {{- end }}
   - apiGroups: ["helm.toolkit.fluxcd.io"]
     resources: ["helmreleases"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

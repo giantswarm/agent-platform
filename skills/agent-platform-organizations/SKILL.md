@@ -157,3 +157,12 @@ To share with one team instead, create it in that team's organization.
 
 An agent uses its own namespace's model configs and egress policies and, from agent-manager 3.3.0,
 its organization's own connectors. Choosing them for an agent: `agent-platform-agent-management`.
+
+## Durable procedures
+
+Where the installation enables durable runs, commit Procedures, Triggers and
+Queues in the organization's GitOps path. Flux applies them in that namespace
+with its organization ServiceAccount. Muster drives the runs and records their
+status and Observations. For a tool that needs the organization's Dex identity,
+register an MCPServer in the organization namespace with `spec.auth.principalAudience`
+and its allowed Service URL. The installation configures those audiences in muster.

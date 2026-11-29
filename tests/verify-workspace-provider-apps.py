@@ -171,7 +171,9 @@ def main(meta: str) -> int:
         fail(f"the registration is still pinned beside the provider Apps:\n{auth}")
     ok("github and gitlab with sign-in: two muster Apps, one registration naming both and no pin, both releasable, gitlab with git user oauth2")
 
-    wm_pin, muster_pin = bom_pin(NAME), bom_pin("muster")
+    wm_pin = bom_pin(NAME)
+    muster_pin = subprocess.check_output([sys.executable, "tests/verify-components-charts.py",
+                                         "--floor-chart", "muster", meta], text=True).strip()
     server = component_render(release(both, NAME), NAME, wm_pin)
     must_have(server, ("kind: MCPServer", "    forwardToken: true\n    providerApps:\n      - github\n      - gitlab\n"),
               f"the {NAME} chart {wm_pin}'s MCPServer")

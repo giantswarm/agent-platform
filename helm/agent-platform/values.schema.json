@@ -1,6 +1,96 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$defs": {
+        "muster-procedures.schema.json": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+                "muster": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "oauth": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "server": {
+                                    "type": "object",
+                                    "additionalProperties": true,
+                                    "properties": {
+                                        "organizationPrincipals": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "additionalProperties": true
+                                            }
+                                        },
+                                        "principalAudiences": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "additionalProperties": true
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "procedures": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "postgres": {
+                                    "type": "object",
+                                    "additionalProperties": true,
+                                    "properties": {
+                                        "existingSecret": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "networkPolicy": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "principalAudienceServers": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "procedures": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "admissionPolicy": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "definitionWriters": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    }
+                                },
+                                "enabled": {
+                                    "type": "boolean"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "providers.schema.json": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "$defs": {
@@ -1122,6 +1212,12 @@
                         },
                         "enabled": {
                             "type": "boolean"
+                        },
+                        "omitKeys": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
                         },
                         "ownedCrds": {
                             "type": "array",
@@ -2612,6 +2708,7 @@
             "additionalProperties": true
         },
         "muster": {
+            "$ref": "#/$defs/muster-procedures.schema.json",
             "type": "object",
             "additionalProperties": true
         },

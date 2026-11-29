@@ -11,6 +11,23 @@
 
 {{ template "chart.requirementsSection" . }}
 
+## Durable runs with muster
+
+Durable runs are off by default. Set `muster.muster.procedures.enabled: true`
+and name the history database Secret in `muster.muster.procedures.postgres.existingSecret`.
+Configure egress to that database in `muster.networkPolicy.postgres` with its port
+and either a CIDR or a namespace and pod labels. The two muster replicas share
+the history database. The holder of the `muster` Lease drives the runs.
+
+Keep `muster.procedures.admissionPolicy.enabled` on. List the installation's
+Flux usernames in `muster.procedures.admissionPolicy.definitionWriters`. With
+organizations enabled, each namespace in `muster.muster.oauth.server.organizationPrincipals`
+also contributes its Flux ServiceAccount from `agentPlatformOrganizations.fluxNamespace`.
+At least one writer is required. For organization principals, the platform adds
+the enabled agent-manager's MCP Service URL and pod destination to muster's
+`principalAudiences` and `networkPolicy.principalAudienceServers` allowlists.
+Installations can add other backends through those same muster values.
+
 ## Air-gapped install from a mirror
 
 An installation without Internet access pulls every chart and image from a

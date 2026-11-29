@@ -25,6 +25,23 @@ README.
 |------------|------|---------|
 |  | flux-engine | 0.1.0 |
 
+## Durable runs with muster
+
+Durable runs are off by default. Set `muster.muster.procedures.enabled: true`
+and name the history database Secret in `muster.muster.procedures.postgres.existingSecret`.
+Configure egress to that database in `muster.networkPolicy.postgres` with its port
+and either a CIDR or a namespace and pod labels. The two muster replicas share
+the history database. The holder of the `muster` Lease drives the runs.
+
+Keep `muster.procedures.admissionPolicy.enabled` on. List the installation's
+Flux usernames in `muster.procedures.admissionPolicy.definitionWriters`. With
+organizations enabled, each namespace in `muster.muster.oauth.server.organizationPrincipals`
+also contributes its Flux ServiceAccount from `agentPlatformOrganizations.fluxNamespace`.
+At least one writer is required. For organization principals, the platform adds
+the enabled agent-manager's MCP Service URL and pod destination to muster's
+`principalAudiences` and `networkPolicy.principalAudienceServers` allowlists.
+Installations can add other backends through those same muster values.
+
 ## Air-gapped install from a mirror
 
 An installation without Internet access pulls every chart and image from a
@@ -457,13 +474,19 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.flux.enabled | bool | `true` |  |
 | components.muster.chart | string | `"muster"` |  |
 | components.muster.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.muster.versionRange | string | `">=5.67.0-rc.19 <6.0.0-0"` |  |
+| components.muster.versionRange | string | `">=5.67.0-rc.39 <6.0.0-0"` |  |
 | components.muster.valuesFrom | string | `"muster"` |  |
+| components.muster.omitKeys[0] | string | `"muster.procedures.enabled"` |  |
 | components.muster.crds | string | `"CreateReplace"` |  |
 | components.muster.dependsOn[0] | string | `"valkey"` |  |
 | components.muster.driftDetection.mode | string | `"enabled"` |  |
 | components.muster.enabled | bool | `true` |  |
 | components.muster.ownedCrds[0] | string | `"mcpservers.muster.giantswarm.io"` |  |
+| components.muster.ownedCrds[1] | string | `"procedures.muster.giantswarm.io"` |  |
+| components.muster.ownedCrds[2] | string | `"procedureruns.muster.giantswarm.io"` |  |
+| components.muster.ownedCrds[3] | string | `"triggers.muster.giantswarm.io"` |  |
+| components.muster.ownedCrds[4] | string | `"queues.muster.giantswarm.io"` |  |
+| components.muster.ownedCrds[5] | string | `"observations.muster.giantswarm.io"` |  |
 | components.agentgateway.chart | string | `"agentgateway"` |  |
 | components.agentgateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
 | components.agentgateway.versionRange | string | `">=2.8.0 <3.0.0"` |  |

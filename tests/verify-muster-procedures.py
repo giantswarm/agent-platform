@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Verify the durable engine contract at the meta and connectivity chart boundaries."""
+
+from procedure_chart import CI, FLUX, META, ORGS, PRINCIPAL, PRINCIPALS, connectivity, release, render, value
+
+ENGINE = ["--set", "muster.muster.procedures.enabled=true"]
+SECRET = ["--set", "muster.muster.procedures.postgres.existingSecret=history"]
+WRITERS = "muster.procedures.admissionPolicy.definitionWriters"
+IDENTITY = "system:serviceaccount:flux-example:agents-example"
+OLD = ["--set-string", "components.muster.versionRange=5.67.0-rc.38"]
+
+
+def muster(*flags):
+    return release(render(META, *flags), "muster")["values"]
+
+
+def writers(values):
+    return values["procedures"]["admissionPolicy"]["definitionWriters"]
+
+
+def check_engine():
+    default = muster()
+    assert default["muster"]["procedures"] == {"enabled": False}
+    assert "procedures" not in default and "principalAudienceServers" not in default["networkPolicy"]
+    assert "principalAudiences" not in default["muster"]["oauth"]["server"]
+    old = muster(*OLD, "--set", "muster.muster.procedures.enabled=false")
+    assert "procedures" not in old and "procedures" not in old["muster"]
+    assert {**old, "muster": {**old["muster"], "procedures": {"enabled": False}}} == default
+    render(META, *OLD, *ENGINE, refused="needs muster 5.67.0-rc.39 or later")
+    render(META, *ENGINE, refused="muster.muster.procedures.postgres.existingSecret")
+    render(META, *ENGINE, *SECRET, "--set", "muster.procedures.admissionPolicy.enabled=false",
+           refused="muster.procedures.admissionPolicy.enabled")
+    render(META, *ENGINE, *SECRET, refused=WRITERS)
+    principal = value(PRINCIPALS, [PRINCIPAL])
+    render(META, *CI, *ORGS, *principal, *ENGINE, *SECRET, refused=WRITERS)
+    render(META, *FLUX, *principal, *ENGINE, *SECRET, refused=WRITERS)
+
+    pg = {"existingSecret": "history", "secretKey": "connection", "existingSecretChecksum": "revision"}
+    egress = {"namespace": "database", "podLabels": {"app": "history"}, "port": 5544}
+    own = muster(*ENGINE, *value("muster.muster.procedures.postgres", pg),
+                 *value("muster.networkPolicy.postgres", egress), *value(WRITERS, ["installation", "installation"]),
+                 *value("muster.muster.procedures.dryRun.trustedServers", ["example"]),
+                 *value("muster.procedures.admissionPolicy.runWriters", ["runner"]))
+    assert writers(own) == ["installation"]
+    assert own["muster"]["procedures"] == {"enabled": True, "postgres": pg, "dryRun": {"trustedServers": ["example"]}}
+    assert own["procedures"]["admissionPolicy"]["runWriters"] == ["runner"]
+    assert own["networkPolicy"]["postgres"] == egress
+    external = {"cidr": "192.0.2.4/32", "port": 5432}
+    policies = muster(*ENGINE, *SECRET, *value(WRITERS, ["installation"]),
+                      *value("muster.networkPolicy.postgres", external),
+                      *value("muster.networkPolicy.mcpServerPorts", [8444]))["networkPolicy"]
+    assert policies["postgres"] == external and policies["mcpServerPorts"] == [8444]
+    assert own["replicaCount"] == default["replicaCount"] == 2
+    assert own["podDisruptionBudget"] == default["podDisruptionBudget"] == {"enabled": True, "minAvailable": 1}
+    assert own["affinity"] == default["affinity"] and own["affinity"]["podAntiAffinity"]
+
+    orgs = [*CI, *ORGS, *FLUX, *value(PRINCIPALS, [PRINCIPAL, {"organization": "other"}])]
+    assert writers(muster(*orgs, *ENGINE, *SECRET)) == [IDENTITY]
+    enabled = render(META, *orgs, *ENGINE, *SECRET, *value(WRITERS, ["installation", IDENTITY]))
+    assert writers(release(enabled, "muster")["values"]) == ["installation", IDENTITY]
+    for docs, expected in [(enabled, [["procedures", "triggers", "queues"]]), (render(META, *orgs), [])]:
+        rules = connectivity(docs)["ClusterRole", "agent-platform:organization-flux"]["rules"]
+        delegated = [r for r in rules if "muster.giantswarm.io" in r["apiGroups"] or "*" in r["apiGroups"]]
+        assert [r["resources"] for r in delegated] == expected
+        assert all(set(r["verbs"]) == {"get", "list", "watch", "create", "update", "patch", "delete"}
+                   for r in delegated)
+
+
+def check_audiences():
+    url = "http://tools.coordination.svc.cluster.local:8085/tools"
+    am = {"audience": "agent-manager", "urls": ["https://tools.example.com/mcp"]}
+    other = {"audience": "example", "urls": ["http://example.tools.svc.cluster.local:9000/mcp"]}
+    peer = {"namespace": "coordination", "podLabels": {"app.kubernetes.io/name": "manager",
+            "app.kubernetes.io/instance": "agent-manager"}, "port": 8080}
+    extra = {"namespace": "tools", "podLabels": {"app": "example"}, "port": 9000}
+    args = [*CI, "--set", "components.agent-manager.targetNamespace=coordination,agent-manager.nameOverride=manager,"
+            "agent-manager.fullnameOverride=tools,agent-manager.service.port=8085,agent-manager.mcp.path=/tools"]
+    keys = ["muster.muster.oauth.server.principalAudiences", "muster.networkPolicy.principalAudienceServers"]
+    principal = value(PRINCIPALS, [PRINCIPAL])
+
+    def lists(*flags):
+        values = muster(*args, *flags)
+        return (values["muster"]["oauth"]["server"].get("principalAudiences"),
+                values["networkPolicy"].get("principalAudienceServers"))
+
+    assert lists(*principal) == ([{"audience": "agent-manager", "urls": [url]}], [peer])
+    assert lists() == (None, None)
+    assert lists(*principal, *OLD) == (None, None)
+    assert lists(*principal, "--set", "components.agent-manager.enabled=false") == (None, None)
+    own = [*value(keys[0], [other, am]), *value(keys[1], [extra, peer])]
+    assert lists(*own) == ([other, am], [extra, peer])
+    merged = [other, {**am, "urls": [*am["urls"], url]}]
+    assert lists(*principal, *own) == (merged, [extra, peer])
+    assert lists(*principal, *value(keys[0], merged), *value(keys[1], [extra])) == (merged, [extra, peer])
+
+
+if __name__ == "__main__":
+    check_engine()
+    check_audiences()
+    print("ok: muster durable runs, Flux writers and organization principal backends")

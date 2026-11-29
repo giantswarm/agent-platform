@@ -990,6 +990,7 @@ sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "muster" -}}
+{{- $derived = include "agent-platform.muster.procedures" .root | fromJson -}}
 {{- /* The resource muster's OAuth server names in its protected resource
 metadata and binds tokens to: its MCP endpoint, oauth.server.baseUrl + /mcp,
 unless the installation names its own. Left empty, mcp-oauth falls back to the
@@ -4807,6 +4808,9 @@ The first muster release whose chart takes muster.mcpServerNamespaceSelector
 (giantswarm/muster#1783). One line, no comment inside the define.
 */}}
 {{- define "agent-platform.muster.organizationsFloor" -}}5.58.0{{- end -}}
+
+{{/* First muster chart with the durable engine and principal audience egress. */}}
+{{- define "agent-platform.muster.proceduresFloor" -}}5.67.0-rc.39{{- end -}}
 
 {{/*
 The first muster release that takes toolsetPresets.<name>.icon. One line, no

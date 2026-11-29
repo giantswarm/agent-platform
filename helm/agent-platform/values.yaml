@@ -497,8 +497,13 @@ components:  # @schema additionalProperties: true
     # key for every replica (giantswarm/muster#1929). 5.67.0-rc.15 to rc.18
     # refuse more than one replica without encryptionKey (giantswarm/muster#1919),
     # and an older chart keeps the tokens unencrypted; muster.replicaCount is 2.
-    versionRange: ">=5.67.0-rc.19 <6.0.0-0"
+    # Floor 5.67.0-rc.39: durable Procedures, ProcedureRuns, Triggers, Queues
+    # and Observations (giantswarm/muster#1973). The child enables durable runs
+    # by default. The platform enables them only when the installation opts in.
+    versionRange: ">=5.67.0-rc.39 <6.0.0-0"
     valuesFrom: muster
+    # Reinsert the switch only on chart versions that accept it.
+    omitKeys: [muster.procedures.enabled]
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
     # atomically with the app on every release (Helm never upgrades crds/-dir CRDs
@@ -553,6 +558,11 @@ components:  # @schema additionalProperties: true
     enabled: true
     ownedCrds:
       - mcpservers.muster.giantswarm.io
+      - procedures.muster.giantswarm.io
+      - procedureruns.muster.giantswarm.io
+      - triggers.muster.giantswarm.io
+      - queues.muster.giantswarm.io
+      - observations.muster.giantswarm.io
   agentgateway:  # @schema additionalProperties: true
     chart: agentgateway
     # GS-vendored chart (upstream agentgateway controller flattened onto the
@@ -2776,7 +2786,7 @@ scheduling:
 #         valkey-password: REPLACE_ME
 extraObjects: []
 
-muster:  # @schema skipProperties: true; additionalProperties: true
+muster:  # @schema skipProperties: true; additionalProperties: true; $ref: files/muster-procedures.schema.json
   enabled: true
   image:
     registry: gsoci.azurecr.io
