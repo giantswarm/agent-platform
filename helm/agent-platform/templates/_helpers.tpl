@@ -701,9 +701,19 @@ connectivity release's values stay those of a chart without the operator. */ -}}
 projected where its muster backend reads it, while the platform binds the
 portal's ServiceAccount to muster-approval-decider
 (agent-platform.backstage.musterWorkloadToken). Appended to the block's own
-extraVolumes and extraVolumeMounts, which derived values would replace. */ -}}
+extraVolumes and extraVolumeMounts, which derived values would replace. The
+portal chart's own projection (backstage.backstage.musterWorkloadToken) or an
+own entry of that name would declare it twice: the render fails. */ -}}
 {{- with (include "agent-platform.backstage.musterWorkloadToken" .root | fromJson) -}}
 {{- $own := dig "backstage" dict ($.root.Values.backstage | default dict) | default dict -}}
+{{- if dig "musterWorkloadToken" "enabled" false $own -}}
+{{- fail "backstage.backstage.musterWorkloadToken.enabled is on, and the platform projects the portal's workload token for muster itself: turn the value off" -}}
+{{- end -}}
+{{- range concat (dig "extraVolumes" list $own | default list) (dig "extraVolumeMounts" list $own | default list) -}}
+{{- if eq (toString (get (. | default dict) "name")) "muster-workload-token" -}}
+{{- fail "backstage.backstage.extraVolumes or extraVolumeMounts name muster-workload-token, which the platform projects itself for the portal's workload token: drop the entry" -}}
+{{- end -}}
+{{- end -}}
 {{- $volumes := append (dig "extraVolumes" list $own | default list) .volume -}}
 {{- $mounts := append (dig "extraVolumeMounts" list $own | default list) .mount -}}
 {{- $_ := set $derived "backstage" (dict "extraVolumes" $volumes "extraVolumeMounts" $mounts) -}}

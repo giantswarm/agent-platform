@@ -1078,6 +1078,23 @@ def check_approval_decider() -> None:
         err = render_meta_fail([*PORTAL_CLIENT, *separate, "--set", f"muster.rbac.approvalDecider.subjects[0].kind={kind}", "--set", "muster.rbac.approvalDecider.subjects[0].name=admins"])
         if "muster.rbac.approvalDecider.subjects" not in err or "ServiceAccount" not in err:
             fail(f"an approvalDecider subject of kind {kind} must fail the render naming the key:\n{err}")
+    second_group = ["--set", "muster.rbac.approvalDecider.subjects[1].kind=Group", "--set", "muster.rbac.approvalDecider.subjects[1].name=admins"]
+    for args, why in (
+        ([*separate, *own_sa, *second_group], "a ServiceAccount and a Group, the portal outside the platform"),
+        (["--set", trusted, *dedicated, *own_sa, *second_group], "a ServiceAccount and a Group, the portal on"),
+        ([*separate, "--set", "muster.rbac.approvalDecider.subjects[0].name=backstage"], "an entry without a kind"),
+    ):
+        err = render_meta_fail([*PORTAL_CLIENT, *args])
+        if "muster.rbac.approvalDecider.subjects" not in err:
+            fail(f"{why} must fail the render naming the key:\n{err}")
+    # The portal chart's own projection, or an own volume of that name, beside
+    # the platform's would declare the volume twice.
+    for args in (["--set", "backstage.backstage.musterWorkloadToken.enabled=true"],
+                 ["--set", "backstage.backstage.extraVolumes[0].name=muster-workload-token", "--set", "backstage.backstage.extraVolumes[0].emptyDir.medium=Memory"],
+                 ["--set", "backstage.backstage.extraVolumeMounts[0].name=muster-workload-token", "--set", "backstage.backstage.extraVolumeMounts[0].mountPath=/x"]):
+        err = render_meta_fail([*PORTAL_CLIENT, "--set", trusted, *dedicated, *args])
+        if "muster-workload-token" not in err and "musterWorkloadToken" not in err:
+            fail(f"a second projection of the workload token must fail the render ({args}):\n{err}")
     for args, why in (
         (["--set", trusted], "the portal on the shared client (no trusted client)"),
         (["--set", trusted, *dedicated, "--set", "backstage.signInHandoff=false"], "signInHandoff false"),
