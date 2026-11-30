@@ -914,7 +914,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | muster.podDisruptionBudget.minAvailable | int | `1` |  |
 | muster.gatewayAPI.enabled | bool | `false` |  |
 | muster.muster.oauth.server.enabled | bool | `true` |  |
-| muster.muster.oauth.server.encryptionKey | bool | `true` |  |
 | muster.muster.oauth.server.baseUrl | string | `""` |  |
 | muster.muster.oauth.server.dex.issuerUrl | string | `""` |  |
 | muster.muster.oauth.server.dex.clientId | string | `""` |  |

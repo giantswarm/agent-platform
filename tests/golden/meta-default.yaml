@@ -884,6 +884,7 @@ spec:
             lf.a2a.v1.A2AService: []
         hostname: ""
         jwtAuthentication:
+          audiences: []
           enabled: true
           issuer: ""
           jwks:
@@ -1104,7 +1105,7 @@ spec:
         defaultAgent: ""
         enabled: false
         fallbackIconUrlTemplate: ""
-        url: grpc://agentgateway.agent-platform.svc.cluster.local:8080
+        url: ""
       agentgatewayRoute:
         a2aServer:
           enabled: false
@@ -1119,8 +1120,10 @@ spec:
               path: ""
               port: 443
               tls:
+                caSecretKey: ""
                 caSecretName: ""
                 enabled: true
+              tunnel: {}
             scopes:
             - openid
             - email
