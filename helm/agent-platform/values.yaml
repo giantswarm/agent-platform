@@ -5442,8 +5442,9 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
 # before): muster on the API port, DNS, and the guests' public destinations,
 # never the cluster's networks, link-local or Azure's WireServer. An identity provider
 # served from the cluster is its networkPolicy.egressPeers entry ({namespace,
-# matchLabels, ports}); a scraper of the ServiceMonitor is its
-# networkPolicy.ingressNamespaces entry. The connectivity chart renders the
+# matchLabels, ports}); the ServiceMonitor's collectors are
+# serviceMonitor.scrapers (the observability platform's alloy-metrics by
+# default). The connectivity chart renders the
 # platform's policies on top (vmManager below); both apply.
 vm-manager:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: vm-manager

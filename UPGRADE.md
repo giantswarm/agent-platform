@@ -94,7 +94,7 @@ The guests' traffic is userspace NAT out of the vm-manager pod, so its egress po
 
 - With vm-manager off: none.
 - `vmManager.networkPolicy.guestEgress.cidrs` or `except` set: the render fails, naming them. Move a cluster network outside the private ranges to `excludedCIDRs` and a private destination outside the cluster the guests need to `privateCIDRs` (inside the private ranges, never link-local or the WireServer), and set the same `privateCIDRs` under `vm-manager.networkPolicy.privateCIDRs` for the chart's own policy.
-- An identity provider the vm-manager pod reaches inside the cluster (an issuer Service): `vm-manager.networkPolicy.egressPeers: [{namespace, matchLabels, ports}]` once the vm-manager chart takes it. A Prometheus that scrapes its ServiceMonitor: its namespace in `vm-manager.networkPolicy.ingressNamespaces`.
+- An identity provider the vm-manager pod reaches inside the cluster (an issuer Service): `vm-manager.networkPolicy.egressPeers: [{namespace, matchLabels, ports}]` once the vm-manager chart takes it. The ServiceMonitor's collectors reach vm-manager through its `serviceMonitor.scrapers` (the observability platform's `alloy-metrics` in `kube-system` by default); another collector: `vm-manager.serviceMonitor.scrapers: [{namespace, matchLabels}]` once the vm-manager chart takes it.
 - An earlier release of this chart forwards `vm-manager.networkPolicy.enabled: false`, which the vm-manager release without the key refuses: upgrade this chart first.
 
 ## \<current\> → \<next\> (vm-manager 0.29: guests run only signed code, pods only from signed layers)
