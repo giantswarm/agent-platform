@@ -421,6 +421,28 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 */}}
 {{- define "agent-platform.componentDerivedValues" -}}
 {{- $derived := dict -}}
+{{- if eq .name "credential-api" -}}
+{{- $configuration := .root.Values | toJson | fromJson -}}
+{{- $values := index $configuration "credential-api" | default dict -}}
+{{- $domain := dig "global" "domain" "" $configuration -}}
+{{- if and (not $values.credentialOrigin) $domain }}{{ $_ := set $derived "credentialOrigin" (printf "https://credentials.%s" $domain) }}{{ end -}}
+{{- $login := include "agent-platform.identity.musterLogin" $configuration | fromJson -}}
+{{- $issuer := dig "global" "identity" "issuerUrl" "" $configuration | default $login.issuerURL -}}
+{{- $oauth := dict -}}
+{{- if not (dig "oauth" "issuer" "" $values) }}{{ $_ := set $oauth "issuer" $issuer }}{{ end -}}
+{{- $audiences := dig "global" "identity" "kubernetes" "audiences" list $configuration -}}
+{{- if and $audiences (not (dig "oauth" "kubernetesAudience" "" $values)) }}{{ $_ := set $oauth "kubernetesAudience" (first $audiences) }}{{ end -}}
+{{- $_ := set $derived "oauth" $oauth -}}
+{{- $_ := set $derived "tenancy" (dig "agentPlatformOrganizations" "enabled" false $configuration) -}}
+{{- $_ := set $derived "platformNamespace" (include "agent-platform.kagent.namespace" .root) -}}
+{{- if not (dig "gatewayAPI" "parentRefs" list $values) -}}
+{{- $parents := dig "global" "gatewayApi" "parentRefs" list $configuration -}}
+{{- if dig "gatewayApi" "gateway" "create" false $configuration -}}
+{{- $parents = list (dict "name" .root.Values.gateway.name "namespace" .root.Release.Namespace "group" "gateway.networking.k8s.io" "kind" "Gateway" "sectionName" "https") -}}
+{{- end -}}
+{{- $_ := set $derived "gatewayAPI" (dict "parentRefs" $parents) -}}
+{{- end -}}
+{{- end -}}
 {{- if eq .name "mcp-kubernetes" -}}
 {{- $oauth := dig "mcpKubernetes" "oauth" dict (index .root.Values "mcp-kubernetes" | default dict) -}}
 {{- if $oauth.enabled -}}
@@ -591,6 +613,9 @@ agent-manager sets it, from the same release. */ -}}
 {{- end -}}
 {{- with (include "agent-platform.kagent.authentication" .root | fromJson).auth -}}
 {{- $_ := set $derived "kagent" (dict "controller" (dict "auth" (dict "audiences" .audiences))) -}}
+{{- end -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -911,6 +936,12 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- $clients := dig "ciliumNetworkPolicy" "ingress" "clients" list (.root.Values.valkey | default dict) -}}
 {{- $reader := dict "namespace" "" "matchLabels" (dict "app.kubernetes.io/name" "mcp-kubernetes") -}}
 {{- if not (has $reader $clients) -}}{{- $clients = append $clients $reader -}}{{- end -}}
+{{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
+{{- end -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
+{{- $clients := dig "ciliumNetworkPolicy" "ingress" "clients" (dig "ciliumNetworkPolicy" "ingress" "clients" list (.root.Values.valkey | default dict)) $derived | deepCopy -}}
+{{- $client := dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "matchLabels" (dict "app.kubernetes.io/name" "credential-api") -}}
+{{- if not (has $client $clients) }}{{ $clients = append $clients $client }}{{ end -}}
 {{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
 {{- end -}}
 {{- end -}}

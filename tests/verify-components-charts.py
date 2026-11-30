@@ -246,6 +246,7 @@ QUICKSTART = [
 # for renders with a much smaller component set: viaMuster is tied to the
 # agent-platform-mcps component, which only the full set turns on.
 ALL_ON_INPUTS = [
+    "--set", "credential-api.installation=ci",
     # Every route the connectivity chart renders needs a public Gateway to
     # hang off (the chart's own guard); set once for all of them, the name is
     # immaterial to a render.

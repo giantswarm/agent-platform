@@ -1144,6 +1144,17 @@ components:  # @schema additionalProperties: true
     # installs first (the reference is dropped while that component is off,
     # as every other one).
     dependsOn: [muster, kagent, kserve-llmisvc-resources]
+  credential-api:  # @schema additionalProperties: true
+    chart: credential-api
+    repository: oci://gsoci.azurecr.io/charts/giantswarm
+    versionRange: ">=0.1.0 <0.2.0-0"
+    valuesFrom: credential-api
+    enabled: false
+    injectGlobal: false
+    targetNamespace: agent-platform-credential-api
+    gatedValues: [credentialApi]
+    gatedRoster: true
+    dependsOn: [valkey]
   agent-manager:  # @schema additionalProperties: true
     chart: agent-manager
     # The agent write surface of the Agent Control Plane
@@ -1891,6 +1902,7 @@ components:  # @schema additionalProperties: true
       # The flux-engine subchart's values are the engine's, not wiring: never
       # forwarded (Helm coalesces the subchart's defaults into this block).
       - flux-engine
+      - credential-api
       # Read by the meta chart alone (merged into the four components' own
       # scheduling knobs before their releases render, agent-platform.scheduling.apply);
       # the connectivity chart never sees it.
@@ -5087,6 +5099,31 @@ agentSandbox:  # @schema skipProperties: true; additionalProperties: true
 # under its own `agent-sandbox:` key, so a controller override is
 # `agent-sandbox.agent-sandbox.<key>`.
 # agent-sandbox: {}
+
+# The credential-api component's values (docs/credential-api.md). Origin,
+# issuer, Kubernetes audience, tenancy, platform namespace and Gateway parents
+# are derived from global.* when left empty. The service refuses to start when
+# auditCapacity + 6 x operationCapacity + 16 exceeds its namespace's ConfigMap
+# quota of 4096; these defaults use 3552.
+credential-api:  # @schema skipProperties: true; additionalProperties: true
+  installation: ""
+  credentialOrigin: ""
+  audience: credential-api
+  existingSecret: credential-api
+  managers: {}
+  operationCapacity: 256
+  auditCapacity: 2000
+  cleanupInterval: 1m
+  oauth:
+    issuer: ""
+    clientId: credential-api
+    kubernetesAudience: ""
+  gatewayAPI:
+    enabled: true
+    parentRefs: []
+
+credentialApi:
+  namespace: ""
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release
