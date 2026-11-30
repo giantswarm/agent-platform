@@ -5441,10 +5441,18 @@ portal's namespace) and nothing else, while the portal is on and muster's
 approval trusts a client (agent-platform.muster.approval renders
 trustedClients) from agent-platform.muster.trustedClientsFloor, the first
 muster that reviews the workload. An own muster.rbac.approvalDecider.subjects
-stands. [] otherwise.
+stands (a portal deployed as its own release names its ServiceAccount there
+and projects the token itself), but every entry must be a ServiceAccount: any
+other kind fails the render, since a bound group or user could approve for
+any person whose token it holds. [] otherwise.
 Usage: include "agent-platform.muster.approvalDeciderSubjects" $root | fromJsonArray
 */}}
 {{- define "agent-platform.muster.approvalDeciderSubjects" -}}
+{{- range $s := (dig "rbac" "approvalDecider" "subjects" list (.Values.muster | default dict)) -}}
+{{- if ne (toString (get ($s | default dict) "kind")) "ServiceAccount" -}}
+{{- fail (printf "muster.rbac.approvalDecider.subjects lists a %s (%v): bind only the portal backend's ServiceAccount, the one workload that sends its token beside a person's; a bound group or user could approve for any person whose token it holds" (toString (get ($s | default dict) "kind") | default "subject without a kind") (get ($s | default dict) "name")) -}}
+{{- end -}}
+{{- end -}}
 {{- $out := list -}}
 {{- if and (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" (include "agent-platform.muster.trustedClientsFloor" .))) (include "agent-platform.componentEnabled" (dict "root" . "name" "backstage")) (not (dig "rbac" "approvalDecider" "subjects" list (.Values.muster | default dict))) -}}
 {{- with (include "agent-platform.muster.approval" . | fromJson).trustedClients -}}

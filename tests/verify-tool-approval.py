@@ -1061,6 +1061,23 @@ def check_approval_decider() -> None:
     own = decider(["--set", trusted, *dedicated, "--set", "muster.rbac.approvalDecider.subjects[0].kind=ServiceAccount", "--set", "muster.rbac.approvalDecider.subjects[0].name=other", "--set", "muster.rbac.approvalDecider.subjects[0].namespace=x"])
     if "name: other" not in own or "name: backstage" in own:
         fail(f"an own approvalDecider list must stand:\n{own}")
+    # A portal deployed as its own release (components.backstage off): the
+    # platform binds nobody, and an installation names the portal's
+    # ServiceAccount and its client itself; both lists stand, and the portal
+    # projects its token on its own.
+    separate = ["--set", trusted, *dedicated, "--set", "components.backstage.enabled=false"]
+    if decider(separate):
+        fail("a portal outside the platform: no approvalDecider subjects expected")
+    own_sa = ["--set", "muster.rbac.approvalDecider.subjects[0].kind=ServiceAccount", "--set", "muster.rbac.approvalDecider.subjects[0].name=backstage", "--set", "muster.rbac.approvalDecider.subjects[0].namespace=backstage"]
+    rel = muster_release([*PORTAL_CLIENT, *separate, *own_sa, "--set", "muster.muster.approval.trustedClients[0]=platform-portal"])
+    if "namespace: backstage" not in block(rel, "      approvalDecider:") or "- platform-portal" not in block(rel, "        trustedClients:"):
+        fail(f"a portal outside the platform: an own approvalDecider list and trustedClients list must stand:\n{rel}")
+    if "muster-workload-token" in render_meta([*PORTAL_CLIENT, *separate, *own_sa]):
+        fail("a portal outside the platform: the platform projects no workload token")
+    for kind in ("Group", "User"):
+        err = render_meta_fail([*PORTAL_CLIENT, *separate, "--set", f"muster.rbac.approvalDecider.subjects[0].kind={kind}", "--set", "muster.rbac.approvalDecider.subjects[0].name=admins"])
+        if "muster.rbac.approvalDecider.subjects" not in err or "ServiceAccount" not in err:
+            fail(f"an approvalDecider subject of kind {kind} must fail the render naming the key:\n{err}")
     for args, why in (
         (["--set", trusted], "the portal on the shared client (no trusted client)"),
         (["--set", trusted, *dedicated, "--set", "backstage.signInHandoff=false"], "signInHandoff false"),
@@ -1077,7 +1094,7 @@ def check_approval_decider() -> None:
                  "name: idp-ca", "mountPath: /etc/agent-platform/idp-ca"):
         if want not in rel:
             fail(f"the backstage release must project the portal's workload token beside its own volumes ({want!r} missing):\n{rel}")
-    print("ok: muster-approval-decider binds the portal's ServiceAccount only (name and namespace following the portal, an own list standing) and the portal projects its token for audience muster where its muster backend reads it, beside its own volumes; none without a trusted client or below the trusted-clients floor")
+    print("ok: muster-approval-decider binds the portal's ServiceAccount only (name and namespace following the portal, an own list standing, also for a portal outside the platform, a subject other than a ServiceAccount failing) and the portal projects its token for audience muster where its muster backend reads it, beside its own volumes; none without a trusted client or below the trusted-clients floor")
 
 
 def check_portal_client_app_config() -> None:
