@@ -1139,6 +1139,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| credentialApi.namespace | string | `"agent-platform-credential-api"` |  |
 | global.registry | string | `"gsoci.azurecr.io"` |  |
 | global.imagePullSecrets | list | `[]` |  |
 | global.domain | string | `""` |  |
@@ -1276,7 +1277,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | networkPolicy.additionalEgressCIDRs | list | `[]` |  |
 | networkPolicy.additionalEgressFQDNs | list | `[]` |  |
 | networkPolicy.envoyGateway.proxyNamespace | string | `"envoy-gateway-system"` | Where Envoy Gateway runs the Gateways' proxy pods. The default is the controller's namespace of Envoy Gateway's default deploy mode (ControllerNamespace); change it when Envoy Gateway runs in another namespace, and set it empty when it runs in the GatewayNamespace mode, which puts each proxy in its Gateway's own namespace. |
-| networkPolicy.identityProvider.inClusterPeers | string | `nil` | The in-cluster peers of the identity provider egress, each a namespace, optional pod labels (matchLabels) and its ports. Unset (null), the chart derives them: the proxy pods of the public Gateway muster's route attaches to (ingress.parentRefs, else the chart-owned edge, else global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host <service>.<namespace>.svc[.cluster.local], that namespace on the URL's port. A list replaces the derived peers; [] renders no in-cluster leg. |
+| networkPolicy.identityProvider.inClusterPeers | string | `nil` | The in-cluster peers of the identity provider egress, each a namespace, optional pod labels (matchLabels) and its ports. Unset (null), the chart derives them: the proxy pods of the public Gateway muster's route attaches to (ingress.parentRefs, else the chart-owned edge, else global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host <service>.<namespace>.svc[.cluster.local], only that Service's backends on the URL's port. This also supplies backend ports for additional trusted issuer Services: set the target ports when a Service translates them. A list replaces derived peers; [] renders no in-cluster leg. |
 | networkPolicy.substrate.credentialProvider.egressFQDNs | list | `[]` |  |
 | networkPolicy.substrate.egressGateway.privateCIDRs | list | `[]` |  |
 | networkPolicy.musterInClusterMcpPorts[0] | int | `8080` |  |
@@ -1311,7 +1312,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | kyvernoPolicies.rules.app-armor | string | `"restrict-apparmor-profiles"` |  |
 | hooks.kubectlImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.kubectlImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| hooks.kubectlImage.tag | string | `"1.37.2"` |  |
+| hooks.kubectlImage.tag | string | `"1.37.3"` |  |
 | hooks.opensslImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.opensslImage.repository | string | `"giantswarm/alpine-openssl"` |  |
 | hooks.opensslImage.tag | string | `"3.5.9"` |  |
@@ -1557,6 +1558,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | kagent.controllerRoute.jwtAuthentication.enabled | bool | `true` |  |
 | kagent.controllerRoute.jwtAuthentication.mode | string | `"Strict"` |  |
 | kagent.controllerRoute.jwtAuthentication.issuer | string | `""` |  |
+| kagent.controllerRoute.jwtAuthentication.audiences | list | `[]` |  |
 | kagent.controllerRoute.jwtAuthentication.jwks.host | string | `"dex.giantswarm.svc.cluster.local"` |  |
 | kagent.controllerRoute.jwtAuthentication.jwks.port | int | `5556` |  |
 | kagent.controllerRoute.jwtAuthentication.jwks.path | string | `"/keys"` |  |
@@ -1693,6 +1695,27 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | klausGateway.a2a.url | string | `"grpc://agentgateway.agent-platform.svc.cluster.local:8080"` |  |
 | klausGateway.agentgatewayRoute.enabled | bool | `false` |  |
 | klausGateway.agentgatewayRoute.hostname | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.enabled | bool | `false` |  |
+| klausGateway.agentgatewayRoute.a2aServer.hostname | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.issuers | list | `[]` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.host | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.port | int | `443` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.path | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tls.enabled | bool | `true` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tls.caSecretName | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tls.caSecretKey | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tunnel | object | `{}` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.clientId | string | `"klaus-gateway-exchange"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.secretName | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.secretKey | string | `"clientSecret"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[0] | string | `"klaus-gateway"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[1] | string | `"agent-platform"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[2] | string | `"dex-k8s-authenticator"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[0] | string | `"openid"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[1] | string | `"email"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[2] | string | `"profile"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[3] | string | `"groups"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.subjectTokenType | string | `"IdToken"` |  |
 | agentgateway.fullnameOverride | string | `"agentgateway-controller"` |  |
 | agentgateway.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentgateway.controller.image.registry | string | `"gsoci.azurecr.io"` |  |
@@ -1732,7 +1755,6 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | model-manager.kagent.disableWiring | bool | `false` |  |
 | model-manager.mcp.enabled | bool | `true` |  |
 | model-manager.oauth.enabled | bool | `true` |  |
-| model-manager.oauth.provider | string | `"dex"` |  |
 | model-manager.oauth.downstream.enabled | bool | `true` |  |
 | model-manager.muster.mcpServer.enabled | bool | `true` |  |
 | model-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
@@ -1778,8 +1800,6 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agent-manager.skills.repositories[0] | string | `"https://github.com/giantswarm/agent-skills"` |  |
 | agent-manager.mcp.enabled | bool | `true` |  |
 | agent-manager.oauth.enabled | bool | `true` |  |
-| agent-manager.oauth.provider | string | `"dex"` |  |
-| agent-manager.oauth.dex.allowPrivateURLs | bool | `false` |  |
 | agent-manager.oauth.downstream.enabled | bool | `true` |  |
 | agent-manager.muster.mcpServer.enabled | bool | `true` |  |
 | agent-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
@@ -1820,8 +1840,6 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | cluster-manager.installation.name | string | `""` |  |
 | cluster-manager.mcp.enabled | bool | `true` |  |
 | cluster-manager.oauth.enabled | bool | `true` |  |
-| cluster-manager.oauth.provider | string | `"dex"` |  |
-| cluster-manager.oauth.dex.allowPrivateURLs | bool | `false` |  |
 | cluster-manager.oauth.downstream.enabled | bool | `true` |  |
 | cluster-manager.muster.mcpServer.enabled | bool | `true` |  |
 | cluster-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |

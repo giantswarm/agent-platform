@@ -421,6 +421,28 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 */}}
 {{- define "agent-platform.componentDerivedValues" -}}
 {{- $derived := dict -}}
+{{- if eq .name "credential-api" -}}
+{{- $configuration := .root.Values | toJson | fromJson -}}
+{{- $values := index $configuration "credential-api" | default dict -}}
+{{- $domain := dig "global" "domain" "" $configuration -}}
+{{- if and (not $values.credentialOrigin) $domain }}{{ $_ := set $derived "credentialOrigin" (printf "https://credentials.%s" $domain) }}{{ end -}}
+{{- $login := include "agent-platform.identity.musterLogin" $configuration | fromJson -}}
+{{- $issuer := dig "global" "identity" "issuerUrl" "" $configuration | default $login.issuerURL -}}
+{{- $oauth := dict -}}
+{{- if not (dig "oauth" "issuer" "" $values) }}{{ $_ := set $oauth "issuer" $issuer }}{{ end -}}
+{{- $audiences := dig "global" "identity" "kubernetes" "audiences" list $configuration -}}
+{{- if and $audiences (not (dig "oauth" "kubernetesAudience" "" $values)) }}{{ $_ := set $oauth "kubernetesAudience" (first $audiences) }}{{ end -}}
+{{- $_ := set $derived "oauth" $oauth -}}
+{{- $_ := set $derived "tenancy" (dig "agentPlatformOrganizations" "enabled" false $configuration) -}}
+{{- $_ := set $derived "platformNamespace" (include "agent-platform.kagent.namespace" .root) -}}
+{{- if not (dig "gatewayAPI" "parentRefs" list $values) -}}
+{{- $parents := dig "global" "gatewayApi" "parentRefs" list $configuration -}}
+{{- if dig "gatewayApi" "gateway" "create" false $configuration -}}
+{{- $parents = list (dict "name" .root.Values.gateway.name "namespace" .root.Release.Namespace "group" "gateway.networking.k8s.io" "kind" "Gateway" "sectionName" "https") -}}
+{{- end -}}
+{{- $_ := set $derived "gatewayAPI" (dict "parentRefs" $parents) -}}
+{{- end -}}
+{{- end -}}
 {{- if eq .name "mcp-kubernetes" -}}
 {{- $oauth := dig "mcpKubernetes" "oauth" dict (index .root.Values "mcp-kubernetes" | default dict) -}}
 {{- if $oauth.enabled -}}
@@ -627,6 +649,18 @@ agent-manager sets it, from the same release. */ -}}
 {{- $derived = include "agent-platform.defaultAgent.derived" .root | fromJson -}}
 {{- end -}}
 {{- if eq .name "agent-platform-connectivity" -}}
+{{- if and (dig "agentgatewayRoute" "a2aServer" "enabled" false (.root.Values.klausGateway | default dict)) (include "agent-platform.componentEnabled" (dict "root" .root "name" "klaus-gateway")) -}}
+{{- $gateway := include "agent-platform.componentDerivedValues" (dict "root" .root "name" "klaus-gateway") | fromJson -}}
+{{- if $gateway.a2aServer -}}
+{{- $_ := set $derived "klausGateway" (pick $gateway "a2aServer" "a2a" "obo") -}}
+{{- end -}}
+{{- end -}}
+{{- with (include "agent-platform.kagent.authentication" .root | fromJson).auth -}}
+{{- $_ := set $derived "kagent" (dict "controller" (dict "auth" (dict "audiences" .audiences))) -}}
+{{- end -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
+{{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
 cannot silently reinstate a cap on the second render. */ -}}
@@ -694,6 +728,15 @@ them from here (agent-platform.organizations.operator). Off, nothing: the
 connectivity release's values stay those of a chart without the operator. */ -}}
 {{- if include "agent-platform.organizations.on" .root -}}
 {{- $_ := set $derived "agentPlatformOrganizations" (dict "operator" (include "agent-platform.organizations.operator" .root | fromJson)) -}}
+{{- /* muster's MCP URL, as every agent's RemoteMCPServer names it
+(agent-platform.musterMcpUrl): the connectivity chart's
+agent-platform-tenant-remotemcpserver-target compares an organization's
+RemoteMCPServers with it. Its own copy of the helper cannot see
+components.muster.inKagentNamespace or the platform's namespace when the
+connectivity release installs elsewhere. */ -}}
+{{- with include "agent-platform.musterMcpUrl" .root -}}
+{{- $_ := set $derived "muster" (dict "mcpUrl" .) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "backstage" -}}
@@ -919,6 +962,30 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- $_ := set $refusals "enabled" true -}}
 {{- $_ := set $derived "refusals" $refusals -}}
 {{- end -}}
+{{- with (include "agent-platform.klausGateway.a2aServerValues" .root) -}}
+{{- $_ := set $derived "a2aServer" (. | fromJson) -}}
+{{- $_ := set $derived "a2a" (mergeOverwrite (get $derived "a2a" | default dict) (dict "enabled" true)) -}}
+{{- $nativeMuster := include "agent-platform.musterMcpUrl" $.root | trimSuffix "/mcp" -}}
+{{- $ownMuster := dig "obo" "musterUrl" "" $kg -}}
+{{- if not ($ownMuster | default $nativeMuster) -}}
+{{- fail "klausGateway.agentgatewayRoute.a2aServer.enabled needs components.muster.enabled or an explicit klausGateway.obo.musterUrl: every session starts through muster" -}}
+{{- end -}}
+{{- if not $ownMuster -}}
+{{- $_ := set $derived "obo" (dict "musterUrl" $nativeMuster) -}}
+{{- end -}}
+{{- if and (include "agent-platform.klausGateway.platformMuster" $.root) (not (dig "a2a" "agentManagerToolsPrefix" "" $kg)) -}}
+{{- $manager := index $.root.Values "agent-manager" | default dict -}}
+{{- if not (and (include "agent-platform.componentEnabled" (dict "root" $.root "name" "agent-manager")) (dig "mcp" "enabled" true $manager) (dig "muster" "mcpServer" "enabled" false $manager)) -}}
+{{- fail "klausGateway.agentgatewayRoute.a2aServer.enabled needs components.agent-manager.enabled with agent-manager.mcp.enabled and agent-manager.muster.mcpServer.enabled: enable its session-start tools, or set klausGateway.a2a.agentManagerToolsPrefix for an operator-owned MCP registration" -}}
+{{- end -}}
+{{- $name := required "agent-manager.muster.mcpServer.name must be nonempty for the A2A session-start tools" (dig "muster" "mcpServer" "name" "agent-manager" $manager) -}}
+{{- $_ := set $derived "a2a" (mergeOverwrite (get $derived "a2a" | default dict) (dict "agentManagerToolsPrefix" (printf "x_%s_" $name))) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (or (dig "a2a" "enabled" false $kg) (dig "a2a" "enabled" false $derived)) (not (dig "a2a" "url" "" $kg)) -}}
+{{- $target := required "klausGateway.a2a requires kagent.controllerRoute.enabled with kagent and agentgateway enabled, or an explicit klausGateway.a2a.url" (include "agent-platform.kagentControllerTarget" .root) -}}
+{{- $_ := set $derived "a2a" (mergeOverwrite (get $derived "a2a" | default dict) (dict "url" $target)) -}}
+{{- end -}}
 {{- end -}}
 {{- if eq .name "valkey" -}}
 {{- $auth := dig "valkey" "auth" dict (.root.Values.valkey | default dict) -}}
@@ -944,6 +1011,12 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- $clients := dig "ciliumNetworkPolicy" "ingress" "clients" list (.root.Values.valkey | default dict) -}}
 {{- $reader := dict "namespace" "" "matchLabels" (dict "app.kubernetes.io/name" "mcp-kubernetes") -}}
 {{- if not (has $reader $clients) -}}{{- $clients = append $clients $reader -}}{{- end -}}
+{{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
+{{- end -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
+{{- $clients := dig "ciliumNetworkPolicy" "ingress" "clients" (dig "ciliumNetworkPolicy" "ingress" "clients" list (.root.Values.valkey | default dict)) $derived | deepCopy -}}
+{{- $client := dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "matchLabels" (dict "app.kubernetes.io/name" "credential-api") -}}
+{{- if not (has $client $clients) }}{{ $clients = append $clients $client }}{{ end -}}
 {{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
 {{- end -}}
 {{- end -}}
@@ -1065,6 +1138,9 @@ sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "muster" -}}
+{{- if and (not (dig "muster" "writesAsCaller" "kubernetesAudience" "" (.root.Values.muster | default dict))) (dig "identity" "kubernetes" "audiences" list (.root.Values.global | default dict)) -}}
+{{- $_ := set $derived "muster" (mergeOverwrite (get $derived "muster" | default dict) (dict "writesAsCaller" (dict "kubernetesAudience" (include "agent-platform.muster.kubernetesAudience" .root)))) -}}
+{{- end -}}
 {{- /* The resource muster's OAuth server names in its protected resource
 metadata and binds tokens to: its MCP endpoint, oauth.server.baseUrl + /mcp,
 unless the installation names its own. Left empty, mcp-oauth falls back to the
@@ -1391,7 +1467,9 @@ release receives in the trusted-proxy authentication mode
   with TLS (jwks.tls.enabled, or port 443), else http://<host>:<port><path>;
 - auth.jwksAllowHTTP: true beside a derived plain-http jwksURL (the in-cluster
   Dex serves no TLS).
-The controller then checks the signature, iss and exp of a person's token
+- auth.audiences: an explicit controller list, else the route's list, else
+  the same issuer's platform login client.
+The controller then checks the signature, iss, exp and audience of a person's token
 against the issuer's keys before it reads a claim. Each key the block sets
 stands, and the derived jwksAllowHTTP accompanies only the derived jwksURL.
 Emits {} without an issuer or a JWKS host, in another mode and with kagent off.
@@ -1423,6 +1501,48 @@ Usage: include "agent-platform.kagent.authentication" . | fromJson
 {{- end -}}
 {{- if and $issuer ($own.jwksURL | default $url) -}}
 {{- $a := dict -}}
+{{- $audiences := $own.audiences | default $jwt.audiences | default list -}}
+{{- if and (kindIs "slice" $own.audiences) (not $own.audiences) -}}
+{{- fail "kagent.controller.auth.audiences must name at least one trusted person's token audience" -}}
+{{- end -}}
+{{- if not $audiences -}}
+{{- $identity := .Values.global.identity | default dict -}}
+{{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
+{{- if and $identity.clientId (eq $issuer (toString ($identity.issuerUrl | default ""))) -}}
+{{- $audiences = append $audiences $identity.clientId -}}
+{{- else if and $login.clientID (eq $issuer (toString ($login.issuerURL | default ""))) -}}
+{{- $audiences = append $audiences $login.clientID -}}
+{{- end -}}
+{{- end -}}
+{{- $audiences = compact $audiences | uniq -}}
+{{- if not $audiences -}}
+{{- fail "kagent.controller.auth.audiences is required: set the trusted client IDs explicitly, or configure global.identity.clientId for the same issuer" -}}
+{{- end -}}
+{{- $entry := dig "agentgatewayRoute" "a2aServer" dict (.Values.klausGateway | default dict) -}}
+{{- if and $entry.enabled (include "agent-platform.componentEnabled" (dict "root" . "name" "klaus-gateway")) -}}
+{{- include "agent-platform.klausGateway.validateA2AAudiences" $entry.exchange.audiences -}}
+{{- end -}}
+{{- $ownTarget := dig "a2a" "url" "" (.Values.klausGateway | default dict) -}}
+{{- $nativeTarget := include "agent-platform.kagentControllerTarget" . -}}
+{{- if and $entry.enabled (or (not $ownTarget) (eq $ownTarget $nativeTarget)) (include "agent-platform.componentEnabled" (dict "root" . "name" "klaus-gateway")) -}}
+{{- $accepted := false -}}
+{{- range $audience := $entry.exchange.audiences -}}
+{{- if has $audience $audiences -}}{{- $accepted = true -}}{{- end -}}
+{{- end -}}
+{{- if not $accepted -}}
+{{- fail "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences must include an audience trusted by kagent.controller.auth.audiences: configure the exchanged token for the controller's trusted clients" -}}
+{{- end -}}
+{{- if and (dig "controllerRoute" "enabled" false $kagent) $jwt.enabled $jwt.audiences -}}
+{{- $accepted = false -}}
+{{- range $audience := $entry.exchange.audiences -}}
+{{- if has $audience $jwt.audiences -}}{{- $accepted = true -}}{{- end -}}
+{{- end -}}
+{{- if not $accepted -}}
+{{- fail "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences must include an audience trusted by kagent.controllerRoute.jwtAuthentication.audiences: the token must pass both the route and controller checks" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $a "audiences" $audiences -}}
 {{- if not $own.issuer -}}{{- $_ := set $a "issuer" $issuer -}}{{- end -}}
 {{- if not $own.jwksURL -}}
 {{- $ca := dig "tls" "caSecretName" "" $jwks -}}
@@ -1453,12 +1573,20 @@ define.
 {{- define "agent-platform.kagent.authenticationFloor" -}}1.24.1{{- end -}}
 
 {{/*
+Minimum kagent release whose native controller validates auth.audiences.
+The extensions controller validates audiences through its issuer configuration.
+*/}}
+{{- define "agent-platform.kagent.nativeAudienceFloor" -}}1.34.0-rc.3{{- end -}}
+
+{{/*
 The guards of the kagent controller's verification of people's tokens, run
 while the kagent component renders (agent-platform.componentDerivedValues):
 - with an issuer on the release (own or agent-platform.kagent.authentication)
   in the trusted-proxy mode, the floor of components.kagent.versionRange is at
   least agent-platform.kagent.authenticationFloor; a release candidate of it
   passes.
+- the native controller requires agent-platform.kagent.nativeAudienceFloor,
+  including its prerelease, to validate controller.auth.audiences.
 Emits nothing; fails naming the key and the fix.
 */}}
 {{- define "agent-platform.validateKagentAuthentication" -}}
@@ -1472,6 +1600,13 @@ Emits nothing; fails naming the key and the fix.
 {{- $have := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" $range | default "0.0.0") "" -}}
 {{- if lt ((semver $have).Compare (semver $floor)) 0 -}}
 {{- fail (printf "components.kagent.versionRange %q admits a kagent release below %s, the first whose controller verifies people's tokens against the issuer's keys: in the trusted-proxy mode this chart sets kagent.controller.auth.issuer and jwksURL on the kagent release, which an earlier chart ignores; move the floor to %s or later" $range $floor $floor) -}}
+{{- end -}}
+{{- if ne (dig "controller" "image" "repository" "" .Values.kagent) "giantswarm/kagent/controller-extensions" -}}
+{{- $audienceFloor := include "agent-platform.kagent.nativeAudienceFloor" . -}}
+{{- $have := include "agent-platform.semverRangeFloor" $range | default "0.0.0" -}}
+{{- if lt ((semver $have).Compare (semver $audienceFloor)) 0 -}}
+{{- fail (printf "components.kagent.versionRange %q admits a native controller below %s, which ignores controller.auth.audiences: move the floor to %s or later" $range $audienceFloor $audienceFloor) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -3262,7 +3397,7 @@ with SubjectAccessReviews (giantswarm/kagent-extensions). Its settings are the
 controller's own, as the release receives them (an own value, else the derived
 one), set as its KAGENT_EXTENSIONS_* variables:
 - the people's issuer: controller.auth.issuer and jwksURL
-  (agent-platform.kagent.authentication), a token of any of its clients, as
+  (agent-platform.kagent.authentication), with its trusted client audiences, as
   the controller route's JWT policy accepts;
 - the user ID claim controller.auth.userIdClaim (sub when empty), and
   controller.authorization's groupsClaim, usernamePrefix and groupsPrefix;
@@ -3320,7 +3455,7 @@ Agent has a session (its worker replica rule, agent-platform-operator#50). */ -}
 {{- $callers = append $callers (printf "%s/%s" $op.namespace $op.name) -}}
 {{- end -}}
 {{- $settings := list
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_ISSUERS" "value" (list (dict "issuer" $auth.issuer "jwksURL" $auth.jwksURL) | toJson))
+  (dict "name" "KAGENT_EXTENSIONS_OIDC_ISSUERS" "value" (list (dict "issuer" $auth.issuer "jwksURL" $auth.jwksURL "audiences" $auth.audiences) | toJson))
   (dict "name" "KAGENT_EXTENSIONS_OIDC_USERNAME_CLAIM" "value" (toString ($auth.userIdClaim | default "sub")))
   (dict "name" "KAGENT_EXTENSIONS_OIDC_GROUPS_CLAIM" "value" (toString (dig "groupsClaim" "" $authz)))
   (dict "name" "KAGENT_EXTENSIONS_OIDC_USERNAME_PREFIX" "value" (toString (dig "usernamePrefix" "" $authz)))
@@ -4093,6 +4228,19 @@ the muster release's own, so .Values.muster.service is normally unset here.
 {{- dig "service" "port" 8090 (.Values.muster | default dict) -}}
 {{- end -}}
 
+{{/* The audience muster requires for caller visibility and Kubernetes writes. */}}
+{{- define "agent-platform.muster.kubernetesAudience" -}}
+{{- $own := dig "muster" "writesAsCaller" "kubernetesAudience" "" (.Values.muster | default dict) -}}
+{{- $audiences := dig "identity" "kubernetes" "audiences" list (.Values.global | default dict) -}}
+{{- if $own -}}
+{{- $own -}}
+{{- else if $audiences -}}
+{{- first $audiences -}}
+{{- else -}}
+dex-k8s-authenticator
+{{- end -}}
+{{- end -}}
+
 {{/*
 The namespace muster lands in: the kagent component's namespace with
 components.muster.inKagentNamespace, else components.muster.targetNamespace,
@@ -4112,8 +4260,9 @@ Usage: include "agent-platform.muster.namespace" .
 {{/*
 The in-cluster MCP URL of the platform's muster, the endpoint every agent's own
 RemoteMCPServer targets: http://<muster Service>.<muster namespace>.svc.cluster.local:<port>/mcp
-while the muster component is on, "" otherwise. One name in both charts (the
-connectivity chart's copy has no consumer); this one derives agent-manager's chart value muster.url (componentDerivedValues, next to
+while the muster component is on, "" otherwise. One name in both charts; with
+agentPlatformOrganizations.enabled the connectivity release gets this value as
+muster.mcpUrl, which its copy returns. This one derives agent-manager's chart value muster.url (componentDerivedValues, next to
 flux.helmReleaseServiceAccount), the default agent's muster.url, kagent's actor
 JWT provider for muster and toolchain-manager's muster.mcpUrl; agent-manager
 hands it to the Generic agent chart 1.x as muster.url on every agent it
@@ -4129,20 +4278,54 @@ Usage: include "agent-platform.musterMcpUrl" .
 {{- end -}}
 
 {{/*
+"true" when klausGateway.obo.musterUrl names this release's muster: unset, its
+in-cluster URL, or the origin of its public muster.muster.oauth.server.baseUrl
+(scheme, host and port; https's :443 and http's :80 are the same origin
+without them). Any other URL is an operator-owned muster with its own
+contract. Usage: include "agent-platform.klausGateway.platformMuster" .
+*/}}
+{{- define "agent-platform.klausGateway.platformMuster" -}}
+{{- $own := dig "obo" "musterUrl" "" (.Values.klausGateway | default dict) -}}
+{{- $native := include "agent-platform.musterMcpUrl" . | trimSuffix "/mcp" -}}
+{{- $public := dig "muster" "oauth" "server" "baseUrl" "" (.Values.muster | default dict) -}}
+{{- if or (not $own) (eq $own $native) -}}
+true
+{{- else if and $native $public (eq (include "agent-platform.urlOrigin" $own) (include "agent-platform.urlOrigin" $public)) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+A URL's origin, lowercased scheme://host[:port], without the scheme's default
+port. Usage: include "agent-platform.urlOrigin" "https://Host:443/path"
+*/}}
+{{- define "agent-platform.urlOrigin" -}}
+{{- $u := urlParse . -}}
+{{- $scheme := lower $u.scheme -}}
+{{- $host := lower $u.host -}}
+{{- if eq $scheme "https" -}}{{- $host = trimSuffix ":443" $host -}}{{- else if eq $scheme "http" -}}{{- $host = trimSuffix ":80" $host -}}{{- end -}}
+{{- printf "%s://%s" $scheme $host -}}
+{{- end -}}
+
+{{/*
 The in-cluster gRPC target of the kagent controller through the agentgateway
 data plane, the one agent-manager's session tools call as the caller:
 grpc://<gateway.name>.<target namespace>.svc.cluster.local:<gateway.listeners[0].port>
 while the kagent and agentgateway components are on and kagent.controllerRoute
 is enabled (the GRPCRoute that carries SessionService and lf.a2a.v1.A2AService),
-"" otherwise. The data plane lands with the connectivity release, in the
-platform's target namespace.
+"" otherwise. The data plane lands with the connectivity release.
 Usage: include "agent-platform.kagentControllerTarget" .
 */}}
 {{- define "agent-platform.kagentControllerTarget" -}}
 {{- $kagentOn := include "agent-platform.componentEnabled" (dict "root" . "name" "kagent") -}}
 {{- $gatewayOn := include "agent-platform.componentEnabled" (dict "root" . "name" "agentgateway") -}}
 {{- if and $kagentOn $gatewayOn (dig "controllerRoute" "enabled" false (.Values.kagent | default dict)) -}}
-{{- printf "grpc://%s.%s.svc.cluster.local:%v" .Values.gateway.name (include "agent-platform.targetNamespace" .) (index .Values.gateway.listeners 0).port -}}
+{{- $component := index .Values.components "agent-platform-connectivity" | default dict -}}
+{{- $namespace := $component.targetNamespace | default (include "agent-platform.targetNamespace" .) -}}
+{{- if $component.inKagentNamespace -}}
+{{- $namespace = include "agent-platform.kagent.namespace" . -}}
+{{- end -}}
+{{- printf "grpc://%s.%s.svc.cluster.local:%v" .Values.gateway.name $namespace (index .Values.gateway.listeners 0).port -}}
 {{- end -}}
 {{- end -}}
 
@@ -4782,24 +4965,21 @@ Usage: include "agent-platform.scheduling.apply" (dict "values" $shaped)
 The installation's login facts in the managers that call the Kubernetes API as
 the person (oauth.downstream): model-manager, agent-manager and
 cluster-manager. What a block leaves unset is filled from global.identity:
-oauth.provider from type, and muster.mcpServer.auth.requiredAudiences from
-kubernetes.audiences, the audiences muster requests at login so the forwarded
-ID token passes the API server (AuthenticationConfiguration
+muster.mcpServer.auth.requiredAudiences from kubernetes.audiences, the
+audiences muster requests at login so the forwarded ID token passes the API
+server (AuthenticationConfiguration
 jwt[].issuer.audiences). A value in the block wins, an empty list included.
-Runs on the $shaped copy before agent-platform.identity.apply, which reads the
-filled provider. Emits nothing.
+The provider needs no fill: the three are on mcp-oauth's values layout, whose
+charts fall back to global.identity.type themselves. Emits nothing.
 Usage: include "agent-platform.identity.defaults" (dict "values" $shaped)
 */}}
 {{- define "agent-platform.identity.defaults" -}}
 {{- $v := .values -}}
 {{- $identity := dig "global" "identity" dict $v -}}
-{{- $type := dig "type" "" $identity -}}
 {{- $audiences := dig "kubernetes" "audiences" list $identity -}}
 {{- range $name := list "model-manager" "agent-manager" "cluster-manager" -}}
 {{- $block := index $v $name -}}
 {{- if kindIs "map" $block -}}
-{{- $oauth := index $block "oauth" -}}
-{{- if and $type (kindIs "map" $oauth) (not (hasKey $oauth "provider")) }}{{ $_ := set $oauth "provider" $type }}{{ end -}}
 {{- if $audiences -}}
 {{- $node := $block -}}
 {{- range $key := list "muster" "mcpServer" "auth" -}}
@@ -4832,11 +5012,12 @@ fails the render when either disagrees with muster's; skill-manager's own
 values are guarded here, agent-platform.identity.validate). Only for the dex
 provider, while muster's OAuth server is on (with it off, model-manager's oauth
 is off: componentDerivedValues).
-oauth.baseURL of agent-manager is https://<host><pathPrefix>, the hostname
-and prefix of its route (agentManager.route.hostname, else
+model-manager, agent-manager and cluster-manager are on mcp-oauth's values
+layout: agent-platform.identity.applyLayout fills their keys instead.
+agent-manager's oauth.authorizationServer.issuer is https://<host><pathPrefix>,
+the hostname and prefix of its route (agentManager.route.hostname, else
 agentgateway.<global.domain>); without a host it stays unset and the
-connectivity chart's guard names the key. model-manager is on mcp-oauth's
-values layout: agent-platform.identity.applyLayout fills its keys instead.
+connectivity chart's guard names the key.
 Runs on the $shaped copy in components.yaml after scheduling.apply, so each
 manager release and the connectivity release — its guards, the managers'
 identity-provider egress — read the same filled block. Emits nothing.
@@ -4848,12 +5029,23 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- $identity := dig "identity" dict $global -}}
 {{- $domain := dig "domain" "" $global -}}
 {{- $login := include "agent-platform.identity.musterLogin" $v | fromJson -}}
-{{- range $name, $wiring := dict "model-manager" "" "agent-manager" "agentManager" "vm-manager" "" "cluster-manager" "" "workspace-manager" "" "skill-manager" "" -}}
+{{- range $name := list "model-manager" "agent-manager" "vm-manager" "cluster-manager" "workspace-manager" "skill-manager" -}}
 {{- $block := index $v $name -}}
 {{- if and (kindIs "map" $block) (kindIs "map" (index $block "oauth")) (dig "oauth" "enabled" false $block) -}}
 {{- $oauth := index $block "oauth" -}}
 {{- if eq $name "model-manager" -}}
-{{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "domain" $domain) -}}
+{{- $issuer := "" -}}
+{{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
+{{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer) -}}
+{{- else if eq $name "agent-manager" -}}
+{{- $route := dig "agentManager" "route" dict $v -}}
+{{- $host := $route.hostname -}}
+{{- if and (not $host) $domain }}{{ $host = printf "agentgateway.%s" $domain }}{{ end -}}
+{{- $issuer := "" -}}
+{{- if and $host $route.pathPrefix }}{{ $issuer = printf "https://%s%s" $host $route.pathPrefix }}{{ end -}}
+{{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer) -}}
+{{- else if eq $name "cluster-manager" -}}
+{{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" "") -}}
 {{- else -}}
 {{- if and $login (eq (toString (dig "provider" "dex" $oauth)) "dex") -}}
 {{- if not (kindIs "map" (index $oauth "dex")) }}{{ $_ := set $oauth "dex" dict }}{{ end -}}
@@ -4865,12 +5057,6 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- end -}}
 {{- if and $login.existingSecret (not $oauth.existingSecret) (not $dex.clientSecret) (not $identity.existingSecret) }}{{ $_ := set $oauth "existingSecret" $login.existingSecret }}{{ end -}}
 {{- end -}}
-{{- if and $wiring (not $oauth.baseURL) -}}
-{{- $route := dig $wiring "route" dict $v -}}
-{{- $host := $route.hostname -}}
-{{- if and (not $host) $domain }}{{ $host = printf "agentgateway.%s" $domain }}{{ end -}}
-{{- if and $host $route.pathPrefix }}{{ $_ := set $oauth "baseURL" (printf "https://%s%s" $host $route.pathPrefix) }}{{ end -}}
-{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -4878,17 +5064,21 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 
 {{/*
 agent-platform.identity.apply for a manager on mcp-oauth's values layout
-(model-manager from 1.25.0-rc.1): the same defaults, written to
-oauth.authorizationServer instead of the deprecated keys —
+(model-manager from 1.25.0, cluster-manager from 0.40.0-rc.1, agent-manager
+from 4.0.0): the same defaults, written to oauth.authorizationServer instead of
+the deprecated keys —
 upstream.issuer from muster's issuer, upstream.client.id from its client,
 upstream.client.secretKeyRef from its existingSecret (key dex-client-secret),
-and issuer https://agentgateway.<global.domain>/model-manager. A key is filled
+and authorizationServer.issuer from .issuer when it is not empty
+(model-manager: https://agentgateway.<global.domain>/model-manager, the
+resource URL it has always announced; agent-manager: its route's URL;
+cluster-manager passes none, its chart derives https://<fullname>.<global.domain>). A key is filled
 only when the new key, its deprecated key and global.identity all leave it
 unset, so an installation's own value in either layout stands. The client's
 audiences need no fill: the chart derives the trusted issuer's audiences from
 upstream.client.id. Only for the dex provider (upstream.type, else the
 deprecated provider, else global.identity.type, else dex). Emits nothing.
-Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "domain" $domain)
+Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer)
 */}}
 {{- define "agent-platform.identity.applyLayout" -}}
 {{- $oauth := .oauth -}}
@@ -4911,7 +5101,7 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- if not $client }}{{ $_ := unset $up "client" }}{{ end -}}
 {{- if not $up }}{{ $_ := unset $as "upstream" }}{{ end -}}
 {{- end -}}
-{{- if and .domain (not $as.issuer) (not $oauth.baseURL) }}{{ $_ := set $as "issuer" (printf "https://agentgateway.%s/model-manager" .domain) }}{{ end -}}
+{{- if and .issuer (not $as.issuer) (not $oauth.baseURL) }}{{ $_ := set $as "issuer" .issuer }}{{ end -}}
 {{- if not $as }}{{ $_ := unset $oauth "authorizationServer" }}{{ end -}}
 {{- end -}}
 
@@ -5709,6 +5899,112 @@ klausGateway.workspaces.toolsPrefix while workspaces are on
 {{- define "agent-platform.klausGateway.workspacesFloor" -}}4.3.0{{- end -}}
 
 {{/*
+The minimum klaus-gateway release with exchanged Dex ID-token verification,
+A2A extension request forwarding and per-agent cards. Compare the full
+prerelease because earlier release candidates omit parts of this behavior.
+*/}}
+{{- define "agent-platform.klausGateway.a2aServerFloor" -}}4.20.0-rc.6{{- end -}}
+
+{{- define "agent-platform.klausGateway.validateA2AAudiences" -}}
+{{- if not (and (kindIs "slice" .) .) -}}
+{{- fail "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences must be a nonempty list of audience strings" -}}
+{{- end -}}
+{{- range $index, $audience := . -}}
+{{- if or (not (kindIs "string" $audience)) (not (regexMatch `^[\x21\x23-\x5b\x5d-\x7e]+$` (toString $audience))) -}}
+{{- fail (printf "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[%d] must be a nonempty string using OAuth scope-token characters to form a Dex cross-client scope" $index) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+klaus-gateway's a2aServer values, as JSON, while
+klausGateway.agentgatewayRoute.a2aServer is on: the card's issuers from that
+block's issuers, the platform token agentgateway's exchange issues (the
+installation's issuer, the first exchange audience, the exchange client) and
+the public URL. An own klausGateway.a2aServer value that differs fails the
+render: the connectivity chart routes and checks from the same block. jwksUrl,
+allowPrivateIpJwksHosts and the other keys of klausGateway.a2aServer stay the
+operator's. Empty while the block is off.
+*/}}
+{{- define "agent-platform.klausGateway.a2aServerValues" -}}
+{{- $kg := .Values.klausGateway | default dict -}}
+{{- $route := $kg.agentgatewayRoute | default dict -}}
+{{- $a2a := $route.a2aServer | default dict -}}
+{{- if and $a2a.enabled (include "agent-platform.componentEnabled" (dict "root" . "name" "klaus-gateway")) -}}
+{{- $kgFloor := include "agent-platform.semverRangeFloor" (dig "klaus-gateway" "versionRange" "" .Values.components) | default "0.0.0" -}}
+{{- /* A branch build (X.Y.Z-r<branch-hash>t<time>h<sha>) carries the last
+release's version, so its floor says nothing about which values its chart
+takes: nothing is derived for it, and the operator sets klausGateway.a2aServer
+by hand. */ -}}
+{{- if not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $kgFloor).Prerelease)) -}}
+{{- if lt ((semver $kgFloor).Compare (semver (include "agent-platform.klausGateway.a2aServerFloor" .))) 0 -}}
+{{- fail (printf "klausGateway.agentgatewayRoute.a2aServer.enabled is true but the floor of components.klaus-gateway.versionRange (%s) is below %s, required for exchanged Dex ID-token verification and per-agent cards: raise the range's floor to %s" $kgFloor (include "agent-platform.klausGateway.a2aServerFloor" .) (include "agent-platform.klausGateway.a2aServerFloor" .)) -}}
+{{- end -}}
+{{- $issuer := required "klausGateway.agentgatewayRoute.a2aServer.enabled needs global.identity.issuerUrl: agentgateway's exchange issues the platform token there" (dig "identity" "issuerUrl" "" (.Values.global | default dict)) -}}
+{{- $hostname := $a2a.hostname | default $route.hostname | default "" -}}
+{{- if not $hostname -}}
+{{- fail "klausGateway.agentgatewayRoute.a2aServer.enabled is true but neither its hostname nor klausGateway.agentgatewayRoute.hostname is set: the A2A server needs a public hostname" -}}
+{{- end -}}
+{{- $exchange := $a2a.exchange | default dict -}}
+{{- include "agent-platform.klausGateway.validateA2AAudiences" $exchange.audiences -}}
+{{- if include "agent-platform.klausGateway.platformMuster" . -}}
+{{- $visibility := or (include "agent-platform.organizations.on" .) (kindIs "map" (dig "muster" "mcpServerNamespaceSelector" nil (.Values.muster | default dict))) -}}
+{{- $musterAudience := include "agent-platform.muster.kubernetesAudience" . -}}
+{{- if and $visibility (not (has $musterAudience ($exchange.audiences | default list))) -}}
+{{- fail (printf "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences must include %q, required by muster.muster.writesAsCaller.kubernetesAudience for caller visibility and session-start calls" $musterAudience) -}}
+{{- end -}}
+{{- $apiAudiences := dig "identity" "kubernetes" "audiences" list (.Values.global | default dict) -}}
+{{- $managerOAuth := dig "oauth" dict (index .Values "agent-manager" | default dict) -}}
+{{- $managerDownstream := and (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) ($managerOAuth.enabled | default false) (dig "downstream" "enabled" false $managerOAuth) -}}
+{{- if and $apiAudiences (or $visibility $managerDownstream) -}}
+{{- $accepted := false -}}
+{{- range $audience := $apiAudiences -}}
+{{- if has $audience ($exchange.audiences | default list) -}}{{- $accepted = true -}}{{- end -}}
+{{- end -}}
+{{- if not $accepted -}}
+{{- fail "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences must include an audience from global.identity.kubernetes.audiences: muster starts the session with the person's Kubernetes identity" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $cards := list -}}
+{{- range ($a2a.issuers | default list) -}}
+{{- $card := dict "name" .name "issuer" .issuer "audience" .audience -}}
+{{- range $k, $v := (.card | default dict) -}}
+{{- if $v -}}{{- $_ := set $card $k $v -}}{{- end -}}
+{{- end -}}
+{{- $cards = append $cards $card -}}
+{{- end -}}
+{{- $want := dict
+  "enabled" true
+  "publicUrl" (printf "https://%s" $hostname)
+  "issuers" $cards
+  "token" (dict "issuer" $issuer "audience" (first ($exchange.audiences | default (list ""))) "allowedClients" (list ($exchange.clientId | default ""))) -}}
+{{- $own := $kg.a2aServer | default dict -}}
+{{- range $k := list "enabled" "publicUrl" "issuers" -}}
+{{- if and (hasKey $own $k) (index $own $k) (ne (toJson (index $own $k)) (toJson (index $want $k))) -}}
+{{- fail (printf "klausGateway.a2aServer.%s differs from what klausGateway.agentgatewayRoute.a2aServer gives the gateway: leave klausGateway.a2aServer.%s unset" $k $k) -}}
+{{- end -}}
+{{- end -}}
+{{- $ownToken := $own.token | default dict -}}
+{{- range $k, $v := $want.token -}}
+{{- if and (index $ownToken $k) (ne (toJson (index $ownToken $k)) (toJson $v)) -}}
+{{- fail (printf "klausGateway.a2aServer.token.%s differs from what klausGateway.agentgatewayRoute.a2aServer gives the gateway: leave klausGateway.a2aServer.token.%s unset" $k $k) -}}
+{{- end -}}
+{{- end -}}
+{{- $token := deepCopy $want.token -}}
+{{- $_ := set $token "jwksUrl" ($ownToken.jwksUrl | default (printf "%s/keys" (trimSuffix "/" $issuer))) -}}
+{{- $_ := set $want "token" $token -}}
+{{- $identityCA := dig "identity" "ca" dict (.Values.global | default dict) -}}
+{{- if and $identityCA.secretName (not $own.caSecret) (not $own.caFile) -}}
+{{- $_ := set $want "caSecret" $identityCA.secretName -}}
+{{- $_ := set $want "caSecretKey" ($own.caSecretKey | default ($identityCA.key | default "ca.crt")) -}}
+{{- end -}}
+{{- $want | toJson -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The first release of the agent-manager line (giantswarm/agent-manager) whose
 chart takes muster.toolchainsToolsPrefix (start_session starts a toolchain
 only at a version the toolchain-manager's list_toolchains lists); an earlier
@@ -6230,7 +6526,12 @@ klaus-gateway's release namespace and the name of its ServiceAccount and pods
 (klausGateway.fullnameOverride, else klaus-gateway).
 */}}
 {{- define "agent-platform.klausGateway.namespace" -}}
-{{- dig "klaus-gateway" "targetNamespace" "" .Values.components | default (include "agent-platform.targetNamespace" .) -}}
+{{- $component := index .Values.components "klaus-gateway" | default dict -}}
+{{- if $component.inKagentNamespace -}}
+{{- include "agent-platform.kagent.namespace" . -}}
+{{- else -}}
+{{- $component.targetNamespace | default (include "agent-platform.targetNamespace" .) -}}
+{{- end -}}
 {{- end -}}
 {{- define "agent-platform.klausGateway.name" -}}
 {{- dig "fullnameOverride" "" (.Values.klausGateway | default dict) | default "klaus-gateway" -}}

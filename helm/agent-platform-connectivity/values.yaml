@@ -1,3 +1,6 @@
+credentialApi:
+  namespace: agent-platform-credential-api
+
 global:
   registry: gsoci.azurecr.io
   imagePullSecrets: []
@@ -785,8 +788,10 @@ networkPolicy:
     # the chart derives them: the proxy pods of the public Gateway muster's
     # route attaches to (ingress.parentRefs, else the chart-owned edge, else
     # global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host
-    # <service>.<namespace>.svc[.cluster.local], that namespace on the URL's
-    # port. A list replaces the derived peers; [] renders no in-cluster leg.
+    # <service>.<namespace>.svc[.cluster.local], only that Service's backends
+    # on the URL's port. This also supplies backend ports for additional
+    # trusted issuer Services: set the target ports when a Service translates
+    # them. A list replaces derived peers; [] renders no in-cluster leg.
     inClusterPeers: null  # @schema type: [array, null]; item: object; itemRequired: [namespace, ports]; itemProperties: {"namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"}, "matchLabels": {"type": "object", "additionalProperties": {"type": "string"}}, "ports": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "maximum": 65535}}}
   # Substrate's credential provider (k8s-credential-provider, ate-system),
   # cilium flavor: Cilium FQDN selectors (matchName, matchPattern) it reaches
@@ -970,7 +975,7 @@ hooks:
   kubectlImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-k8s
-    tag: 1.37.2
+    tag: 1.37.3
   opensslImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-openssl
@@ -1884,6 +1889,8 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # dex issuer URL exactly as it appears in the token iss claim; empty
       # takes global.identity.issuerUrl. Example: https://dex.<cluster>.<base-domain>
       issuer: ""
+      # Empty uses kagent.controller.auth.audiences forwarded by the meta chart.
+      audiences: []
       # In-cluster JWKS source for the issuer, rendered as a static
       # AgentgatewayBackend in the release namespace.
       jwks:
@@ -2396,6 +2403,78 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
     # Hostname on which the agentgateway Gateway will match these paths.
     # Example: agentgateway.<cluster>.<base-domain>
     hostname: ""
+    # The A2A server's entry for outside A2A clients (an application's
+    # backend): agentgateway checks the client's token against one of
+    # `issuers`, exchanges it at the installation's Dex (RFC 8693) and sends
+    # klaus-gateway the Dex token. Renders, on `hostname`:
+    #   /.well-known/agent-card.json  the public Agent Card, no token needed
+    #   /a2a                          A2A JSON-RPC, token checked and exchanged
+    # Independent of `enabled` above and of slack.enabled. The meta chart
+    # derives the klaus-gateway release's a2aServer block from this one
+    # (klaus-gateway >= 4.20.0-rc.6, agent-platform.klausGateway.a2aServerFloor;
+    # a branch build derives nothing: set klausGateway.a2aServer by hand).
+    # docs/authentication.md has the Dex setup it needs.
+    a2aServer:
+      enabled: false
+      # Public hostname of the A2A server. Empty means agentgatewayRoute.hostname.
+      hostname: ""
+      # The identity providers A2A clients get their token from: the
+      # installation's Dex (applications with a Dex client) and outside
+      # issuers Dex trusts through a connector. Each entry:
+      #   name: the issuer's security scheme in the Agent Card (unique).
+      #   issuer: the token's iss, exactly (unique).
+      #   audience: the client a token must be issued for, exactly.
+      #   allowedClients: the only clients whose tokens are accepted: the
+      #     token's azp, else its client_id, else its only aud.
+      #   connectorId: the Dex connector that verifies this issuer's tokens in
+      #     the exchange (connector_id).
+      #   jwks: {host, port, path, tls: {enabled, caSecretName, caSecretKey}}.
+      #     An inherited CA Secret uses global.identity.ca.key; an explicit
+      #     Secret uses ca.crt unless caSecretKey selects another key.
+      #   card: the Agent Card's scheme for the issuer, passed to
+      #     klaus-gateway: {tokenUrl, metadataUrl, openIdConnectUrl}.
+      issuers: []
+      exchange:
+        # Dex's token endpoint, the jwks shape: {host, port, path, tls:
+        # {enabled, caSecretName, caSecretKey}}. TLS is required: the exchange sends the
+        # client secret and the client's token. An empty host means
+        # global.identity.issuerUrl's host and port, its path + /token, TLS
+        # verified against global.identity.ca.secretName, else the system
+        # trust. An in-cluster host (<service>.<namespace>.svc.cluster.local)
+        # also opens the data plane's egress to that namespace and port.
+        endpoint:
+          host: ""
+          port: 443
+          path: ""
+          tls:
+            enabled: true
+            caSecretName: ""
+            caSecretKey: ""
+          # Native agentgateway BackendTunnel. Set a URL or backendRef for
+          # an installation HTTP proxy; omit it for NO_PROXY destinations.
+          tunnel: {}  # @schema additionalProperties: true
+        # The Dex client agentgateway exchanges as. It is the only client
+        # klaus-gateway accepts platform tokens from.
+        clientId: klaus-gateway-exchange
+        # Secret in this release's namespace holding the client's secret.
+        secretName: ""
+        secretKey: clientSecret
+        # The clients the exchanged token is issued for, each requested as
+        # Dex's audience:server:client_id:<aud> scope. The first is the
+        # audience klaus-gateway checks.
+        audiences:
+          - klaus-gateway
+          - agent-platform
+          - dex-k8s-authenticator
+        scopes:
+          - openid
+          - email
+          - profile
+          - groups
+        # The type of every issuer's tokens as the exchange names them
+        # (IdToken or AccessToken). agentgateway takes one per policy, so all
+        # issuers must send the same type.
+        subjectTokenType: IdToken
 
 agentgateway:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: agentgateway-controller
@@ -2533,7 +2612,6 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
     enabled: true
   oauth:
     enabled: true
-    provider: dex
     downstream:
       enabled: true
   muster:
@@ -2687,10 +2765,16 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
 # name is what the wiring below (network policies) targets, like
 # model-manager.fullnameOverride.
 #
-# The pod is a KVM node's: the chart runs it privileged — the container
-# runtime hands a privileged container the node's /dev/kvm and
-# /dev/vhost-vsock, nothing is mounted from the node, the chart has no
-# hostPath — and schedules it with `nodeSelector` on the nodes that have them.
+# The pod is a KVM node's, unprivileged (giantswarm/vm-manager#294): the
+# chart's device plugin (a DaemonSet on the same nodes) advertises
+# giantswarm.io/kvm where /dev/kvm and /dev/vhost-vsock exist and hands both
+# to the pod, which requests one; vm-manager runs as root with seven
+# capabilities (to start each VM's QEMU and swtpm as a user of its own) and
+# seccomp Unconfined, installing the runtime's default set plus AF_VSOCK on
+# itself. The chart schedules both with `nodeSelector` on the nodes that have
+# the devices. On a cluster enforcing the restricted Pod Security Standard,
+# the connectivity chart's PolicyExceptions name the rules the two break
+# (templates/vm-manager/policy-exceptions.yaml).
 # QEMU and swtpm are children of the process (no service manager in a pod): a
 # pod restart ends the VMs; their records and disks survive on a state claim
 # (persistence.existingClaim or persistence.create). The guest image (the base
@@ -2809,9 +2893,6 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
     enabled: true
   oauth:
     enabled: true
-    provider: dex
-    dex:
-      allowPrivateURLs: false
     downstream:
       enabled: true
   muster:
@@ -3032,9 +3113,6 @@ cluster-manager:  # @schema skipProperties: true; additionalProperties: true
     enabled: true
   oauth:
     enabled: true
-    provider: dex
-    dex:
-      allowPrivateURLs: false
     downstream:
       enabled: true
   muster:

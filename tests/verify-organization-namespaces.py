@@ -177,8 +177,8 @@ def check_meta(chart):
     expect(operator_peer not in release(off, "kagent")["values"]["controller"]["networkPolicy"]["from"], "organizations off: kagent admits no operator")
     op = release(on, "agent-platform-operator")
     expect(op is not None, "on, the agent-platform-operator release renders")
-    expect(op["install"].get("crds") == "CreateReplace" and op["upgrade"].get("crds") == "CreateReplace",
-           "the operator's CRD is created and replaced with the release (crds: CreateReplace on install and upgrade)")
+    expect("crds" not in op.get("install", {}) and "crds" not in op.get("upgrade", {}),
+           "the operator release applies no CRDs: the Organization CRD is not its chart's")
     expect([d["name"] for d in op.get("dependsOn", [])] == ["agent-platform-connectivity"], "the operator release waits for the connectivity release")
     expect(op["targetNamespace"] == release(on, "agent-platform-connectivity")["targetNamespace"],
            "the operator installs into the connectivity release's namespace, where the policies name its ServiceAccount")

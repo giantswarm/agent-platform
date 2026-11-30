@@ -495,7 +495,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | gitops.hooks.image.tag | string | `"v1.37.3"` |  |
 | gitops.hooks.helmImage.registry | string | `"gsoci.azurecr.io"` |  |
 | gitops.hooks.helmImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| gitops.hooks.helmImage.tag | string | `"1.37.2"` |  |
+| gitops.hooks.helmImage.tag | string | `"1.37.3"` |  |
 | gitops.self.enabled | string | `"auto"` |  |
 | gitops.self.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
 | gitops.self.insecure | bool | `false` |  |
@@ -541,7 +541,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-mcps.dependsOn[1] | string | `"agentgateway"` |  |
 | components.kagent.chart | string | `"kagent"` |  |
 | components.kagent.repository | string | `"oci://gsoci.azurecr.io/giantswarm/kagent/helm"` |  |
-| components.kagent.versionRange | string | `">=1.33.0 <1.34.0"` |  |
+| components.kagent.versionRange | string | `">=1.34.0-rc.4 <1.35.0-0"` |  |
 | components.kagent.valuesFrom | string | `"kagent"` |  |
 | components.kagent.dependsOn[0] | string | `"kagent-crds"` |  |
 | components.kagent.dependsOn[1] | string | `"substrate-crds"` |  |
@@ -564,7 +564,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.kagent.enabled | bool | `false` |  |
 | components.kagent-crds.chart | string | `"kagent-crds"` |  |
 | components.kagent-crds.repository | string | `"oci://gsoci.azurecr.io/giantswarm/kagent/helm"` |  |
-| components.kagent-crds.versionRange | string | `">=1.33.0 <1.34.0"` |  |
+| components.kagent-crds.versionRange | string | `">=1.34.0-rc.4 <1.35.0-0"` |  |
 | components.kagent-crds.valuesFrom | string | `"kagent-crds"` |  |
 | components.kagent-crds.injectGlobal | bool | `false` |  |
 | components.kagent-crds.ownedCrds[0] | string | `"modelconfigs.api.kagent.dev"` |  |
@@ -603,6 +603,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.klaus-gateway.valuesFrom | string | `"klausGateway"` |  |
 | components.klaus-gateway.omitKeys[0] | string | `"observability.enabled"` |  |
 | components.klaus-gateway.omitKeys[1] | string | `"refusals"` |  |
+| components.klaus-gateway.omitKeys[2] | string | `"agentgatewayRoute.a2aServer"` |  |
 | components.klaus-gateway.omitEmptyKeys[0] | string | `"slack.contextBotIDs"` |  |
 | components.klaus-gateway.enabled | bool | `false` |  |
 | components.agent-sandbox.chart | string | `"agent-sandbox"` |  |
@@ -620,9 +621,19 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.model-manager.dependsOn[0] | string | `"muster"` |  |
 | components.model-manager.dependsOn[1] | string | `"kagent"` |  |
 | components.model-manager.dependsOn[2] | string | `"kserve-llmisvc-resources"` |  |
+| components.credential-api.chart | string | `"credential-api"` |  |
+| components.credential-api.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.credential-api.versionRange | string | `">=0.1.0 <0.2.0-0"` |  |
+| components.credential-api.valuesFrom | string | `"credential-api"` |  |
+| components.credential-api.enabled | bool | `false` |  |
+| components.credential-api.injectGlobal | bool | `false` |  |
+| components.credential-api.targetNamespace | string | `"agent-platform-credential-api"` |  |
+| components.credential-api.gatedValues[0] | string | `"credentialApi"` |  |
+| components.credential-api.gatedRoster | bool | `true` |  |
+| components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-manager.versionRange | string | `">=3.5.8 <5.0.0"` |  |
+| components.agent-manager.versionRange | string | `">=4.0.0 <5.0.0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
 | components.agent-manager.enabled | bool | `false` |  |
@@ -652,11 +663,12 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.vm-manager.valuesFrom | string | `"vm-manager"` |  |
 | components.vm-manager.enabled | bool | `false` |  |
 | components.vm-manager.dependsOn[0] | string | `"muster"` |  |
+| components.vm-manager.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
 | components.vm-manager.gatedValues[0] | string | `"vm-manager"` |  |
 | components.vm-manager.gatedValues[1] | string | `"vmManager"` |  |
 | components.cluster-manager.chart | string | `"cluster-manager"` |  |
 | components.cluster-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.cluster-manager.versionRange | string | `">=0.39.0-rc.1"` |  |
+| components.cluster-manager.versionRange | string | `">=0.40.0-rc.1"` |  |
 | components.cluster-manager.valuesFrom | string | `"cluster-manager"` |  |
 | components.cluster-manager.enabled | bool | `false` |  |
 | components.cluster-manager.dependsOn[0] | string | `"muster"` |  |
@@ -693,10 +705,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.toolchain-manager.gatedRoster | bool | `true` |  |
 | components.agent-platform-operator.chart | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-operator.versionRange | string | `">=0.4.0 <0.6.0"` |  |
+| components.agent-platform-operator.versionRange | string | `">=0.5.0 <0.6.0"` |  |
 | components.agent-platform-operator.valuesFrom | string | `"agent-platform-operator"` |  |
-| components.agent-platform-operator.crds | string | `"CreateReplace"` |  |
-| components.agent-platform-operator.ownedCrds[0] | string | `"agentplatformorganizations.agent-platform.giantswarm.io"` |  |
 | components.agent-platform-operator.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
 | components.agent-platform-operator.gatedRoster | bool | `true` |  |
 | components.backstage.chart | string | `"backstage"` |  |
@@ -789,17 +799,18 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[1] | string | `"governance"` |  |
 | components.agent-platform-connectivity.omitKeys[2] | string | `"governedServers"` |  |
 | components.agent-platform-connectivity.omitKeys[3] | string | `"governanceExempt"` |  |
-| components.agent-platform-connectivity.omitKeys[4] | string | `"scheduling"` |  |
-| components.agent-platform-connectivity.omitKeys[5] | string | `"gpu-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[6] | string | `"toolchain-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[7] | string | `"kserve-runtime-configs"` |  |
-| components.agent-platform-connectivity.omitKeys[8] | string | `"skills"` |  |
-| components.agent-platform-connectivity.omitKeys[9] | string | `"skillManager"` |  |
-| components.agent-platform-connectivity.omitKeys[10] | string | `"skill-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[11] | string | `"defaultAgent"` |  |
-| components.agent-platform-connectivity.omitKeys[12] | string | `"agent-platform-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[13] | string | `"agentPlatformOrganizations.operator"` |  |
-| components.agent-platform-connectivity.omitKeys[14] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[4] | string | `"credential-api"` |  |
+| components.agent-platform-connectivity.omitKeys[5] | string | `"scheduling"` |  |
+| components.agent-platform-connectivity.omitKeys[6] | string | `"gpu-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[7] | string | `"toolchain-manager"` |  |
+| components.agent-platform-connectivity.omitKeys[8] | string | `"kserve-runtime-configs"` |  |
+| components.agent-platform-connectivity.omitKeys[9] | string | `"skills"` |  |
+| components.agent-platform-connectivity.omitKeys[10] | string | `"skillManager"` |  |
+| components.agent-platform-connectivity.omitKeys[11] | string | `"skill-manager"` |  |
+| components.agent-platform-connectivity.omitKeys[12] | string | `"defaultAgent"` |  |
+| components.agent-platform-connectivity.omitKeys[13] | string | `"agent-platform-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[14] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[15] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -910,7 +921,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | networkPolicy.additionalEgressCIDRs | list | `[]` |  |
 | networkPolicy.additionalEgressFQDNs | list | `[]` |  |
 | networkPolicy.envoyGateway.proxyNamespace | string | `"envoy-gateway-system"` | Where Envoy Gateway runs the Gateways' proxy pods. The default is the controller's namespace of Envoy Gateway's default deploy mode (ControllerNamespace); change it when Envoy Gateway runs in another namespace, and set it empty when it runs in the GatewayNamespace mode, which puts each proxy in its Gateway's own namespace. |
-| networkPolicy.identityProvider.inClusterPeers | string | `nil` | The in-cluster peers of the identity provider egress, each a namespace, optional pod labels (matchLabels) and its ports. Unset (null), the chart derives them: the proxy pods of the public Gateway muster's route attaches to (ingress.parentRefs, else the chart-owned edge, else global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host <service>.<namespace>.svc[.cluster.local], that namespace on the URL's port. A list replaces the derived peers; [] renders no in-cluster leg. |
+| networkPolicy.identityProvider.inClusterPeers | string | `nil` | The in-cluster peers of the identity provider egress, each a namespace, optional pod labels (matchLabels) and its ports. Unset (null), the chart derives them: the proxy pods of the public Gateway muster's route attaches to (ingress.parentRefs, else the chart-owned edge, else global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host <service>.<namespace>.svc[.cluster.local], only that Service's backends on the URL's port. This also supplies backend ports for additional trusted issuer Services: set the target ports when a Service translates them. A list replaces derived peers; [] renders no in-cluster leg. |
 | networkPolicy.substrate.credentialProvider.egressFQDNs | list | `[]` |  |
 | networkPolicy.substrate.egressGateway.privateCIDRs | list | `[]` |  |
 | networkPolicy.musterInClusterMcpPorts[0] | int | `8080` |  |
@@ -972,6 +983,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | muster.muster.oauth.server.dex.issuerUrl | string | `""` |  |
 | muster.muster.oauth.server.dex.clientId | string | `""` |  |
 | muster.muster.oauth.server.existingSecret | string | `""` |  |
+| muster.muster.oauth.server.encryptionKey | bool | `true` |  |
 | muster.muster.oauth.server.storage.type | string | `"valkey"` |  |
 | muster.muster.oauth.server.storage.valkey.url | string | `"muster-valkey:6379"` |  |
 | muster.muster.oauth.server.storage.valkey.secretKeyPassword | string | `"valkey-password"` |  |
@@ -1239,6 +1251,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.controllerRoute.jwtAuthentication.enabled | bool | `true` |  |
 | kagent.controllerRoute.jwtAuthentication.mode | string | `"Strict"` |  |
 | kagent.controllerRoute.jwtAuthentication.issuer | string | `""` |  |
+| kagent.controllerRoute.jwtAuthentication.audiences | list | `[]` |  |
 | kagent.controllerRoute.jwtAuthentication.jwks.host | string | `"dex.giantswarm.svc.cluster.local"` |  |
 | kagent.controllerRoute.jwtAuthentication.jwks.port | int | `5556` |  |
 | kagent.controllerRoute.jwtAuthentication.jwks.path | string | `"/keys"` |  |
@@ -1391,11 +1404,32 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | klausGateway.obo.connectors.enabled | bool | `false` |  |
 | klausGateway.a2a.enabled | bool | `false` |  |
 | klausGateway.a2a.defaultAgent | string | `""` |  |
-| klausGateway.a2a.url | string | `"grpc://agentgateway.agent-platform.svc.cluster.local:8080"` |  |
+| klausGateway.a2a.url | string | `""` |  |
 | klausGateway.a2a.fallbackIconUrlTemplate | string | `""` |  |
 | klausGateway.refusals.enabled | string | `"auto"` |  |
 | klausGateway.agentgatewayRoute.enabled | bool | `false` |  |
 | klausGateway.agentgatewayRoute.hostname | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.enabled | bool | `false` |  |
+| klausGateway.agentgatewayRoute.a2aServer.hostname | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.issuers | list | `[]` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.host | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.port | int | `443` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.path | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tls.enabled | bool | `true` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tls.caSecretName | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tls.caSecretKey | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tunnel | object | `{}` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.clientId | string | `"klaus-gateway-exchange"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.secretName | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.secretKey | string | `"clientSecret"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[0] | string | `"klaus-gateway"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[1] | string | `"agent-platform"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[2] | string | `"dex-k8s-authenticator"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[0] | string | `"openid"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[1] | string | `"email"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[2] | string | `"profile"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[3] | string | `"groups"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.subjectTokenType | string | `"IdToken"` |  |
 | agentgateway.fullnameOverride | string | `"agentgateway-controller"` |  |
 | agentgateway.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentgateway.controller.image.registry | string | `"gsoci.azurecr.io"` |  |
@@ -1434,6 +1468,20 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentSandbox.podSecurity.containerSecurityContext.capabilities.drop[0] | string | `"ALL"` |  |
 | agentSandbox.podSecurity.containerSecurityContext.runAsNonRoot | bool | `true` |  |
 | agentSandbox.podSecurity.containerSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
+| credential-api.installation | string | `""` |  |
+| credential-api.credentialOrigin | string | `""` |  |
+| credential-api.audience | string | `"credential-api"` |  |
+| credential-api.existingSecret | string | `"credential-api"` |  |
+| credential-api.managers | object | `{}` |  |
+| credential-api.operationCapacity | int | `256` |  |
+| credential-api.auditCapacity | int | `2000` |  |
+| credential-api.cleanupInterval | string | `"1m"` |  |
+| credential-api.oauth.issuer | string | `""` |  |
+| credential-api.oauth.clientId | string | `"credential-api"` |  |
+| credential-api.oauth.kubernetesAudience | string | `""` |  |
+| credential-api.gatewayAPI.enabled | bool | `true` |  |
+| credential-api.gatewayAPI.parentRefs | list | `[]` |  |
+| credentialApi.namespace | string | `""` |  |
 | model-manager.fullnameOverride | string | `"model-manager"` |  |
 | model-manager.observability.otel.endpoint | string | `"auto"` |  |
 | model-manager.observability.otel.protocol | string | `"auto"` |  |
@@ -1506,7 +1554,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agent-manager.skills.repositories | list | `[]` |  |
 | agent-manager.mcp.enabled | bool | `true` |  |
 | agent-manager.oauth.enabled | bool | `true` |  |
-| agent-manager.oauth.dex.allowPrivateURLs | bool | `false` |  |
 | agent-manager.oauth.downstream.enabled | bool | `true` |  |
 | agent-manager.muster.mcpServer.enabled | bool | `true` |  |
 | agent-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
@@ -1565,7 +1612,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | cluster-manager.installation.name | string | `""` |  |
 | cluster-manager.mcp.enabled | bool | `true` |  |
 | cluster-manager.oauth.enabled | bool | `true` |  |
-| cluster-manager.oauth.dex.allowPrivateURLs | bool | `false` |  |
 | cluster-manager.oauth.downstream.enabled | bool | `true` |  |
 | cluster-manager.muster.mcpServer.enabled | bool | `true` |  |
 | cluster-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
@@ -1833,7 +1879,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | google-access-token-credential-provider.namespacePolicies | list | `[]` |  |
 | hooks.kubectlImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.kubectlImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| hooks.kubectlImage.tag | string | `"1.37.2"` |  |
+| hooks.kubectlImage.tag | string | `"1.37.3"` |  |
 | hooks.opensslImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.opensslImage.repository | string | `"giantswarm/alpine-openssl"` |  |
 | hooks.opensslImage.tag | string | `"3.5.9"` |  |

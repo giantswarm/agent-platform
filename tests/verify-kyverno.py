@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Assert the Kyverno PolicyExceptions of Agent Substrate name exactly what
-each workload violates, and nothing else.
+"""Assert the Kyverno PolicyExceptions of Agent Substrate, the CSI companion
+and vm-manager name exactly what each workload violates, and nothing else.
 
 A Giant Swarm cluster enforces the restricted Pod Security Standard through
 Kyverno (the upstream kyverno-policies chart, podSecurityStandard restricted:
@@ -44,6 +44,15 @@ exceptions are hand-written; this check computes them.
     so they exist before the connectivity release reaches admission; the
     connectivity render carries none of them, and nothing of the companion
     renders without the block.
+  * vm-manager (on, the shape of an installation with KVM nodes): its chart is
+    pulled at the version the meta chart resolves (components.vm-manager.versionRange)
+    and rendered with the values the meta chart forwards; its Deployment
+    (root with seven capabilities, seccomp Unconfined: vm-manager filters
+    itself) and its device plugin DaemonSet (root, hostPath mounts of the
+    kubelet's device plugin directory and the two device nodes) are held the
+    same way to the connectivity chart's vm-manager and
+    vm-manager-device-plugin exceptions, which render only with the component
+    on.
 
 Needs PyYAML (the CI job installs it) and network to gsoci.azurecr.io for the chart.
 """
@@ -101,6 +110,17 @@ COMPANION_FIXTURES = {
 }
 COMPANION = "csi-companion"
 COMPANION_NAMESPACE = "agent-platform"
+# vm-manager on, as an installation with KVM nodes runs it, with the identity
+# its wiring (templates/vm-manager/validate.yaml) requires.
+VM_MANAGER = "vm-manager"
+VM_MANAGER_NAMESPACE = "agent-platform"
+VM_MANAGER_ON = [
+    "--set", "components.vm-manager.enabled=true",
+    "--set", "global.domain=ci.example.com",
+    "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
+    "--set", "global.identity.clientId=agent-platform",
+    "--set", "global.identity.existingSecret=agent-platform-dex",
+]
 
 # The worker pod, as ate-controller renders it (see the module docstring).
 WORKER_POD = {
@@ -269,30 +289,31 @@ def rules_named(pe: dict) -> set[str]:
     return named
 
 
-def substrate_release(meta: str) -> tuple[str, str, str]:
-    """The substrate component's OCI url, version constraint and forwarded values."""
-    docs = render(meta, ["-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false", *ON])
-    oci = next(d for d in docs if d["kind"] == "OCIRepository" and d["metadata"]["name"] == "substrate")
-    hr = next(d for d in docs if d["kind"] == "HelmRelease" and d["metadata"]["name"] == "substrate")
+def component_release(meta: str, name: str, flags: list[str]) -> tuple[str, str, str]:
+    """A component's OCI url, version constraint and forwarded values, as the meta chart renders its release."""
+    docs = render(meta, ["-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false", *flags])
+    oci = next(d for d in docs if d["kind"] == "OCIRepository" and d["metadata"]["name"] == name)
+    hr = next(d for d in docs if d["kind"] == "HelmRelease" and d["metadata"]["name"] == name)
     return oci["spec"]["url"], oci["spec"]["ref"]["semver"], yaml.safe_dump(hr["spec"]["values"])
 
 
-def substrate_workloads(url: str, constraint: str, values: str) -> list[dict]:
+def component_workloads(name: str, url: str, constraint: str, values: str, namespace: str) -> list[dict]:
+    """The Deployments, DaemonSets and StatefulSets of a component chart pulled at the version Flux resolves, rendered with the forwarded values."""
     tags = charts.registry_tags(url)
     version = fluxsemver.resolve(tags, constraint)
-    if not version and "substrate" in charts.UNRELEASED:
-        version = charts.fallback("substrate", url, constraint, tags, "")
+    if not version and name in charts.UNRELEASED:
+        version = charts.fallback(name, url, constraint, tags, "")
     if not version:
-        fail(f"no published substrate chart satisfies {constraint!r} at {url}")
+        fail(f"no published {name} chart satisfies {constraint!r} at {url}")
     with tempfile.TemporaryDirectory() as d:
         r = run(["helm", "pull", url, "--version", version, "--untar", "--untardir", d])
         if r.returncode != 0:
             fail(f"could not pull {url} {version}\n{r.stderr}")
         vf = pathlib.Path(d) / "values.yaml"
         vf.write_text(values)
-        r = run(["helm", "template", "substrate", f"{d}/substrate", "-n", SUBSTRATE_NAMESPACE, "-f", str(vf)])
+        r = run(["helm", "template", name, f"{d}/{name}", "-n", namespace, "-f", str(vf)])
         if r.returncode != 0:
-            fail(f"the substrate chart {version} rejects the values the meta chart forwards\n{r.stderr}")
+            fail(f"the {name} chart {version} rejects the values the meta chart forwards\n{r.stderr}")
         docs = [x for x in yaml.safe_load_all(r.stdout) if x]
     workloads = []
     for doc in docs:
@@ -300,9 +321,9 @@ def substrate_workloads(url: str, constraint: str, values: str) -> list[dict]:
             continue
         tmpl = doc["spec"]["template"]
         workloads.append({
-            "name": f"{doc['kind']} {doc['metadata'].get('namespace', SUBSTRATE_NAMESPACE)}/{doc['metadata']['name']} (substrate {version})",
+            "name": f"{doc['kind']} {doc['metadata'].get('namespace', namespace)}/{doc['metadata']['name']} ({name} {version})",
             "kind": doc["kind"],
-            "namespace": doc["metadata"].get("namespace", SUBSTRATE_NAMESPACE),
+            "namespace": doc["metadata"].get("namespace", namespace),
             "resourceName": doc["metadata"]["name"],
             # The controller's own labels — what Kyverno's autogen rule sees at
             # its admission. The substrate chart labels some Deployments only in
@@ -310,7 +331,7 @@ def substrate_workloads(url: str, constraint: str, values: str) -> list[dict]:
             "labels": doc["metadata"].get("labels") or {},
             "spec": tmpl["spec"],
         })
-    print(f"ok: substrate {version} rendered with the forwarded values — {len(workloads)} workloads")
+    print(f"ok: {name} {version} rendered with the forwarded values — {len(workloads)} workloads")
     return workloads
 
 
@@ -334,6 +355,20 @@ def hold(workloads: list[dict], pes: list[dict]) -> set[str]:
         print(f"ok: {w['name']}: {sorted(v) or 'violates nothing'}"
               + (f" — excepted by {', '.join(pe['metadata']['name'] for pe in matching)}" if matching else ""))
     return used
+
+
+def vm_manager(meta: str, connectivity: str) -> None:
+    """vm-manager's Deployment and device plugin DaemonSet, at the version the meta chart resolves, held to the connectivity chart's vm-manager exceptions."""
+    url, constraint, values = component_release(meta, VM_MANAGER, ["--namespace", VM_MANAGER_NAMESPACE, *VM_MANAGER_ON])
+    workloads = component_workloads(VM_MANAGER, url, constraint, values, VM_MANAGER_NAMESPACE)
+    if {w["kind"] for w in workloads} != {"Deployment", "DaemonSet"}:
+        fail(f"the vm-manager chart renders {[w['name'] for w in workloads]}, not its Deployment and its device plugin DaemonSet")
+    docs = render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS, "--namespace", VM_MANAGER_NAMESPACE, *VM_MANAGER_ON])
+    pes = [d for d in docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith(VM_MANAGER)]
+    used = hold(workloads, pes)
+    if used != {pe["metadata"]["name"] for pe in pes}:
+        fail(f"the vm-manager exceptions {sorted(pe['metadata']['name'] for pe in pes)} are not all used by its workloads ({sorted(used)})")
+    print("ok: vm-manager's Deployment and device plugin DaemonSet are held to the connectivity chart's vm-manager exceptions; none with the component off")
 
 
 def companion(meta: str, connectivity: str, preset: str, fixture: str) -> None:
@@ -360,13 +395,15 @@ def companion(meta: str, connectivity: str, preset: str, fixture: str) -> None:
 
 
 def main(meta: str, connectivity: str) -> int:
-    url, constraint, values = substrate_release(meta)
-    workloads = [*substrate_workloads(url, constraint, values), WORKER_POD]
+    url, constraint, values = component_release(meta, "substrate", ON)
+    workloads = [*component_workloads("substrate", url, constraint, values, SUBSTRATE_NAMESPACE), WORKER_POD]
     pes = [d for d in render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS]) if d["kind"] == "PolicyException"]
     if not pes:
         fail("the connectivity render carries no PolicyException with kagent, Substrate and Kyverno on")
     if any(pe["metadata"]["name"].startswith(COMPANION) for pe in pes):
         fail("a CSI companion exception renders without the companion's block")
+    if any(pe["metadata"]["name"].startswith(VM_MANAGER) for pe in pes):
+        fail("a vm-manager exception renders with the component off")
     used = hold(workloads, pes)
     for pe in pes:
         name = pe["metadata"]["name"]
@@ -381,6 +418,7 @@ def main(meta: str, connectivity: str) -> int:
         if re.search(r"\bapp: kagent\b", yaml.safe_dump(pe["spec"]["match"])):
             fail(f"PolicyException {pe['metadata']['name']} selects app: kagent, the v1alpha2 agent Deployments' label; nothing carries it on kagent API v2")
     print("ok: no exception selects app: kagent")
+    vm_manager(meta, connectivity)
     for preset, fixture in COMPANION_FIXTURES.items():
         companion(meta, connectivity, preset, fixture)
     print("ok: the CSI companion's controller and node plugin are held to csi-companion-controller and csi-companion-node, rendered by the meta chart, per preset; "

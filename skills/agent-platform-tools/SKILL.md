@@ -251,6 +251,11 @@ clients. Procedure and version prerequisites:
   conversation and give the person the sign-in link it returns. An entry with an `error` and no
   `auth_tool` cannot be signed in to from this session: tell the person its `error` as is and do
   not call `core_auth_login`, which refuses it the same way.
+- A connector pinning `spec.auth.authorizationServer` reads `Auth Required` until the person signs
+  in, even when its backend lists tools without a token and refuses only the calls (Google's remote
+  MCP servers). Before giantswarm/muster#1984 such a connector read `Connected`, listed its tools,
+  failed every call with `authorization required`, and `core_auth_login` answered it as already
+  connected: report that as a platform bug; another sign-in does not help.
 - A sign-in elsewhere (the Dev Portal's Customize → Connectors, `muster auth login` on the CLI)
   reaches this conversation only for a connector with `grantScope: subject` (`core_mcpserver_get`:
   `spec.auth.grantScope` or `spec.auth.authorizationServer.grantScope`). An own-account (OAuth)
@@ -260,6 +265,9 @@ clients. Procedure and version prerequisites:
   names selectors that select nothing (a server not signed in to, a renamed tool, an empty preset).
 - An error **naming the toolset** on `call_tool` is composition — the tool is outside the toolset.
   Change the agent (`agent-platform-agent-management`), not the call.
+- An undispatched `call_tool` error with `structuredContent.status: unauthenticated`
+  means muster refused the caller's token. Show its reason and obtain a valid token.
+  Backend sign-ins use `auth_required` or URL elicitation instead.
 - `auth_required` naming a provider App (structured `apps`, each with its `authUrl`) answers a call
   that needs the person's grant of that GitHub App: a commit (`mode: commit` on agent-manager,
   cluster-manager or model-manager), or pinning or reading a private skill. Where the manager

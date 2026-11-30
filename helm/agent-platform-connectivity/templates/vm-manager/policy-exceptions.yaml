@@ -1,0 +1,77 @@
+{{- /*
+Kyverno PolicyExceptions for vm-manager's two workloads on a cluster that
+enforces the restricted Pod Security Standard through Kyverno (Giant Swarm's
+kyverno-policies: the baseline and restricted ClusterPolicies). Each selects
+one workload by its labels in the release namespace and names exactly the
+rules its pod spec violates — `make verify-kyverno` computes them from the
+vm-manager chart's render at the version the meta chart resolves and holds the
+lists to them:
+
+  * vm-manager (Deployment): root (runAsUser 0), to start each VM's QEMU and
+    swtpm as a user of the VM's own; all capabilities dropped but CHOWN,
+    DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID and SETPCAP (within the
+    baseline's set, beyond the restricted's NET_BIND_SERVICE); seccomp
+    Unconfined, because the runtime's default profile refuses AF_VSOCK, which
+    the guests need — vm-manager installs that default set plus AF_VSOCK on
+    itself (--seccomp-filter), and QEMU stacks its sandbox on top. Not
+    privileged, no privilege escalation, no host namespaces.
+  * vm-manager-device-plugin (DaemonSet): the kubelet device plugin that hands
+    the vm-manager pod /dev/kvm and /dev/vhost-vsock: hostPath mounts of the
+    kubelet's device plugin directory (its socket) and of the two device
+    nodes (its health check, never opened), as root, since that directory is
+    root's. Every capability dropped, the runtime's seccomp profile, a
+    read-only root.
+
+Kinds: the Pod and the controller kinds of each workload (Kyverno evaluates
+the controller through its autogen rules, then the pod). vm-manager depends on
+this release (components.vm-manager.dependsOn), so both exist before its pods
+reach admission.
+*/ -}}
+{{- if and (include "agent-platform.vmManager.enabled" .) (include "agent-platform.kyvernoPolicies" .) }}
+{{- $polexNs := .Values.kyvernoPolicies.policyExceptionNamespace }}
+---
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: vm-manager
+  namespace: {{ $polexNs }}
+  labels:
+    {{- include "agent-platform.vmManager.labels" . | nindent 4 }}
+spec:
+  exceptions:
+  {{- include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list "run-as-non-root" "run-as-non-root-user" "adding-capabilities-strict" "check-seccomp" "check-seccomp-strict")) | nindent 2 }}
+  match:
+    any:
+    - resources:
+        kinds:
+        - Pod
+        - ReplicaSet
+        - Deployment
+        namespaces:
+        - {{ .Release.Namespace }}
+        selector:
+          matchLabels:
+            {{- include "agent-platform.vmManager.podSelector" . | nindent 12 }}
+---
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: vm-manager-device-plugin
+  namespace: {{ $polexNs }}
+  labels:
+    {{- include "agent-platform.vmManager.labels" . | nindent 4 }}
+spec:
+  exceptions:
+  {{- include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list "host-path" "restricted-volumes" "run-as-non-root" "run-as-non-root-user")) | nindent 2 }}
+  match:
+    any:
+    - resources:
+        kinds:
+        - Pod
+        - DaemonSet
+        namespaces:
+        - {{ .Release.Namespace }}
+        selector:
+          matchLabels:
+            {{- include "agent-platform.vmManager.devicePluginPodSelector" . | nindent 12 }}
+{{- end }}

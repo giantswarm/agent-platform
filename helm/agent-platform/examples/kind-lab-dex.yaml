@@ -75,9 +75,11 @@ components:
     enabled: false
 
 muster:
+  replicaCount: 1
   networkPolicy:
     enabled: false
   muster:
     oauth:
       server:
         enabled: false
+        encryptionKey: false

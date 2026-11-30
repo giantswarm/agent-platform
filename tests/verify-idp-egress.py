@@ -145,13 +145,15 @@ def check_peers(chart: str) -> None:
             fail(f"{name} does not open the proxy pods of ingress.parentRefs' Gateway (front in edge) on 443 and 10443")
     ok("a private installation: every caller opens the proxy pods of the Gateway muster's route attaches to on 443 and 10443, and no caller the cluster entity on 443 or 10443")
 
-    # An in-cluster issuer Service: its namespace, on the port of the URL.
+    # An in-cluster issuer Service: only its backends, on the URL's port.
     svc = ["--set", "global.identity.issuerUrl=http://dex.giantswarm.svc.cluster.local:5556",
            "--set", "networkPolicy.mcpBackends.x.identityProvider.issuerUrl=http://dex.giantswarm.svc.cluster.local:5556"]
     for name, rules in sorted(by_name(render(chart, *dex, *backend, *edge, *svc)).items()):
-        if not any(ports(r) == {"5556"} for r in endpoint_rules(rules, {"io.kubernetes.pod.namespace": "giantswarm"})):
-            fail(f"{name} does not open the issuer Service's namespace giantswarm on 5556 alone")
-    ok("an in-cluster issuer Service: every caller opens its namespace on the URL's port, 5556")
+        if not any(r.startswith("    - toServices:") and "serviceName: dex" in r and "namespace: giantswarm" in r and ports(r) == {"5556"} for r in rules):
+            fail(f"{name} does not select Service giantswarm/dex on 5556")
+        if endpoint_rules(rules, {"io.kubernetes.pod.namespace": "giantswarm"}):
+            fail(f"{name} opens the entire issuer namespace")
+    ok("an in-cluster issuer Service: every caller selects its backends on the URL's port, 5556")
 
     # An installation's own list replaces the derived peers; [] renders none.
     own = ["--set", "networkPolicy.identityProvider.inClusterPeers[0].namespace=ingress-nginx",
