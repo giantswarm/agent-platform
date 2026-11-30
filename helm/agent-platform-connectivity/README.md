@@ -1785,14 +1785,13 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | vm-manager.muster.mcpServer.enabled | bool | `true` |  |
 | vm-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
 | vm-manager.muster.mcpServer.auth.requiredAudiences | list | `[]` |  |
-| vm-manager.networkPolicy.enabled | bool | `false` |  |
 | vmManager.podDisruptionBudget.enabled | bool | `true` |  |
 | vmManager.podDisruptionBudget.minAvailable | int | `1` |  |
 | vmManager.podDisruptionBudget.maxUnavailable | string | `nil` |  |
 | vmManager.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
 | vmManager.networkPolicy.ingress.additionalPeers | list | `[]` |  |
-| vmManager.networkPolicy.guestEgress.cidrs[0] | string | `"0.0.0.0/0"` |  |
-| vmManager.networkPolicy.guestEgress.except | list | `[]` |  |
+| vmManager.networkPolicy.guestEgress.excludedCIDRs | list | `[]` |  |
+| vmManager.networkPolicy.guestEgress.privateCIDRs | list | `[]` |  |
 | agent-manager.fullnameOverride | string | `"agent-manager"` |  |
 | agent-manager.kagent.namespace | string | `"kagent"` |  |
 | agent-manager.agentChart.ociUrl | string | `"oci://gsoci.azurecr.io/charts/giantswarm/agent"` |  |

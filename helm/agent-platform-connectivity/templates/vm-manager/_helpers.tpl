@@ -105,3 +105,16 @@ Rendered as YAML mapping entries; the caller provides the indentation.
 {{- $chart := include "agent-platform.vmManager.chartValues" . | fromJson -}}
 app.kubernetes.io/name: {{ dig "nameOverride" "" $chart | default "vm-manager" }}-device-plugin
 {{- end -}}
+
+{{/*
+The `except` of the guests' 0.0.0.0/0 rule, as a JSON list: the private ranges
+that hold the cluster's node, pod and Service networks, the link-local range
+(cloud metadata services) and Azure's WireServer, always, then the cluster's
+networks outside them (vmManager.networkPolicy.guestEgress.excludedCIDRs).
+The vm-manager chart's own policy excepts the same fixed ranges.
+Usage: include "agent-platform.vmManager.guestExcept" . | fromJsonArray
+*/}}
+{{- define "agent-platform.vmManager.guestExcept" -}}
+{{- $fixed := list "10.0.0.0/8" "172.16.0.0/12" "192.168.0.0/16" "100.64.0.0/10" "169.254.0.0/16" "168.63.129.16/32" -}}
+{{- concat $fixed (dig "networkPolicy" "guestEgress" "excludedCIDRs" list .Values.vmManager) | uniq | toJson -}}
+{{- end -}}

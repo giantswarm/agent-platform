@@ -1651,8 +1651,6 @@ spec:
             forwardToken: true
             requiredAudiences: []
           enabled: true
-      networkPolicy:
-        enabled: false
       oauth:
         dex:
           allowPrivateURLs: false
@@ -1674,9 +1672,8 @@ spec:
     vmManager:
       networkPolicy:
         guestEgress:
-          cidrs:
-          - 0.0.0.0/0
-          except: []
+          excludedCIDRs: []
+          privateCIDRs: []
         ingress:
           additionalPeers: []
       podDisruptionBudget:
@@ -3383,8 +3380,6 @@ spec:
           forwardToken: true
           requiredAudiences: []
         enabled: true
-    networkPolicy:
-      enabled: false
     oauth:
       dex:
         allowPrivateURLs: false
