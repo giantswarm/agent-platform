@@ -37,8 +37,11 @@ exceptions are hand-written; this check computes them.
   * Each kyverno.io/v2 exception has a policies.kyverno.io/v1 (CEL) sibling
     of the same name and namespace that references, as ValidatingPolicies,
     exactly the policies the sibling names (a CEL exception excepts whole
-    policies; its match is the sibling's, as matchConditions), and no CEL
-    exception stands alone.
+    policies), and no CEL exception stands alone. Its matchConditions are
+    evaluated (the CEL subset the charts render, in Python) for every
+    workload, at its controller's admission and as its Pod: they select the
+    workloads the sibling's match selects and no others, and no copy of a
+    workload in another namespace, or renamed without its labels.
   * No exception may select app: kagent (the v1alpha2 agent Deployments' label;
     nothing carries it on kagent API v2).
   * The workspaces' CSI companion (the connectivity chart's
@@ -327,6 +330,61 @@ def hold_cel(legacy: list[dict], cel: list[dict]) -> None:
         fail(f"{CEL} PolicyExceptions without a {LEGACY} sibling: {sorted(by_name)}")
 
 
+class _Obj(dict):
+    """A dict read with CEL's field selection: a missing field is None (has() is false)."""
+    def __getattr__(self, key):
+        value = self.get(key)
+        return _Obj(value) if isinstance(value, dict) else value
+
+
+def _python(expression: str) -> str:
+    """The subset of CEL the charts' matchConditions use, as a Python expression."""
+    py = re.sub(r"has\(([\w.]+)\)", r"(\1 is not None)", expression)
+    py = re.sub(r"([\w.]+)\.matches\(", r"_matches(\1, ", py)
+    py = py.replace("!= null", "is not None").replace("&&", " and ").replace("||", " or ").replace(".startsWith(", ".startswith(")
+    return py
+
+
+def cel_matches(pe: dict, kind: str, namespace: str, name: str, labels: dict) -> bool:
+    """Whether every matchCondition of a CEL exception holds for a resource at its admission."""
+    env = {
+        "request": _Obj({"kind": {"kind": kind}, "namespace": namespace, "userInfo": {"username": ""}}),
+        "object": _Obj({"kind": kind, "metadata": {"name": name, "namespace": namespace, "labels": labels}}),
+        "namespaceObject": _Obj({"metadata": {"name": namespace, "labels": {}}}),
+        "_matches": lambda s, r: re.search(r, s) is not None,
+    }
+    for mc in pe["spec"]["matchConditions"]:
+        try:
+            result = eval(_python(mc["expression"]), {"__builtins__": {}}, env)  # noqa: S307 -- the chart's own render
+        except Exception as e:  # noqa: BLE001
+            fail(f"the {CEL} PolicyException {pe['metadata']['name']}: matchCondition {mc['name']} is not in the CEL subset this check evaluates ({e}):\n{mc['expression']}")
+        if not isinstance(result, bool):
+            fail(f"the {CEL} PolicyException {pe['metadata']['name']}: matchCondition {mc['name']} evaluates to {result!r}, not a bool")
+        if not result:
+            return False
+    return True
+
+
+def hold_cel_match(workloads: list[dict], legacy: list[dict], cel: list[dict]) -> None:
+    """Each CEL exception's matchConditions select the workloads its kyverno.io/v2 sibling matches, and no others.
+
+    Evaluated for the workload at its controller's admission and, with the same
+    labels, as its Pod; a copy in another namespace and a renamed, unlabelled
+    copy are matched by no CEL exception.
+    """
+    for w in workloads:
+        want = {pe["metadata"]["name"] for pe in legacy if exception_matches(pe, w)}
+        for kind, name in ((w["kind"], w["resourceName"]), ("Pod", f"{w['resourceName']}-5d9f8c7b6-x7k2p")):
+            got = {pe["metadata"]["name"] for pe in cel if cel_matches(pe, kind, w["namespace"], name, w["labels"])}
+            if got != want:
+                fail(f"{w['name']} as {kind} {name}: the {CEL} exceptions {sorted(got)} match it, their {LEGACY} siblings {sorted(want)}")
+        for kind, ns, name, labels in ((w["kind"], "zz-other", w["resourceName"], w["labels"]), (w["kind"], w["namespace"], "zz" + w["resourceName"], {})):
+            got = [pe["metadata"]["name"] for pe in cel if cel_matches(pe, kind, ns, name, labels)]
+            if got:
+                fail(f"{w['name']}: {CEL} exceptions {got} also match {kind} {ns}/{name} with labels {labels}")
+        print(f"ok: {w['name']}: the {CEL} exceptions match it as their {LEGACY} siblings do ({sorted(want) or 'none'}), not a copy elsewhere")
+
+
 def component_release(meta: str, name: str, flags: list[str]) -> tuple[str, str, str]:
     """A component's OCI url, version constraint and forwarded values, as the meta chart renders its release."""
     docs = render(meta, ["-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false", *flags])
@@ -402,7 +460,9 @@ def vm_manager(meta: str, connectivity: str) -> None:
     if {w["kind"] for w in workloads} != {"Deployment", "DaemonSet"}:
         fail(f"the vm-manager chart renders {[w['name'] for w in workloads]}, not its Deployment and its device plugin DaemonSet")
     docs = render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS, "--namespace", VM_MANAGER_NAMESPACE, *VM_MANAGER_ON])
-    pes = [d for d in docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith(VM_MANAGER)]
+    pes, cel = split([d for d in docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith(VM_MANAGER)])
+    hold_cel(pes, cel)
+    hold_cel_match(workloads, pes, cel)
     used = hold(workloads, pes)
     if used != {pe["metadata"]["name"] for pe in pes}:
         fail(f"the vm-manager exceptions {sorted(pe['metadata']['name'] for pe in pes)} are not all used by its workloads ({sorted(used)})")
@@ -428,6 +488,7 @@ def companion(meta: str, connectivity: str, preset: str, fixture: str) -> None:
                               "--set", "kyvernoPolicies.enabled=true", *FLEET_APIS, *ON, "-f", fixture, *RELEASABLE])
     pes, cel = split([d for d in meta_docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith(COMPANION)])
     hold_cel(pes, cel)
+    hold_cel_match(workloads, pes, cel)
     used = hold(workloads, pes)
     if used != {pe["metadata"]["name"] for pe in pes}:
         fail(f"the CSI companion's exceptions {sorted(pe['metadata']['name'] for pe in pes)} are not all used by its workloads ({sorted(used)})")
@@ -444,6 +505,7 @@ def main(meta: str, connectivity: str) -> int:
     if any(pe["metadata"]["name"].startswith(VM_MANAGER) for pe in pes):
         fail("a vm-manager exception renders with the component off")
     hold_cel(pes, cel)
+    hold_cel_match(workloads, pes, cel)
     used = hold(workloads, pes)
     for pe in pes:
         name = pe["metadata"]["name"]
@@ -458,7 +520,7 @@ def main(meta: str, connectivity: str) -> int:
         if re.search(r"\bapp: kagent\b", yaml.safe_dump(pe["spec"]["match"])):
             fail(f"PolicyException {pe['metadata']['name']} selects app: kagent, the v1alpha2 agent Deployments' label; nothing carries it on kagent API v2")
     for pe in cel:
-        if "['app'] == 'kagent'" in yaml.safe_dump(pe["spec"]["matchConditions"], width=10000):
+        if any(cel_matches(pe, kind, ns, "kagent-agent", {"app": "kagent"}) for kind in ("Deployment", "Pod") for ns in {KAGENT_NAMESPACE, SUBSTRATE_NAMESPACE}):
             fail(f"the {CEL} PolicyException {pe['metadata']['name']} selects app: kagent")
     print("ok: no exception selects app: kagent")
     vm_manager(meta, connectivity)
