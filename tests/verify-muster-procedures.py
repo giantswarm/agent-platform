@@ -9,16 +9,14 @@ import tempfile
 
 import yaml
 
-from procedure_chart import AT_FLOOR, CI, FLUX, META, ORGS, PRINCIPAL, PRINCIPALS, connectivity, release, render, value
+from procedure_chart import (
+    BELOW_FLOOR, CI, ENGINE_FLOOR, FLUX, META, ORGS, PRINCIPAL, PRINCIPALS, connectivity, release, render, value,
+)
 
-ENABLE = ["--set", "muster.muster.procedures.enabled=true"]
-ENGINE = [*AT_FLOOR, *ENABLE]
+ENGINE = ["--set", "muster.muster.procedures.enabled=true"]
 SECRET = ["--set", "muster.muster.procedures.postgres.existingSecret=history"]
 WRITERS = "muster.procedures.admissionPolicy.definitionWriters"
 IDENTITY = "system:serviceaccount:flux-example:agents-example"
-# The published dev build of the durable engine's chart (giantswarm/muster#1934, the top of its
-# pull request chain). Replace it with the released chart when raising the floor.
-ENGINE_CHART_VERSION = "5.66.3-rdb005c67t20261129210445had56050"
 
 
 def muster(*flags, **kwargs):
@@ -35,12 +33,14 @@ def check_engine():
         golden = next(doc for doc in yaml.safe_load_all(f)
                       if doc and doc["kind"] == "HelmRelease" and doc["metadata"]["name"] == "muster")
     assert default == golden["spec"]["values"]
-    assert "procedures" not in default["muster"]
+    assert default["muster"]["procedures"] == {"enabled": False}
     assert "procedures" not in default and "principalAudienceServers" not in default["networkPolicy"]
     assert "principalAudiences" not in default["muster"]["oauth"]["server"]
     assert muster("--set", "muster.muster.procedures.enabled=false", namespace="default") == default
-    assert muster(*AT_FLOOR, namespace="default") == {**default, "muster": {**default["muster"], "procedures": {"enabled": False}}}
-    render(META, *ENABLE, refused="needs muster 5.67.0-rc.99 or later")
+    older = muster(*BELOW_FLOOR, namespace="default")
+    assert "procedures" not in older["muster"]
+    assert {**older, "muster": {**older["muster"], "procedures": {"enabled": False}}} == default
+    render(META, *BELOW_FLOOR, *ENGINE, refused=f"needs muster {ENGINE_FLOOR} or later")
     render(META, *ENGINE, refused="muster.muster.procedures.postgres.existingSecret")
     render(META, *ENGINE, *SECRET, "--set", "muster.procedures.admissionPolicy.enabled=false",
            refused="muster.procedures.admissionPolicy.enabled")
@@ -72,7 +72,7 @@ def check_engine():
     assert writers(muster(*orgs, *ENGINE, *SECRET)) == [IDENTITY]
     enabled = render(META, *orgs, *ENGINE, *SECRET, *value(WRITERS, ["installation", IDENTITY]))
     assert writers(release(enabled, "muster")["values"]) == ["installation", IDENTITY]
-    for docs, expected in [(enabled, [["procedures", "triggers", "queues"]]), (render(META, *orgs, *AT_FLOOR), [])]:
+    for docs, expected in [(enabled, [["procedures", "triggers", "queues"]]), (render(META, *orgs), [])]:
         rules = connectivity(docs)["ClusterRole", "agent-platform:organization-flux"]["rules"]
         delegated = [r for r in rules if "muster.giantswarm.io" in r["apiGroups"] or "*" in r["apiGroups"]]
         assert [r["resources"] for r in delegated] == expected
@@ -97,15 +97,15 @@ def check_audiences():
         return (values["muster"]["oauth"]["server"].get("principalAudiences"),
                 values["networkPolicy"].get("principalAudienceServers"))
 
-    assert lists(*principal) == (None, None)
-    assert lists(*AT_FLOOR, *principal) == ([{"audience": "agent-manager", "urls": [url]}], [peer])
-    assert lists(*AT_FLOOR) == (None, None)
-    assert lists(*AT_FLOOR, *principal, "--set", "components.agent-manager.enabled=false") == (None, None)
+    assert lists(*BELOW_FLOOR, *principal) == (None, None)
+    assert lists(*principal) == ([{"audience": "agent-manager", "urls": [url]}], [peer])
+    assert lists() == (None, None)
+    assert lists(*principal, "--set", "components.agent-manager.enabled=false") == (None, None)
     own = [*value(keys[0], [other, am]), *value(keys[1], [extra, peer])]
-    assert lists(*AT_FLOOR, *own) == ([other, am], [extra, peer])
+    assert lists(*own) == ([other, am], [extra, peer])
     merged = [other, {**am, "urls": [*am["urls"], url]}]
-    assert lists(*AT_FLOOR, *principal, *own) == (merged, [extra, peer])
-    assert lists(*AT_FLOOR, *principal, *value(keys[0], merged), *value(keys[1], [extra])) == (merged, [extra, peer])
+    assert lists(*principal, *own) == (merged, [extra, peer])
+    assert lists(*principal, *value(keys[0], merged), *value(keys[1], [extra])) == (merged, [extra, peer])
 
 
 def check_engine_chart():
@@ -116,7 +116,7 @@ def check_engine_chart():
     spec = release(docs, "muster")
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([os.environ.get("HELM", "helm"), "pull", "oci://gsoci.azurecr.io/charts/giantswarm/muster",
-                        "--version", ENGINE_CHART_VERSION, "--untar", "--untardir", tmp], check=True, timeout=300)
+                        "--version", ENGINE_FLOOR, "--untar", "--untardir", tmp], check=True, timeout=300)
         objects = render(Path(tmp) / "muster", values=spec["values"], name=spec["releaseName"], namespace=spec["targetNamespace"])
 
     policy = objects["ValidatingAdmissionPolicy", "muster-procedures"]["spec"]

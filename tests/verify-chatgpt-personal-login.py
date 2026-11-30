@@ -132,7 +132,8 @@ def main(chart: str) -> int:
         fail(f"an own muster App chatgpt does not stand in place of the derived one:\n{apps}")
     ok("an own key of the provider entry and an own muster App chatgpt stand")
 
-    config = component_render(release(on, "muster"), MUSTER_CHART)
+    at_floor = meta(chart, [*ON, "--set-string", f"components.muster.versionRange={MUSTER_CHART[1]}"])
+    config = component_render(release(at_floor, "muster"), MUSTER_CHART)
     if not re.search(r"providerApps:\n(?:\s+.*\n)*?\s+- flow: chatgptDeviceCode\n\s+name: chatgpt", config):
         fail(f"the muster chart {MUSTER_CHART[1]} does not keep the chatgpt App:\n{config}")
     controller = component_render(release(on, "kagent"), KAGENT_CHART).replace('\\"', '"')

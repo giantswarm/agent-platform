@@ -4,12 +4,9 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 
 ## Durable runs with muster
 
-Existing installations can upgrade with the default muster range. It keeps
-durable runs unavailable. Once the meta chart admits the first release with
-the durable engine (giantswarm/muster#1934), use its updated range or raise
-the minimum of `components.muster.versionRange` to that release. To enable the
-engine, follow
-the [durable runs configuration](helm/agent-platform/README.md#durable-runs-with-muster).
+The default muster range and the example BOM now start at 5.67.0-rc.54.
+If you pin muster separately, raise your floor to this version to use durable runs.
+Durable runs are off by default. To enable them, follow the [durable runs configuration](helm/agent-platform/README.md#durable-runs-with-muster).
 
 ## Optional Beekeeper coordinator
 

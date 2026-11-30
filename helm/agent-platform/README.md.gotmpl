@@ -13,10 +13,7 @@
 
 ## Durable runs with muster
 
-This release's default muster range cannot enable durable runs. Once the meta
-chart admits the first muster release with the durable engine
-(giantswarm/muster#1934), use its new default or raise the minimum of
-`components.muster.versionRange` to that release.
+Durable runs require muster 5.67.0-rc.54 or later. The default range and the example BOM meet this requirement.
 To opt in, set `muster.muster.procedures.enabled: true`
 and name the history database Secret in `muster.muster.procedures.postgres.existingSecret`.
 Configure egress to that database in `muster.networkPolicy.postgres` with its port

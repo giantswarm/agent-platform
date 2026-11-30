@@ -4812,8 +4812,8 @@ The first muster release whose chart takes muster.mcpServerNamespaceSelector
 */}}
 {{- define "agent-platform.muster.organizationsFloor" -}}5.58.0{{- end -}}
 
-{{/* Placeholder no published muster reaches: the first muster release whose chart carries the durable engine (giantswarm/muster#1934) replaces it, together with the components.muster.versionRange floor. */}}
-{{- define "agent-platform.muster.proceduresFloor" -}}5.67.0-rc.99{{- end -}}
+{{/* The first muster chart with the durable engine (giantswarm/muster#1934). */}}
+{{- define "agent-platform.muster.proceduresFloor" -}}5.67.0-rc.54{{- end -}}
 
 {{/*
 The first muster release that takes toolsetPresets.<name>.icon. One line, no

@@ -8,7 +8,8 @@ import yaml
 
 META = "helm/agent-platform"
 CONNECTIVITY = "helm/agent-platform-connectivity"
-AT_FLOOR = ["--set-string", "components.muster.versionRange=>=5.67.0-rc.99 <6.0.0-0"]
+ENGINE_FLOOR = "5.67.0-rc.54"
+BELOW_FLOOR = ["--set-string", "components.muster.versionRange=5.67.0-rc.19"]
 MAP = "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"
 CI = ["-f", f"{META}/ci/ci-values.yaml", "--api-versions", MAP, "--set",
       "global.domain=example.com,kagent.fluxServiceAccountName=kagent-flux,llmRouting.enabled=true"]
