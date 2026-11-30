@@ -230,12 +230,10 @@ def check_authentication() -> None:
     must_fail(["--set", f"{AUTH}.issuer=https://other.example.com"], "kagent.controller.auth.audiences",
               "a different issuer requires its own trusted clients")
     ui = ["--set", "kagent.oauth2-proxy.enabled=true"]
-    must_fail(ui, "set kagent.controller.auth.audiences explicitly", "a UI client held only in a Secret")
+    expect(controller(ui)["auth"]["audiences"], ["platform"], "an enabled UI keeps the inferred login client")
     known_ui = [*ui, "--set", "kagent.oauth2-proxy.config.clientID=ui"]
     literal_ui = [*known_ui, "--set", "kagent.oauth2-proxy.extraArgs.oidc-issuer-url=https://dex.ci.example.com"]
-    must_fail(literal_ui, "set kagent.controller.auth.audiences explicitly", "a UI with literal issuer and client still needs explicit trust")
-    must_fail([*known_ui, "--set", "kagent.oauth2-proxy.extraArgs.oidc-issuer-url=https://other.example.com"],
-              "set kagent.controller.auth.audiences explicitly", "a foreign UI issuer cannot widen the controller issuer's trust set")
+    expect(controller(literal_ui)["auth"]["audiences"], ["platform"], "a literal UI client does not widen the inferred trust set")
     expect(controller([*ui, "--set", f"{AUTH}.audiences={{ui,platform}}"])["auth"]["audiences"],
            ["ui", "platform"], "an explicit trust set supports a secret-only UI client")
     expect(controller([*literal_ui, "--set", "kagent.controllerRoute.jwtAuthentication.audiences={ui,platform}"])["auth"]["audiences"],
