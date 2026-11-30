@@ -1357,7 +1357,7 @@ release receives in the trusted-proxy authentication mode
 - auth.jwksAllowHTTP: true beside a derived plain-http jwksURL (the in-cluster
   Dex serves no TLS).
 - auth.audiences: an explicit controller list, else the route's list, else
-  the same issuer's platform login client while the UI is disabled.
+  the same issuer's platform login client.
 The controller then checks the signature, iss, exp and audience of a person's token
 against the issuer's keys before it reads a claim. Each key the block sets
 stands, and the derived jwksAllowHTTP accompanies only the derived jwksURL.
@@ -1395,9 +1395,6 @@ Usage: include "agent-platform.kagent.authentication" . | fromJson
 {{- fail "kagent.controller.auth.audiences must name at least one trusted person's token audience" -}}
 {{- end -}}
 {{- if not $audiences -}}
-{{- if dig "oauth2-proxy" "enabled" false $kagent -}}
-{{- fail "kagent.oauth2-proxy is enabled: set kagent.controller.auth.audiences explicitly or kagent.controllerRoute.jwtAuthentication.audiences to include the UI and other trusted clients" -}}
-{{- end -}}
 {{- $identity := .Values.global.identity | default dict -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
 {{- if and $identity.clientId (eq $issuer (toString ($identity.issuerUrl | default ""))) -}}
