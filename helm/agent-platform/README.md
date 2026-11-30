@@ -441,7 +441,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | gitops.hooks.image.tag | string | `"v1.37.3"` |  |
 | gitops.hooks.helmImage.registry | string | `"gsoci.azurecr.io"` |  |
 | gitops.hooks.helmImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| gitops.hooks.helmImage.tag | string | `"1.37.2"` |  |
+| gitops.hooks.helmImage.tag | string | `"1.37.3"` |  |
 | gitops.self.enabled | string | `"auto"` |  |
 | gitops.self.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
 | gitops.self.insecure | bool | `false` |  |
@@ -457,7 +457,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.flux.enabled | bool | `true` |  |
 | components.muster.chart | string | `"muster"` |  |
 | components.muster.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.muster.versionRange | string | `">=5.64.0-rc.2 <6.0.0-0"` |  |
+| components.muster.versionRange | string | `">=5.67.0-rc.19 <6.0.0-0"` |  |
 | components.muster.valuesFrom | string | `"muster"` |  |
 | components.muster.crds | string | `"CreateReplace"` |  |
 | components.muster.dependsOn[0] | string | `"valkey"` |  |
@@ -545,7 +545,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.google-access-token-credential-provider.dependsOn[0] | string | `"substrate"` |  |
 | components.klaus-gateway.chart | string | `"klaus-gateway"` |  |
 | components.klaus-gateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.klaus-gateway.versionRange | string | `">=4.11.0 <5.0.0"` |  |
+| components.klaus-gateway.versionRange | string | `">=4.18.10 <5.0.0"` |  |
 | components.klaus-gateway.valuesFrom | string | `"klausGateway"` |  |
 | components.klaus-gateway.omitKeys[0] | string | `"observability.enabled"` |  |
 | components.klaus-gateway.omitKeys[1] | string | `"refusals"` |  |
@@ -566,19 +566,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.model-manager.dependsOn[0] | string | `"muster"` |  |
 | components.model-manager.dependsOn[1] | string | `"kagent"` |  |
 | components.model-manager.dependsOn[2] | string | `"kserve-llmisvc-resources"` |  |
-| components.credential-api.chart | string | `"credential-api"` |  |
-| components.credential-api.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.credential-api.versionRange | string | `">=0.2.0 <0.3.0-0"` |  |
-| components.credential-api.valuesFrom | string | `"credential-api"` |  |
-| components.credential-api.enabled | bool | `false` |  |
-| components.credential-api.injectGlobal | bool | `false` |  |
-| components.credential-api.targetNamespace | string | `"agent-platform-credential-api"` |  |
-| components.credential-api.gatedValues[0] | string | `"credentialApi"` |  |
-| components.credential-api.gatedRoster | bool | `true` |  |
-| components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-manager.versionRange | string | `">=3.5.8 <4.0.0"` |  |
+| components.agent-manager.versionRange | string | `">=3.5.8 <5.0.0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
 | components.agent-manager.enabled | bool | `false` |  |
@@ -604,10 +594,11 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.default-agent.dependsOn[0] | string | `"kagent"` |  |
 | components.vm-manager.chart | string | `"vm-manager"` |  |
 | components.vm-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.vm-manager.versionRange | string | `">=0.27.0-rc.1 <0.28.0-0"` |  |
+| components.vm-manager.versionRange | string | `">=0.29.0 <0.30.0"` |  |
 | components.vm-manager.valuesFrom | string | `"vm-manager"` |  |
 | components.vm-manager.enabled | bool | `false` |  |
 | components.vm-manager.dependsOn[0] | string | `"muster"` |  |
+| components.vm-manager.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
 | components.vm-manager.gatedValues[0] | string | `"vm-manager"` |  |
 | components.vm-manager.gatedValues[1] | string | `"vmManager"` |  |
 | components.cluster-manager.chart | string | `"cluster-manager"` |  |
@@ -649,7 +640,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.toolchain-manager.gatedRoster | bool | `true` |  |
 | components.agent-platform-operator.chart | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-operator.versionRange | string | `">=0.4.0 <0.5.0"` |  |
+| components.agent-platform-operator.versionRange | string | `">=0.4.0 <0.6.0"` |  |
 | components.agent-platform-operator.valuesFrom | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.crds | string | `"CreateReplace"` |  |
 | components.agent-platform-operator.ownedCrds[0] | string | `"agentplatformorganizations.agent-platform.giantswarm.io"` |  |
@@ -739,17 +730,17 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.forwardAllValues | bool | `true` |  |
 | components.agent-platform-connectivity.disableWaitForJobs | bool | `true` |  |
 | components.agent-platform-connectivity.omitKeys[0] | string | `"flux-engine"` |  |
-| components.agent-platform-connectivity.omitKeys[1] | string | `"credential-api"` |  |
-| components.agent-platform-connectivity.omitKeys[2] | string | `"scheduling"` |  |
-| components.agent-platform-connectivity.omitKeys[3] | string | `"gpu-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[4] | string | `"toolchain-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[5] | string | `"kserve-runtime-configs"` |  |
-| components.agent-platform-connectivity.omitKeys[6] | string | `"skills"` |  |
-| components.agent-platform-connectivity.omitKeys[7] | string | `"skillManager"` |  |
-| components.agent-platform-connectivity.omitKeys[8] | string | `"skill-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[9] | string | `"defaultAgent"` |  |
-| components.agent-platform-connectivity.omitKeys[10] | string | `"agent-platform-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[11] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[1] | string | `"scheduling"` |  |
+| components.agent-platform-connectivity.omitKeys[2] | string | `"gpu-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[3] | string | `"toolchain-manager"` |  |
+| components.agent-platform-connectivity.omitKeys[4] | string | `"kserve-runtime-configs"` |  |
+| components.agent-platform-connectivity.omitKeys[5] | string | `"skills"` |  |
+| components.agent-platform-connectivity.omitKeys[6] | string | `"skillManager"` |  |
+| components.agent-platform-connectivity.omitKeys[7] | string | `"skill-manager"` |  |
+| components.agent-platform-connectivity.omitKeys[8] | string | `"defaultAgent"` |  |
+| components.agent-platform-connectivity.omitKeys[9] | string | `"agent-platform-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[10] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[11] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1370,20 +1361,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentSandbox.podSecurity.containerSecurityContext.capabilities.drop[0] | string | `"ALL"` |  |
 | agentSandbox.podSecurity.containerSecurityContext.runAsNonRoot | bool | `true` |  |
 | agentSandbox.podSecurity.containerSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
-| credential-api.installation | string | `""` |  |
-| credential-api.credentialOrigin | string | `""` |  |
-| credential-api.portalOrigin | string | `""` |  |
-| credential-api.audience | string | `"credential-api"` |  |
-| credential-api.existingSecret | string | `"credential-api"` |  |
-| credential-api.managers | object | `{}` |  |
-| credential-api.operationCapacity | int | `256` |  |
-| credential-api.cleanupInterval | string | `"1m"` |  |
-| credential-api.oauth.issuer | string | `""` |  |
-| credential-api.oauth.clientId | string | `"credential-api"` |  |
-| credential-api.oauth.kubernetesAudience | string | `""` |  |
-| credential-api.gatewayAPI.enabled | bool | `true` |  |
-| credential-api.gatewayAPI.parentRefs | list | `[]` |  |
-| credentialApi.namespace | string | `""` |  |
 | model-manager.fullnameOverride | string | `"model-manager"` |  |
 | model-manager.observability.otel.endpoint | string | `"auto"` |  |
 | model-manager.observability.otel.protocol | string | `"auto"` |  |
@@ -1542,9 +1519,10 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentPlatformOrganizations.enabled | bool | `false` | Install agent-platform-operator and render the organizations' role, admission policies and access. Needs kagent (components.kagent.enabled), Agent Substrate, kagent.fluxServiceAccountName, llmRouting.enabled with a model whose provider the listener serves (Anthropic, Mistral or OpenAI) and llmRouting.modelConfigPolicy.enabled on an API server that serves admissionregistration.k8s.io/v1 MutatingAdmissionPolicy, and global.domain or apiHostnames: the render fails without them. The rollout gate: off by default for now (see above). |
 | agentPlatformOrganizations.fluxNamespace | string | `""` | The namespace of the installation's Flux source, where the operator keeps an organization's Kustomization and Flux ServiceAccount (commit mode), both named after the organization namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccount. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces. |
 | agentPlatformOrganizations.fluxSource | object | `{"kind":"GitRepository","name":""}` | The installation's Flux source in fluxNamespace, which an organization's Kustomization applies from (agent-platform-operator's commitMode.sourceRef). The admission policy holds the operator's Kustomizations to this source. The name is required with fluxNamespace: the render fails without it. |
-| agentPlatformOrganizations.fluxPathPrefix | string | `"./agent-platform/organizations/"` | The start of every organization's path in the installation's source (the fixed part of agent-platform-operator's commitMode.path, which must be <fluxPathPrefix>{parent}/{name}): an operator Kustomization applies exactly this prefix, its parent and its name, from the labels the operator writes on it. ./<segments>/ with no empty, . or .. segment; the render fails otherwise. |
+| agentPlatformOrganizations.fluxPathPrefix | string | `"./agent-platform/organizations/"` | The start of every organization's path in the installation's source (the fixed part of agent-platform-operator's commitMode.path, which must be <fluxPathPrefix>{name}): an operator Kustomization applies exactly this prefix and its organization's name, from the label the operator writes on it. ./<segments>/ with no empty, . or .. segment; the render fails otherwise. |
 | agentPlatformOrganizations.fluxDecryptionSecret | string | `"sops-keys"` | The installation's SOPS key Secret in fluxNamespace (agent-platform-operator's commitMode.decryptionSecret): the only Secret an organization's Kustomization may decrypt with. Empty: none may set spec.decryption. |
 | agentPlatformOrganizations.apiHostnames | list | `[]` | The installation's Kubernetes API hostnames beside api.<global.domain>, which is derived while global.domain is set: an EgressPolicy in an organization namespace may not name them, nor a wildcard origin that covers one, beside the cluster-internal and host-local names it never names. The render fails while both are empty. |
+| agentPlatformOrganizations.organizationCRD.enabled | bool | `false` | Install the `Organization` CRD (security.giantswarm.io), which the organizations are, from this chart (templates/organization-crd.yaml). Off by default: on a management cluster the KaaS stack installs it. Turn it on only on a cluster without KaaS: where the CRD exists under another owner, the release fails. A value, not detection. The CRD stays when the value turns off or the release goes (helm.sh/resource-policy: keep): its removal would delete every Organization. |
 | agentPlatformOrganizations.operator | object | `{"awsRoleName":"","podLabels":{},"serviceAccountName":"","snapshotSecret":""}` | agent-platform-operator's names, which this chart derives onto the connectivity release while the organizations are on (agent-platform.organizations.operator, giantswarm/agent-platform#1278). Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
 | agentPlatformOrganizations.operator.serviceAccountName | string | `""` | Derived: the operator's ServiceAccount (its chart's name). |
 | agentPlatformOrganizations.operator.podLabels | object | `{}` | Derived: its pods' selector labels. |
@@ -1770,7 +1748,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | google-access-token-credential-provider.namespacePolicies | list | `[]` |  |
 | hooks.kubectlImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.kubectlImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| hooks.kubectlImage.tag | string | `"1.37.2"` |  |
+| hooks.kubectlImage.tag | string | `"1.37.3"` |  |
 | hooks.opensslImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.opensslImage.repository | string | `"giantswarm/alpine-openssl"` |  |
 | hooks.opensslImage.tag | string | `"3.5.9"` |  |

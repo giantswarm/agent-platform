@@ -792,7 +792,7 @@ spec:
       kubectlImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-k8s
-        tag: 1.37.2
+        tag: 1.37.3
       opensslImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-openssl
@@ -2132,7 +2132,6 @@ spec:
             clientId: ""
             issuerUrl: ""
           enabled: true
-          encryptionKey: true
           existingSecret: ""
           storage:
             type: valkey
@@ -2587,7 +2586,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=5.64.0-rc.2 <6.0.0-0"
+    semver: ">=5.67.0-rc.19 <6.0.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
@@ -5302,7 +5301,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sh
-          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.2"
+          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.3"
           command: ["/bin/sh", "-eu", "-c"]
           args:
             - |
@@ -5402,7 +5401,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sh
-          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.2"
+          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.3"
           command: ["/bin/sh", "-eu", "-c"]
           args:
             - |
@@ -5465,7 +5464,7 @@ spec:
                         type: RuntimeDefault
                     containers:
                       - name: sh
-                        image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.2"
+                        image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.3"
                         command: ["/bin/sh", "-eu", "-c"]
                         args:
                           - |
@@ -5609,7 +5608,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sh
-          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.2"
+          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.3"
           command: ["/bin/sh", "-eu", "-c"]
           args:
             - |

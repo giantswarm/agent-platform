@@ -1,6 +1,3 @@
-credentialApi:
-  namespace: agent-platform-credential-api
-
 global:
   registry: gsoci.azurecr.io
   imagePullSecrets: []
@@ -967,7 +964,7 @@ hooks:
   kubectlImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-k8s
-    tag: 1.37.2
+    tag: 1.37.3
   opensslImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-openssl
@@ -2651,10 +2648,16 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
 # name is what the wiring below (network policies) targets, like
 # model-manager.fullnameOverride.
 #
-# The pod is a KVM node's: the chart runs it privileged — the container
-# runtime hands a privileged container the node's /dev/kvm and
-# /dev/vhost-vsock, nothing is mounted from the node, the chart has no
-# hostPath — and schedules it with `nodeSelector` on the nodes that have them.
+# The pod is a KVM node's, unprivileged (giantswarm/vm-manager#294): the
+# chart's device plugin (a DaemonSet on the same nodes) advertises
+# giantswarm.io/kvm where /dev/kvm and /dev/vhost-vsock exist and hands both
+# to the pod, which requests one; vm-manager runs as root with seven
+# capabilities (to start each VM's QEMU and swtpm as a user of its own) and
+# seccomp Unconfined, installing the runtime's default set plus AF_VSOCK on
+# itself. The chart schedules both with `nodeSelector` on the nodes that have
+# the devices. On a cluster enforcing the restricted Pod Security Standard,
+# the connectivity chart's PolicyExceptions name the rules the two break
+# (templates/vm-manager/policy-exceptions.yaml).
 # QEMU and swtpm are children of the process (no service manager in a pod): a
 # pod restart ends the VMs; their records and disks survive on a state claim
 # (persistence.existingClaim or persistence.create). The guest image (the base
@@ -3139,10 +3142,10 @@ tenants:
 musterMcpServerViewers: null  # @schema type: [array, null]; item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
 
 # === Agent Platform organizations (giantswarm/giantswarm#38891) ===
-# An AgentPlatformOrganization (agent-platform.giantswarm.io/v1alpha1, the
-# agent-platform-operator's) in a parent namespace owns an organization
-# namespace, agents-<name>-<random>, labelled
-# agent-platform.giantswarm.io/organization, /parent and /organization-uid.
+# An Organization (security.giantswarm.io/v1alpha1, cluster-scoped) whose
+# spec.capabilities.agentPlatform.enabled is true owns an organization
+# namespace, agents-<name>, labelled agent-platform.giantswarm.io/organization
+# and /organization-uid (giantswarm/giantswarm#39492).
 # Off, the default, nothing of it renders. On (with kagent and Agent Substrate
 # on), the meta chart installs agent-platform-operator
 # (components.agent-platform-operator, which follows this switch) into the
@@ -3212,9 +3215,9 @@ agentPlatformOrganizations:
     name: ""
   # -- The start of every organization's path in the installation's source
   # (the fixed part of agent-platform-operator's commitMode.path, which must
-  # be <fluxPathPrefix>{parent}/{name}): an operator Kustomization applies
-  # exactly this prefix, its parent and its name, from the labels the
-  # operator writes on it. ./<segments>/ with no empty, . or .. segment; the
+  # be <fluxPathPrefix>{name}): an operator Kustomization applies exactly
+  # this prefix and its organization's name, from the label the operator
+  # writes on it. ./<segments>/ with no empty, . or .. segment; the
   # render fails otherwise.
   fluxPathPrefix: ./agent-platform/organizations/
   # -- The installation's SOPS key Secret in fluxNamespace

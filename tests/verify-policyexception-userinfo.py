@@ -9,8 +9,8 @@ object, and the release that carries it fails its upgrade.
 
 Every PolicyException of the meta and connectivity charts is rendered here, in
 the values sets that turn each one on: Agent Substrate with
-agentPlatformOrganizations off and on, the pgvector ImageVolume, model serving, and
-the workspaces' CSI companion per preset (the meta chart). An exception that
+agentPlatformOrganizations off and on, the pgvector ImageVolume, model serving,
+vm-manager, and the workspaces' CSI companion per preset (the meta chart). An exception that
 matches on user info must carry `background: false`; each one that does not
 fails, named with the offending entries. Every chart template that renders a
 PolicyException must render one in some set, so a new template is held too.
@@ -50,6 +50,10 @@ PGVECTOR = ["--set", "postgres.enabled=true", "--set", "postgres.vector.enabled=
             "--set", "postgres.vector.extensionImage.reference=gsoci.azurecr.io/giantswarm/pgvector:0.8.2-18-bookworm"]
 MODEL_SERVING = ["--set", "components.modelServing.enabled=true", "--set", "components.kserve-llmisvc-crd.enabled=true",
                  "--set", "components.kserve-llmisvc-resources.enabled=true", "--set", "modelServing.namespace.name=llm-serving"]
+# vm-manager on, with the identity its wiring (templates/vm-manager/validate.yaml) requires.
+VM_MANAGER = ["--set", "components.vm-manager.enabled=true", "--set", "global.domain=ci.example.com",
+              "--set", "global.identity.issuerUrl=https://dex.ci.example.com", "--set", "global.identity.clientId=agent-platform",
+              "--set", "global.identity.existingSecret=agent-platform-dex"]
 # muster's credential provider releases an instance while workspaces and Substrate are on
 # (agent-platform.validateWorkspaceAuth): no provider instance to pin here, so the renders name it.
 RELEASABLE = ["--set", "muster.muster.credentialProvider.releasable.github=https://github.com/apps/ci-agents"]
@@ -61,7 +65,8 @@ def connectivity_sets():
         "substrate, agentPlatformOrganizations on": SUBSTRATE + TENANTS,
         "postgres pgvector ImageVolume": PGVECTOR,
         "model serving": MODEL_SERVING,
-        "everything, agentPlatformOrganizations on": SUBSTRATE + TENANTS + PGVECTOR + MODEL_SERVING,
+        "vm-manager": VM_MANAGER,
+        "everything, agentPlatformOrganizations on": SUBSTRATE + TENANTS + PGVECTOR + MODEL_SERVING + VM_MANAGER,
     }
     return {label: CONNECTIVITY + args for label, args in sets.items()}
 

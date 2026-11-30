@@ -15,6 +15,36 @@ Every component ships its own CRDs and upgrades them with its release; there is 
 
 A CRD version change that needs more than an apply (a stored version dropped, as with kagent's `v1alpha2`) has its own entry below, with the hook that does it.
 
+## \<current\> → \<next\> (vm-manager 0.29: guests run only signed code, pods only from signed layers)
+
+`components.vm-manager.versionRange` selects `>=0.29.0 <0.30.0` (the component is off by default). The chart's values are unchanged since 0.27. From 0.28.0 the guest image runs only code from its own signed dm-verity root and sysexts under IPE (giantswarm/vm-manager#266); vm-manager writes the image certificate the guest image artifact carries into each VM's UEFI db, so nothing is configured for it. From 0.29.0 a Kubernetes node runs pods only from container layers whose dm-verity root hash is signed with a trusted key (giantswarm/vm-manager#286). `create_vm` takes two optional arguments: `layer_certificates`, the installation's PEM certificates that layers may be signed with, and `cni_version`, the CNI sysext (default: the newest Cilium the image offers). Release guest images enroll no Giant Swarm layer certificate yet (giantswarm/architect-orb#1084), so a release node trusts only the certificates passed in `layer_certificates`.
+
+### Operator action
+
+- With vm-manager on: the upgrade rolls its pod, which stops the VMs in it; their records and disks stay on the state claim. A Kubernetes node created on 0.29 pulls only images whose layers are signed with a key in `layer_certificates`: sign the images it runs (`vm-manager layers sign`, giantswarm/vm-manager `docs/layer-signing.md`) and pass their certificates to `create_vm`.
+- An installation that pins the BOM: move `vm-manager` to `0.29.0`.
+
+## \<current\> → \<next\> (no `{parent}` in the credential form URL, and klaus-gateway 4.18.10 as the floor)
+
+With `agentPlatformOrganizations.enabled`, the render refuses `agent-manager.credentials.uiURL` with a `{parent}` expression, as agent-manager 4 does (giantswarm/agent-manager#475). Without it, the render already refused `{parent}`. `components.klaus-gateway.versionRange` selects `>=4.18.10 <5.0.0`: agent-manager 4 starts an organization's Session only by the organization's name, which klaus-gateway sends from 4.18.10 (giantswarm/klaus-gateway#616). The BOM pins `klaus-gateway` 4.18.10.
+
+### Operator action
+
+- With `agentPlatformOrganizations.enabled`, remove `{parent}` from `agent-manager.credentials.uiURL` and name the target with `{organization}` or `{namespace}`.
+- An installation that pins the BOM: move `klaus-gateway` to `4.18.10` or later.
+
+## \<current\> → \<next\> (agent-platform-operator 0.5 and agent-manager 4 for the Organization kind)
+
+`components.agent-platform-operator.versionRange` selects `>=0.4.0 <0.6.0` and `components.agent-manager.versionRange` selects `>=3.5.8 <5.0.0`. agent-platform-operator 0.5 reconciles the `Organization` kind (giantswarm/agent-platform-operator#69) and ships no CRD. agent-manager 4 serves the organization tools by the organization's name (giantswarm/agent-manager#475). This chart's organization policies and skills are written for these two releases.
+
+While 0.5.0 and 4.0.0 are release candidates, an installation with `gitops.prereleases: true` takes their release candidates, and an installation with `gitops.prereleases: false` stays on 0.4.x and 3.5.x. When 0.5.0 and 4.0.0 are released, an installation without `gitops.prereleases` takes them, and a later chart release raises both floors to them.
+
+### Operator action
+
+- agent-manager 4 refuses `{parent}` in `agent-manager.credentials.uiURL`. Remove `{parent}` from the template before agent-manager 4 runs, or agent-manager's release fails to render.
+- With `agentPlatformOrganizations.enabled`, run agent-platform-operator 0.5.x, agent-manager 4.x and klaus-gateway 4.18.10 or later with this chart: agent-manager 4 starts an organization's Session only by the organization's name, which klaus-gateway sends from 4.18.10 (giantswarm/klaus-gateway#616). The Dev Portal's organization pages need the portal release of giantswarm/backstage#3651. On `gitops.prereleases: false`, wait for 0.5.0 and 4.0.0 before this chart release.
+- An installation that pins the BOM and has `agentPlatformOrganizations.enabled`: pin `agent-platform-operator` to a 0.5.x release, `agent-manager` to a 4.x release and `klaus-gateway` to 4.18.10 or later. The BOM's own pins of the first two stay at the floors (0.4.0 and 3.5.8) until the floors move (giantswarm/agent-platform#1510).
+
 ## \<current\> → \<next\> (agent-manager follows stable releases by default)
 
 `components.agent-manager.versionRange` selects `>=3.5.8 <4.0.0` (giantswarm/agent-platform#1497). The range starts at a stable release, so an installation with `gitops.prereleases: false` follows agent-manager's stable releases only and no longer takes its release candidates. The ceiling stays below 4.0.0.
