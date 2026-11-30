@@ -130,13 +130,14 @@ filesystem is read-only. */ -}}
 {{- $env = append $env (dict "name" "HOME" "value" "/tmp") }}
 {{- $template := include "agent-platform.kagent.migration.podTemplate" (dict "root" . "serviceAccountName" $sa "image" $image "args" $args "env" $env) }}
 {{- $hash := $template | sha256sum | trunc 8 }}
-{{- $name := printf "%s-%s" (include "agent-platform.kagent.migration.name" .) $hash }}
+{{- $cronJob := include "agent-platform.kagent.migration.cronJobName" (dict "root" . "suffix" "agent-manager-migrate") }}
+{{- $name := printf "%s-%s" $cronJob $hash }}
 {{- $about := "agent-manager migrate: the cut-over of this installation's agents from Generic chart 1.x to 2.x on the api.kagent.dev line; re-run with kubectl create job --from=cronjob/<this> (UPGRADE.md)" }}
 ---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "agent-platform.kagent.migration.name" . }}
+  name: {{ $cronJob }}
   namespace: {{ $kagentNs }}
   labels:
     {{- include "agent-platform.kagent.migration.labels" . | nindent 4 }}
@@ -167,7 +168,9 @@ spec:
 {{- with $m.preflightSemver }}
 {{- /* The preflight: the same run, dry, against preflightSemver,
 never started by the hook: `kubectl create job --from=cronjob/<this>` before
-the agent chart line moves, as UPGRADE.md says. */ -}}
+the agent chart line moves, as UPGRADE.md says. Named
+<name>-agent-manager-preflight: <migration>-preflight passed the 52
+characters a CronJob's name may have. */ -}}
 {{- $pre := list }}
 {{- range $env }}
 {{- if eq .name "AGENT_CHART_SEMVER" }}{{- $pre = append $pre (dict "name" "AGENT_CHART_SEMVER" "value" (toString $.Values.agentManager.migration.preflightSemver)) }}{{- else if ne .name "AGENT_CHART_SEMVER_FILTER" }}{{- $pre = append $pre . }}{{- end }}
@@ -177,7 +180,7 @@ the agent chart line moves, as UPGRADE.md says. */ -}}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "agent-platform.kagent.migration.name" $ }}-preflight
+  name: {{ include "agent-platform.kagent.migration.cronJobName" (dict "root" $ "suffix" "agent-manager-preflight") }}
   namespace: {{ $kagentNs }}
   labels:
     {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
@@ -205,5 +208,5 @@ spec:
       "hook" "post-install,post-upgrade"
       "about" "starts the agent-manager migrate run from its CronJob once the release's manifests (its network policy among them) are applied; the run's outcome never reaches the release"
       "identity" (dict "namespace" $kagentNs "serviceAccountName" $sa "component" "agent-manager-migrate")
-      "script" (include "agent-platform.kagent.migration.startScript" (dict "namespace" $kagentNs "cronJob" (include "agent-platform.kagent.migration.name" .) "job" $name))) }}
+      "script" (include "agent-platform.kagent.migration.startScript" (dict "namespace" $kagentNs "cronJob" $cronJob "job" $name))) }}
 {{- end }}

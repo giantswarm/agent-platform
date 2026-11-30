@@ -244,16 +244,33 @@ if CONN:
     if ns_rule not in pre_orgs or 'resources: ["helmreleases"]\n    verbs: ["get", "list"]' not in pre_orgs:
         fail("a 3.x preflight range on the 2.x line grants the reads its dry run needs")
     r = subprocess.run([*conn_base, *pre], capture_output=True, text=True)
-    cron = [d for d in r.stdout.split("\n---\n") if "\nkind: CronJob\n" in "\n" + d and "-agent-manager-migrate-preflight\n" in d]
+    cron = [d for d in r.stdout.split("\n---\n") if "\nkind: CronJob\n" in "\n" + d and "-agent-manager-preflight\n" in d]
     if len(cron) != 1:
-        fail("a preflight range renders one CronJob <migration>-preflight")
+        fail("a preflight range renders one CronJob <name>-agent-manager-preflight")
     else:
         body = cron[0]
         if "suspend: true" not in body or "- --dry-run" not in body or f"value: '{V3}'" not in body or "AGENT_CHART_SEMVER_FILTER" in body:
             fail(f"the preflight CronJob is suspended, runs migrate --dry-run against the preflight range, without the line's filter:\n{body}")
     r = subprocess.run([*conn_base], capture_output=True, text=True)
-    if "-agent-manager-migrate-preflight" in r.stdout:
+    if "-agent-manager-preflight" in r.stdout:
         fail("without a preflight range no preflight CronJob renders")
+    # A CronJob's name is at most 52 characters (the controller appends 11 to
+    # name its Jobs): the platform's release agent-platform-connectivity with
+    # the preflight on renders both the migrate and the preflight CronJob, the
+    # migrate one under its earlier name (UPGRADE.md's re-run names it).
+    release = "agent-platform-connectivity"
+    r = subprocess.run([HELM, "template", release, CONN, *conn_base[4:], *pre], capture_output=True, text=True)
+    names = re.findall(r"^kind: CronJob\nmetadata:\n  name: (\S+)$", r.stdout, re.M)
+    if r.returncode != 0 or len(names) != 2:
+        fail(f"release {release} with a preflight range renders two CronJobs, got {names}:\n{r.stderr[-600:]}")
+    for name in names:
+        if len(name) > 52:
+            fail(f"release {release}: CronJob {name} is {len(name)} characters, more than the 52 a CronJob may have")
+    if "agent-platform-connectivity-agent-manager-migrate" not in names or "agent-platform-connectivity-agent-manager-preflight" not in names:
+        fail(f"release {release}: the CronJobs are agent-platform-connectivity-agent-manager-migrate and -agent-manager-preflight (UPGRADE.md), got {names}")
+    for name in names:
+        if f"--from=cronjob/{name}" not in open(os.path.join(os.path.dirname(__file__), "..", "UPGRADE.md")).read():
+            fail(f"UPGRADE.md does not name the CronJob {name} in its kubectl create job --from=cronjob/ command")
     if ns_rule not in three or "helm.toolkit.fluxcd.io" in three:
         fail("3.x line without organizations: the run lists namespaces (and finds none) and reads no release cluster-wide")
     for want in ('resources: ["helmreleases"]\n    verbs: ["get", "list"]', 'resources: ["ocirepositories"]\n    verbs: ["get", "list"]', 'resources: ["agents"]\n    verbs: ["list"]', ns_rule):

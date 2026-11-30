@@ -710,6 +710,13 @@ release generates (agent-platform.skillManager.serviceToken). */ -}}
 {{- end -}}
 {{- $_ := set $derived "agentManager" (dict "skillManager" $smRef) -}}
 {{- end -}}
+{{- /* The migrate run starts agent-manager's own release
+(agent-platform.agentManager.migrationImageTag). */ -}}
+{{- with include "agent-platform.agentManager.migrationImageTag" .root -}}
+{{- $amd := get $derived "agentManager" | default dict -}}
+{{- $_ := set $amd "migration" (dict "image" (dict "tag" .)) -}}
+{{- $_ := set $derived "agentManager" $amd -}}
+{{- end -}}
 {{- /* The portal's skills: from the skill-manager, through muster as the
 person, where it reads them there (agent-platform.backstage.viaSkillManager);
 it then needs GitHub only for the skill pull requests it opens. Else the
@@ -2384,6 +2391,54 @@ agent-platform.agentManager.toolApprovalFloor; unset, it keeps every 3.x
 line refused. One line, no comment inside the define.
 */}}
 {{- define "agent-platform.agentManager.agentChartV3Floor" -}}4.1.0-rc.1{{- end -}}
+
+{{/*
+The tag of agent-manager's image the connectivity chart's migrate run starts
+(agentManager.migration.image.tag): an own tag stands, else the floor of
+components.agent-manager.versionRange, the agent-manager release this chart
+pins (the one golden-update renders, tests/floors.py). The run is then
+agent-manager's own release and moves with the range: a pin of its own went
+stale (3.5.11 beside agent-manager >=4.1.0-rc.1, whose migrate has no hop to
+agent chart 3.x; giantswarm/giantswarm#38902). Empty when neither is set.
+*/}}
+{{- define "agent-platform.agentManager.migrationImageTag" -}}
+{{- $own := dig "migration" "image" "tag" "" (.Values.agentManager | default dict) | toString -}}
+{{- $own | default (include "agent-platform.semverRangeFloor" (dig "agent-manager" "versionRange" "" .Values.components)) -}}
+{{- end -}}
+
+{{/*
+The migrate run (kagent, agent-manager and agentManager.migration.enabled
+on) starts an agent-manager release: a tag
+(agent-platform.agentManager.migrationImageTag) must exist, and while
+agent-manager.agentChart.semver or agentManager.migration.preflightSemver
+selects agent chart 3.x it is a release version at or above
+agent-platform.agentManager.agentChartV3Floor, a release candidate of it
+included (as agent-platform.componentFloorAtLeast reads it): an older migrate has no
+2.x -> 3.x hop and would read the 3.x range as a path it does not know.
+Emits nothing; fails naming the key and the fix.
+*/}}
+{{- define "agent-platform.validateMigrationImage" -}}
+{{- $m := dig "migration" dict (.Values.agentManager | default dict) -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (ne (toString (dig "enabled" true $m)) "false") -}}
+{{- $tag := include "agent-platform.agentManager.migrationImageTag" . -}}
+{{- if not $tag -}}
+{{- fail (printf "agentManager.migration.image.tag is empty and components.agent-manager.versionRange %q has no floor: the migrate run starts agent-manager's own release; give the range a floor (\">=4.1.0-rc.1 <5.0.0-0\") or set the tag" (dig "agent-manager" "versionRange" "" .Values.components)) -}}
+{{- end -}}
+{{- $line := dig "agentChart" "semver" "2.x" (index .Values "agent-manager" | default dict) | toString -}}
+{{- $pre := dig "preflightSemver" "" $m | toString -}}
+{{- $v3 := has "3" (include "agent-platform.agentChart.majors" $line | fromJsonArray) -}}
+{{- if and $pre (has "3" (include "agent-platform.agentChart.majors" $pre | fromJsonArray)) -}}{{- $v3 = true -}}{{- end -}}
+{{- $floor := include "agent-platform.agentManager.agentChartV3Floor" . -}}
+{{- if and $v3 $floor -}}
+{{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" $tag) -}}
+{{- fail (printf "agentManager.migration.image.tag %q is not a release version, and agent chart 3.x (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q) needs a migrate run at %s or later: leave the tag empty (the floor of components.agent-manager.versionRange) or name a release" $tag $line $pre $floor) -}}
+{{- end -}}
+{{- if lt ((semver (regexReplaceAll "-.*$" $tag "")).Compare (semver $floor)) 0 -}}
+{{- fail (printf "agentManager.migration.image.tag %q is below agent-platform.agentManager.agentChartV3Floor %s while agent chart 3.x is selected (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q): that release's migrate has no 2.x -> 3.x hop; leave the tag empty (the floor of components.agent-manager.versionRange) or name %s or later" $tag $floor $line $pre $floor) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 The release floors depend on one another: the governance floor

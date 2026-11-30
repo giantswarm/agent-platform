@@ -3587,9 +3587,11 @@ MIGRATION_ON := $(MANAGERS_MIN) --set components.agent-manager.enabled=true
 # and the operator's names the meta chart derives (OPERATOR_VALUES, #1278).
 OPERATOR_VALUES := tests/fixtures/organizations-operator-values.yaml
 MIGRATION_TENANTS := --set agentPlatformOrganizations.enabled=true --set kagent.fluxServiceAccountName=kagent-flux --set global.domain=ci.example.com --set llmRouting.enabled=true --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy -f $(OPERATOR_VALUES)
-# The migrate Job's image pin: agentManager.migration.image.tag — the meta chart's BOM pin for agent-manager,
-# mirrored as the connectivity chart's default. Read from the values (Renovate bumps both files), never a literal.
-MIGRATION_PIN = python3 -c "import yaml; print(yaml.safe_load(open('$(CHART_DIR)/values.yaml'))['agentManager']['migration']['image']['tag'])"
+# The migrate Job's image: agent-manager's own release, the floor of the meta chart's
+# components.agent-manager.versionRange (the meta chart derives agentManager.migration.image.tag from it,
+# giantswarm/giantswarm#38902), mirrored as the connectivity chart's default. Read from the values, never a literal.
+MIGRATION_PIN = python3 tests/floors.py --chart $(CHART_DIR) floor agent-manager
+MIGRATION_PIN_META = python3 -c "import yaml; print(yaml.safe_load(open('$(CHART_DIR)/values.yaml'))['agentManager']['migration']['image']['tag'])"
 MIGRATION_PIN_CONNECTIVITY = python3 -c "import yaml; print(yaml.safe_load(open('$(CONNECTIVITY_DIR)/values.yaml'))['agentManager']['migration']['image']['tag'])"
 MIGRATION_JOB := agent-platform-connectivity-agent-manager-migrate
 # The run the start hook creates from the CronJob: its name carries the 8-hex
@@ -4125,8 +4127,17 @@ verify-migration: ## Assert the agent-manager migrate Job of the kagent API v2 c
 	@echo "--> the meta chart declares and forwards agentManager.migration (the BOM tag) to the connectivity release"
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.kagent.enabled=true --set components.agent-manager.enabled=true >$(VERIFY_TMP)/vmig-meta.out 2>&1 || { cat $(VERIFY_TMP)/vmig-meta.out; exit 1; }
 	@$(PICK) $(VERIFY_TMP)/vmig-meta.out HelmRelease agent-platform-connectivity >$(VERIFY_TMP)/vmig-meta-conn.out || { echo "FAIL: no connectivity HelmRelease"; exit 1; }
-	@pin=$$($(MIGRATION_PIN)); grep -A12 '^      migration:$$' $(VERIFY_TMP)/vmig-meta-conn.out | grep -q "tag: $$pin" || { echo "FAIL: agentManager.migration.image.tag (the BOM pin $$pin) is not forwarded to the connectivity release"; grep -n -A12 'migration:' $(VERIFY_TMP)/vmig-meta-conn.out | head -16; exit 1; }
-	@pin=$$($(MIGRATION_PIN)); conn=$$($(MIGRATION_PIN_CONNECTIVITY)); [ -n "$$pin" ] && [ "$$pin" = "$$conn" ] || { echo "FAIL: the meta chart's BOM pin ($$pin) and the connectivity chart's default ($$conn) for agentManager.migration.image.tag differ"; exit 1; }
+	@pin=$$($(MIGRATION_PIN)); grep -A12 '^      migration:$$' $(VERIFY_TMP)/vmig-meta-conn.out | grep -q "tag: $$pin" || { echo "FAIL: agentManager.migration.image.tag (agent-manager's floor $$pin) is not forwarded to the connectivity release"; grep -n -A12 'migration:' $(VERIFY_TMP)/vmig-meta-conn.out | head -16; exit 1; }
+	@[ -z "$$($(MIGRATION_PIN_META))" ] || { echo "FAIL: the meta chart pins agentManager.migration.image.tag; empty, it follows agent-manager's floor (giantswarm/giantswarm#38902)"; exit 1; }
+	@pin=$$($(MIGRATION_PIN)); conn=$$($(MIGRATION_PIN_CONNECTIVITY)); [ -n "$$pin" ] && [ "$$pin" = "$$conn" ] || { echo "FAIL: agent-manager's floor ($$pin) and the connectivity chart's default ($$conn) for agentManager.migration.image.tag differ"; exit 1; }
+	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.kagent.enabled=true --set components.agent-manager.enabled=true --set agentManager.migration.image.tag=9.9.9 >$(VERIFY_TMP)/vmig-meta-own.out 2>&1 || { cat $(VERIFY_TMP)/vmig-meta-own.out; exit 1; }
+	@$(PICK) $(VERIFY_TMP)/vmig-meta-own.out HelmRelease agent-platform-connectivity | grep -A12 '^      migration:$$' | grep -q 'tag: 9.9.9' || { echo "FAIL: an own agentManager.migration.image.tag does not stand"; exit 1; }
+	@for v in "agent-manager.agentChart.semver" "agentManager.migration.preflightSemver"; do \
+		da=">=2.6.0 <3.0.0"; [ "$$v" = agent-manager.agentChart.semver ] && da=">=3.0.0 <4.0.0"; \
+		if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.kagent.enabled=true --set components.agent-manager.enabled=true --set agentManager.migration.image.tag=3.5.11 --set "$$v=>=3.0.0 <4.0.0" --set "components.default-agent.versionRange=$$da" >$(VERIFY_TMP)/vmig-meta-old.out 2>&1; then echo "FAIL: a migrate image below agentChartV3Floor rendered with $$v on 3.x"; exit 1; fi; \
+		grep -q 'agentManager.migration.image.tag "3.5.11" is below agent-platform.agentManager.agentChartV3Floor' $(VERIFY_TMP)/vmig-meta-old.out || { echo "FAIL: the migrate image guard failed for the wrong reason with $$v on 3.x"; cat $(VERIFY_TMP)/vmig-meta-old.out; exit 1; }; \
+	done
+	@echo "ok: the migrate image is agent-manager's floor, an own tag stands, one below agentChartV3Floor fails on the 3.x line and its preflight"
 	@grep -q 'disableWaitForJobs: true' $(VERIFY_TMP)/vmig-meta-conn.out || { echo "FAIL: the connectivity HelmRelease waits for Jobs (components.agent-platform-connectivity.disableWaitForJobs); a migrate failure would fail the release"; exit 1; }
 	@[ "$$(grep -c 'disableWaitForJobs: true' $(VERIFY_TMP)/vmig-meta-conn.out)" = "2" ] || { echo "FAIL: disableWaitForJobs must be rendered on install and upgrade"; exit 1; }
 	@$(PICK) $(VERIFY_TMP)/vmig-meta.out HelmRelease agent-manager >$(VERIFY_TMP)/vmig-meta-am.out || { echo "FAIL: no agent-manager HelmRelease"; exit 1; }

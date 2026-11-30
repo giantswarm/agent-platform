@@ -5737,15 +5737,20 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
   # identity kagent.fluxServiceAccountName, a run in the kagent namespace that
   # a post-install/post-upgrade hook creates from a suspended CronJob (no Job
   # of the release — its failure never fails the release, #378), idempotent
-  # (giantswarm/agent-platform#346). The
-  # image tag is this chart's BOM pin for the agent-manager component and
-  # moves with it; the connectivity chart's values.yaml documents the rest.
+  # (giantswarm/agent-platform#346). The connectivity chart's values.yaml
+  # documents the rest.
   migration:
     enabled: true
+    # The run is agent-manager's own release: an empty tag is the floor of
+    # components.agent-manager.versionRange, the release this chart pins
+    # (agent-platform.agentManager.migrationImageTag), so it moves with the
+    # range. An own tag stands; on the 3.x line (or a 3.x preflightSemver) one
+    # below agent-platform.agentManager.agentChartV3Floor fails the render: its
+    # migrate has no 2.x -> 3.x hop (giantswarm/giantswarm#38902).
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agent-manager
-      tag: 3.5.11
+      tag: ""
     dryRun: false
     # preflightSemver and cutover (unset): forwarded when set; documented in
     # the connectivity chart's values.yaml and UPGRADE.md.
