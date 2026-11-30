@@ -1101,7 +1101,6 @@ spec:
         downstream:
           enabled: true
         enabled: true
-        provider: dex
       observability:
         otel:
           endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -1165,6 +1164,7 @@ spec:
               clientId: ""
               issuerUrl: ""
             enabled: true
+            encryptionKey: true
             existingSecret: ""
             storage:
               type: valkey
@@ -2558,7 +2558,6 @@ spec:
       downstream:
         enabled: true
       enabled: true
-      provider: dex
     observability:
       otel:
         endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -2670,6 +2669,7 @@ spec:
             clientId: ""
             issuerUrl: ""
           enabled: true
+          encryptionKey: true
           existingSecret: ""
           storage:
             type: valkey

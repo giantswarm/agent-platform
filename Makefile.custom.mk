@@ -3018,7 +3018,7 @@ JWKS_INCLUSTER := $(JWKS_BASE) --set global.identity.issuerUrl=https://dex.ci.ex
 # Nothing external at all: the platform's issuer in-cluster too (giantswarm/agent-platform#505
 # admits global.identity.issuerUrl's host from the controller policy, so a public issuer is an
 # external target whatever the routes name). This is the shape held against GOLDEN_REF.
-JWKS_ISSUER_INCLUSTER := $(JWKS_BASE) --set global.identity.issuerUrl=https://dex.giantswarm.svc.cluster.local:5556 --set gateway.jwksEgress.enabled=true
+JWKS_ISSUER_INCLUSTER := $(JWKS_BASE) --set global.identity.issuerUrl=https://dex.giantswarm.svc.cluster.local:5556 --set gateway.jwksEgress.enabled=true --set 'networkPolicy.identityProvider.inClusterPeers[0].namespace=giantswarm' --set 'networkPolicy.identityProvider.inClusterPeers[0].matchLabels.app=dex' --set 'networkPolicy.identityProvider.inClusterPeers[0].ports[0]=5556'
 # The platform's release beside a serving slice: the controller on, no route with a JWT policy
 # of its own (kagent off), a public issuer. The slice's models policy in another namespace
 # takes that issuer on 443, and only this release's policy governs the controller.

@@ -95,9 +95,48 @@ POST https://models.<domain>/<namespace>/<model>/v1/chat/completions
 Authorization: Bearer <id_token>
 ```
 
+## Shared encryption key
+
+The platform enables `muster.muster.oauth.server.encryptionKey` by default.
+Muster uses the existing `oauth-encryption-key` entry in its OAuth Secret for
+token encryption and derives its request-state sealing key with HKDF. The lab
+provisioner generates this root key once and preserves it. Other installations
+provide it alongside the platform's OAuth credentials. There is one stored key
+and no separate request-state key setting.
+
+Keep the same Secret and key across replicas and upgrades. Existing encrypted
+stores retain their format. Explicit `encryptionKey: false` remains supported
+with one replica; multiple replicas require the shared key. The no-OAuth kind
+example uses that single-replica configuration. An existing plaintext store
+requires a storage migration before enabling encryption. Disabling encryption
+does not decrypt existing records; changing storage mode requires a migration.
+
 ## OAuth issuer connectivity
 
-The agent-manager, vm-manager, cluster-manager, skill-manager and workspace-manager defaults set `oauth.dex.allowPrivateURLs: false`. The model-manager block does not set `oauth.dex.allowPrivateURLs`, and the mcp-kubernetes block does not set `mcpKubernetes.oauth.allowPrivateURLs`: neither value has an effect. Their Dex discovery client can reach an operator-configured issuer that resolves to a private address without this opt-in and follows `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. An issuer discovery failure calls for checking DNS, egress, proxy settings and certificate trust, rather than asking the person to sign in again. Keep HTTPS, certificate verification and the exact configured issuer identity intact; configure the installation's internal CA through `global.identity.ca.secretName` when needed.
+Manager trusted-issuer discovery and JWKS egress uses the endpoint's URL port.
+An in-cluster Service selects only that Service's backends through Cilium
+`toServices`, rather than every Pod in its namespace. Cilium checks ports after
+Service translation. When a Service port maps to a different backend port, set
+the backend ports and Pod selector in
+`networkPolicy.identityProvider.inClusterPeers`; these settings also apply to
+additional trusted issuer Services. An explicit empty list disables the
+in-cluster legs.
+
+The Kubernetes NetworkPolicy flavor opens the additional public URL ports, with
+the configured public-address exclusions. It cannot select a Service by name:
+for an in-cluster issuer, provide its namespace and target ports in
+`networkPolicy.identityProvider.inClusterPeers`. Set `matchLabels` to restrict
+the peer to its backend Pods; omitting it permits every Pod in that namespace
+on those ports. Missing peer information fails rendering.
+
+With a manager's authorization server disabled, configure
+`oauth.resourceServer.trustedIssuers` and `authorizationServers`. That mode
+does not require an upstream OAuth client ID or client secret.
+`oauth.authorizationServer.issuer` still supplies mcp-oauth's public base URL
+for resource metadata in this mode. The advertised authorization servers come
+from `resourceServer.authorizationServers`.
+
+The agent-manager, vm-manager, skill-manager and workspace-manager defaults set `oauth.dex.allowPrivateURLs: false`. The model-manager and cluster-manager blocks do not set `oauth.dex.allowPrivateURLs`, and the mcp-kubernetes block does not set `mcpKubernetes.oauth.allowPrivateURLs`: neither value has an effect. Their Dex discovery client can reach an operator-configured issuer that resolves to a private address without this opt-in and follows `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. An issuer discovery failure calls for checking DNS, egress, proxy settings and certificate trust, rather than asking the person to sign in again. Keep HTTPS, certificate verification and the exact configured issuer identity intact; configure the installation's internal CA through `global.identity.ca.secretName` when needed.
 
 When a manager refuses `--allow-private-oauth-urls=true` or its chart value `oauth.dex.allowPrivateURLs: true`, remove the old opt-in or set the chart value to `false`. The platform defaults already use `false`. workspace-manager needs 0.15.9 or later and mcp-kubernetes 1.14.26 or later for that: their earlier releases still need the opt-in to reach a private issuer. The component ranges require builds on mcp-oauth v1.15.0 or later. The managers and mcp-kubernetes also fetch their own Dex's key set from a private address without a setting, to validate forwarded ID tokens, so the platform no longer sets `oauth.sso.allowPrivateIPs`. That setting is deprecated: it lifts the check for every key set host and logs a warning. Do not set it to repair discovery or a certificate error.
 

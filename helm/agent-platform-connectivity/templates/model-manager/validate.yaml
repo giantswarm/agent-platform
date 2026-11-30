@@ -137,7 +137,14 @@ login provider beside global.identity.
          global.identity.issuerUrl alone for a JWT issuer) is untouched. The
          opt-in managers (agent-manager, vm-manager) guard absence whenever
          their OAuth is on. */ -}}
-  {{- if and (include "agent-platform.modelManager.oauthEnabled" .) (eq (include "agent-platform.modelManager.oauthProvider" .) "dex") }}
+  {{- $oauth := dig "oauth" dict $chart }}
+  {{- $authorizationServerEnabled := dig "authorizationServer" "enabled" true $oauth }}
+  {{- if and (include "agent-platform.modelManager.oauthEnabled" .) (not $authorizationServerEnabled) }}
+    {{- if or (not (dig "resourceServer" "trustedIssuers" list $oauth)) (not (dig "resourceServer" "authorizationServers" list $oauth)) }}
+      {{- fail "model-manager resource-server-only mode requires oauth.resourceServer.trustedIssuers and oauth.resourceServer.authorizationServers" }}
+    {{- end }}
+  {{- end }}
+  {{- if and (include "agent-platform.modelManager.oauthEnabled" .) $authorizationServerEnabled (eq (include "agent-platform.modelManager.oauthProvider" .) "dex") }}
     {{- $oauth := dig "oauth" dict $chart }}
     {{- $dex := dig "dex" dict $oauth }}
     {{- $identity := .Values.global.identity }}
