@@ -15,7 +15,7 @@ the [durable runs configuration](helm/agent-platform/README.md#durable-runs-with
 
 Beekeeper is off by default. To install it, enable muster and organizations,
 check the Dex issuer, installation name and organization principals, then set
-`components.beekeeper.enabled: true`. The BOM pins the coordinator to 1.0.0-rc.4, which includes its network policies.
+`components.beekeeper.enabled: true`. The BOM pins the coordinator to 1.0.0-rc.5, which includes its network policies.
 Only the leader becomes Ready, so Flux skips the workload readiness wait on
 install and upgrade. Check the Service endpoints to verify leader readiness.
 

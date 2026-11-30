@@ -564,8 +564,8 @@ components:  # @schema additionalProperties: true
   beekeeper:  # @schema additionalProperties: true
     chart: beekeeper
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # Floor 1.0.0-rc.4: coordinator network policies (giantswarm/beekeeper#4052), lost-task retirement (#4054), context_bundle (#4057).
-    versionRange: ">=1.0.0-rc.4 <2.0.0-0"
+    # Floor 1.0.0-rc.5: coordinator network policies (giantswarm/beekeeper#4052), lost-task retirement (#4054), context_bundle (#4057), host-token wait (#4056).
+    versionRange: ">=1.0.0-rc.5 <2.0.0-0"
     enabled: false
     valuesFrom: beekeeper
     injectGlobal: false
