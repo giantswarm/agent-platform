@@ -1357,7 +1357,7 @@ release receives in the trusted-proxy authentication mode
 - auth.jwksAllowHTTP: true beside a derived plain-http jwksURL (the in-cluster
   Dex serves no TLS).
 - auth.audiences: an explicit controller list, else the route's list, else
-  the same issuer's platform login client while the UI is disabled.
+  the same issuer's platform login client.
 The controller then checks the signature, iss, exp and audience of a person's token
 against the issuer's keys before it reads a claim. Each key the block sets
 stands, and the derived jwksAllowHTTP accompanies only the derived jwksURL.
@@ -1395,9 +1395,6 @@ Usage: include "agent-platform.kagent.authentication" . | fromJson
 {{- fail "kagent.controller.auth.audiences must name at least one trusted person's token audience" -}}
 {{- end -}}
 {{- if not $audiences -}}
-{{- if dig "oauth2-proxy" "enabled" false $kagent -}}
-{{- fail "kagent.oauth2-proxy is enabled: set kagent.controller.auth.audiences explicitly or kagent.controllerRoute.jwtAuthentication.audiences to include the UI and other trusted clients" -}}
-{{- end -}}
 {{- $identity := .Values.global.identity | default dict -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
 {{- if and $identity.clientId (eq $issuer (toString ($identity.issuerUrl | default ""))) -}}
@@ -4590,27 +4587,21 @@ Usage: include "agent-platform.scheduling.apply" (dict "values" $shaped)
 The installation's login facts in the managers that call the Kubernetes API as
 the person (oauth.downstream): model-manager, agent-manager and
 cluster-manager. What a block leaves unset is filled from global.identity:
-oauth.provider from type (agent-manager only: model-manager and cluster-manager
-are on mcp-oauth's values layout, where oauth.provider is deprecated and their
-charts fall back to global.identity.type themselves), and
-muster.mcpServer.auth.requiredAudiences from
-kubernetes.audiences, the audiences muster requests at login so the forwarded
-ID token passes the API server (AuthenticationConfiguration
+muster.mcpServer.auth.requiredAudiences from kubernetes.audiences, the
+audiences muster requests at login so the forwarded ID token passes the API
+server (AuthenticationConfiguration
 jwt[].issuer.audiences). A value in the block wins, an empty list included.
-Runs on the $shaped copy before agent-platform.identity.apply, which reads the
-filled provider. Emits nothing.
+The provider needs no fill: the three are on mcp-oauth's values layout, whose
+charts fall back to global.identity.type themselves. Emits nothing.
 Usage: include "agent-platform.identity.defaults" (dict "values" $shaped)
 */}}
 {{- define "agent-platform.identity.defaults" -}}
 {{- $v := .values -}}
 {{- $identity := dig "global" "identity" dict $v -}}
-{{- $type := dig "type" "" $identity -}}
 {{- $audiences := dig "kubernetes" "audiences" list $identity -}}
 {{- range $name := list "model-manager" "agent-manager" "cluster-manager" -}}
 {{- $block := index $v $name -}}
 {{- if kindIs "map" $block -}}
-{{- $oauth := index $block "oauth" -}}
-{{- if and $type (kindIs "map" $oauth) (not (hasKey $oauth "provider")) (not (has $name (list "model-manager" "cluster-manager"))) }}{{ $_ := set $oauth "provider" $type }}{{ end -}}
 {{- if $audiences -}}
 {{- $node := $block -}}
 {{- range $key := list "muster" "mcpServer" "auth" -}}
@@ -4643,12 +4634,12 @@ fails the render when either disagrees with muster's; skill-manager's own
 values are guarded here, agent-platform.identity.validate). Only for the dex
 provider, while muster's OAuth server is on (with it off, model-manager's oauth
 is off: componentDerivedValues).
-oauth.baseURL of agent-manager is https://<host><pathPrefix>, the hostname
-and prefix of its route (agentManager.route.hostname, else
+model-manager, agent-manager and cluster-manager are on mcp-oauth's values
+layout: agent-platform.identity.applyLayout fills their keys instead.
+agent-manager's oauth.authorizationServer.issuer is https://<host><pathPrefix>,
+the hostname and prefix of its route (agentManager.route.hostname, else
 agentgateway.<global.domain>); without a host it stays unset and the
-connectivity chart's guard names the key. model-manager and cluster-manager
-are on mcp-oauth's values layout: agent-platform.identity.applyLayout fills
-their keys instead.
+connectivity chart's guard names the key.
 Runs on the $shaped copy in components.yaml after scheduling.apply, so each
 manager release and the connectivity release — its guards, the managers'
 identity-provider egress — read the same filled block. Emits nothing.
@@ -4660,13 +4651,20 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- $identity := dig "identity" dict $global -}}
 {{- $domain := dig "domain" "" $global -}}
 {{- $login := include "agent-platform.identity.musterLogin" $v | fromJson -}}
-{{- range $name, $wiring := dict "model-manager" "" "agent-manager" "agentManager" "vm-manager" "" "cluster-manager" "" "workspace-manager" "" "skill-manager" "" -}}
+{{- range $name := list "model-manager" "agent-manager" "vm-manager" "cluster-manager" "workspace-manager" "skill-manager" -}}
 {{- $block := index $v $name -}}
 {{- if and (kindIs "map" $block) (kindIs "map" (index $block "oauth")) (dig "oauth" "enabled" false $block) -}}
 {{- $oauth := index $block "oauth" -}}
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
+{{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer) -}}
+{{- else if eq $name "agent-manager" -}}
+{{- $route := dig "agentManager" "route" dict $v -}}
+{{- $host := $route.hostname -}}
+{{- if and (not $host) $domain }}{{ $host = printf "agentgateway.%s" $domain }}{{ end -}}
+{{- $issuer := "" -}}
+{{- if and $host $route.pathPrefix }}{{ $issuer = printf "https://%s%s" $host $route.pathPrefix }}{{ end -}}
 {{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer) -}}
 {{- else if eq $name "cluster-manager" -}}
 {{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" "") -}}
@@ -4681,12 +4679,6 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- end -}}
 {{- if and $login.existingSecret (not $oauth.existingSecret) (not $dex.clientSecret) (not $identity.existingSecret) }}{{ $_ := set $oauth "existingSecret" $login.existingSecret }}{{ end -}}
 {{- end -}}
-{{- if and $wiring (not $oauth.baseURL) -}}
-{{- $route := dig $wiring "route" dict $v -}}
-{{- $host := $route.hostname -}}
-{{- if and (not $host) $domain }}{{ $host = printf "agentgateway.%s" $domain }}{{ end -}}
-{{- if and $host $route.pathPrefix }}{{ $_ := set $oauth "baseURL" (printf "https://%s%s" $host $route.pathPrefix) }}{{ end -}}
-{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -4694,14 +4686,15 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 
 {{/*
 agent-platform.identity.apply for a manager on mcp-oauth's values layout
-(model-manager from 1.25.0, cluster-manager from 0.40.0-rc.1): the same
-defaults, written to oauth.authorizationServer instead of the deprecated keys —
+(model-manager from 1.25.0, cluster-manager from 0.40.0-rc.1, agent-manager
+from 4.0.0): the same defaults, written to oauth.authorizationServer instead of
+the deprecated keys —
 upstream.issuer from muster's issuer, upstream.client.id from its client,
 upstream.client.secretKeyRef from its existingSecret (key dex-client-secret),
 and authorizationServer.issuer from .issuer when it is not empty
 (model-manager: https://agentgateway.<global.domain>/model-manager, the
-resource URL it has always announced; cluster-manager passes none, its chart
-derives https://<fullname>.<global.domain>). A key is filled
+resource URL it has always announced; agent-manager: its route's URL;
+cluster-manager passes none, its chart derives https://<fullname>.<global.domain>). A key is filled
 only when the new key, its deprecated key and global.identity all leave it
 unset, so an installation's own value in either layout stands. The client's
 audiences need no fill: the chart derives the trusted issuer's audiences from

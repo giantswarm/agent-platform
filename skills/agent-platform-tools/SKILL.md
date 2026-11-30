@@ -205,6 +205,11 @@ clients. Procedure and version prerequisites:
   conversation and give the person the sign-in link it returns. An entry with an `error` and no
   `auth_tool` cannot be signed in to from this session: tell the person its `error` as is and do
   not call `core_auth_login`, which refuses it the same way.
+- A connector pinning `spec.auth.authorizationServer` reads `Auth Required` until the person signs
+  in, even when its backend lists tools without a token and refuses only the calls (Google's remote
+  MCP servers). Before giantswarm/muster#1984 such a connector read `Connected`, listed its tools,
+  failed every call with `authorization required`, and `core_auth_login` answered it as already
+  connected: report that as a platform bug; another sign-in does not help.
 - A sign-in elsewhere (the Dev Portal's Customize → Connectors, `muster auth login` on the CLI)
   reaches this conversation only for a connector with `grantScope: subject` (`core_mcpserver_get`:
   `spec.auth.grantScope` or `spec.auth.authorizationServer.grantScope`). An own-account (OAuth)

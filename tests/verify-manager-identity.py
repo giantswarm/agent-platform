@@ -4,13 +4,13 @@
 The meta chart fills what a manager's oauth block and global.identity leave
 unset from muster.muster.oauth.server (agent-platform.identity.apply):
 oauth.dex.issuerURL, oauth.dex.clientID with oauth.trustedAudiences, and
-oauth.existingSecret for agent-manager, vm-manager and skill-manager,
-oauth.baseURL for agent-manager's route; model-manager and cluster-manager, on
-mcp-oauth's values layout, get oauth.authorizationServer.upstream.issuer,
-upstream.client.id and upstream.client.secretKeyRef instead, and no
-trustedAudiences (their charts derive them from the client); model-manager also
-gets authorizationServer.issuer, while cluster-manager's chart derives its own
-from global.domain.
+oauth.existingSecret for vm-manager and skill-manager; model-manager,
+agent-manager and cluster-manager, on mcp-oauth's values layout, get
+oauth.authorizationServer.upstream.issuer, upstream.client.id and
+upstream.client.secretKeyRef instead, and no trustedAudiences (their charts
+derive them from the client); model-manager and agent-manager also get
+authorizationServer.issuer (agent-manager's from its route), while
+cluster-manager's chart derives its own from global.domain.
 The connectivity release receives the same filled blocks (not skill-manager's,
 which only its own release reads), so each case renders the meta chart, then
 the connectivity chart with the values its HelmRelease carries — where the
@@ -33,7 +33,7 @@ import yaml
 MANAGERS = ("model-manager", "agent-manager", "vm-manager", "cluster-manager", "skill-manager")
 # Blocks the connectivity release does not receive (components.agent-platform-connectivity.omitKeys).
 NOT_IN_CONNECTIVITY = ("skill-manager",)
-DEX_OPT_IN_UNSET = ("model-manager", "cluster-manager")
+DEX_OPT_IN_UNSET = ("model-manager", "agent-manager", "cluster-manager")
 # Components with an oauth block that this script does not render, and where they are covered.
 EXEMPT = {"workspace-manager": "needs the workspaces fixture; verify-workspace-manager and verify-idp-egress cover it"}
 OWN_CLIENTS = {"credential-api": "its own PKCE browser client; verify-credential-api checks issuer and audience derivation"}
@@ -112,7 +112,7 @@ def oauth(rels: dict[str, dict], name: str) -> dict:
 
 # Managers on mcp-oauth's values layout: the meta chart fills
 # oauth.authorizationServer, not the deprecated keys.
-LAYOUT = ("model-manager", "cluster-manager")
+LAYOUT = ("model-manager", "agent-manager", "cluster-manager")
 
 
 def filled(o: dict, name: str) -> dict:
@@ -169,13 +169,13 @@ def roster_covered(meta: str) -> None:
         values = yaml.safe_load(f)
     with open(f"{meta}/templates/_helpers.tpl") as f:
         helpers = f.read()
-    line = re.search(r"\{\{- range \$name, \$wiring := dict (.*?) -\}\}", helpers)
+    line = re.search(r"\{\{- range \$name := list (.*?) -\}\}\n\{\{- \$block := index \$v \$name -\}\}\n\{\{- if and \(kindIs \"map\" \$block\) \(kindIs \"map\" \(index \$block \"oauth\"\)\) \(dig \"oauth\" \"enabled\"", helpers)
     if not line:
         sys.exit("FAIL: roster: the agent-platform.identity.apply list is not found in _helpers.tpl")
-    pairs = line.group(1)
-    if re.sub(r'"[^"]+"\s+"[^"]*"', "", pairs).strip():
-        sys.exit(f"FAIL: roster: the agent-platform.identity.apply list is not pairs of quoted strings: {pairs}")
-    listed = set(re.findall(r'"([^"]+)"\s+"[^"]*"', pairs))
+    names = line.group(1)
+    if re.sub(r'"[^"]+"', "", names).strip():
+        sys.exit(f"FAIL: roster: the agent-platform.identity.apply list is not quoted strings: {names}")
+    listed = set(re.findall(r'"([^"]+)"', names))
     # The helper reads the top-level block (index $v $name): the component's valuesFrom key.
     with_oauth = {
         c["valuesFrom"] for c in values["components"].values()
@@ -292,10 +292,9 @@ def main() -> None:
         sys.exit("FAIL: derived: model-manager's egress does not reach the derived issuer")
     print("ok: derived")
 
-    print("--> global.identity: the managers that call the Kubernetes API as the person take its audiences, and agent-manager its provider, where their blocks leave them unset; the values layout charts read global.identity.type themselves")
+    print("--> global.identity: the managers that call the Kubernetes API as the person take its audiences where their blocks leave them unset; their values layout charts read global.identity.type themselves")
     for name in DOWNSTREAM:
-        want = None if name in LAYOUT else "dex"
-        expect(f"{name} oauth.provider from global.identity.type", oauth(rels, name).get("provider"), want)
+        expect(f"{name} oauth.provider left unset", oauth(rels, name).get("provider"), None)
         expect(f"{name} requiredAudiences from global.identity.kubernetes.audiences", required_audiences(rels, name), ["dex-k8s-authenticator"])
     expect("skill-manager requiredAudiences (its own)", required_audiences(rels, "skill-manager"), ["dex-k8s-authenticator"])
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
@@ -307,7 +306,9 @@ def main() -> None:
     expect("cluster-manager requiredAudiences (its own empty list wins)", required_audiences(rels, "cluster-manager"), [])
     expect("skill-manager requiredAudiences (not filled)", required_audiences(rels, "skill-manager"), ["dex-k8s-authenticator"])
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets("global.identity.type=google", "model-manager.oauth.provider=dex")])
-    expect("agent-manager oauth.provider from global.identity.type google", oauth(rels, "agent-manager").get("provider"), "google")
+    expect("agent-manager oauth.provider left unset with global.identity.type google", oauth(rels, "agent-manager").get("provider"), None)
+    expect("agent-manager no Dex fill with global.identity.type google", "upstream" in oauth(rels, "agent-manager").get("authorizationServer", {}), False)
+    expect("agent-manager authorizationServer.issuer with global.identity.type google", filled(oauth(rels, "agent-manager"), "agent-manager")["base"], "https://agentgateway.ci.example.com/agent-manager")
     expect("model-manager oauth.provider (its own wins)", oauth(rels, "model-manager").get("provider"), "dex")
     print("ok: global.identity")
 
@@ -435,7 +436,7 @@ def main() -> None:
 
     print("--> agent-manager's route hostname override is its base URL's host; model-manager, which has no route, keeps agentgateway.<domain>")
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets("agentManager.route.hostname=agents.ci.example.com")])
-    expect("agent-manager oauth.baseURL", oauth(rels, "agent-manager").get("baseURL"), "https://agents.ci.example.com/agent-manager")
+    expect("agent-manager authorizationServer.issuer", filled(oauth(rels, "agent-manager"), "agent-manager")["base"], "https://agents.ci.example.com/agent-manager")
     expect("model-manager base URL", filled(oauth(rels, "model-manager"), "model-manager")["base"], "https://agentgateway.ci.example.com/model-manager")
     print("ok: route hostname")
 
@@ -447,11 +448,14 @@ def main() -> None:
         "agent-manager.oauth.baseURL=https://am.example.com",
     )])
     o = oauth(rels, "agent-manager")
-    expect("agent-manager oauth.dex.clientID", o["dex"].get("clientID"), "own-client")
-    expect("agent-manager oauth.existingSecret", o.get("existingSecret"), "own-secret")
-    expect("agent-manager oauth.trustedAudiences", o.get("trustedAudiences"), ["own-audience"])
-    expect("agent-manager oauth.baseURL", o.get("baseURL"), "https://am.example.com")
-    expect("agent-manager oauth.dex.issuerURL (still derived)", o["dex"].get("issuerURL"), ISSUER)
+    f = filled(o, "agent-manager")
+    expect("agent-manager deprecated oauth.dex.clientID stands", o["dex"].get("clientID"), "own-client")
+    expect("agent-manager deprecated oauth.existingSecret stands", o.get("existingSecret"), "own-secret")
+    expect("agent-manager oauth.trustedAudiences stands", o.get("trustedAudiences"), ["own-audience"])
+    expect("agent-manager deprecated oauth.baseURL stands", o.get("baseURL"), "https://am.example.com")
+    expect("agent-manager upstream.client with deprecated keys set", (f["client"], f["secret"]), (None, None))
+    expect("agent-manager authorizationServer.issuer with deprecated baseURL set", f["base"], None)
+    expect("agent-manager upstream.issuer (still derived)", f["issuer"], ISSUER)
     print("ok: explicit wins")
 
     print("--> explicit wins on the values layout: model-manager's own keys stand, in either layout, and the rest is still filled")

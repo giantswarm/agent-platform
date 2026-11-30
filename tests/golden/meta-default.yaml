@@ -372,12 +372,9 @@ spec:
       networkPolicy:
         enabled: false
       oauth:
-        dex:
-          allowPrivateURLs: false
         downstream:
           enabled: true
         enabled: true
-        provider: dex
       observability:
         otel:
           endpoint: http://otlp-gateway.kube-system.svc:4317
