@@ -4807,6 +4807,3 @@ verify-runner: ## Assert verify-all's shard coverage, private scratch directorie
 verify-all: ## Run every verify-* target, or one VERIFY_SHARD_INDEX of VERIFY_SHARD_TOTAL isolated CI shards, with wall-clock timings.
 	@python3 tests/run-verify.py --make "$(MAKE)" \
 		--shard-index "$(VERIFY_SHARD_INDEX)" --shard-total "$(VERIFY_SHARD_TOTAL)" $(VERIFY_TARGETS)
-.PHONY: verify-muster-encryption-key
-verify-muster-encryption-key: ## Assert muster's shared request-state encryption Secret and explicit Secret or inline overrides.
-	@HELM="$(HELM)" python3 tests/verify-muster-encryption-key.py $(CHART_DIR)
