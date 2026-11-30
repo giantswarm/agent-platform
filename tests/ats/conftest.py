@@ -139,7 +139,10 @@ OPERATOR_CRDS = {
 # fleet's gateway-api-crds chart from gsoci, whose installer Job applies the
 # CRDs its own image carries, at the chart and range the meta chart installs
 # in a workload cluster (components.gateway-api-crds). Nothing is fetched from
-# github.com, which refuses CI runners' release downloads.
+# github.com, which refuses CI runners' release downloads. Its admission
+# policies stay off: a cluster that already serves the CRDs (the ATS image
+# applies a bundle with the safe-upgrades binding) holds them outside any
+# release, and the installer Job upgrades the CRDs over them server-side.
 GATEWAY_API_CRDS = yaml.safe_load((REPO_ROOT / "helm" / "agent-platform" / "values.yaml").read_text())["components"]["gateway-api-crds"]
 
 # The scenario of this run: the values files, the identity provider, how muster
@@ -1183,7 +1186,8 @@ def prerequisites(kube: Kube) -> None:
     started = time.monotonic()
     r = run(["helm", "--kubeconfig", kube.kubeconfig, "upgrade", "--install", "gateway-api-crds",
              f"{GATEWAY_API_CRDS['repository']}/{GATEWAY_API_CRDS['chart']}", "--version", GATEWAY_API_CRDS["versionRange"],
-             "--namespace", "kube-system", "--set", "ciliumNetworkPolicy.enabled=false", "--wait", "--timeout", "5m"],
+             "--namespace", "kube-system", "--set", "ciliumNetworkPolicy.enabled=false", "--set", "install.admissionPolicies=false",
+             "--wait", "--timeout", "5m"],
             timeout=10 * 60)
     assert r.returncode == 0, f"installing the Gateway API CRDs failed:\n{r.stdout}\n{r.stderr}"
     # The ATS image applies the CRD families a Giant Swarm cluster serves
