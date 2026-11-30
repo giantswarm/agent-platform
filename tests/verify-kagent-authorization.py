@@ -308,6 +308,14 @@ def check_muster_kubernetes_audience() -> None:
     must_fail([*a2a, *visibility, "--set", f"klausGateway.obo.musterUrl={native_muster}",
                "--set", "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[2]=kubernetes"],
               'must include "dex-k8s-authenticator"', "an explicit native muster URL keeps its audience guard")
+    public = ["--set", "muster.muster.oauth.server.baseUrl=https://muster.ci.example.com"]
+    for url in ("https://muster.ci.example.com", "https://Muster.ci.example.com:443"):
+        must_fail([*a2a, *visibility, *public, "--set", f"klausGateway.obo.musterUrl={url}",
+                   "--set", "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[2]=kubernetes"],
+                  'must include "dex-k8s-authenticator"', f"muster's public origin {url} keeps its audience guard")
+    expect(audience([*a2a, *visibility, *public, "--set", "klausGateway.obo.musterUrl=https://muster.ci.example.com:8443",
+                     "--set", "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[2]=kubernetes"]),
+           "dex-k8s-authenticator", "another port of muster's host is an operator-owned muster")
     must_fail([*a2a, *custom], "from global.identity.kubernetes.audiences", "downstream agent-manager requires an actual API audience")
     expect(audience([*a2a, *custom, "--set", "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[2]=customer-api"]),
            "customer-api", "an exchange for the custom API audience passes")

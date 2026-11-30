@@ -898,7 +898,7 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- if not $ownMuster -}}
 {{- $_ := set $derived "obo" (dict "musterUrl" $nativeMuster) -}}
 {{- end -}}
-{{- if and (or (not $ownMuster) (eq $ownMuster $nativeMuster)) (not (dig "a2a" "agentManagerToolsPrefix" "" $kg)) -}}
+{{- if and (include "agent-platform.klausGateway.platformMuster" $.root) (not (dig "a2a" "agentManagerToolsPrefix" "" $kg)) -}}
 {{- $manager := index $.root.Values "agent-manager" | default dict -}}
 {{- if not (and (include "agent-platform.componentEnabled" (dict "root" $.root "name" "agent-manager")) (dig "mcp" "enabled" true $manager) (dig "muster" "mcpServer" "enabled" false $manager)) -}}
 {{- fail "klausGateway.agentgatewayRoute.a2aServer.enabled needs components.agent-manager.enabled with agent-manager.mcp.enabled and agent-manager.muster.mcpServer.enabled: enable its session-start tools, or set klausGateway.a2a.agentManagerToolsPrefix for an operator-owned MCP registration" -}}
@@ -3903,6 +3903,36 @@ Usage: include "agent-platform.musterMcpUrl" .
 {{- end -}}
 
 {{/*
+"true" when klausGateway.obo.musterUrl names this release's muster: unset, its
+in-cluster URL, or the origin of its public muster.muster.oauth.server.baseUrl
+(scheme, host and port; https's :443 and http's :80 are the same origin
+without them). Any other URL is an operator-owned muster with its own
+contract. Usage: include "agent-platform.klausGateway.platformMuster" .
+*/}}
+{{- define "agent-platform.klausGateway.platformMuster" -}}
+{{- $own := dig "obo" "musterUrl" "" (.Values.klausGateway | default dict) -}}
+{{- $native := include "agent-platform.musterMcpUrl" . | trimSuffix "/mcp" -}}
+{{- $public := dig "muster" "oauth" "server" "baseUrl" "" (.Values.muster | default dict) -}}
+{{- if or (not $own) (eq $own $native) -}}
+true
+{{- else if and $native $public (eq (include "agent-platform.urlOrigin" $own) (include "agent-platform.urlOrigin" $public)) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+A URL's origin, lowercased scheme://host[:port], without the scheme's default
+port. Usage: include "agent-platform.urlOrigin" "https://Host:443/path"
+*/}}
+{{- define "agent-platform.urlOrigin" -}}
+{{- $u := urlParse . -}}
+{{- $scheme := lower $u.scheme -}}
+{{- $host := lower $u.host -}}
+{{- if eq $scheme "https" -}}{{- $host = trimSuffix ":443" $host -}}{{- else if eq $scheme "http" -}}{{- $host = trimSuffix ":80" $host -}}{{- end -}}
+{{- printf "%s://%s" $scheme $host -}}
+{{- end -}}
+
+{{/*
 The in-cluster gRPC target of the kagent controller through the agentgateway
 data plane, the one agent-manager's session tools call as the caller:
 grpc://<gateway.name>.<target namespace>.svc.cluster.local:<gateway.listeners[0].port>
@@ -5134,9 +5164,7 @@ by hand. */ -}}
 {{- end -}}
 {{- $exchange := $a2a.exchange | default dict -}}
 {{- include "agent-platform.klausGateway.validateA2AAudiences" $exchange.audiences -}}
-{{- $ownMuster := dig "obo" "musterUrl" "" $kg -}}
-{{- $nativeMuster := include "agent-platform.musterMcpUrl" . | trimSuffix "/mcp" -}}
-{{- if or (not $ownMuster) (eq $ownMuster $nativeMuster) -}}
+{{- if include "agent-platform.klausGateway.platformMuster" . -}}
 {{- $visibility := or (include "agent-platform.organizations.on" .) (kindIs "map" (dig "muster" "mcpServerNamespaceSelector" nil (.Values.muster | default dict))) -}}
 {{- $musterAudience := include "agent-platform.muster.kubernetesAudience" . -}}
 {{- if and $visibility (not (has $musterAudience ($exchange.audiences | default list))) -}}
