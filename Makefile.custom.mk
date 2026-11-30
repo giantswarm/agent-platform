@@ -4803,6 +4803,10 @@ VERIFY_SHARD_TOTAL ?= 1
 verify-runner: ## Assert verify-all's shard coverage, private scratch directories and failure propagation.
 	@python3 tests/verify-runner.py
 
+.PHONY: verify-credential-api
+verify-credential-api:
+	@CHART_DIR="$(CHART_DIR)" HELM="$(HELM)" bash tests/verify-credential-api.sh
+
 .PHONY: verify-all
 verify-all: ## Run every verify-* target, or one VERIFY_SHARD_INDEX of VERIFY_SHARD_TOTAL isolated CI shards, with wall-clock timings.
 	@python3 tests/run-verify.py --make "$(MAKE)" \
