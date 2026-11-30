@@ -426,9 +426,6 @@
                         "chart": {
                             "type": "string"
                         },
-                        "crds": {
-                            "type": "string"
-                        },
                         "dependsOn": {
                             "type": "array",
                             "items": {
@@ -437,12 +434,6 @@
                         },
                         "gatedRoster": {
                             "type": "boolean"
-                        },
-                        "ownedCrds": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
                         },
                         "repository": {
                             "type": "string"

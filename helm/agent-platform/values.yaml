@@ -1229,21 +1229,12 @@ components:  # @schema additionalProperties: true
     # 3.5.0 is the first release on mcp-oauth v1.15, which permits private
     # issuer JWKS without a blanket allowance, so this chart sets no
     # oauth.sso.allowPrivateIPs for it.
-    # The floor is a stable release, 3.5.8, the newest one when the floor
-    # left release candidates (giantswarm/agent-platform#1497): an
-    # installation with gitops.prereleases off follows agent-manager's stable
-    # releases only, and gitops.prereleases admits its release candidates.
-    # 4.0.0 serves the organization tools by name on the Organization kind
-    # (giantswarm/agent-manager#475), which this chart's policies and skills
-    # are written for; the ceiling is the next major. The floor stays at
-    # 3.5.8 only while 4.0.0 is a release candidate: a release-candidate
-    # floor admits every later release candidate on an installation with
-    # gitops.prereleases off, and a floor of the unpublished 4.0.0 fails
-    # make verify-release-floors. So gitops.prereleases takes 4.0.0-rc.1 and
-    # later, and an installation without it stays on 3.5.x until 4.0.0 is
-    # released. When 4.0.0 is released, the floor becomes 4.0.0 (make
-    # golden-update moves the BOM pin with it).
-    versionRange: ">=3.5.8 <5.0.0"
+    # 4.0.0 is the floor: it serves the organization tools by name on the
+    # Organization kind (giantswarm/agent-manager#475), which this chart's
+    # policies and skills are written for, and its schema has
+    # oauth.authorizationServer and oauth.resourceServer, the keys
+    # agent-platform.identity.apply fills. The ceiling is the next major.
+    versionRange: ">=4.0.0 <5.0.0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1514,7 +1505,7 @@ components:  # @schema additionalProperties: true
     # status.lastAppliedRevision, the last revision Flux applied an
     # organization from, kept while it is Orphaned; agent-manager 2.23.0 links
     # its commit (agent-platform-operator#37, #44, agent-manager#355). It
-    # needs no new wiring of this chart either. 0.4.0 is the floor: an
+    # needs no new wiring of this chart either. From 0.4.0 an
     # organization runs spec.workers.replicas warm workers (1 when not set,
     # the CRD's new default; 0 set on purpose stays 0) while its namespace
     # holds a ModelConfig and an Agent (a curated copy counts) or a
@@ -1529,32 +1520,15 @@ components:  # @schema additionalProperties: true
     # (kagent.controller.image.repository, the default); with the line's own
     # controller an organization with a ModelConfig and no Agent keeps its
     # workers and is Ready=False.
-    # 0.5.0 reconciles the Organization kind (security.giantswarm.io) with
-    # spec.capabilities.agentPlatform and one namespace agents-<name>
-    # (giantswarm/agent-platform-operator#69), which this chart's policies
-    # are written for; a 0.4.x operator reconciles AgentPlatformOrganizations,
-    # whose namespaces and Kustomizations these policies refuse. The floor
-    # stays at 0.4.0 only while 0.5.0 is a release candidate: a
-    # release-candidate floor admits every later release candidate on an
-    # installation with gitops.prereleases off, and a floor of the unpublished
-    # 0.5.0 fails make verify-release-floors. So gitops.prereleases takes
-    # 0.5.0-rc.1 and later, and an installation without it stays on 0.4.x
-    # until 0.5.0 is released. When 0.5.0 is released, the floor becomes
-    # 0.5.0 (make golden-update moves the BOM pin with it), and crds and
-    # ownedCrds below go.
-    versionRange: ">=0.4.0 <0.6.0"
+    # 0.5.0 is the floor: it reconciles the Organization kind
+    # (security.giantswarm.io) with spec.capabilities.agentPlatform and one
+    # namespace agents-<name> (giantswarm/agent-platform-operator#69), which
+    # this chart's policies are written for; a 0.4.x operator reconciles
+    # AgentPlatformOrganizations, whose namespaces and Kustomizations these
+    # policies refuse. Its chart ships no crds/ dir: the Organization CRD is
+    # organization-operator's, or agentPlatformOrganizations.organizationCRD's.
+    versionRange: ">=0.5.0 <0.6.0"
     valuesFrom: agent-platform-operator
-    # App-owned CRD of the 0.4.x line: its chart ships
-    # agentplatformorganizations in its crds/ dir. CreateReplace makes Flux
-    # upgrade it with the app on every release (Helm never upgrades crds/-dir
-    # CRDs on its own). It owns its version, so no CRD dependsOn. A 0.5.x
-    # chart ships no crds/ dir (the Organization CRD is organization-operator's,
-    # or agentPlatformOrganizations.organizationCRD's): CreateReplace has
-    # nothing to apply for it, and ownedCrds only checks the owner of the CRD
-    # that a 0.4.x release left behind.
-    crds: CreateReplace
-    ownedCrds:
-      - agentplatformorganizations.agent-platform.giantswarm.io
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
     # the ConfigMap with ate-api-server's serving roots that its pod mounts
@@ -5549,8 +5523,6 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
   # global.identity (agent-platform.identity.defaults) unless set here.
   oauth:
     enabled: true
-    dex:
-      allowPrivateURLs: false
     downstream:
       enabled: true
   muster:
