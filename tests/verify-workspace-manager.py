@@ -241,6 +241,9 @@ def golden(meta: str, connectivity: str) -> None:
     """With the switch off, the renders are byte-identical to the same chart's renders
     without the component: its roster entry and its blocks removed (a Helm null)."""
     absent = [x for key in (f"components.{NAME}", NAME, "workspaceManager", "workspaces") for x in ("--set", f"{key}=null")]
+    # The meta chart's governedServers.workspace-manager too: without its roster
+    # entry the source would read as an installation's own server key.
+    absent_meta = [*absent, "--set", f"governedServers.{NAME}=null"]
     shapes = [
         (meta, ["-f", f"{meta}/ci/ci-values.yaml"]),
         (meta, []),
@@ -250,7 +253,7 @@ def golden(meta: str, connectivity: str) -> None:
     ]
     for chart, flags in shapes:
         head = helm(chart, flags, ci_values=False)
-        ref = helm(chart, [*flags, *absent], ci_values=False)
+        ref = helm(chart, [*flags, *(absent_meta if chart == meta else absent)], ci_values=False)
         if head != ref:
             with tempfile.NamedTemporaryFile("w", suffix=".ref") as a, tempfile.NamedTemporaryFile("w", suffix=".head") as b:
                 a.write(ref), b.write(head), a.flush(), b.flush()
@@ -424,6 +427,12 @@ def main(meta: str, connectivity: str) -> int:
                 if want not in apps:
                     fail(f"switching workspaces on did not derive muster's github provider App ({want.strip()!r}) onto {key}:\n{apps}")
             on = on.replace(apps, "", 1)
+            # And muster governs the component's server (muster.governance
+            # .governedServers, tests/verify-tool-approval.py): one entry.
+            governed = re.compile(r"^        - role: workspaceManager\n(?:          .*\n)*", re.M)
+            if len(governed.findall(on or "")) != 1 or governed.search(doc):
+                fail(f"switching workspaces on must add one governedServers entry for its server to {key}")
+            on = governed.sub("", on or "")
         if on != doc:
             fail(f"switching workspaces on changed {key} (muster.* included)")
     if any(kind == "MCPServer" for kind, _ in on_docs):
