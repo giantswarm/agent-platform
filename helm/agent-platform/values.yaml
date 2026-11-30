@@ -3349,8 +3349,8 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       userIdClaim: email
       # audiences names the clients whose person tokens the controller trusts.
       # Omit it to derive the explicit route audiences, else the platform's
-      # login client while the UI is disabled. An enabled UI requires an
-      # explicit controller or route audience list.
+      # login client. Tokens oauth2-proxy forwards from the kagent UI carry
+      # the UI's client: an installation that uses the UI lists it here.
     # Who sees and runs an agent is Kubernetes RBAC (giantswarm/agent-platform#706,
     # the tenants block below). In the kubernetes mode the controller asks the
     # API server with a SubjectAccessReview for the caller's user (the
