@@ -2328,28 +2328,26 @@ each, no comment inside the define.
 {{/*
 The floors of tool approval per agent: the first agent-manager
 whose chart takes muster.toolApproval, and the first muster that takes an
-agent's approval settings with a Session binding. UNSET until those releases
-exist: an empty floor admits no
-release, so what it gates stays off and the agent chart line cannot move to
-3.x; the platform release that pins those versions sets them. A guess would
-switch the wiring on against released versions without the feature (muster
-5.66.x and 5.67.0-rc.1 have no agent approval). One line each, no comment
-inside the define.
+agent's approval settings with a Session binding: agent-manager 4.1.0-rc.1
+and muster 5.67.0-rc.61 (giantswarm/giantswarm#38902). An empty floor admits
+no release, so what it gates stays off and the agent chart line cannot move to
+3.x. A guess would switch the wiring on against released versions without the
+feature (muster 5.66.x and 5.67.0-rc.1 have no agent approval). One line each,
+no comment inside the define.
 */}}
-{{- define "agent-platform.agentManager.toolApprovalFloor" -}}{{- end -}}
-{{- define "agent-platform.muster.agentApprovalFloor" -}}{{- end -}}
+{{- define "agent-platform.agentManager.toolApprovalFloor" -}}4.1.0-rc.1{{- end -}}
+{{- define "agent-platform.muster.agentApprovalFloor" -}}5.67.0-rc.61{{- end -}}
 {{- /* The first muster serving the session bindings API on its own port
-(muster.credentialProvider.sessionBindings); UNSET until it
-exists. */ -}}
-{{- define "agent-platform.muster.sessionBindingsPortFloor" -}}{{- end -}}
+(muster.credentialProvider.sessionBindings). */ -}}
+{{- define "agent-platform.muster.sessionBindingsPortFloor" -}}5.67.0-rc.61{{- end -}}
 {{- /* The first muster reading approval.trustedClients (handoffClients
 renamed; the trusted client also decides approvals inline, POST
 /approvals/{id}/decision) and reviewing the trusted client's own workload
-token (verb decide, muster-approval-decider; giantswarm/muster#1912); UNSET
-until it exists. Below it the chart lists no trusted client under either
+token (verb decide, muster-approval-decider; giantswarm/muster#1912).
+Below it the chart lists no trusted client under either
 name: a muster that issues handoff tickets without the workload review and
 the sign-in confirmation must not be trusted with them. */ -}}
-{{- define "agent-platform.muster.trustedClientsFloor" -}}{{- end -}}
+{{- define "agent-platform.muster.trustedClientsFloor" -}}5.67.0-rc.61{{- end -}}
 
 {{/*
 The session bindings API muster serves agent-manager alone:
@@ -2382,10 +2380,10 @@ The first agent-manager whose migrate has the Generic chart 2.x -> 3.x hop
 : agent chart 3.0 removes
 muster.requireApproval, and that migrate rewrites it to default: Ask before
 it moves a namespace's chart source. The same release as
-agent-platform.agentManager.toolApprovalFloor; UNSET until it exists,
-which keeps every 3.x line refused. One line, no comment inside the define.
+agent-platform.agentManager.toolApprovalFloor; unset, it keeps every 3.x
+line refused. One line, no comment inside the define.
 */}}
-{{- define "agent-platform.agentManager.agentChartV3Floor" -}}{{- end -}}
+{{- define "agent-platform.agentManager.agentChartV3Floor" -}}4.1.0-rc.1{{- end -}}
 
 {{/*
 The release floors depend on one another: the governance floor
@@ -5385,16 +5383,15 @@ comment inside the define.
 {{/*
 The first muster release that reads the governance configuration
 (muster.governance: the mode and the servers it names per role) and enforces
-tool approval (Governing tool calls).
-UNRELEASED: PLACEHOLDER-GOVERNANCE-FLOOR, UNSET until the release that carries
-it exists (a guessed floor would render the configuration for a muster that ignores
-it, so a `governed` platform would not be governed); the
+tool approval (Governing tool calls): 5.67.0-rc.61 (giantswarm/muster#1912).
+A guessed floor would render the configuration for a muster that ignores
+it, so a `governed` platform would not be governed. The
 same floor gates the approval block and the redirect allowlist entries below
 (agent-platform.muster.approval, agent-platform.muster.redirectAllowlist), and
 tests/verify-tool-approval.py takes it from here. Below it the meta chart
 forwards none of them. One line, no comment inside the define.
 */}}
-{{- define "agent-platform.muster.governanceFloor" -}}{{- end -}}
+{{- define "agent-platform.muster.governanceFloor" -}}5.67.0-rc.61{{- end -}}
 
 {{/*
 The platform's governance mode (top-level `governance`: trusted, the default,

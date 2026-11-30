@@ -43,7 +43,7 @@
   ServiceAccount's token for audience muster where the portal's muster
   backend reads it, beside its own extra volumes; none without a trusted
   client or below the floor.
-- governance floor: agent-platform.muster.governanceFloor is one X.Y.Z; its
+- governance floor: agent-platform.muster.governanceFloor is one X.Y.Z[-pre]; its
   PLACEHOLDER-GOVERNANCE-FLOOR marker, while it is still there, appears once.
 - connector-admin: muster's mcpserver-editor Role (the platform's
   connector-admin role) is bound to the configured groups: by default a
@@ -111,9 +111,9 @@ MCPK = ["--set", "components.mcp-kubernetes.enabled=true"]
 def governance_floor(meta_dir: str) -> str:
     """The value of agent-platform.muster.governanceFloor, and its one marker."""
     text = open(os.path.join(meta_dir, "templates", "_helpers.tpl")).read()
-    m = re.search(r'define "agent-platform\.muster\.governanceFloor" -\}\}((?:[0-9]+\.[0-9]+\.[0-9]+)?)\{\{-', text)
+    m = re.search(r'define "agent-platform\.muster\.governanceFloor" -\}\}((?:[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)?)\{\{-', text)
     if not m:
-        fail("agent-platform.muster.governanceFloor must be one line holding one X.Y.Z, or nothing while its release does not exist")
+        fail("agent-platform.muster.governanceFloor must be one line holding one X.Y.Z[-pre], or nothing while its release does not exist")
     if not m.group(1):
         print("note: the governance floor is unset (PLACEHOLDER-GOVERNANCE-FLOOR): nothing it gates renders; set it in the platform release that pins the muster release carrying tool approval")
         return ""
@@ -122,9 +122,6 @@ def governance_floor(meta_dir: str) -> str:
         fail("the governance floor placeholder must be marked at most once (PLACEHOLDER-GOVERNANCE-FLOOR) next to its define")
     if markers and m.group(1):
         print(f"note: the governance floor {m.group(1)} is still a placeholder (PLACEHOLDER-GOVERNANCE-FLOOR): move it to the muster release that carries tool approval before releasing")
-    values = open(os.path.join(meta_dir, "values.yaml")).read()
-    if f">={m.group(1)}" in values:
-        fail(f"values.yaml repeats the governance floor {m.group(1)}: it lives in agent-platform.muster.governanceFloor alone")
     return m.group(1)
 
 
@@ -617,7 +614,7 @@ def check_agent_manager_tool_approval() -> None:
             fail(f"no agent-manager HelmRelease with {args}")
         return block(hr, "      toolApproval:")
 
-    am = "components.agent-manager.versionRange=>=3.6.0 <4.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
     if release(["--set", am]).split() != ["toolApproval:", "enabled:", "false"]:
         fail(f"below muster's agent approval floor agent-manager must bind no settings (toolApproval.enabled false):\n{release(['--set', am])}")
     on = release(["--set", am, "--set", "components.muster.versionRange=>=5.71.0 <6.0.0-0"])
@@ -634,6 +631,7 @@ def check_agent_manager_tool_approval() -> None:
 def check_session_bindings() -> None:
     base = [
         "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
+        "--set", "global.identity.clientId=platform",
         "--set", "components.kagent.enabled=true",
         "--set", "components.agent-manager.enabled=true",
         "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
@@ -742,11 +740,11 @@ def check_approval() -> None:
 
 
 # Test values for the floors this file's checks need, set in a copy of the
-# chart while the chart keeps them unset until their releases exist. They sit
-# above the floor of components.muster.versionRange, so the default render is
-# below every one of them.
+# chart in place of the chart's own. They sit above the floors of
+# components.muster.versionRange and components.agent-manager.versionRange,
+# so the default render is below every one of them.
 TEST_FLOORS = {"muster.governanceFloor": "5.70.0", "muster.agentApprovalFloor": "5.71.0",
-               "agentManager.toolApprovalFloor": "3.6.0", "muster.sessionBindingsPortFloor": "5.71.0",
+               "agentManager.toolApprovalFloor": "4.6.0", "muster.sessionBindingsPortFloor": "5.71.0",
                "muster.trustedClientsFloor": "5.74.0"}
 
 # A muster below the trusted-clients floor and above the others: one that
@@ -756,14 +754,14 @@ BELOW_TRUSTED = f"components.muster.versionRange=>=5.73.0 <{TEST_FLOORS['muster.
 
 
 def with_test_floors(meta_dir: str, dst: str) -> str:
-    """A copy of the meta chart with every unset floor of TEST_FLOORS set."""
+    """A copy of the meta chart with every floor of TEST_FLOORS set to its test value."""
     chart = os.path.join(dst, "agent-platform")
     shutil.copytree(meta_dir, chart)
     path = os.path.join(chart, "templates", "_helpers.tpl")
     text = open(path).read()
     for name, v in TEST_FLOORS.items():
-        text, n = re.subn(r'(\{\{- define "agent-platform\.' + re.escape(name) + r'" -\}\})(\{\{- end -\}\})', r"\g<1>" + v + r"\g<2>", text)
-        if n == 0 and f'define "agent-platform.{name}" -}}}}{{{{- end' not in text and not re.search(r'define "agent-platform\.' + re.escape(name) + r'" -\}\}[0-9]', text):
+        text, n = re.subn(r'(\{\{- define "agent-platform\.' + re.escape(name) + r'" -\}\})[^{]*(\{\{- end -\}\})', r"\g<1>" + v + r"\g<2>", text)
+        if n != 1:
             fail(f"agent-platform.{name}: no one-line define")
     open(path, "w").write(text)
     return chart
@@ -789,7 +787,7 @@ def check_floor_dependencies() -> None:
     governance floor is unset, whichever of them is set; governed mode and role
     floors fail with muster off."""
     dependent = ["agentManager.toolApprovalFloor", "muster.agentApprovalFloor", "muster.sessionBindingsPortFloor", "agentManager.agentChartV3Floor", "muster.trustedClientsFloor"]
-    values = {**TEST_FLOORS, "agentManager.agentChartV3Floor": "3.6.0"}
+    values = {**TEST_FLOORS, "agentManager.agentChartV3Floor": "4.6.0"}
     with tempfile.TemporaryDirectory(prefix="verify-floor-deps-") as tmp:
         for i, name in enumerate(dependent):
             os.makedirs(os.path.join(tmp, str(i)))
@@ -820,7 +818,7 @@ def check_floor_dependencies() -> None:
 def check_unset_floors_keep_everything_off() -> None:
     """On the chart as it is: a floor whose release does not exist gates its
     wiring off whatever the component ranges say."""
-    high = ["--set", "components.muster.versionRange=>=5.99.0 <6.0.0-0", "--set", "components.agent-manager.versionRange=>=3.99.0 <4.0.0-0",
+    high = ["--set", "components.muster.versionRange=>=5.99.0 <6.0.0-0", "--set", "components.agent-manager.versionRange=>=4.99.0 <5.0.0-0",
             "--set", "components.agent-manager.enabled=true"]
     text = open(os.path.join(META_DIR, "templates", "_helpers.tpl")).read()
     unset = [n for n in TEST_FLOORS if re.search(r'define "agent-platform\.' + re.escape(n) + r'" -\}\}\{\{- end', text)]
@@ -875,7 +873,7 @@ def check_default_agent_release_readable() -> None:
     the kagent namespace agent-manager manages: agent-manager gets get on it
     by name (muster.toolApproval.platformReleases), so a session of the
     default agent can read its tool approval settings for every person."""
-    am = "components.agent-manager.versionRange=>=3.6.0 <4.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
     musters = "components.muster.versionRange=>=5.71.0 <6.0.0-0"
 
     def releases(args: list[str]) -> str:
@@ -911,7 +909,7 @@ def check_default_agent_on_remote_target() -> None:
     (muster.toolApproval.platformAgents), the Agent, the release its Flux
     labels name (<Flux namespace>/<target.name>-default-agent) and the
     release's own tools/toolset/default, and no platformReleases."""
-    am = "components.agent-manager.versionRange=>=3.6.0 <4.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
     musters = "components.muster.versionRange=>=5.71.0 <6.0.0-0"
     target = ["--set", "gitops.target.kubeConfig.secretRef.name=wc1-kubeconfig", "--set", "gitops.target.name=wc1",
               "--set", "gitops.namespace=flux-giantswarm"]

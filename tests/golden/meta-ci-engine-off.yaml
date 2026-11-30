@@ -77,12 +77,21 @@ spec:
       enabled: true
     muster:
       actorBearer: true
+      bindingsUrl: http://muster.default.svc.cluster.local:8091/session-bindings
       mcpServer:
         auth:
           forwardToken: true
           requiredAudiences:
           - dex-k8s-authenticator
         enabled: true
+      toolApproval:
+        enabled: true
+        platformReleases:
+        - agent:
+            name: default-agent
+            namespace: kagent
+          name: default-agent
+          namespace: default
       url: http://muster.default.svc.cluster.local:8090/mcp
     networkPolicy:
       enabled: false
@@ -1317,8 +1326,8 @@ spec:
       musterInClusterMcpPorts:
       - 8080
       - 8443
-      musterSessionBindingsNamespace: ""
-      musterSessionBindingsPort: 0
+      musterSessionBindingsNamespace: default
+      musterSessionBindingsPort: 8091
       substrate:
         credentialProvider:
           egressFQDNs: []
@@ -2707,12 +2716,89 @@ spec:
     image:
       registry: gsoci.azurecr.io
     muster:
+      approval:
+        installation: agent-platform
       credentialProvider:
         actorBearer:
           enabled: true
           issuer: https://idp.ate-system.svc
         enabled: true
         gatewayIdentity: spiffe://cluster.local/ns/ate-system/sa/atenet-egress
+        sessionBindings:
+          allowedFrom:
+          - namespace: default
+            podLabels:
+              app.kubernetes.io/name: agent-manager
+          onMainPort: false
+      governance:
+        governedServers:
+        - role: agentManager
+          safe:
+          - get_info
+          - list_agents
+          - get_agent
+          - get_agent_status
+          - validate_agent
+          - list_model_configs
+          - list_egress_policies
+          - list_skills
+          - list_sessions
+          - get_session
+          - get_session_turn
+          - toolchain_users
+          - list_organizations
+          - get_organization
+          - list_organization_members
+          - list_organization_connectors
+          server: agent-manager
+        - role: sessionManager
+          safe:
+          - list_sessions
+          - list_session_checkpoints
+          - list_sandbox_templates
+          - list_sandboxes
+          - get_sandbox
+          - get_sandbox_process
+          - read_sandbox_outputs
+          - read_sandbox_file
+          server: kagent
+        - role: modelManager
+          safe:
+          - get_info
+          - get_backend
+          - list_backends
+          - list_models
+          - get_model
+          - list_loaded_models
+          - list_presets
+          - search_models
+          - check_fit
+          - list_nodes
+          - list_jobs
+          - get_job
+          server: model-manager
+        - role: skillManager
+          safe:
+          - list_skill_sources
+          - list_skills
+          - resolve_skills
+          - get_skill
+          - get_skill_file
+          server: skill-manager
+        - role: vmManager
+          safe:
+          - get_info
+          - get_host
+          - list_images
+          - get_image
+          - list_networks
+          - get_network
+          - list_vms
+          - get_vm
+          - get_vm_metrics
+          - get_vm_attestation
+          server: vm-manager
+        mode: trusted
       oauth:
         server:
           baseUrl: ""
@@ -2776,6 +2862,11 @@ spec:
       enabled: true
       minAvailable: 1
     rbac:
+      approvalBinder:
+        subjects:
+        - kind: ServiceAccount
+          name: agent-manager
+          namespace: default
       mcpServerEditor:
         subjects:
         - kind: ServiceAccount
@@ -3336,7 +3427,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=4.0.0 <5.0.0"
+    semver: ">=4.1.0-rc.1 <5.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3386,7 +3478,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: "0.12.x"
+    semver: ">=0.13.0-rc.1 <0.14.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3588,7 +3681,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=4.18.10 <5.0.0"
+    semver: ">=4.20.0-rc.8 <5.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3613,7 +3707,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.25.0 <2.0.0-0"
+    semver: ">=1.26.0-rc.1 <2.0.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
@@ -3639,7 +3733,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=5.67.0-rc.19 <6.0.0-0"
+    semver: ">=5.67.0-rc.61 <6.0.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
@@ -3665,7 +3759,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.4.0-rc.1 <0.5.0-0"
+    semver: ">=0.5.0-rc.1 <0.6.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
@@ -3766,4 +3860,5 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.29.0 <0.30.0"
+    semver: ">=0.30.0-rc.2 <0.31.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"

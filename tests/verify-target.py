@@ -132,8 +132,11 @@ def targeted(doc: str) -> str:
     skill-manager's Service that agent-manager is pointed at (skillManager.url
     and, on the connectivity release, agentManager.skillManager.namespace), and
     muster's in-cluster address its consumers are given (muster.url, muster.mcpUrl,
-    kagent's actor JWT provider hostname)."""
-    out, section, backends, skills = [], "", -1, -1
+    muster.bindingsUrl, kagent's actor JWT provider hostname), and agent-manager's
+    namespace muster's session bindings and approval binder name
+    (muster.credentialProvider.sessionBindings.allowedFrom,
+    rbac.approvalBinder.subjects, networkPolicy.musterSessionBindingsNamespace)."""
+    out, section, backends, skills, agentManagerNs = [], "", -1, -1, -1
     for line in doc.split("\n"):
         if re.match(r"^  \S", line):
             section = line.strip()
@@ -142,15 +145,23 @@ def targeted(doc: str) -> str:
             backends = -1
         if skills >= 0 and line.strip() and indent <= skills:
             skills = -1
+        if agentManagerNs >= 0 and line.strip() and indent <= agentManagerNs:
+            agentManagerNs = -1
         if re.match(r"^ +mcpBackends:$", line):
             backends = indent
         elif re.match(r"^ +skillManager:$", line):
             skills = indent
+        elif re.match(r"^ +(sessionBindings|approvalBinder):$", line):
+            agentManagerNs = indent
         elif (backends >= 0 or skills >= 0) and re.match(r"^ +namespace: default$", line):
+            line = line.replace(": default", ": agent-platform")
+        elif agentManagerNs >= 0 and re.match(r"^ +(- )?namespace: default$", line):
+            line = line.replace(": default", ": agent-platform")
+        elif re.match(r"^ +musterSessionBindingsNamespace: default$", line):
             line = line.replace(": default", ": agent-platform")
         elif skills >= 0 and re.match(r"^ +url: http://[^.]+\.default\.svc\.cluster\.local[:/]", line):
             line = line.replace(".default.svc.", ".agent-platform.svc.", 1)
-        elif section == "values:" and re.match(r"^ +(url|mcpUrl): http://muster\.default\.svc\.cluster\.local:|^ +hostname: muster\.default\.svc\.cluster\.local$", line):
+        elif section == "values:" and re.match(r"^ +(url|mcpUrl|bindingsUrl): http://muster\.default\.svc\.cluster\.local:|^ +hostname: muster\.default\.svc\.cluster\.local$", line):
             line = line.replace(".default.svc.", ".agent-platform.svc.", 1)
         if re.match(r"^  name: ", line) and section.startswith("name:"):
             line = line.replace("name: ", "name: t-", 1)
@@ -161,6 +172,27 @@ def targeted(doc: str) -> str:
         elif line == "  targetNamespace: default":
             out.append("  targetNamespace: agent-platform")
             line = "  storageNamespace: agent-platform"
+        out.append(line)
+    return "\n".join(out)
+
+
+def without_platform_agents(doc: str) -> str:
+    """The document without agent-manager's muster.toolApproval.platformReleases
+    or platformAgents block: with a remote target agent-manager gets the default
+    agent's approval values instead of its release (tests/verify-tool-approval.py,
+    check_default_agent_on_remote_target)."""
+    out, skip = [], -1
+    for line in doc.split("\n"):
+        indent = len(line) - len(line.lstrip())
+        if skip >= 0 and line.strip() and indent <= skip and not line.lstrip().startswith("- "):
+            skip = -1
+        elif skip >= 0 and line.strip() and indent < skip:
+            skip = -1
+        if skip >= 0:
+            continue
+        if re.match(r"^ +platform(Releases|Agents):$", line):
+            skip = indent
+            continue
         out.append(line)
     return "\n".join(out)
 
@@ -189,8 +221,8 @@ def check_knob(meta: str) -> None:
         # a target (targeted: the names prefixed, the workloads and their Helm
         # storage in agent-platform); what else leaves the render is the hook
         # family (a hook runs where the chart is installed — check_hooks).
-        stripped = {k: "\n".join(line for line in d.split("\n") if line not in lines) for k, d in docs.items() if k[0] in FLUX_KINDS}
-        expected = {(k[0], f"t-{k[1]}"): targeted(d) for k, d in documents(plain).items() if k[0] in FLUX_KINDS}
+        stripped = {k: without_platform_agents("\n".join(line for line in d.split("\n") if line not in lines)) for k, d in docs.items() if k[0] in FLUX_KINDS}
+        expected = {(k[0], f"t-{k[1]}"): without_platform_agents(targeted(d)) for k, d in documents(plain).items() if k[0] in FLUX_KINDS}
         if stripped != expected:
             diff = sorted(k for k in set(stripped) | set(expected) if stripped.get(k) != expected.get(k))
             sys.exit(f"FAIL: the knob changed an OCIRepository / HelmRelease beyond the kubeConfig lines and the target placement ({flags}): {diff}")

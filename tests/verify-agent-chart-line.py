@@ -21,7 +21,9 @@ agent-platform-operator (every organization's chart source), so:
   bindings) are unset or above the last release without the feature; while
   the hop's or muster's floor is unset every 3.x range is refused, whatever
   its form (~3.2, 3.1.x, bounds), a pre-release alone and >=3.0.0 (spans
-  majors, as migrate says) too; the gated paths run on a copy of the chart
+  majors, as migrate says) too; once they are set, the same ranges are
+  refused with agent-manager and muster below them and the 3.x line renders
+  with the default ranges; the gated paths run on a copy of the chart
   with test floors;
 - a floor that needs the governance wiring (agent approval, the hop, tool
   approval, session bindings) set while the governance floor is unset fails
@@ -64,7 +66,7 @@ BASE = [
 ]
 V3 = ">=3.0.0 <4.0.0"
 LINE = ["--set", f"agent-manager.agentChart.semver={V3}"]
-AM = ["--set", "components.agent-manager.versionRange=>={floor}-rc.1 <4.0.0-0"]
+AM = ["--set", "components.agent-manager.versionRange=>={floor}-rc.1 <5.0.0-0"]
 MUSTER = ["--set", "components.muster.versionRange=>={floor} <6.0.0"]
 DEFAULT_AGENT = ["--set", f"components.default-agent.versionRange={V3}"]
 
@@ -96,16 +98,29 @@ def refused(what: str, needle: str, *args: str) -> None:
 # The releases that do not carry what the 3.x line needs: a floor at or below
 # them would let a 3.x line through against a muster that ignores default: Ask
 # or an agent-manager whose migrate has no 2.x -> 3.x hop.
-LAST_WITHOUT = {"muster.agentApprovalFloor": (5, 67, 0), "agentManager.agentChartV3Floor": (3, 5, 8),
-                "agentManager.toolApprovalFloor": (3, 5, 8), "muster.governanceFloor": (5, 67, 0),
-                "muster.sessionBindingsPortFloor": (5, 67, 0)}
+LAST_WITHOUT = {"muster.agentApprovalFloor": "5.67.0-rc.60", "agentManager.agentChartV3Floor": "4.0.1",
+                "agentManager.toolApprovalFloor": "4.0.1", "muster.governanceFloor": "5.67.0-rc.60",
+                "muster.sessionBindingsPortFloor": "5.67.0-rc.60"}
 PLACEHOLDERS = list(LAST_WITHOUT)
 # Test values for the floors in a copy of the chart, so the paths they gate
 # are exercised while the chart itself keeps them unset.
-TEST_FLOORS = {"muster.agentApprovalFloor": "5.68.0", "agentManager.agentChartV3Floor": "3.6.0",
-               "agentManager.toolApprovalFloor": "3.6.0", "muster.governanceFloor": "5.68.0",
+# They sit above the default component ranges, so the default render is below
+# every one of them.
+TEST_FLOORS = {"muster.agentApprovalFloor": "5.68.0", "agentManager.agentChartV3Floor": "4.6.0",
+               "agentManager.toolApprovalFloor": "4.6.0", "muster.governanceFloor": "5.68.0",
                "muster.sessionBindingsPortFloor": "5.68.0"}
+# agent-manager and muster below the chart's own floors (the last lines
+# without the feature).
+BELOW = ["--set", "components.agent-manager.versionRange=>=4.0.0 <4.1.0-0", "--set", "components.muster.versionRange=>=5.66.0 <5.67.0-0"]
 BYPASS = ["~3.2", "3.1.x", ">=3.1.0 <3.6.0", "3.0.0-rc.6", ">=3.0.0", "3.x", V3]
+
+
+def semver_key(v: str) -> tuple:
+    """Semver precedence: a pre-release sorts below its release, its
+    dot-separated identifiers numerically where they are numbers."""
+    core, _, pre = v.partition("-")
+    ids = tuple((0, int(i), "") if i.isdigit() else (1, 0, i) for i in pre.split(".")) if pre else ()
+    return (tuple(map(int, core.split("."))), 0 if pre else 1, ids)
 
 
 def floor_value(chart: str, name: str) -> str | None:
@@ -136,10 +151,10 @@ for name in PLACEHOLDERS:
     v = floor_value(META, name)
     if v is None or v == "":
         continue
-    if not re.fullmatch(r"\d+\.\d+\.\d+", v):
-        fail(f"agent-platform.{name} {v!r} is neither unset nor one X.Y.Z")
-    elif tuple(map(int, v.split("."))) <= LAST_WITHOUT[name]:
-        fail(f"agent-platform.{name} {v} admits a release without the feature (last without it: {'.'.join(map(str, LAST_WITHOUT[name]))})")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", v):
+        fail(f"agent-platform.{name} {v!r} is neither unset nor one X.Y.Z[-pre]")
+    elif semver_key(v) <= semver_key(LAST_WITHOUT[name]):
+        fail(f"agent-platform.{name} {v} admits a release without the feature (last without it: {LAST_WITHOUT[name]})")
 unset = not floor_value(META, "agentManager.agentChartV3Floor") or not floor_value(META, "muster.agentApprovalFloor")
 
 out = renders("default")
@@ -159,7 +174,11 @@ for r in ["~3.2", "3.1.x", ">=3.1.0 <3.6.0", "3.x", V3]:
     if unset:
         refused(f"{r} while the floors are unset", "are unset; keep the 2.x line", "--set", f"agent-manager.agentChart.semver={r}")
     else:
-        refused(f"{r} below the floors", "admits a release below", "--set", f"agent-manager.agentChart.semver={r}")
+        refused(f"{r} below the floors", "admits a release below", *BELOW, "--set", f"agent-manager.agentChart.semver={r}")
+if not unset:
+    out = renders("3.x line at the chart's floors with the default ranges", *LINE, *DEFAULT_AGENT)
+    if out.count(V3) < 3:
+        fail(f"at the chart's floors the 3.x line reaches {out.count(V3)} places; want agent-manager's release, the connectivity release and the default agent's source")
 refused("a pre-release alone", "admits no release version", "--set", "agent-manager.agentChart.semver=3.0.0-rc.6")
 refused(">=3.0.0 spans majors as for migrate", "admits agent chart majors 3, 4, 5, 6, 7, …", "--set", "agent-manager.agentChart.semver=>=3.0.0")
 # QB-07: majors past the probes (99) are refused as unsupported, as
@@ -168,7 +187,7 @@ for r in [">=100.0.0 <102.0.0", "100.x", ">=99.5.0", "^2.0.0 || 150.0.0"]:
     refused(f"{r} past major 99", "admits an agent chart major of 100 or more", "--set", f"agent-manager.agentChart.semver={r}")
 refused("range spanning 2.x and 3.x", "admits agent chart majors 2, 3", "--set", "agent-manager.agentChart.semver=>=2.6.0")
 refused("3.x with agent-manager off: the operator still gets the range", "keep the 2.x line" if unset else "admits a release below",
-        "--set", "components.agent-manager.enabled=false", "--set", f"agent-manager.agentChart.semver={V3}")
+        *([] if unset else BELOW), "--set", "components.agent-manager.enabled=false", "--set", f"agent-manager.agentChart.semver={V3}")
 
 # With the floors set (a copy of the chart), the gated paths.
 with tempfile.TemporaryDirectory() as tmp:
@@ -181,7 +200,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for r in ["~3.2", "3.1.x", ">=3.1.0 <3.6.0"]:
         renders(f"{r} with its floors", "--set", f"agent-manager.agentChart.semver={r}", *am, *muster, "--set", f"components.default-agent.versionRange={r}")
         refused(f"{r}, muster below its floor", "admits a release below 5.68.0", "--set", f"agent-manager.agentChart.semver={r}", *am, "--set", f"components.default-agent.versionRange={r}")
-    refused("3.x line, agent-manager below its floor", "admits a release below 3.6.0", *LINE, *muster, *DEFAULT_AGENT)
+    refused("3.x line, agent-manager below its floor", f"admits a release below {TEST_FLOORS['agentManager.agentChartV3Floor']}", *LINE, *muster, *DEFAULT_AGENT)
     refused("3.x line, muster below its floor", "admits a release below 5.68.0", *LINE, *am, *DEFAULT_AGENT)
     refused("3.x line, tool approval off", "agent-manager.muster.toolApproval.enabled is false",
             *LINE, *am, *muster, *DEFAULT_AGENT, "--set", "agent-manager.muster.toolApproval.enabled=false")
@@ -318,7 +337,7 @@ if CONN:
 # both, not an agent-manager that binds what muster refuses.
 for dependent in ("muster.agentApprovalFloor", "agentManager.agentChartV3Floor", "agentManager.toolApprovalFloor", "muster.sessionBindingsPortFloor"):
     with tempfile.TemporaryDirectory() as tmp:
-        META = with_floors(tmp, {dependent: TEST_FLOORS[dependent]} | {"muster.governanceFloor": ""})
+        META = with_floors(tmp, {n: "" for n in PLACEHOLDERS} | {dependent: TEST_FLOORS[dependent]})
         refused(f"{dependent} set, governance floor unset", f"agent-platform.{dependent} is set while agent-platform.muster.governanceFloor is unset")
         refused(f"{dependent} set, governance floor unset, 2.x line", "agent-platform.muster.governanceFloor is unset", "--set", "agent-manager.agentChart.semver=2.6.1")
 META = META_ORIG
@@ -351,7 +370,7 @@ refused("majors beyond 5", "admits agent chart majors 3, 6", "--set", "agent-man
 refused("latest", "is not a semver range", "--set", "agent-manager.agentChart.semver=latest")
 refused("empty", "is not a semver range", "--set-string", "agent-manager.agentChart.semver=")
 renders("an exact 2.x pin", "--set-string", "agent-manager.agentChart.semver=2.6.1")
-refused("an exact 3.x pin", "keep the 2.x line" if unset else "admits a release below", "--set-string", "agent-manager.agentChart.semver=3.0.0")
+refused("an exact 3.x pin", "keep the 2.x line" if unset else "admits a release below", *([] if unset else BELOW), "--set-string", "agent-manager.agentChart.semver=3.0.0")
 renders("prerelease-widened 2.x line", "--set", "agent-manager.agentChart.semver=>=2.6.0-0 <3.0.0-0")
 
 # An || range is held to its lowest alternative's floor.
@@ -361,7 +380,7 @@ with tempfile.TemporaryDirectory() as tmp:
     muster = [a.replace("{floor}", TEST_FLOORS["muster.agentApprovalFloor"]) for a in MUSTER]
     for what, args in (("muster", ["--set", "components.muster.versionRange=>=5.68.0 <6.0.0 || >=5.0.0", *am]),
                        ("muster, exact alternatives", ["--set", "components.muster.versionRange=5.68.0 || 5.66.2", *am]),
-                       ("agent-manager", ["--set", "components.agent-manager.versionRange=>=3.6.0 || >=3.5.0", *muster])):
+                       ("agent-manager", ["--set", "components.agent-manager.versionRange=>=4.6.0 || >=4.5.0", *muster])):
         refused(f"|| range of {what} below its floor", "admits a release below", *LINE, *DEFAULT_AGENT, *args)
 META = META_ORIG
 

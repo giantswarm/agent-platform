@@ -499,7 +499,10 @@ components:  # @schema additionalProperties: true
     # key for every replica (giantswarm/muster#1929). 5.67.0-rc.15 to rc.18
     # refuse more than one replica without encryptionKey (giantswarm/muster#1919),
     # and an older chart keeps the tokens unencrypted; muster.replicaCount is 2.
-    versionRange: ">=5.67.0-rc.19 <6.0.0-0"
+    # Floor 5.67.0-rc.61: tool approval (giantswarm/muster#1912), the release
+    # the muster floors of this chart name (agent-platform.muster.governanceFloor,
+    # agentApprovalFloor, sessionBindingsPortFloor, trustedClientsFloor).
+    versionRange: ">=5.67.0-rc.61 <6.0.0-0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -617,7 +620,9 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    versionRange: "0.12.x"
+    # 0.13.0-rc.1 is the floor: its servers carry their tool approval
+    # (spec.approval), which needs muster's tool approval floor.
+    versionRange: ">=0.13.0-rc.1 <0.14.0-0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
@@ -1052,7 +1057,9 @@ components:  # @schema additionalProperties: true
     # on (giantswarm/klaus-gateway#616); an earlier gateway sends the
     # organization namespace, and the first Slack message to an organization's
     # agent is answered invalid_request.
-    versionRange: ">=4.18.10 <5.0.0"
+    # The floor is 4.20.0-rc.8: tool approval, approvals bound to the calling
+    # client and returned to Slack (giantswarm/giantswarm#38902).
+    versionRange: ">=4.20.0-rc.8 <5.0.0-0"
     valuesFrom: klausGateway
     # klausGateway.observability.enabled is this chart's knob (auto | true |
     # false, resolved by agent-platform.shape.apply); the klaus-gateway chart's
@@ -1132,7 +1139,9 @@ components:  # @schema additionalProperties: true
     # 1.25.0 is the floor: its schema has oauth.authorizationServer and
     # oauth.resourceServer, the keys agent-platform.identity.apply fills
     # (giantswarm/model-manager#461).
-    versionRange: ">=1.25.0 <2.0.0-0"
+    # 1.26.0-rc.1 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=1.26.0-rc.1 <2.0.0-0"
     valuesFrom: model-manager
     enabled: true
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app)
@@ -1234,7 +1243,10 @@ components:  # @schema additionalProperties: true
     # policies and skills are written for, and its schema has
     # oauth.authorizationServer and oauth.resourceServer, the keys
     # agent-platform.identity.apply fills. The ceiling is the next major.
-    versionRange: ">=4.0.0 <5.0.0"
+    # 4.1.0-rc.1 is the floor: per-agent tool approval and the migrate hop
+    # to agent chart 3.x (agent-platform.agentManager.toolApprovalFloor,
+    # agentChartV3Floor; giantswarm/giantswarm#38902).
+    versionRange: ">=4.1.0-rc.1 <5.0.0-0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1263,7 +1275,9 @@ components:  # @schema additionalProperties: true
     # without it. The ceiling is the next minor: a skill-manager minor rolls
     # in with the chart release that renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    versionRange: ">=0.4.0-rc.1 <0.5.0-0"
+    # 0.5.0-rc.1 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.5.0-rc.1 <0.6.0-0"
     valuesFrom: skill-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
     # app); the reference is dropped at render time when muster is off.
@@ -1336,7 +1350,9 @@ components:  # @schema additionalProperties: true
     # writes the image certificate the artifact carries into each VM's UEFI db,
     # and create_vm's layer_certificates and cni_version are optional
     # (giantswarm/vm-manager#266, #286). The chart's values are those of 0.27.
-    versionRange: ">=0.29.0 <0.30.0"
+    # 0.30.0-rc.2 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.30.0-rc.2 <0.31.0-0"
     valuesFrom: vm-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
@@ -1377,7 +1393,9 @@ components:  # @schema additionalProperties: true
     # chart follows (UNCAPPED in tests/verify-range-ceilings.py).
     # 0.40.0-rc.1 is the floor: its schema has oauth.authorizationServer and
     # oauth.resourceServer, the keys agent-platform.identity.apply fills.
-    versionRange: ">=0.40.0-rc.1"
+    # 0.40.0-rc.3 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.40.0-rc.3"
     valuesFrom: cluster-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -1425,7 +1443,9 @@ components:  # @schema additionalProperties: true
     # minor: a workspace-manager minor rolls in with the chart release that
     # renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    versionRange: ">=0.16.0-rc.1 <0.17.0-0"
+    # 0.17.0-rc.1 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.17.0-rc.1 <0.18.0-0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With
@@ -1461,7 +1481,9 @@ components:  # @schema additionalProperties: true
     # lists the manager's ServiceAccount in its allowedCallers). The ceiling is
     # the next minor: a toolchain-manager minor rolls in with the chart release
     # that renders its values.
-    versionRange: ">=0.5.0 <0.6.0"
+    # 0.6.0-rc.16 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.6.0-rc.16 <0.7.0-0"
     valuesFrom: toolchain-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -1528,7 +1550,10 @@ components:  # @schema additionalProperties: true
     # AgentPlatformOrganizations, whose namespaces and Kustomizations these
     # policies refuse. Its chart ships no crds/ dir: the Organization CRD is
     # organization-operator's, or agentPlatformOrganizations.organizationCRD's.
-    versionRange: ">=0.5.0 <0.6.0"
+    # 0.6.0-rc.1 is the floor: it moves an organization's chart source to a
+    # higher major only once migrate's ready mark names every release on it
+    # (ChartSourceHeld otherwise), which the agent chart 3.x cut-over needs.
+    versionRange: ">=0.6.0-rc.1 <0.7.0-0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
