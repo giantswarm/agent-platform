@@ -3,8 +3,8 @@ The policies.kyverno.io/v1 sibling of <clusterName>-image-volume
 (policy-exception.yaml, which says why the CNPG pods need it): the same name,
 labels and namespace, the same rule looked up in kyvernoPolicies.rules, the
 same match as matchConditions. It applies to the CEL ValidatingPolicy of the
-same name. A pre-install, pre-upgrade hook, so it exists before the pods it
-excepts reach admission.
+same name. A release resource, like its kyverno.io/v2 sibling: Helm deletes it
+when it is no longer rendered.
 */ -}}
 {{- if and .Values.postgres.enabled (include "agent-platform.kyvernoCelPolicyExceptions" .) .Values.kyvernoPolicyExceptions.enabled }}
 {{- if and .Values.postgres.vector.enabled .Values.postgres.vector.extensionImage.reference }}
@@ -15,8 +15,6 @@ kind: PolicyException
 metadata:
   name: {{ $clusterName }}-image-volume
   namespace: {{ .Values.kyvernoPolicies.policyExceptionNamespace }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "labels.common" . | nindent 4 }}
 spec:

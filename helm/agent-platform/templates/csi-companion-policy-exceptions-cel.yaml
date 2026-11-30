@@ -5,9 +5,10 @@ and why this chart renders them): the same names, labels and namespace, the
 same rules looked up in kyvernoPolicies.rules, the same match as
 matchConditions. They apply to the CEL ValidatingPolicies of the same names,
 and except each policy whole: of disallow-capabilities-strict, the node
-plugin's kyverno.io/v2 exception names require-drop-all only. A pre-install,
-pre-upgrade hook, so they exist before the connectivity release's workloads
-reach admission.
+plugin's kyverno.io/v2 exception names require-drop-all only. Release
+resources of this release, like their kyverno.io/v2 siblings, so they exist
+before the connectivity release's workloads reach admission and Helm deletes
+them when they are no longer rendered.
 */ -}}
 {{- if and (include "agent-platform.workspaces.csiCompanion.enabled" .) (eq (include "agent-platform.shape.kyvernoCelPolicyExceptions" .) "true") (not (include "agent-platform.targetSecretName" .)) .Values.kyvernoPolicyExceptions.enabled }}
 {{- $polexNs := .Values.kyvernoPolicies.policyExceptionNamespace }}
@@ -19,8 +20,6 @@ kind: PolicyException
 metadata:
   name: csi-companion-controller
   namespace: {{ $polexNs }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "labels.common" . | nindent 4 }}
     app.kubernetes.io/component: controller
@@ -39,8 +38,6 @@ kind: PolicyException
 metadata:
   name: csi-companion-node
   namespace: {{ $polexNs }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "labels.common" . | nindent 4 }}
     app.kubernetes.io/component: node

@@ -5,8 +5,8 @@ labels and namespace, the same rules looked up in kyvernoPolicies.rules, the
 same match as matchConditions — the two resource blocks OR-ed. It applies to
 the CEL ValidatingPolicies of the same names, and excepts each policy whole:
 of disallow-capabilities-strict, the kyverno.io/v2 exception names
-require-drop-all only. A pre-install, pre-upgrade hook, so it exists before the
-workloads it excepts reach admission.
+require-drop-all only. A release resource, like its kyverno.io/v2 sibling: Helm
+deletes it when it is no longer rendered.
 */ -}}
 {{- if and (include "agent-platform.modelServing.enabled" .) (include "agent-platform.kyvernoCelPolicyExceptions" .) .Values.modelServing.policyException.enabled .Values.kyvernoPolicyExceptions.enabled }}
 {{- $ns := include "agent-platform.modelServing.namespace" . }}
@@ -16,8 +16,6 @@ kind: PolicyException
 metadata:
   name: model-serving-predictors
   namespace: {{ .Values.kyvernoPolicies.policyExceptionNamespace }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "agent-platform.modelServing.labels" . | nindent 4 }}
 spec:
@@ -34,5 +32,5 @@ spec:
       {{ include "agent-platform.kyverno.celLabels" (dict "object" "object" "selector" (dict "matchExpressions" $shape.matchExpressions)) }}) ||
       (request.kind.kind in ['Deployment', 'ReplicaSet', 'Pod', 'StatefulSet'] &&
       request.namespace == '{{ $ns }}' &&
-      has(object.metadata.name) && object.metadata.name.matches('^.*-kserve.*$'))
+      object != null && has(object.metadata.name) && object.metadata.name.matches('^.*-kserve.*$'))
 {{- end }}

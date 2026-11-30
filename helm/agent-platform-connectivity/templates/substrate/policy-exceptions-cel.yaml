@@ -8,8 +8,8 @@ exception does not reach. A CEL exception references whole policies, not
 rules: where a workload violates only some rules of a policy (atelet's and the
 workers' adding-capabilities-strict, the control plane's require-drop-all, both
 of disallow-capabilities-strict), the CEL sibling excepts the whole policy.
-A pre-install, pre-upgrade hook, so it exists before the workloads it excepts
-reach admission.
+Release resources, like their kyverno.io/v2 siblings: Helm deletes them when
+they are no longer rendered.
 */ -}}
 {{- if and (include "agent-platform.substrate.enabled" .) (include "agent-platform.kyvernoCelPolicyExceptions" .) .Values.kyvernoPolicyExceptions.enabled }}
 {{- $ns := include "agent-platform.substrate.namespace" . }}
@@ -24,8 +24,6 @@ kind: PolicyException
 metadata:
   name: substrate-atelet
   namespace: {{ $polexNs }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "labels.common" . | nindent 4 }}
     agent-platform.giantswarm.io/substrate-workload: atelet
@@ -44,8 +42,6 @@ kind: PolicyException
 metadata:
   name: substrate-workers
   namespace: {{ $polexNs }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "labels.common" . | nindent 4 }}
     agent-platform.giantswarm.io/substrate-workload: workers
@@ -80,8 +76,6 @@ kind: PolicyException
 metadata:
   name: substrate-workers-tenants
   namespace: {{ $polexNs }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "labels.common" . | nindent 4 }}
     agent-platform.giantswarm.io/substrate-workload: workers
@@ -99,8 +93,6 @@ kind: PolicyException
 metadata:
   name: substrate-control-plane
   namespace: {{ $polexNs }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "labels.common" . | nindent 4 }}
     agent-platform.giantswarm.io/substrate-workload: control-plane
@@ -115,7 +107,7 @@ spec:
     expression: >-
       request.kind.kind in ['Pod', 'Deployment', 'ReplicaSet'] &&
       request.namespace == '{{ $ns }}' &&
-      has(object.metadata.name) &&
+      object != null && has(object.metadata.name) &&
       ({{- range $i, $name := list "ate-api-server" "ate-controller" "atenet-router" "atenet-egress" "dns" }}{{ if $i }} || {{ end }}object.metadata.name == '{{ $name }}' || object.metadata.name.startsWith('{{ $name }}-'){{ end }})
 ---
 apiVersion: policies.kyverno.io/v1
@@ -123,8 +115,6 @@ kind: PolicyException
 metadata:
   name: substrate-podcertificate-controller
   namespace: {{ $polexNs }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "labels.common" . | nindent 4 }}
     agent-platform.giantswarm.io/substrate-workload: podcertificate-controller
@@ -143,8 +133,6 @@ kind: PolicyException
 metadata:
   name: substrate-credential-provider
   namespace: {{ $polexNs }}
-  annotations:
-    "helm.sh/hook": "pre-install,pre-upgrade"
   labels:
     {{- include "labels.common" . | nindent 4 }}
     agent-platform.giantswarm.io/substrate-workload: credential-provider
