@@ -97,22 +97,6 @@ POST https://models.<domain>/<namespace>/<model>/v1/chat/completions
 Authorization: Bearer <id_token>
 ```
 
-## Shared encryption key
-
-The platform enables `muster.muster.oauth.server.encryptionKey` by default.
-Muster uses the existing `oauth-encryption-key` entry in its OAuth Secret for
-token encryption and derives its request-state sealing key with HKDF. The lab
-provisioner generates this root key once and preserves it. Other installations
-provide it alongside the platform's OAuth credentials. There is one stored key
-and no separate request-state key setting.
-
-Keep the same Secret and key across replicas and upgrades. Existing encrypted
-stores retain their format. Explicit `encryptionKey: false` remains supported
-with one replica; multiple replicas require the shared key. The no-OAuth kind
-example uses that single-replica configuration. An existing plaintext store
-requires a storage migration before enabling encryption. Disabling encryption
-does not decrypt existing records; changing storage mode requires a migration.
-
 ## 7. klaus-gateway's A2A server
 
 Outside A2A clients, such as an application's backend, reach agents through klaus-gateway's A2A server. Its entry is `klausGateway.agentgatewayRoute.a2aServer`, off by default, on its own hostname (`hostname`, else `klausGateway.agentgatewayRoute.hostname`). agentgateway checks the client's token and exchanges it at the installation's Dex. klaus-gateway receives only the Dex token, checks it again, and starts each Session through agent-manager as the caller ([klaus-gateway's `docs/a2a-server.md`](https://github.com/giantswarm/klaus-gateway/blob/main/docs/a2a-server.md)).
@@ -164,6 +148,22 @@ Dex needs the setup that klaus-gateway's `docs/a2a-server.md` lists under "Ident
 - one connector per issuer, limited to the token exchange grant
 - `allowedConnectors` on every other client
 - `expiry.idTokens` longer than `a2aServer.minTokenLifetime`
+
+## Shared encryption key
+
+The platform enables `muster.muster.oauth.server.encryptionKey` by default.
+Muster uses the existing `oauth-encryption-key` entry in its OAuth Secret for
+token encryption and derives its request-state sealing key with HKDF. The lab
+provisioner generates this root key once and preserves it. Other installations
+provide it alongside the platform's OAuth credentials. There is one stored key
+and no separate request-state key setting.
+
+Keep the same Secret and key across replicas and upgrades. Existing encrypted
+stores retain their format. Explicit `encryptionKey: false` remains supported
+with one replica; multiple replicas require the shared key. The no-OAuth kind
+example uses that single-replica configuration. An existing plaintext store
+requires a storage migration before enabling encryption. Disabling encryption
+does not decrypt existing records; changing storage mode requires a migration.
 
 ## OAuth issuer connectivity
 
