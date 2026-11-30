@@ -570,11 +570,17 @@ def guards() -> None:
         must_fail(chart, [*flags, "--set", f"{COMPANION}.unknownKey=1"], "unknownKey", "an unknown key (the schema)", ci_values=ci)
     must_fail(META, ["-f", FIXTURES["efs"], "--set", "kyvernoPolicies.enabled=true", "--api-versions", "kyverno.io/v1",
                      "--set", "gitops.target.kubeConfig.secretRef.name=target-kubeconfig"],
-              f"{COMPANION} is on with gitops.target and Kyverno policies", "the companion with a target and Kyverno policies")
+              f"{COMPANION} is on with gitops.target and Kyverno PolicyExceptions", "the companion with a target and Kyverno policies")
     helm(META, ["-f", FIXTURES["efs"], "--set", "kyvernoPolicies.enabled=false", "--set", "gitops.target.kubeConfig.secretRef.name=target-kubeconfig"])
+    # No exception would land on the wrong cluster: none at all, or the kyverno.io/v2 ones off where the CEL API is not served.
+    target_on = ["-f", FIXTURES["efs"], "--set", "kyvernoPolicies.enabled=true", "--api-versions", "kyverno.io/v1",
+                 "--set", "gitops.target.kubeConfig.secretRef.name=target-kubeconfig"]
+    helm(META, [*target_on, "--set", "kyvernoPolicyExceptions.enabled=false"])
+    helm(META, [*target_on, "--set", "kyvernoPolicyExceptions.legacy.enabled=false"])
     ok("both charts: the companion without a preset, with an unknown one (schema, then the guard), beside a storage preset of another driver, a client identity "
        "that is no SPIFFE ID, a socket directory outside the plugins directory and an unknown key fail naming the key; the meta chart refuses the companion "
-       "with a target and Kyverno policies, and renders it with a target and Kyverno off")
+       "with a target and Kyverno PolicyExceptions, and renders it with a target and Kyverno off, kyvernoPolicyExceptions.enabled false, or only the "
+       "kyverno.io/v2 exceptions on and switched off")
 
 
 def main() -> int:

@@ -4444,8 +4444,10 @@ own csiDriver while its name is set, else the companion's driver.
 {{- if not (hasPrefix "/var/lib/kubelet/plugins/" $socketDir) -}}
 {{- fail (printf "workspaces.substrate.csiCompanion.node.socketDir is %q: atelet reaches a node plugin's socket under /var/lib/kubelet/plugins, the directory it mounts" $socketDir) -}}
 {{- end -}}
-{{- if and (or (eq (include "agent-platform.shape.kyvernoPolicies" .) "true") (eq (include "agent-platform.shape.kyvernoCelPolicyExceptions" .) "true")) (include "agent-platform.targetSecretName" .) -}}
-{{- fail "workspaces.substrate.csiCompanion is on with gitops.target and Kyverno policies: the companion's PolicyExceptions must exist before its workloads, and this chart renders them on its own cluster, not the target; provide them on the target cluster and set kyvernoPolicies.enabled false, or run the companion without a target" -}}
+{{- $legacy := and .Values.kyvernoPolicyExceptions.legacy.enabled (eq (include "agent-platform.shape.kyvernoPolicies" .) "true") -}}
+{{- $cel := eq (include "agent-platform.shape.kyvernoCelPolicyExceptions" .) "true" -}}
+{{- if and .Values.kyvernoPolicyExceptions.enabled (or $legacy $cel) (include "agent-platform.targetSecretName" .) -}}
+{{- fail "workspaces.substrate.csiCompanion is on with gitops.target and Kyverno PolicyExceptions: the companion's PolicyExceptions must exist before its workloads, and this chart renders them on its own cluster, not the target; provide them on the target cluster and set kyvernoPolicyExceptions.enabled false, or run the companion without a target" -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
