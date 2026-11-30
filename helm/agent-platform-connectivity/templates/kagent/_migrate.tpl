@@ -23,6 +23,24 @@ the 8-hex hash of its spec).
 {{- end -}}
 
 {{/*
+The name of one of the migration's CronJobs: <name>-<suffix>, the migrate
+run's agent-manager-migrate (the migration's own name) and the preflight's
+agent-manager-preflight. A CronJob's name is at most 52 characters (the
+CronJob controller appends 11 to name its Jobs); a longer one is cut to 43
+and ends in an 8-hex hash of the whole name, so it fits whatever the chart is
+named and two names never meet. UPGRADE.md names both. Takes a dict: root,
+suffix.
+*/}}
+{{- define "agent-platform.kagent.migration.cronJobName" -}}
+{{- $full := printf "%s-%s" (include "name" .root) .suffix -}}
+{{- if le (len $full) 52 -}}
+{{- $full -}}
+{{- else -}}
+{{- printf "%s-%s" ($full | trunc 43 | trimSuffix "-") ($full | sha256sum | trunc 8) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The labels of the migration's objects; the component label is the pod
 selector of its network policy.
 */}}
@@ -104,11 +122,15 @@ spec:
 {{- end -}}
 
 {{/*
-agent-manager's image for the Job (agentManager.migration.image; the tag is the
-meta chart's BOM pin for the agent-manager component).
+agent-manager's image for the Job (agentManager.migration.image; the meta
+chart sets the tag to the agent-manager release it pins, the floor of
+components.agent-manager.versionRange; empty fails the render).
 */}}
 {{- define "agent-platform.kagent.migration.image" -}}
 {{- $i := .Values.agentManager.migration.image -}}
+{{- if not (toString $i.tag) -}}
+{{- fail "agentManager.migration.image.tag is empty: the migrate run starts agent-manager's own release; the meta chart sets it to the floor of components.agent-manager.versionRange, a connectivity release of its own names it" -}}
+{{- end -}}
 {{- printf "%s/%s:%s" $i.registry $i.repository $i.tag -}}
 {{- end -}}
 

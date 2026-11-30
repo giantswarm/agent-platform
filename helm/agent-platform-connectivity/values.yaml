@@ -3044,18 +3044,21 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
   # release once the last installation is cut over.
   migration:
     enabled: true
-    # agent-manager's image; the tag is the meta chart's BOM pin for the
-    # agent-manager component (components.agent-manager) and moves with it;
-    # the 1.x -> 2.x path of `migrate` exists from 1.10.0 (an older image
-    # reads the 2.x range as the 0.x -> 1.x path).
+    # agent-manager's image. The run is agent-manager's own release: the
+    # meta chart sets the tag to the floor of components.agent-manager
+    # .versionRange, the agent-manager it pins (an own tag there stands, and
+    # below agent-platform.agentManager.agentChartV3Floor fails on the 3.x
+    # line); this default is that floor for a connectivity release of its own.
+    # Empty fails the render. The 1.x -> 2.x path of `migrate` exists from
+    # 1.10.0, the 2.x -> 3.x hop from 4.1.0-rc.1 (giantswarm/giantswarm#38902).
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agent-manager
-      tag: 3.5.11
+      tag: 4.1.0-rc.1
     # --dry-run: the report and the diffs, nothing written — a rehearsal of
     # one installation's cut-over before the real run.
     dryRun: false
-    # A never-started CronJob <migration>-preflight that runs `migrate --dry-run`
+    # A never-started CronJob <name>-agent-manager-preflight that runs `migrate --dry-run`
     # against this range instead of the line's, e.g. ">=3.0.0 <4.0.0" before the
     # agent chart line moves to 3.x (the mandatory check of UPGRADE.md; a dry
     # run writes nothing). A 3.x range also grants the migration's identity the
