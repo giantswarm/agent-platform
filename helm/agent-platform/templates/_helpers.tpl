@@ -642,6 +642,15 @@ them from here (agent-platform.organizations.operator). Off, nothing: the
 connectivity release's values stay those of a chart without the operator. */ -}}
 {{- if include "agent-platform.organizations.on" .root -}}
 {{- $_ := set $derived "agentPlatformOrganizations" (dict "operator" (include "agent-platform.organizations.operator" .root | fromJson)) -}}
+{{- /* muster's MCP URL, as every agent's RemoteMCPServer names it
+(agent-platform.musterMcpUrl): the connectivity chart's
+agent-platform-tenant-remotemcpserver-target compares an organization's
+RemoteMCPServers with it. Its own copy of the helper cannot see
+components.muster.inKagentNamespace or the platform's namespace when the
+connectivity release installs elsewhere. */ -}}
+{{- with include "agent-platform.musterMcpUrl" .root -}}
+{{- $_ := set $derived "muster" (dict "mcpUrl" .) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "toolchain-manager" -}}
@@ -3734,8 +3743,9 @@ Usage: include "agent-platform.muster.namespace" .
 {{/*
 The in-cluster MCP URL of the platform's muster, the endpoint every agent's own
 RemoteMCPServer targets: http://<muster Service>.<muster namespace>.svc.cluster.local:<port>/mcp
-while the muster component is on, "" otherwise. One name in both charts (the
-connectivity chart's copy has no consumer); this one derives agent-manager's chart value muster.url (componentDerivedValues, next to
+while the muster component is on, "" otherwise. One name in both charts; with
+agentPlatformOrganizations.enabled the connectivity release gets this value as
+muster.mcpUrl, which its copy returns. This one derives agent-manager's chart value muster.url (componentDerivedValues, next to
 flux.helmReleaseServiceAccount), the default agent's muster.url, kagent's actor
 JWT provider for muster and toolchain-manager's muster.mcpUrl; agent-manager
 hands it to the Generic agent chart 1.x as muster.url on every agent it
