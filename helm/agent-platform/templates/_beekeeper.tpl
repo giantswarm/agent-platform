@@ -22,7 +22,7 @@
 {{- end -}}
 {{- $cilium := eq (include "agent-platform.shape.networkPolicyFlavor" .) "cilium" -}}
 {{- $policy := $own.networkPolicy | default dict -}}
-{{- $enabled := dig "enabled" $cilium $policy -}}
+{{- $enabled := dig "enabled" (and .Values.networkPolicy.enabled $cilium) $policy -}}
 {{- if and $enabled (not $cilium) -}}
 {{- fail "beekeeper.networkPolicy.enabled needs Cilium for API ingress and egress: set it to false on this cluster" -}}
 {{- end -}}

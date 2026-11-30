@@ -69,6 +69,9 @@ def check_overrides():
                        "backstage.installationName=example,components.muster.targetNamespace=tools")
     assert values["networkPolicy"] == {"enabled": True, "muster": {"namespace": "tools"}}
     assert values["config"]["installation"] == "example"
+    # The platform's network policies off turn Beekeeper's default off too, with Cilium served.
+    values = beekeeper("--api-versions", "cilium.io/v2", "--set", "networkPolicy.enabled=false")
+    assert values["networkPolicy"]["enabled"] is False
     values = beekeeper("--set", "networkPolicy.flavor=cilium,beekeeper.networkPolicy.enabled=false,"
                        "beekeeper.networkPolicy.muster.namespace=custom")
     assert values["networkPolicy"] == {"enabled": False, "muster": {"namespace": "custom"}}
