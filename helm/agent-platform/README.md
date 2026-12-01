@@ -641,7 +641,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-manager.dependsOn[1] | string | `"kagent"` |  |
 | components.skill-manager.chart | string | `"skill-manager"` |  |
 | components.skill-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.skill-manager.versionRange | string | `">=0.5.0-rc.1 <0.6.0-0"` |  |
+| components.skill-manager.versionRange | string | `">=0.5.0 <0.6.0-0"` |  |
 | components.skill-manager.valuesFrom | string | `"skill-manager"` |  |
 | components.skill-manager.dependsOn[0] | string | `"muster"` |  |
 | components.skill-manager.gatedRoster | bool | `true` |  |
@@ -676,7 +676,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.cluster-manager.gatedValues[1] | string | `"clusterManager"` |  |
 | components.workspace-manager.chart | string | `"workspace-manager"` |  |
 | components.workspace-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.workspace-manager.versionRange | string | `">=0.17.0-rc.1 <0.18.0-0"` |  |
+| components.workspace-manager.versionRange | string | `">=0.17.0 <0.18.0-0"` |  |
 | components.workspace-manager.valuesFrom | string | `"workspace-manager"` |  |
 | components.workspace-manager.dependsOn[0] | string | `"muster"` |  |
 | components.workspace-manager.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
@@ -696,7 +696,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.workspace-manager.omitEmptyKeys[9] | string | `"storage.sizing.maxSize"` |  |
 | components.toolchain-manager.chart | string | `"toolchain-manager"` |  |
 | components.toolchain-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.toolchain-manager.versionRange | string | `">=0.6.0-rc.16 <0.7.0-0"` |  |
+| components.toolchain-manager.versionRange | string | `">=0.6.0 <0.7.0-0"` |  |
 | components.toolchain-manager.valuesFrom | string | `"toolchain-manager"` |  |
 | components.toolchain-manager.enabled | bool | `false` |  |
 | components.toolchain-manager.dependsOn[0] | string | `"muster"` |  |
@@ -1599,6 +1599,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | skill-manager.muster.mcpServer.enabled | bool | `true` |  |
 | skill-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
 | skill-manager.muster.mcpServer.auth.requiredAudiences[0] | string | `"dex-k8s-authenticator"` |  |
+| skill-manager.serviceMonitor.enabled | string | `"auto"` |  |
+| skill-manager.serviceMonitor.interval | string | `"60s"` |  |
+| skill-manager.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | defaultAgent.displayName | string | `"General Assistant"` |  |
 | defaultAgent.description | string | `"Start here. Handles everyday tasks with your connectors and helps you find or create the right agent."` |  |
 | defaultAgent.modelConfig | string | `""` |  |
@@ -1748,6 +1751,12 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | workspaceManager.networkPolicy.ingress.additionalPeers | list | `[]` |  |
 | workspaceManager.networkPolicy.egress.fqdns | list | `[]` |  |
 | workspaceManager.networkPolicy.egress.cidrs | list | `[]` |  |
+| toolchain-manager.observability.otel.endpoint | string | `"auto"` |  |
+| toolchain-manager.observability.otel.protocol | string | `"auto"` |  |
+| toolchain-manager.observability.otel.headers | string | `"auto"` |  |
+| toolchain-manager.serviceMonitor.enabled | string | `"auto"` |  |
+| toolchain-manager.serviceMonitor.interval | string | `"60s"` |  |
+| toolchain-manager.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | toolchain-manager.muster.mcpServer.requiredAudiences[0] | string | `"dex-k8s-authenticator"` |  |
 | toolchain-manager.owners.groups | list | `[]` |  |
 | toolchain-manager.owners.emails | list | `[]` |  |
