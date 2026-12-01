@@ -1156,7 +1156,7 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    versionRange: ">=0.2.2 <1.0.0"
+    versionRange: ">=0.2.2 <0.4.0-0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false
