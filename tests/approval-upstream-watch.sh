@@ -2,7 +2,9 @@
 set -euo pipefail
 
 source "$(dirname "$0")/../scripts/approval-upstream-watch.sh"
-scratch="$(mktemp -d "${TMPDIR:-$HOME/.cache/tmp}/approval-watch.XXXXXX")"
+scratch_parent="${TMPDIR:-$HOME/.cache/tmp}"
+mkdir -p "$scratch_parent"
+scratch="$(mktemp -d "$scratch_parent/approval-watch.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 scenario=open
 existing='[]'
