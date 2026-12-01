@@ -1245,8 +1245,11 @@ components:  # @schema additionalProperties: true
     # agent-platform.identity.apply fills. The ceiling is the next major.
     # 4.1.0-rc.1 is the floor: per-agent tool approval and the migrate hop
     # to agent chart 3.x (agent-platform.agentManager.toolApprovalFloor,
-    # agentChartV3Floor; giantswarm/giantswarm#38902).
-    versionRange: ">=4.1.0-rc.1 <5.0.0-0"
+    # agentChartV3Floor; giantswarm/giantswarm#38902). 4.1.0-rc.7 is the
+    # floor: it trusts the platform's GitOps namespace with the approval
+    # settings of the agents rendered there
+    # (agent-platform.agentManager.releaseNamespacesFloor).
+    versionRange: ">=4.1.0-rc.7 <5.0.0-0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the

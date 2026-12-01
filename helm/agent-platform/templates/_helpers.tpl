@@ -591,6 +591,19 @@ the Agent's Flux labels and the agent chart's X-Muster-Tool-Approval header. */ 
 {{- end -}}
 {{- $_ := set $musterValues "toolApproval" $ta -}}
 {{- end -}}
+{{- /* The platform's own GitOps namespace, where the default agent's release
+lives, is trusted like its release list for every agent a release there
+renders (muster.toolApproval.releaseNamespaces): an installation deploys its
+own agents through it. An own list is kept and added to. From the release
+that takes the key (agent-platform.agentManager.releaseNamespacesFloor); not
+with a remote target, where agent-manager cannot read releases here. */ -}}
+{{- if and (include "agent-platform.agentManager.releaseNamespacesFloor" .root) (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.releaseNamespacesFloor" .root))) (not (include "agent-platform.targetSecretName" .root)) -}}
+{{- $ta := get $musterValues "toolApproval" | default dict -}}
+{{- $own := dig "muster" "toolApproval" "releaseNamespaces" list (index .root.Values "agent-manager" | default dict) -}}
+{{- $gitops := dig "namespace" "" (.root.Values.gitops | default dict) | default .root.Release.Namespace -}}
+{{- $_ := set $ta "releaseNamespaces" (append $own $gitops | uniq) -}}
+{{- $_ := set $musterValues "toolApproval" $ta -}}
+{{- end -}}
 {{- end -}}
 {{- $_ := set $derived "muster" $musterValues -}}
 {{- /* The installation's toolchains, while the toolchain-manager is on:
@@ -2343,6 +2356,9 @@ feature (muster 5.66.x and 5.67.0-rc.1 have no agent approval). One line each,
 no comment inside the define.
 */}}
 {{- define "agent-platform.agentManager.toolApprovalFloor" -}}4.1.0-rc.1{{- end -}}
+{{- /* The first agent-manager taking muster.toolApproval.releaseNamespaces
+(trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
+{{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
 {{- define "agent-platform.muster.agentApprovalFloor" -}}5.67.0-rc.61{{- end -}}
 {{- /* The first muster serving the session bindings API on its own port
 (muster.credentialProvider.sessionBindings). */ -}}
@@ -2422,7 +2438,7 @@ Emits nothing; fails naming the key and the fix.
 {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (ne (toString (dig "enabled" true $m)) "false") -}}
 {{- $tag := include "agent-platform.agentManager.migrationImageTag" . -}}
 {{- if not $tag -}}
-{{- fail (printf "agentManager.migration.image.tag is empty and components.agent-manager.versionRange %q has no floor: the migrate run starts agent-manager's own release; give the range a floor (\">=4.1.0-rc.1 <5.0.0-0\") or set the tag" (dig "agent-manager" "versionRange" "" .Values.components)) -}}
+{{- fail (printf "agentManager.migration.image.tag is empty and components.agent-manager.versionRange %q has no floor: the migrate run starts agent-manager's own release; give the range a floor (\">=4.1.0-rc.7 <5.0.0-0\") or set the tag" (dig "agent-manager" "versionRange" "" .Values.components)) -}}
 {{- end -}}
 {{- $line := dig "agentChart" "semver" "2.x" (index .Values "agent-manager" | default dict) | toString -}}
 {{- $pre := dig "preflightSemver" "" $m | toString -}}
