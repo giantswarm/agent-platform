@@ -502,7 +502,15 @@ components:  # @schema additionalProperties: true
     # Floor 5.67.0-rc.61: tool approval (giantswarm/muster#1912), the release
     # the muster floors of this chart name (agent-platform.muster.governanceFloor,
     # agentApprovalFloor, sessionBindingsPortFloor, trustedClientsFloor).
-    versionRange: ">=5.67.0-rc.61 <6.0.0-0"
+    # Floor 5.68.0-rc.1: outbound safety (giantswarm/muster#1996, #2002).
+    # muster calls an organization's connector and its authorization server
+    # through a guard that refuses internal addresses, drops credentials on a
+    # redirect to another origin and drops the grants when the destination
+    # changes. Organization admins and the organizations' Flux role write
+    # connectors from this release (giantswarm/giantswarm#39603), so
+    # agentPlatformOrganizations.enabled refuses a lower floor
+    # (agent-platform.muster.outboundSafetyFloor).
+    versionRange: ">=5.68.0-rc.1 <6.0.0-0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them

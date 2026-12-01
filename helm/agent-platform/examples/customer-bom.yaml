@@ -37,7 +37,7 @@ gitops:
   interval: 30m
 
 components:
-  muster:                        { versionRange: "5.67.0-rc.61" }
+  muster:                        { versionRange: "5.68.0-rc.1" }
   agentgateway:                  { versionRange: "2.8.0" }
   valkey:                        { versionRange: "0.1.4" }
   agent-platform-mcps:         { versionRange: "0.13.0-rc.1" }

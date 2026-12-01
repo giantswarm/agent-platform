@@ -48,7 +48,8 @@ the organization's Kustomization names it in spec.serviceAccountName, which
 kustomize-controller impersonates. So a merged file writes the organization's
 kinds in its own namespace and nothing else: its agents' HelmReleases (the
 HelmRelease field lock holds for this identity too), Agents, AgentTemplates,
-ModelConfigs, RemoteMCPServers, EgressPolicies, Secrets, and its members'
+ModelConfigs, RemoteMCPServers, muster MCPServers (its connectors),
+EgressPolicies, Secrets, and its members'
 RoleBindings, which bind agent-platform:user or editor and no other role
 (`bind` on those two, no `escalate`; RBAC would let it bind a role whose
 rules it holds, this one among them, so the policy
@@ -88,6 +89,11 @@ rules:
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["api.kagent.dev"]
     resources: ["agents", "agenttemplates", "modelconfigs", "remotemcpservers", "egresspolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  # The organization's connectors, committed in commit mode
+  # (giantswarm/giantswarm#39603).
+  - apiGroups: ["muster.giantswarm.io"]
+    resources: ["mcpservers"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: [""]
     resources: ["secrets"]

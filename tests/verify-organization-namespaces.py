@@ -452,6 +452,10 @@ def check_meta(chart):
              "agent-platform-operator.platformNamespace (\"other\") differs from what the chart derives"),
             ("a muster floor below 5.58.0", ["--set", "components.muster.versionRange=>=5.57.0 <6.0.0"],
              "agentPlatformOrganizations.enabled needs muster 5.58.0 or later, whose chart takes muster.mcpServerNamespaceSelector"),
+            # Organization admins and the organizations' Flux role write
+            # connectors only behind muster's outbound guard (giantswarm/giantswarm#39603).
+            ("a muster floor below 5.68.0-rc.1", ["--set", "components.muster.versionRange=5.67.0-rc.61"],
+             "agentPlatformOrganizations.enabled needs muster 5.68.0-rc.1 or later, which guards its calls to an organization's connectors"),
             ("an own muster namespace selector that differs", ["--set-json", 'muster.muster.mcpServerNamespaceSelector={"matchLabels":{"team":"a"}}'],
              "muster.muster.mcpServerNamespaceSelector ({\"matchLabels\":{\"team\":\"a\"}}) differs from the one agentPlatformOrganizations.enabled derives"),
             ("muster's OAuth server off", ["--set", "muster.muster.oauth.server.enabled=false"],
