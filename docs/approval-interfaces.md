@@ -44,28 +44,3 @@ Record the specification revision, upstream commit, stable release, resolved dep
 image digest and passing protocol evidence for each adopted gate. Verify automatic resume after
 independent browser completion, late Done, decline and cancellation through the existing
 completion work. Keep browser approval available until the entire runtime path passes.
-
-## Upstream watch
-
-[`approval-upstream-watch`](../.github/workflows/approval-upstream-watch.yaml) checks the explicit
-[gate manifest](../scripts/approval-upstream-gates.json) daily at 07:25 UTC and by manual dispatch.
-It activates when the workflow is merged into the default branch. Pull requests run its checks
-and collect evidence with read permissions only.
-
-For a merged PR it checks whether GitHub's latest stable release contains the merge commit.
-Only `ahead` or `identical` from the compare API marks it `released-unconsumed`. It ignores
-prereleases, does not treat an unmerged closure as a feature, and records failed or ambiguous reads
-as `unknown` with a failed job. A completed issue becomes `closed-needs-verification`; rejected or
-duplicate closures do not imply availability. The latest-release check is a discovery signal,
-not a claim about all maintained release lines or conformance.
-
-On a new candidate it opens one verification issue in this repository, assigned to QuentinBisson
-and labelled `team/bumblebee`. Subsequent changes update and comment on that issue; an unchanged
-candidate set causes no write. A manually closed issue reopens only for new candidate evidence.
-Newer releases containing the same merge do not repeat the notification. Unknown reads remain in
-the retained evidence artifact and Actions failure, never an availability notification.
-
-The watch does not publish upstream, enable trust, change dependencies, merge PRs or close work.
-Use the existing dependency and fork update processes after protocol verification. Add an exact
-upstream implementation PR to the manifest once work tracked only by an issue has one. The Go ADK
-gap remains an explicit follow-up until an upstream issue or implementation is agreed.
