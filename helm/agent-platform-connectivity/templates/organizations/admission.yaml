@@ -518,8 +518,10 @@ spec:
         (has(object.spec) && has(object.spec.path) &&
         object.spec.path.matches({{ printf "r'^%s%s(/public)?$'" (regexQuoteMeta $fluxPathPrefix) $segment }}) &&
         has(object.metadata.labels) && {{ squote $orgLabel }} in object.metadata.labels &&
-        object.spec.path == {{ squote $fluxPathPrefix }} + object.metadata.labels[{{ squote $orgLabel }}] +
-        (object.metadata.name == 'public-agents-' + object.metadata.labels[{{ squote $orgLabel }}] ? '/public' : ''))
+        ((object.metadata.name == 'agents-' + object.metadata.labels[{{ squote $orgLabel }}] &&
+        object.spec.path == {{ squote $fluxPathPrefix }} + object.metadata.labels[{{ squote $orgLabel }}]) ||
+        (object.metadata.name == 'public-agents-' + object.metadata.labels[{{ squote $orgLabel }}] &&
+        object.spec.path == {{ squote $fluxPathPrefix }} + object.metadata.labels[{{ squote $orgLabel }}] + '/public')))
       reason: Forbidden
       messageExpression: >-
         {{ printf "'a Kustomization of the agent-platform-operator applies its organization path, %s<%s> for agents-<organization> and %s<%s>/public for public-agents-<organization>; refused: '" $fluxPathPrefix $orgLabel $fluxPathPrefix $orgLabel }} +
