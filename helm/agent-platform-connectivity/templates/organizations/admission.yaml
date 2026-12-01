@@ -54,7 +54,9 @@ these.
     as itself. Admission sees no file in git: that the private path's
     Kustomization leaves its public/ out is its kustomization.yaml's work,
     which lists what it builds (a path without one gets Flux's generated
-    kustomization, which takes in every subdirectory). The operator binds a
+    kustomization, which takes in every subdirectory), and must not list
+    public (gitops-commit's layout.Build adds a written subdirectory to its
+    parent's list); nothing checks either. The operator binds a
     ServiceAccount of fluxNamespace to
     agent-platform:organization-flux only, and a credential provider's
     ServiceAccount (agent-platform.organizations.secretReaders) alone to its
