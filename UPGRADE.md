@@ -32,14 +32,14 @@ A CRD version change that needs more than an apply (a stored version dropped, as
 
 ## \<current\> → \<next\> (vm-manager 0.30: every request needs a token)
 
-This ships with the move of `components.vm-manager.versionRange` to `>=0.30.0 <0.31.0` (the component is off by default), never before it: the 0.29 chart defaults OAuth off, so without `oauth.enabled: true` it would serve anonymously. vm-manager is an OAuth resource server, always: it has no anonymous mode, `serve` does not start and the chart does not render without an identity provider, and the chart's schema refuses `oauth.enabled`, `oauth.allowPublicClientRegistration`, `oauth.dex.allowPrivateURLs` and `oauth.sso.allowPrivateIPs` (giantswarm/vm-manager#155). `GET /metrics` answers only a token too (giantswarm/vm-manager#315): the chart generates a scrape token into the Secret `vm-manager-metrics` and its ServiceMonitor scrapes with it; the connectivity chart admits `networkPolicy.mcpBackendScrapers` (alloy-metrics by default) on vm-manager's port while the ServiceMonitor renders.
+`components.vm-manager.versionRange` moves its floor to `0.30.0-rc.23` (the component is off by default): an older 0.30 release defaults OAuth off, so without `oauth.enabled: true`, which this block no longer sets, it would serve anonymously. vm-manager is an OAuth resource server, always: it has no anonymous mode, `serve` does not start and the chart does not render without an identity provider, and the chart's schema refuses `oauth.enabled`, `oauth.allowPublicClientRegistration`, `oauth.dex.allowPrivateURLs` and `oauth.sso.allowPrivateIPs` (giantswarm/vm-manager#155). `GET /metrics` answers only a token too (giantswarm/vm-manager#315): the chart generates a scrape token into the Secret `vm-manager-metrics` and its ServiceMonitor scrapes with it; the connectivity chart admits `networkPolicy.mcpBackendScrapers` (alloy-metrics by default) on vm-manager's port while the ServiceMonitor renders.
 
 ### Operator action
 
 - With vm-manager on: remove `vm-manager.oauth.enabled`, `vm-manager.oauth.allowPublicClientRegistration`, `vm-manager.oauth.dex.allowPrivateURLs` and `vm-manager.oauth.sso.allowPrivateIPs` from the installation's values; the connectivity chart fails the render naming `oauth.enabled` while it is set. The identity (`global.identity`, `global.domain`, or the block's own `oauth.*`) is required; an installation that ran vm-manager with OAuth off names it now.
 - The metrics agent reads the Secret `vm-manager-metrics` in the release namespace for the scrape: an agent that cannot read Secrets there shows the target down with 401.
 - A client that called vm-manager's API without a token (a script, a port-forward) sends an id_token of the identity provider for a trusted audience now.
-- An installation that pins the BOM: move `vm-manager` to `0.30.0`.
+- An installation that pins the BOM: move `vm-manager` to `0.30.0-rc.23` or later.
 
 ## \<current\> → \<next\> (agent chart 3.0: `muster.requireApproval` becomes `default: Ask`)
 

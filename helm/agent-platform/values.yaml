@@ -1350,9 +1350,13 @@ components:  # @schema additionalProperties: true
     # writes the image certificate the artifact carries into each VM's UEFI db,
     # and create_vm's layer_certificates and cni_version are optional
     # (giantswarm/vm-manager#266, #286). The chart's values are those of 0.27.
-    # 0.30.0-rc.2 is the floor: its MCPServer carries its tool approval
-    # (spec.approval, giantswarm/giantswarm#38902).
-    versionRange: ">=0.30.0-rc.2 <0.31.0-0"
+    # 0.30.0-rc.2 carries the MCPServer's tool approval (spec.approval,
+    # giantswarm/giantswarm#38902). 0.30.0-rc.23 is the floor: vm-manager is an OAuth
+    # resource server always, /metrics included, and its schema refuses the
+    # removed switches (oauth.enabled, oauth.dex.allowPrivateURLs), which the
+    # vm-manager block no longer sets; an older 0.30 release would default
+    # OAuth off and serve anonymously (giantswarm/vm-manager#155, #315).
+    versionRange: ">=0.30.0-rc.23 <0.31.0-0"
     valuesFrom: vm-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
