@@ -198,7 +198,7 @@ def check_render(chart):
     objs = docs(render(chart, *ON, *SUBSTRATE))
     roles = [d for d in objs if d["kind"] == "ClusterRole" and d["metadata"]["name"] in
              ("agent-platform:user", "agent-platform:editor", "agent-platform:admin", "agent-platform:organizations-admin",
-              "agent-platform:organization-flux")]
+              "agent-platform:organization-flux", "agent-platform-tenant-flux")]
     if "agent-platform:organization-flux" not in {d["metadata"]["name"] for d in roles}:
         fail("on with fluxNamespace, agent-platform:organization-flux does not render")
     no_flux = docs(render(chart, *ON[:2], *ON[4:]))
@@ -710,11 +710,19 @@ def prove_flux_role():
         for n in (ORG, ORG2):
             if (a := sar(FLUX_SA, "create", "api.kagent.dev", r, n)) != ("yes" if n == ORG else "no"):
                 wrong[f"create {r}.api.kagent.dev in {n}"] = a
-    # A connector committed in commit mode (giantswarm/giantswarm#39603).
-    for v in ("create", "update", "patch", "delete"):
-        for n in (ORG, ORG2):
-            if (a := sar(FLUX_SA, v, "muster.giantswarm.io", "mcpservers", n)) != ("yes" if n == ORG else "no"):
-                wrong[f"{v} mcpservers.muster.giantswarm.io in {n}"] = a
+    # A connector committed in commit mode (giantswarm/giantswarm#39603), by
+    # either of the two roles Flux applies an organization's objects with: the
+    # organization's Helm ServiceAccount is bound to agent-platform-tenant-flux
+    # as the operator binds it, in its namespace only.
+    must(create(rb("agent-platform-tenant-flux", ORG, role="agent-platform-tenant-flux",
+                   subjects=[{"kind": "ServiceAccount", "name": "kagent-flux", "namespace": ORG}]), dry=False),
+         "bind the organization's Helm ServiceAccount")
+    API.settle()
+    for who in (FLUX_SA, f"system:serviceaccount:{ORG}:kagent-flux"):
+        for v in ("create", "update", "patch", "delete"):
+            for n in (ORG, ORG2):
+                if (a := sar(who, v, "muster.giantswarm.io", "mcpservers", n)) != ("yes" if n == ORG else "no"):
+                    wrong[f"{who} {v} mcpservers.muster.giantswarm.io in {n}"] = a
     case("the organization's Flux ServiceAccount writes the organization's kinds in its namespace and nowhere else", (1 if wrong else 0, json.dumps(wrong)))
     case("a merged Secret lands in the organization namespace", create({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "tenant-credential-a", "namespace": ORG}},
          as_=FLUX_SA, groups=()))
