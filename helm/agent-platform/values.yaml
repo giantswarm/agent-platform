@@ -48,6 +48,8 @@ global:
       # model-manager, agent-manager and cluster-manager, which call the API
       # server as the person (oauth.downstream), with it where their blocks
       # leave it unset; an empty list there requests none.
+      # The first audience also fills muster's writesAsCaller.kubernetesAudience
+      # when its native setting is empty.
       audiences: [dex-k8s-authenticator]  # @schema item: string
   gatewayApi:
     # The public Gateway every route attaches to when neither the route's own
@@ -213,7 +215,7 @@ gitops:
     helmImage:
       registry: gsoci.azurecr.io
       repository: giantswarm/alpine-k8s
-      tag: 1.37.2
+      tag: 1.37.3
   # === Self-management (the chart holds its own release) ===
   # Where the chart brings the engine, the engine also holds the chart: the
   # release renders its own OCIRepository + HelmRelease (both named after the
@@ -433,8 +435,8 @@ components:  # @schema additionalProperties: true
     # token-family session ID still wins and the change is a no-op there.
     #
     # v5.1.0 (muster#1079) also FAILS the render on an explicitly emptied
-    # rbac.mcpServerEditor/workflowEditor.subjects. Both are bound to the
-    # Giant Swarm admin groups below, so the guard is satisfied.
+    # rbac.mcpServerEditor/workflowEditor.subjects. Both are bound to
+    # placeholder groups below, so the guard is satisfied.
     #
     # The muster values below define toolsetPresets that select by the
     # tool-group label (`label:` rules, muster#1168), and a muster before
@@ -497,7 +499,10 @@ components:  # @schema additionalProperties: true
     # key for every replica (giantswarm/muster#1929). 5.67.0-rc.15 to rc.18
     # refuse more than one replica without encryptionKey (giantswarm/muster#1919),
     # and an older chart keeps the tokens unencrypted; muster.replicaCount is 2.
-    versionRange: ">=5.67.0-rc.19 <6.0.0-0"
+    # Floor 5.67.0-rc.61: tool approval (giantswarm/muster#1912), the release
+    # the muster floors of this chart name (agent-platform.muster.governanceFloor,
+    # agentApprovalFloor, sessionBindingsPortFloor, trustedClientsFloor).
+    versionRange: ">=5.67.0-rc.61 <6.0.0-0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -634,7 +639,9 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    versionRange: "0.12.x"
+    # 0.13.0-rc.1 is the floor: its servers carry their tool approval
+    # (spec.approval), which needs muster's tool approval floor.
+    versionRange: ">=0.13.0-rc.1 <0.14.0-0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
@@ -738,7 +745,7 @@ components:  # @schema additionalProperties: true
     # (giantswarm/kagent-upstream#927). From 1.31.0 ListSessions filters by
     # the Agent's namespace (giantswarm/kagent-upstream#958), which the
     # operator's cleanup process asks for.
-    versionRange: ">=1.33.0 <1.34.0"
+    versionRange: ">=1.34.0-rc.4 <1.35.0-0"
     valuesFrom: kagent
     # The CRDs come first — its own (the render refuses kagent on without
     # kagent-crds — agent-platform.validateKagentCrds) and Substrate's (the
@@ -855,7 +862,7 @@ components:  # @schema additionalProperties: true
     # `enabled: false` with kagent on fails the render. Its kmcp-crds and
     # substrate-crds subcharts stay off (kagent-crds: below).
     repository: oci://gsoci.azurecr.io/giantswarm/kagent/helm
-    versionRange: ">=1.33.0 <1.34.0"
+    versionRange: ">=1.34.0-rc.4 <1.35.0-0"
     valuesFrom: kagent-crds
     # The chart takes only its two subchart switches; nothing reads `global`.
     injectGlobal: false
@@ -1069,7 +1076,9 @@ components:  # @schema additionalProperties: true
     # on (giantswarm/klaus-gateway#616); an earlier gateway sends the
     # organization namespace, and the first Slack message to an organization's
     # agent is answered invalid_request.
-    versionRange: ">=4.18.10 <5.0.0"
+    # The floor is 4.20.0-rc.8: tool approval, approvals bound to the calling
+    # client and returned to Slack (giantswarm/giantswarm#38902).
+    versionRange: ">=4.20.0-rc.8 <5.0.0-0"
     valuesFrom: klausGateway
     # klausGateway.observability.enabled is this chart's knob (auto | true |
     # false, resolved by agent-platform.shape.apply); the klaus-gateway chart's
@@ -1080,6 +1089,9 @@ components:  # @schema additionalProperties: true
       # (agent-platform.klausGateway.refusalsOn): a klaus-gateway before
       # 4.11.0 refuses the block.
       - refusals
+      # The connectivity chart's A2A server entry; the gateway gets its
+      # a2aServer block derived from it (agent-platform.klausGateway.a2aServerValues).
+      - agentgatewayRoute.a2aServer
     # slack.contextBotIDs travels only when set: the key is new in
     # klaus-gateway 4.2.0, and an older chart's closed slack block refuses it.
     omitEmptyKeys:
@@ -1146,7 +1158,9 @@ components:  # @schema additionalProperties: true
     # 1.25.0 is the floor: its schema has oauth.authorizationServer and
     # oauth.resourceServer, the keys agent-platform.identity.apply fills
     # (giantswarm/model-manager#461).
-    versionRange: ">=1.25.0 <2.0.0-0"
+    # 1.26.0-rc.1 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=1.26.0-rc.1 <2.0.0-0"
     valuesFrom: model-manager
     enabled: true
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app)
@@ -1158,6 +1172,17 @@ components:  # @schema additionalProperties: true
     # installs first (the reference is dropped while that component is off,
     # as every other one).
     dependsOn: [muster, kagent, kserve-llmisvc-resources]
+  credential-api:  # @schema additionalProperties: true
+    chart: credential-api
+    repository: oci://gsoci.azurecr.io/charts/giantswarm
+    versionRange: ">=0.2.2 <0.3.0-0"
+    valuesFrom: credential-api
+    enabled: false
+    injectGlobal: false
+    targetNamespace: agent-platform-credential-api
+    gatedValues: [credentialApi]
+    gatedRoster: true
+    dependsOn: [valkey]
   agent-manager:  # @schema additionalProperties: true
     chart: agent-manager
     # The agent write surface of the Agent Control Plane
@@ -1232,21 +1257,18 @@ components:  # @schema additionalProperties: true
     # 3.5.0 is the first release on mcp-oauth v1.15, which permits private
     # issuer JWKS without a blanket allowance, so this chart sets no
     # oauth.sso.allowPrivateIPs for it.
-    # The floor is a stable release, 3.5.8, the newest one when the floor
-    # left release candidates (giantswarm/agent-platform#1497): an
-    # installation with gitops.prereleases off follows agent-manager's stable
-    # releases only, and gitops.prereleases admits its release candidates.
-    # 4.0.0 serves the organization tools by name on the Organization kind
-    # (giantswarm/agent-manager#475), which this chart's policies and skills
-    # are written for; the ceiling is the next major. The floor stays at
-    # 3.5.8 only while 4.0.0 is a release candidate: a release-candidate
-    # floor admits every later release candidate on an installation with
-    # gitops.prereleases off, and a floor of the unpublished 4.0.0 fails
-    # make verify-release-floors. So gitops.prereleases takes 4.0.0-rc.1 and
-    # later, and an installation without it stays on 3.5.x until 4.0.0 is
-    # released. When 4.0.0 is released, the floor becomes 4.0.0 (make
-    # golden-update moves the BOM pin with it).
-    versionRange: ">=3.5.8 <5.0.0"
+    # 4.0.0 is the floor: it serves the organization tools by name on the
+    # Organization kind (giantswarm/agent-manager#475), which this chart's
+    # policies and skills are written for, and its schema has
+    # oauth.authorizationServer and oauth.resourceServer, the keys
+    # agent-platform.identity.apply fills. The ceiling is the next major.
+    # 4.1.0-rc.1 is the floor: per-agent tool approval and the migrate hop
+    # to agent chart 3.x (agent-platform.agentManager.toolApprovalFloor,
+    # agentChartV3Floor; giantswarm/giantswarm#38902). 4.1.0-rc.7 is the
+    # floor: it trusts the platform's GitOps namespace with the approval
+    # settings of the agents rendered there
+    # (agent-platform.agentManager.releaseNamespacesFloor).
+    versionRange: ">=4.1.0-rc.7 <5.0.0-0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1275,7 +1297,9 @@ components:  # @schema additionalProperties: true
     # without it. The ceiling is the next minor: a skill-manager minor rolls
     # in with the chart release that renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    versionRange: ">=0.4.0-rc.1 <0.5.0-0"
+    # 0.5.0-rc.1 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.5.0-rc.1 <0.6.0-0"
     valuesFrom: skill-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
     # app); the reference is dropped at render time when muster is off.
@@ -1294,7 +1318,8 @@ components:  # @schema additionalProperties: true
     chart: agent
     repository: oci://gsoci.azurecr.io/charts/giantswarm
     # The agent chart line, moved with agent-manager.agentChart.semver
-    # (make verify-default-agent). The floor is 2.6.0, whose empty
+    # (make verify-default-agent; another major fails the render,
+    # agent-platform.validateAgentChartLine). The floor is 2.6.0, whose empty
     # modelConfig.name renders no model (giantswarm/agent#130).
     versionRange: ">=2.6.0 <3.0.0"
     valuesFile: agents/default-agent/values.yaml
@@ -1347,7 +1372,13 @@ components:  # @schema additionalProperties: true
     # writes the image certificate the artifact carries into each VM's UEFI db,
     # and create_vm's layer_certificates and cni_version are optional
     # (giantswarm/vm-manager#266, #286). The chart's values are those of 0.27.
-    versionRange: ">=0.29.0 <0.30.0"
+    # 0.30.0-rc.2 carries the MCPServer's tool approval (spec.approval,
+    # giantswarm/giantswarm#38902). 0.30.0-rc.23 is the floor: vm-manager is an OAuth
+    # resource server always, /metrics included, and its schema refuses the
+    # removed switches (oauth.enabled, oauth.dex.allowPrivateURLs), which the
+    # vm-manager block no longer sets; an older 0.30 release would default
+    # OAuth off and serve anonymously (giantswarm/vm-manager#155, #315).
+    versionRange: ">=0.30.0-rc.23 <0.31.0-0"
     valuesFrom: vm-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
@@ -1386,8 +1417,11 @@ components:  # @schema additionalProperties: true
     # each new cluster-manager line rolls in without a release of this chart. A
     # cluster-manager release that renames one of them must not ship until this
     # chart follows (UNCAPPED in tests/verify-range-ceilings.py).
-    # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    versionRange: ">=0.39.0-rc.1"
+    # 0.40.0-rc.1 is the floor: its schema has oauth.authorizationServer and
+    # oauth.resourceServer, the keys agent-platform.identity.apply fills.
+    # 0.40.0-rc.3 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.40.0-rc.3"
     valuesFrom: cluster-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -1435,7 +1469,9 @@ components:  # @schema additionalProperties: true
     # minor: a workspace-manager minor rolls in with the chart release that
     # renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    versionRange: ">=0.16.0-rc.1 <0.17.0-0"
+    # 0.17.0-rc.1 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.17.0-rc.1 <0.18.0-0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With
@@ -1471,7 +1507,9 @@ components:  # @schema additionalProperties: true
     # lists the manager's ServiceAccount in its allowedCallers). The ceiling is
     # the next minor: a toolchain-manager minor rolls in with the chart release
     # that renders its values.
-    versionRange: ">=0.5.0 <0.6.0"
+    # 0.6.0-rc.16 is the floor: its MCPServer carries its tool approval
+    # (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.6.0-rc.16 <0.7.0-0"
     valuesFrom: toolchain-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -1516,7 +1554,7 @@ components:  # @schema additionalProperties: true
     # status.lastAppliedRevision, the last revision Flux applied an
     # organization from, kept while it is Orphaned; agent-manager 2.23.0 links
     # its commit (agent-platform-operator#37, #44, agent-manager#355). It
-    # needs no new wiring of this chart either. 0.4.0 is the floor: an
+    # needs no new wiring of this chart either. From 0.4.0 an
     # organization runs spec.workers.replicas warm workers (1 when not set,
     # the CRD's new default; 0 set on purpose stays 0) while its namespace
     # holds a ModelConfig and an Agent (a curated copy counts) or a
@@ -1531,32 +1569,18 @@ components:  # @schema additionalProperties: true
     # (kagent.controller.image.repository, the default); with the line's own
     # controller an organization with a ModelConfig and no Agent keeps its
     # workers and is Ready=False.
-    # 0.5.0 reconciles the Organization kind (security.giantswarm.io) with
-    # spec.capabilities.agentPlatform and one namespace agents-<name>
-    # (giantswarm/agent-platform-operator#69), which this chart's policies
-    # are written for; a 0.4.x operator reconciles AgentPlatformOrganizations,
-    # whose namespaces and Kustomizations these policies refuse. The floor
-    # stays at 0.4.0 only while 0.5.0 is a release candidate: a
-    # release-candidate floor admits every later release candidate on an
-    # installation with gitops.prereleases off, and a floor of the unpublished
-    # 0.5.0 fails make verify-release-floors. So gitops.prereleases takes
-    # 0.5.0-rc.1 and later, and an installation without it stays on 0.4.x
-    # until 0.5.0 is released. When 0.5.0 is released, the floor becomes
-    # 0.5.0 (make golden-update moves the BOM pin with it), and crds and
-    # ownedCrds below go.
-    versionRange: ">=0.4.0 <0.6.0"
+    # 0.5.0 is the floor: it reconciles the Organization kind
+    # (security.giantswarm.io) with spec.capabilities.agentPlatform and one
+    # namespace agents-<name> (giantswarm/agent-platform-operator#69), which
+    # this chart's policies are written for; a 0.4.x operator reconciles
+    # AgentPlatformOrganizations, whose namespaces and Kustomizations these
+    # policies refuse. Its chart ships no crds/ dir: the Organization CRD is
+    # organization-operator's, or agentPlatformOrganizations.organizationCRD's.
+    # 0.6.0-rc.1 is the floor: it moves an organization's chart source to a
+    # higher major only once migrate's ready mark names every release on it
+    # (ChartSourceHeld otherwise), which the agent chart 3.x cut-over needs.
+    versionRange: ">=0.6.0-rc.1 <0.7.0-0"
     valuesFrom: agent-platform-operator
-    # App-owned CRD of the 0.4.x line: its chart ships
-    # agentplatformorganizations in its crds/ dir. CreateReplace makes Flux
-    # upgrade it with the app on every release (Helm never upgrades crds/-dir
-    # CRDs on its own). It owns its version, so no CRD dependsOn. A 0.5.x
-    # chart ships no crds/ dir (the Organization CRD is organization-operator's,
-    # or agentPlatformOrganizations.organizationCRD's): CreateReplace has
-    # nothing to apply for it, and ownedCrds only checks the owner of the CRD
-    # that a 0.4.x release left behind.
-    crds: CreateReplace
-    ownedCrds:
-      - agentplatformorganizations.agent-platform.giantswarm.io
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
     # the ConfigMap with ate-api-server's serving roots that its pod mounts
@@ -1610,6 +1634,7 @@ components:  # @schema additionalProperties: true
     # top-level block and are dropped on the way out, the kagent shape.
     omitKeys:
       - hostname
+      - publicPort
       - parentRefs
       - installationName
       - extraScopes
@@ -1620,6 +1645,8 @@ components:  # @schema additionalProperties: true
       - skillPullRequests
       - metaAgents
       - configReload
+      - oidcClientId
+      - signInHandoff
     enabled: false
     # Renders a CNPG Cluster for its database when backstage.database.engine is
     # postgresql (the chart's default is sqlite); dropped at render time while
@@ -1904,6 +1931,15 @@ components:  # @schema additionalProperties: true
       # The flux-engine subchart's values are the engine's, not wiring: never
       # forwarded (Helm coalesces the subchart's defaults into this block).
       - flux-engine
+      # The governance mode is read by the meta chart alone: it reaches muster
+      # as its governance configuration (agent-platform.muster.governance);
+      # no wiring of the connectivity chart reads it.
+      - governance
+      # The governed servers and the exempt list are the meta chart's too
+      # (muster.governance.governedServers and its coverage test).
+      - governedServers
+      - governanceExempt
+      - credential-api
       # Read by the meta chart alone (merged into the four components' own
       # scheduling knobs before their releases render, agent-platform.scheduling.apply);
       # the connectivity chart never sees it.
@@ -2584,8 +2620,10 @@ networkPolicy:
     # the chart derives them: the proxy pods of the public Gateway muster's
     # route attaches to (ingress.parentRefs, else the chart-owned edge, else
     # global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host
-    # <service>.<namespace>.svc[.cluster.local], that namespace on the URL's
-    # port. A list replaces the derived peers; [] renders no in-cluster leg.
+    # <service>.<namespace>.svc[.cluster.local], only that Service's backends
+    # on the URL's port. This also supplies backend ports for additional
+    # trusted issuer Services: set the target ports when a Service translates
+    # them. A list replaces derived peers; [] renders no in-cluster leg.
     inClusterPeers: null  # @schema type: [array, null]; item: object; itemRequired: [namespace, ports]; itemProperties: {"namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"}, "matchLabels": {"type": "object", "additionalProperties": {"type": "string"}}, "ports": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "maximum": 65535}}}
   # Substrate's credential provider (k8s-credential-provider, ate-system),
   # cilium flavor: Cilium FQDN selectors (matchName, matchPattern) it reaches
@@ -2625,6 +2663,14 @@ networkPolicy:
   musterInClusterMcpPorts:
     - 8080
     - 8443
+  # Port of muster's session bindings API (agent-manager only); set from
+  # muster's floor. 0 opens no egress for it: agent-manager binds on muster's
+  # aggregator port.
+  musterSessionBindingsPort: 0
+  # Namespace muster runs in, for that egress rule; set by the meta chart from
+  # muster's namespace (components.muster.targetNamespace). Empty selects the
+  # release's own namespace.
+  musterSessionBindingsNamespace: ""
   # In-cluster MCP backends an installation registers with muster (its own
   # MCPServer entries, e.g. through agent-platform-mcps). A ClusterIP Service
   # without a policy admits every pod on the cluster, and a direct call skips
@@ -2819,32 +2865,27 @@ muster:  # @schema skipProperties: true; additionalProperties: true
   # with the crds/-dir copy. Stays as a guard regardless of the muster version below.
   crds:
     install: false
-  # Who may register MCPServers and author Workflows through muster's
-  # writes-as-caller path. The muster sub-chart defaults both editor
-  # RoleBindings to system:authenticated (single-team fit); on a shared
-  # platform MC every registered server and authored workflow is visible to
-  # and routed through by other users, so the umbrella narrows both bindings
-  # explicitly to the Giant Swarm admin groups (the same groups the config
-  # default layer feeds rbac-operator as oidc.giantswarm.write_all_group/
-  # _groups). Installations wanting customer self-service widen subjects via
-  # their gitops values.
+  # Who may register MCPServers and author Workflows (muster's writes-as-caller
+  # path). The defaults bind no person: a ServiceAccount nobody can
+  # authenticate as, so only cluster admins register servers, author workflows
+  # or change tool approval (fail closed). Set the installation's admin groups
+  # as the API server sees them (with the OIDC groups prefix); tenants.platformTeam
+  # is appended to both; an empty list fails muster's render.
+  # mcpServerEditor is the connector-admin role: its holders edit connectors,
+  # set their tool approval and alone may let an agent skip an Ask. Binding
+  # system:authenticated makes everyone a connector admin. See
+  # https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md
   rbac:
     mcpServerEditor:
       subjects:
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-ad:giantswarm-admins
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-github:giantswarm:giantswarm-admins
+        - kind: ServiceAccount
+          name: agent-platform-unset-connector-admins
+          namespace: kube-system
     workflowEditor:
       subjects:
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-ad:giantswarm-admins
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-github:giantswarm:giantswarm-admins
+        - kind: ServiceAccount
+          name: agent-platform-unset-workflow-editors
+          namespace: kube-system
   # Muster's NetworkPolicy mirrors the umbrella's flavor split (`cilium` vs
   # `kubernetes`). `auto` (the default) is replaced by the resolved top-level
   # `networkPolicy.flavor` before the block is forwarded, so muster and the
@@ -2902,8 +2943,8 @@ muster:  # @schema skipProperties: true; additionalProperties: true
   # OAuth resource-server protection is ON by default; the bundled Valkey
   # (see `valkey:` below) provides session storage. Operators must supply
   # the per-cluster OIDC fields below — muster's template-time fail-guards
-  # reject install otherwise. Flip `enabled: false` for dev installs that
-  # don't need OAuth.
+  # reject install otherwise. A single-replica dev install without OAuth
+  # sets server.enabled and server.encryptionKey to false.
   muster:
     oauth:
       server:
@@ -2921,6 +2962,10 @@ muster:  # @schema skipProperties: true; additionalProperties: true
         # registration-token, oauth-encryption-key, and valkey-password.
         # Ship via the umbrella's `extraObjects:` or pre-create out of band.
         existingSecret: ""
+        # The same stored key encrypts tokens and derives request-state sealing
+        # through HKDF. Preserve the Secret across replicas and upgrades.
+        # Disabling is supported with one replica.
+        encryptionKey: true
         storage:
           type: valkey
           valkey:
@@ -3346,6 +3391,10 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # stable human identity and matches muster's trusted-issuer subjectClaim,
       # so UI (oauth2-proxy) and A2A sessions key identically.
       userIdClaim: email
+      # audiences names the clients whose person tokens the controller trusts.
+      # Omit it to derive the explicit route audiences, else the platform's
+      # login client. Tokens oauth2-proxy forwards from the kagent UI carry
+      # the UI's client: an installation that uses the UI lists it here.
     # Who sees and runs an agent is Kubernetes RBAC (giantswarm/agent-platform#706,
     # the tenants block below). In the kubernetes mode the controller asks the
     # API server with a SubjectAccessReview for the caller's user (the
@@ -4172,6 +4221,30 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # The line the Dev Portal shows under the server's name (the MCPServer's
       # spec.description, at most 500 characters); empty renders none.
       description: "Your agent sessions on this installation, as the signed-in person: list them, send one a message, and checkpoint or fork them"
+      # The connector's tool approval (spec.approval): the Allow all preset,
+      # the connectivity chart's (kagent.controllerRoute.mcp.approval there).
+      # Set it here to tighten a tool (Ask or Block).
+      approval:
+        rule: Allow
+        tools:
+          list_sessions: Allow
+          invoke_session: Allow
+          create_session_checkpoint: Allow
+          list_session_checkpoints: Allow
+          fork_session: Allow
+          list_sandbox_templates: Allow
+          create_sandbox: Allow
+          list_sandboxes: Allow
+          get_sandbox: Allow
+          suspend_sandbox: Allow
+          resume_sandbox: Allow
+          delete_sandbox: Allow
+          start_sandbox_process: Allow
+          get_sandbox_process: Allow
+          kill_sandbox_process: Allow
+          read_sandbox_outputs: Allow
+          read_sandbox_file: Allow
+          write_sandbox_file: Allow
     # The first of the controller's two authentication layers, on by default
     # (docs/authentication.md, "The kagent controller route"). Renders an
     # AgentgatewayPolicy on the GRPCRoute (plus a static AgentgatewayBackend for
@@ -4203,6 +4276,9 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # dex issuer URL exactly as it appears in the token iss claim; empty
       # takes global.identity.issuerUrl. Example: https://dex.<cluster>.<base-domain>
       issuer: ""
+      # Empty uses controller.auth.audiences, derived by the meta chart when
+      # omitted. Set both trust sets explicitly when they must differ.
+      audiences: []
       # In-cluster JWKS source for the issuer, rendered as a static
       # AgentgatewayBackend in the release namespace.
       jwks:
@@ -4825,8 +4901,8 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
     # the in-cluster agentgateway Service — grpcs:// TLS. The route is the
     # kagent-controller GRPCRoute (kagent.controllerRoute); A2A calls ride
     # lf.a2a.v1.A2AService with the person's Dex id_token as authorization.
-    # Adjust the namespace if the release is deployed outside agent-platform.
-    url: "grpc://agentgateway.agent-platform.svc.cluster.local:8080"
+    # Empty derives the platform's agentgateway Service name, namespace and port.
+    url: ""
     # fallbackIconUrlTemplate supplies an agent icon URL when the AgentCard has no
     # iconUrl. "{agent}" is replaced with the agentRef. Empty disables the fallback.
     # Example: https://avatars.{codename}.{base}/v1/{agent}.png
@@ -4861,6 +4937,78 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
     # Hostname on which the agentgateway Gateway will match these paths.
     # Example: agentgateway.<cluster>.<base-domain>
     hostname: ""
+    # The A2A server's entry for outside A2A clients (an application's
+    # backend): agentgateway checks the client's token against one of
+    # `issuers`, exchanges it at the installation's Dex (RFC 8693) and sends
+    # klaus-gateway the Dex token. Renders, on `hostname`:
+    #   /.well-known/agent-card.json  the public Agent Card, no token needed
+    #   /a2a                          A2A JSON-RPC, token checked and exchanged
+    # Independent of `enabled` above and of slack.enabled. The meta chart
+    # derives the klaus-gateway release's a2aServer block from this one
+    # (klaus-gateway >= 4.20.0-rc.6, agent-platform.klausGateway.a2aServerFloor;
+    # a branch build derives nothing: set klausGateway.a2aServer by hand).
+    # docs/authentication.md has the Dex setup it needs.
+    a2aServer:
+      enabled: false
+      # Public hostname of the A2A server. Empty means agentgatewayRoute.hostname.
+      hostname: ""
+      # The identity providers A2A clients get their token from: the
+      # installation's Dex (applications with a Dex client) and outside
+      # issuers Dex trusts through a connector. Each entry:
+      #   name: the issuer's security scheme in the Agent Card (unique).
+      #   issuer: the token's iss, exactly (unique).
+      #   audience: the client a token must be issued for, exactly.
+      #   allowedClients: the only clients whose tokens are accepted: the
+      #     token's azp, else its client_id, else its only aud.
+      #   connectorId: the Dex connector that verifies this issuer's tokens in
+      #     the exchange (connector_id).
+      #   jwks: {host, port, path, tls: {enabled, caSecretName, caSecretKey}}.
+      #     An inherited CA Secret uses global.identity.ca.key; an explicit
+      #     Secret uses ca.crt unless caSecretKey selects another key.
+      #   card: the Agent Card's scheme for the issuer, passed to
+      #     klaus-gateway: {tokenUrl, metadataUrl, openIdConnectUrl}.
+      issuers: []
+      exchange:
+        # Dex's token endpoint, the jwks shape: {host, port, path, tls:
+        # {enabled, caSecretName, caSecretKey}}. TLS is required: the exchange sends the
+        # client secret and the client's token. An empty host means
+        # global.identity.issuerUrl's host and port, its path + /token, TLS
+        # verified against global.identity.ca.secretName, else the system
+        # trust. An in-cluster host (<service>.<namespace>.svc.cluster.local)
+        # also opens the data plane's egress to that namespace and port.
+        endpoint:
+          host: ""
+          port: 443
+          path: ""
+          tls:
+            enabled: true
+            caSecretName: ""
+            caSecretKey: ""
+          # Native agentgateway BackendTunnel. Set a URL or backendRef for
+          # an installation HTTP proxy; omit it for NO_PROXY destinations.
+          tunnel: {}  # @schema additionalProperties: true
+        # The Dex client agentgateway exchanges as. It is the only client
+        # klaus-gateway accepts platform tokens from.
+        clientId: klaus-gateway-exchange
+        # Secret in this release's namespace holding the client's secret.
+        secretName: ""
+        secretKey: clientSecret
+        # The clients the exchanged token is issued for, each requested as
+        # Dex's audience:server:client_id:<aud> scope. The first is the
+        # audience klaus-gateway checks.
+        audiences:
+          - klaus-gateway
+          - agent-platform
+          - dex-k8s-authenticator
+        scopes:
+          - openid
+          - email
+          - profile
+          - groups
+        # The type of every issuer's tokens as the exchange names them
+        # (IdToken or AccessToken). agentgateway takes one per policy, so all
+        # issuers must send the same type.
+        subjectTokenType: IdToken
 
 agentgateway:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: agentgateway-controller
@@ -5019,6 +5167,31 @@ agentSandbox:  # @schema skipProperties: true; additionalProperties: true
 # under its own `agent-sandbox:` key, so a controller override is
 # `agent-sandbox.agent-sandbox.<key>`.
 # agent-sandbox: {}
+
+# The credential-api component's values (docs/credential-api.md). Origin,
+# issuer, Kubernetes audience, tenancy, platform namespace and Gateway parents
+# are derived from global.* when left empty. The service refuses to start when
+# auditCapacity + 6 x operationCapacity + 16 exceeds its namespace's ConfigMap
+# quota of 4096; these defaults use 3552.
+credential-api:  # @schema skipProperties: true; additionalProperties: true
+  installation: ""
+  credentialOrigin: ""
+  audience: credential-api
+  existingSecret: credential-api
+  managers: {}
+  operationCapacity: 256
+  auditCapacity: 2000
+  cleanupInterval: 1m
+  oauth:
+    issuer: ""
+    clientId: credential-api
+    kubernetesAudience: ""
+  gatewayAPI:
+    enabled: true
+    parentRefs: []
+
+credentialApi:
+  namespace: ""
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release
@@ -5288,14 +5461,22 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
 # the pod's own network (userspace NAT), which the network policies below
 # admit (vmManager.networkPolicy.guestEgress).
 #
-# The user's identity, not a ServiceAccount: oauth.enabled makes vm-manager an
-# OAuth 2.1 resource server in front of its MCP endpoint and REST API, the
-# issuer, client, secret and CA from global.identity and the OAuth base URL from
-# global.domain inside the chart (an installation that sets no global.* names
-# them here, as for model-manager above); muster forwards the session's
-# id_token (the MCPServer CR's auth block). vm-manager calls no Kubernetes API,
-# so no downstream OAuth and no RBAC. The chart's own NetworkPolicy stays off;
-# the connectivity chart renders the policies (vmManager below).
+# The user's identity, not a ServiceAccount: vm-manager is an OAuth 2.1
+# resource server in front of its MCP endpoint, REST API and /metrics, always
+# (the chart has no anonymous mode), the issuer, client, secret and CA from
+# global.identity and the OAuth base URL from global.domain inside the chart
+# (an installation that sets no global.* names them here, as for model-manager
+# above); muster forwards the session's id_token (the MCPServer CR's auth
+# block). The ServiceMonitor scrapes with the chart's own scrape token.
+# vm-manager calls no Kubernetes API, so no downstream OAuth and no RBAC. The
+# chart's own NetworkPolicy is always on from the vm-manager release that
+# dropped its switch (off by default before): muster on the API port, DNS, and
+# the guests' public destinations, never the cluster's networks, link-local or
+# Azure's WireServer. An identity provider served from the cluster is its
+# networkPolicy.egressPeers entry ({namespace, matchLabels, ports}); the
+# ServiceMonitor's collectors are serviceMonitor.scrapers (the observability
+# platform's alloy-metrics by default).
+# The connectivity chart renders the platform's policies on top (vmManager below); both apply.
 vm-manager:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: vm-manager
   # OTLP trace export: `auto` takes global.observability.traces.otlp (endpoint,
@@ -5309,23 +5490,21 @@ vm-manager:  # @schema skipProperties: true; additionalProperties: true
     existingClaim: ""
     create: false
   oauth:
-    enabled: true
     provider: dex
-    dex:
-      allowPrivateURLs: false
   muster:
     mcpServer:
       enabled: true
       auth:
         forwardToken: true
         requiredAudiences: []
-  networkPolicy:
-    enabled: false
   # `auto` (the default) follows the resolved
   # global.observability.metrics.serviceMonitor.enabled, like every other
   # monitor of this platform; `true` / `false` force it. `vm_manager_*` (host)
   # and `vm_guest_*` (the guest systemd report) both come off the one
-  # /metrics the chart's Service already serves.
+  # /metrics the chart's Service already serves, which answers only a token:
+  # the monitor presents the chart's scrape token (Secret vm-manager-metrics),
+  # which the metrics agent reads in the release namespace, and the
+  # connectivity chart admits networkPolicy.mcpBackendScrapers on the port.
   serviceMonitor:
     enabled: auto  # auto | true | false
     interval: 60s
@@ -5351,8 +5530,9 @@ vmManager:  # @schema skipProperties: true; additionalProperties: true
     maxUnavailable: null
     unhealthyPodEvictionPolicy: AlwaysAllow
   # Network policy inputs; the policies render under networkPolicy (enabled +
-  # flavor). Ingress: muster (MCPServer on) and the kubelet's probes. Egress:
-  # DNS, the identity provider (oauth on: the Dex issuer by name, or for
+  # flavor). Ingress: muster (MCPServer on), the metrics agent
+  # (networkPolicy.mcpBackendScrapers, ServiceMonitor on) and the kubelet's
+  # probes. Egress: DNS, the identity provider (the Dex issuer by name, or for
   # vm-manager.oauth.provider google its hosts) and the guests' destinations.
   networkPolicy:
     ingress:
@@ -5363,13 +5543,25 @@ vmManager:  # @schema skipProperties: true; additionalProperties: true
       additionalPeers: []
     # The guests' egress. A VM reaches whatever the pod reaches — the networks
     # are userspace NAT out of this pod, on every port and protocol — so the
-    # policy admits these blocks for the pod without a port list; `except`
-    # carves out what the guests must not reach (the node network, the pod
-    # CIDR). Empty `cidrs` leaves the guests with no network beyond their own.
+    # policy admits every public address for the pod without a port list:
+    # 0.0.0.0/0 except 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and
+    # 100.64.0.0/10 (they hold the node, pod and Service CIDRs), the
+    # link-local range 169.254.0.0/16 (cloud metadata services) and Azure's
+    # WireServer 168.63.129.16/32, always. The vm-manager chart's own policy
+    # carries the same guest rule; both apply, so neither re-admits the
+    # excepted ranges. Nothing here opens every destination.
     guestEgress:
-      cidrs:
-        - 0.0.0.0/0
-      except: []
+      # The cluster's networks outside those private ranges (a node, pod or
+      # Service CIDR in public address space), excepted as they are. IPv4
+      # CIDRs.
+      excludedCIDRs: []
+      # Private destinations outside the cluster the guests reach on every
+      # port: a VPC-peered registry. IPv4 CIDRs inside 10.0.0.0/8,
+      # 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10; never a cluster CIDR.
+      # The render refuses one that overlaps 169.254.0.0/16 or 168.63.129.16.
+      # The same list belongs in vm-manager.networkPolicy.privateCIDRs, which
+      # the chart's own policy reads.
+      privateCIDRs: []
 
 # === Agent manager (agent-manager) ===
 # Values forwarded verbatim to the agent-manager component release
@@ -5430,7 +5622,14 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
     # the v1alpha2 Agent of kagent 0.10. A range, so patch and minor releases
     # of the line reach the agents on their own; the major is the API boundary
     # and moves only with this chart. The floor moves with components.kagent
-    # and components.default-agent.versionRange.
+    # and components.default-agent.versionRange. The same range drives
+    # agent-manager's migrate run and the agent-platform-operator. 3.x renders
+    # only with agent-manager and muster at their floors
+    # (agent-platform.agentManager.agentChartV3Floor,
+    # agent-platform.muster.agentApprovalFloor), agent-manager's tool approval on
+    # and the default agent's range on 3.x, moved together
+    # (make verify-agent-chart-line). Both floors are unset until those releases
+    # exist, so every 3.x range is refused for now (UPGRADE.md).
     semver: ">=2.6.0 <3.0.0"
   # Deprecated: set skillManager.sources. Read only while agent-manager does
   # not pin through the skill-manager (components.skill-manager off, or
@@ -5444,8 +5643,6 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
   # global.identity (agent-platform.identity.defaults) unless set here.
   oauth:
     enabled: true
-    dex:
-      allowPrivateURLs: false
     downstream:
       enabled: true
   muster:
@@ -5589,16 +5786,23 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
   # identity kagent.fluxServiceAccountName, a run in the kagent namespace that
   # a post-install/post-upgrade hook creates from a suspended CronJob (no Job
   # of the release — its failure never fails the release, #378), idempotent
-  # (giantswarm/agent-platform#346). The
-  # image tag is this chart's BOM pin for the agent-manager component and
-  # moves with it; the connectivity chart's values.yaml documents the rest.
+  # (giantswarm/agent-platform#346). The connectivity chart's values.yaml
+  # documents the rest.
   migration:
     enabled: true
+    # The run is agent-manager's own release: an empty tag is the floor of
+    # components.agent-manager.versionRange, the release this chart pins
+    # (agent-platform.agentManager.migrationImageTag), so it moves with the
+    # range. An own tag stands; on the 3.x line (or a 3.x preflightSemver) one
+    # below agent-platform.agentManager.agentChartV3Floor fails the render: its
+    # migrate has no 2.x -> 3.x hop (giantswarm/giantswarm#38902).
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agent-manager
-      tag: 3.5.11
+      tag: ""
     dryRun: false
+    # preflightSemver and cutover (unset): forwarded when set; documented in
+    # the connectivity chart's values.yaml and UPGRADE.md.
     gitopsNamespaces: []
 
 # === Skill repositories ===
@@ -5727,8 +5931,6 @@ cluster-manager:  # @schema skipProperties: true; additionalProperties: true
   # global.identity (agent-platform.identity.defaults) unless set here.
   oauth:
     enabled: true
-    dex:
-      allowPrivateURLs: false
     downstream:
       enabled: true
   muster:
@@ -5874,6 +6076,92 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
 # sessions.api.kagent.dev cluster-wide (the ClusterRole
 # agent-platform:workspace-manager-sessions): the manager lists every creator's
 # Sessions for the session directories' cleanup, which no tenant role grants.
+# === Governance mode (Governing tool calls) ===
+# -- The platform's governance (mode and role floors). `trusted` (default) lets
+# agents run what the connectors' settings allow; `governed` also asks a person
+# before an agent runs any tool of a governed server (governedServers) that is
+# not on its safe list, and any muster tool but its reads. In both modes
+# muster's built-in floors ask before an agent adds or repoints a connector,
+# changes approval settings, grants access, adds a model, egress origin,
+# credential or backend, approves an action or toolchain source, or changes
+# muster's configuration. Rendered as muster.governance from
+# agent-platform.muster.governanceFloor; below it `governed` fails the render.
+# Approval needs muster's OAuth server with Dex sign-in, Valkey storage and
+# muster.muster.oauth.mcpClient.publicUrl (with mcpClient.enabled for the
+# redirect allowlist); without them muster refuses asking calls with the reason.
+# No agent tool changes the mode. A string here (the earlier scalar) fails the
+# render. See https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md
+governance:  # @schema additionalProperties: false
+  # -- trusted (the default) or governed; anything else fails the render.
+  mode: trusted  # @schema enum: [trusted, governed]
+  # -- Floors per governance role (muster.governance.roleFloors): role -> tool
+  # names that ask agents in both modes on the governed servers of that role,
+  # added to muster's built-in floors. A role named here is valid in
+  # governedServers. Example for a server the installation registers:
+  #   governance:
+  #     roleFloors:
+  #       exampleManager: [approve_change, merge_change]
+  #   governedServers:
+  #     example-manager:
+  #       role: exampleManager
+  #       safe: [get_info, list_changes]
+  roleFloors: {}  # @schema additionalProperties: {type: array, items: {type: string}}
+
+# -- The servers muster governs (muster.governance.governedServers), per source:
+# `role` (agentManager, connectorManager, sessionManager, modelManager,
+# clusterManager, vmManager, workspaceManager, toolchainManager, skillManager,
+# infrastructure, or a role governance.roleFloors declares) and `safe`, the
+# server's own read tools that agents call unasked on governed (never a floor).
+# Every other tool asks agents on governed. A source renders one entry per
+# MCPServer it ships: a manager component's <component>.muster.mcpServer.name;
+# kagent; mcp-kubernetes (the connectivity chart's and every agent-platform-mcps
+# kubernetes entry); any other key is a muster server key itself. null drops a
+# source (list it in governanceExempt). make verify-tool-approval fails on a
+# shipped MCPServer in neither place, and on a safe entry that names a floor,
+# no tool of its server, or starts with a write verb unless a
+# `# safe-write: <tool>: <reason>` comment above `safe:` says why.
+governedServers:  # @schema additionalProperties: true
+  agent-manager:
+    role: agentManager
+    safe: [get_info, list_agents, get_agent, get_agent_status, validate_agent, list_model_configs, list_egress_policies, list_skills, list_sessions, get_session, get_session_turn, toolchain_users, list_organizations, get_organization, list_organization_members, list_organization_connectors]
+  kagent:
+    role: sessionManager
+    safe: [list_sessions, list_session_checkpoints, list_sandbox_templates, list_sandboxes, get_sandbox, get_sandbox_process, read_sandbox_outputs, read_sandbox_file]
+  model-manager:
+    role: modelManager
+    safe: [get_info, get_backend, list_backends, list_models, get_model, list_loaded_models, list_presets, search_models, check_fit, list_nodes, list_jobs, get_job]
+  cluster-manager:
+    role: clusterManager
+    safe: [get_info, list_clusters, list_releases, list_node_pools]
+  vm-manager:
+    role: vmManager
+    # get_vm_console is left off: a console can carry secrets.
+    safe: [get_info, get_host, list_images, get_image, list_networks, get_network, list_vms, get_vm, get_vm_metrics, get_vm_attestation]
+  toolchain-manager:
+    role: toolchainManager
+    # add_packages, add_binary and init_source write nothing but render files
+    # an agent could feed elsewhere: they ask until their asks prove noisy.
+    safe: [list_sources, list_toolchains, describe_toolchain, toolchain_build_status, search_packages]
+  workspace-manager:
+    role: workspaceManager
+    # authorize_workspace returns a repository grant for start_session.
+    safe: [list_providers, list_owners, list_workspaces, get_workspace, list_repositories, preview_workspace]
+  skill-manager:
+    role: skillManager
+    safe: [list_skill_sources, list_skills, resolve_skills, get_skill, get_skill_file]
+  mcp-kubernetes:
+    role: infrastructure
+    # The write tools (create, apply, delete, patch, scale, exec,
+    # port_forward, context_use, the stop tools) and the deprecated
+    # kubernetes_* aliases ask agents on governed.
+    safe: [logs, list_port_forward_sessions, context_list, context_get_current, can_i, api_resources, cluster_health, capi_list_clusters, capi_get_cluster, capi_resolve_cluster, capi_cluster_health, get, list, describe]
+
+# -- Shipped MCPServer sources muster deliberately does not govern, each with its
+# reason. Read by the meta chart's tests only.
+governanceExempt:  # @schema additionalProperties: {type: string}
+  prometheus: "agent-platform-mcps' prometheus family (mcp-prometheus): every tool reads"
+  capi: "agent-platform-mcps' capi family (mcp-kubernetes' CAPI tools): every tool reads"
+
 tenants:
   platform:
     # -- Every signed-in person: bound to agent-platform:platform-user in the
@@ -5891,8 +6179,8 @@ tenants:
         kind: Group
         name: system:authenticated
     # -- The platform's operators: bound to agent-platform:editor in the
-    # kagent namespace. RBAC subjects. The Giant Swarm admin groups, as in
-    # muster.rbac.*.subjects.
+    # kagent namespace. RBAC subjects. The default names two admin groups kept
+    # from before tool approval: replace them with the installation's own.
     editors:  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
       - apiGroup: rbac.authorization.k8s.io
         kind: Group
@@ -6842,6 +7130,10 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
   # --- Wiring (read by the connectivity chart, not passed to the backstage chart) ---
   # Public hostname; empty derives backstage.<global.domain>.
   hostname: ""
+  # publicPort: the port of the portal's public URL when it is not 443 (a lab
+  # edge on 8443); read by the meta chart alone, for the portal's entry in
+  # muster's redirect allowlist. Unset or 443 writes none.
+  # publicPort: 8443
   # Gateway of the Backstage route; empty follows the platform default (the
   # chart-owned edge, else global.gatewayApi.parentRefs).
   parentRefs: []
@@ -6856,6 +7148,30 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
   extraScopes:
     - federated:id
     - audience:server:client_id:dex-k8s-authenticator
+  # The portal's own OAuth client at the identity provider. Empty (default)
+  # signs in with the platform's shared client (global.identity.clientId). Set,
+  # its secret is the key portal-dex-client-secret of
+  # global.identity.existingSecret, the provider registers only the portal's
+  # redirect URI (https://<portal>/api/auth/oidc-agent-platform/handler/frame)
+  # for it, and audience:server:client_id:<global.identity.clientId> is added to
+  # extraScopes so tokens keep the platform client's audience. On Dex, the
+  # platform client and every client whose audience extraScopes request list
+  # this client under trustedPeers. Sessions are keyed by client too: a person's
+  # connector sign-ins made through the shared client are not the portal's
+  # (subject-scoped ones are).
+  oidcClientId: ""
+  # With a dedicated oidcClientId, the chart lists it in
+  # muster.approval.trustedClients: the portal then shows a tool approval in
+  # chat and decides it on the person's click, and opens muster's connector
+  # sign-in through a one-time ticket. muster accepts the person's portal token
+  # there only together with the portal backend's own ServiceAccount token
+  # (audience muster; the chart projects it and binds the ServiceAccount to
+  # muster-approval-decider). Trade-off: the portal backend can approve a
+  # person's pending requests without muster's browser sign-in, on the person's
+  # click only. false keeps every decision on muster's own pages. Without a
+  # dedicated client nothing is listed; an own muster.muster.approval.trustedClients
+  # may name this client only.
+  signInHandoff: true
   # Extra query parameters on the login provider's authorize request. Dex needs
   # none; Google needs access_type: offline and prompt: consent for a refresh
   # token.
@@ -6923,6 +7239,14 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
           secretKeyRef:
             name: "{{ .Values.global.identity.existingSecret }}"
             key: dex-client-secret
+      # The portal's own client secret, read while backstage.oidcClientId
+      # names a dedicated client (optional: absent otherwise).
+      - name: AGENT_PLATFORM_PORTAL_OIDC_CLIENT_SECRET
+        valueFrom:
+          secretKeyRef:
+            name: "{{ .Values.global.identity.existingSecret }}"
+            key: portal-dex-client-secret
+            optional: true
       - name: NODE_EXTRA_CA_CERTS
         value: "{{ with (dig \"identity\" \"ca\" \"secretName\" \"\" .Values.global) }}/etc/agent-platform/idp-ca/{{ dig \"identity\" \"ca\" \"key\" \"ca.crt\" $.Values.global }}{{ end }}"
     extraVolumes:
@@ -7346,7 +7670,7 @@ hooks:
   kubectlImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-k8s
-    tag: 1.37.2
+    tag: 1.37.3
   opensslImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-openssl

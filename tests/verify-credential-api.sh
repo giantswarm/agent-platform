@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+chart_directory=${CHART_DIR:-helm/agent-platform}
+helm_binary=${HELM:-helm}
+test_directory=$(mktemp -d "${TMPDIR:-$HOME/.cache/tmp}/credential-api-chart.XXXXXX")
+trap 'rm -rf "$test_directory"' EXIT
+
+"$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+  -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false > "$test_directory/default.yaml"
+if grep -Eq '^  name: credential-api$' "$test_directory/default.yaml"; then
+  echo 'credential-api must remain disabled by default' >&2
+  exit 1
+fi
+
+"$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+  -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+  --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+  --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example > "$test_directory/enabled.yaml"
+
+grep -Eq '^  name: credential-api$' "$test_directory/enabled.yaml"
+grep -Eq 'targetNamespace: agent-platform-credential-api' "$test_directory/enabled.yaml"
+grep -Eq 'credentialOrigin: https://credentials.platform.example.test' "$test_directory/enabled.yaml"
+grep -Eq 'issuer: https://dex.example.test' "$test_directory/enabled.yaml"
+grep -Eq 'clientId: credential-api' "$test_directory/enabled.yaml"
+grep -Eq 'kubernetesAudience: dex-k8s-authenticator' "$test_directory/enabled.yaml"
+grep -Eq 'semver: ">=0.2.2 <0.3.0-0"' "$test_directory/enabled.yaml"
+grep -Eq 'auditCapacity: 2000' "$test_directory/enabled.yaml"
+grep -Eq 'operationCapacity: 256' "$test_directory/enabled.yaml"
+if grep -Eq 'portalOrigin' "$test_directory/enabled.yaml"; then
+  echo 'credential-api 0.2 has no portal origin' >&2
+  exit 1
+fi
+grep -Eq 'app.kubernetes.io/name: credential-api' "$test_directory/enabled.yaml"
+grep -Eq 'namespace: agent-platform-credential-api' "$test_directory/enabled.yaml"
+
+# The route's parent: the installation's public Gateway when nothing else names one.
+parents() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "HelmRelease" and doc["metadata"]["name"] == "credential-api":
+        print(json.dumps(doc["spec"]["values"]["gatewayAPI"]["parentRefs"], sort_keys=True))
+PY
+}
+want='[{"group": "gateway.networking.k8s.io", "kind": "Gateway", "name": "giantswarm-default", "namespace": "envoy-gateway-system", "sectionName": "https"}]'
+if [ "$(parents "$test_directory/enabled.yaml")" != "$want" ]; then
+  echo "credential-api must default to giantswarm-default's https listener, got $(parents "$test_directory/enabled.yaml")" >&2
+  exit 1
+fi
+"$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+  -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+  --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+  --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
+  --set 'global.gatewayApi.parentRefs[0].name=edge' --set 'global.gatewayApi.parentRefs[0].namespace=edge-system' > "$test_directory/global-parent.yaml"
+if [ "$(parents "$test_directory/global-parent.yaml")" != '[{"name": "edge", "namespace": "edge-system"}]' ]; then
+  echo "credential-api must take global.gatewayApi.parentRefs first, got $(parents "$test_directory/global-parent.yaml")" >&2
+  exit 1
+fi
+
+for flavor in cilium kubernetes; do
+  "$helm_binary" template credential-test helm/agent-platform-connectivity --kube-context credential-api-validation \
+    -f helm/agent-platform-connectivity/ci/ci-values.yaml --set components.credential-api.enabled=true \
+    --set credentialApi.namespace=credential-isolated --set networkPolicy.flavor="$flavor" \
+    --set networkPolicy.kubernetes.apiServerCIDR=10.0.0.1/32 > "$test_directory/network-$flavor.yaml"
+  grep -Eq 'app.kubernetes.io/name: credential-api' "$test_directory/network-$flavor.yaml"
+  grep -Eq 'credential-isolated' "$test_directory/network-$flavor.yaml"
+  "$helm_binary" template credential-test helm/agent-platform-connectivity --kube-context credential-api-validation \
+    -f helm/agent-platform-connectivity/ci/ci-values.yaml --set components.credential-api.enabled=false \
+    --set networkPolicy.flavor="$flavor" --set networkPolicy.kubernetes.apiServerCIDR=10.0.0.1/32 > "$test_directory/network-off-$flavor.yaml"
+  if grep -Eq 'app.kubernetes.io/name: credential-api' "$test_directory/network-off-$flavor.yaml"; then
+    echo 'credential-api network permissions must be absent while disabled' >&2
+    exit 1
+  fi
+done
+echo 'credential-api: opt-in component, dedicated namespace, host and identity derivation verified'

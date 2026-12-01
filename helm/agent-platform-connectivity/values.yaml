@@ -1,3 +1,6 @@
+credentialApi:
+  namespace: agent-platform-credential-api
+
 global:
   registry: gsoci.azurecr.io
   imagePullSecrets: []
@@ -787,8 +790,10 @@ networkPolicy:
     # the chart derives them: the proxy pods of the public Gateway muster's
     # route attaches to (ingress.parentRefs, else the chart-owned edge, else
     # global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host
-    # <service>.<namespace>.svc[.cluster.local], that namespace on the URL's
-    # port. A list replaces the derived peers; [] renders no in-cluster leg.
+    # <service>.<namespace>.svc[.cluster.local], only that Service's backends
+    # on the URL's port. This also supplies backend ports for additional
+    # trusted issuer Services: set the target ports when a Service translates
+    # them. A list replaces derived peers; [] renders no in-cluster leg.
     inClusterPeers: null  # @schema type: [array, null]; item: object; itemRequired: [namespace, ports]; itemProperties: {"namespace": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$"}, "matchLabels": {"type": "object", "additionalProperties": {"type": "string"}}, "ports": {"type": "array", "minItems": 1, "items": {"type": "integer", "minimum": 1, "maximum": 65535}}}
   # Substrate's credential provider (k8s-credential-provider, ate-system),
   # cilium flavor: Cilium FQDN selectors (matchName, matchPattern) it reaches
@@ -828,6 +833,14 @@ networkPolicy:
   musterInClusterMcpPorts:
     - 8080
     - 8443
+  # Port of muster's session bindings API (agent-manager only); set by the meta
+  # chart from muster's floor. 0 opens no egress for it: agent-manager binds on
+  # muster's aggregator port.
+  musterSessionBindingsPort: 0
+  # Namespace muster runs in, for that egress rule; set by the meta chart from
+  # muster's namespace (components.muster.targetNamespace). Empty selects the
+  # release's own namespace.
+  musterSessionBindingsNamespace: ""
   # In-cluster MCP backends an installation registers with muster (its own
   # MCPServer entries, e.g. through agent-platform-mcps). A ClusterIP Service
   # without a policy admits every pod on the cluster, and a direct call skips
@@ -863,7 +876,9 @@ networkPolicy:
   # an in-cluster Gateway). Needs podSelector. The meta chart sets it for the skill-manager.
   mcpBackends: {}  # @schema type: object; additionalProperties: {"type": "object", "required": ["namespace", "ports"], "additionalProperties": false, "properties": {"namespace": {"type": "string", "minLength": 1}, "ports": {"type": "array", "minItems": 1, "items": {"type": "integer"}}, "identityProvider": {"type": "object", "required": ["issuerUrl"], "additionalProperties": false, "properties": {"provider": {"type": "string", "enum": ["dex", "google"]}, "issuerUrl": {"type": "string", "minLength": 1}}}, "podSelector": {"type": "object", "additionalProperties": {"type": "string"}}, "metrics": {"type": "boolean"}, "additionalPeers": {"type": "array", "items": {"type": "object", "required": ["namespace", "matchLabels"], "additionalProperties": false, "properties": {"namespace": {"type": "string", "minLength": 1}, "matchLabels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}}}}}}; skipProperties: true
   # The metrics collectors an mcpBackends entry with `metrics: true` admits on
-  # its ports: the observability platform's alloy-metrics by default.
+  # its ports, and the vm-manager component's policy on its Service port while
+  # its ServiceMonitor renders: the observability platform's alloy-metrics by
+  # default.
   mcpBackendScrapers:  # @schema item: object; itemRequired: [namespace, matchLabels]; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "matchLabels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}}
     - namespace: kube-system
       matchLabels:
@@ -964,7 +979,7 @@ hooks:
   kubectlImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-k8s
-    tag: 1.37.2
+    tag: 1.37.3
   opensslImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-openssl
@@ -1819,6 +1834,38 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # The line the Dev Portal shows under the server's name (the MCPServer's
       # spec.description, at most 500 characters); empty renders none.
       description: "Your agent sessions on this installation, as the signed-in person: list them, send one a message, and checkpoint or fork them"
+      # The connector's tool approval (spec.approval; see
+      # https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md):
+      # `rule` (Allow | Ask | Block) for a tool without its own entry, new ones
+      # included, and `tools`, the server's own tool names -> Allow | Ask | Block
+      # (at most 512). Written out for every tool as the Allow all preset: these
+      # session tools run as the person who ran the turn and carry no MCP
+      # annotations. On a governed platform muster also asks agents before every
+      # tool not on the meta chart's governedServers.kagent safe list, whatever
+      # these say. null renders none (the connector runs every tool, not
+      # reviewed). Without spec.approval in muster's CRD, muster refuses the
+      # server's tools until the CRD is upgraded.
+      approval:
+        rule: Allow
+        tools:
+          list_sessions: Allow
+          invoke_session: Allow
+          create_session_checkpoint: Allow
+          list_session_checkpoints: Allow
+          fork_session: Allow
+          list_sandbox_templates: Allow
+          create_sandbox: Allow
+          list_sandboxes: Allow
+          get_sandbox: Allow
+          suspend_sandbox: Allow
+          resume_sandbox: Allow
+          delete_sandbox: Allow
+          start_sandbox_process: Allow
+          get_sandbox_process: Allow
+          kill_sandbox_process: Allow
+          read_sandbox_outputs: Allow
+          read_sandbox_file: Allow
+          write_sandbox_file: Allow
     # The first of the controller's two authentication layers, on by default
     # (docs/authentication.md, "The kagent controller route"). Renders an
     # AgentgatewayPolicy on the GRPCRoute (plus a static AgentgatewayBackend for
@@ -1850,6 +1897,8 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # dex issuer URL exactly as it appears in the token iss claim; empty
       # takes global.identity.issuerUrl. Example: https://dex.<cluster>.<base-domain>
       issuer: ""
+      # Empty uses kagent.controller.auth.audiences forwarded by the meta chart.
+      audiences: []
       # In-cluster JWKS source for the issuer, rendered as a static
       # AgentgatewayBackend in the release namespace.
       jwks:
@@ -2362,6 +2411,78 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
     # Hostname on which the agentgateway Gateway will match these paths.
     # Example: agentgateway.<cluster>.<base-domain>
     hostname: ""
+    # The A2A server's entry for outside A2A clients (an application's
+    # backend): agentgateway checks the client's token against one of
+    # `issuers`, exchanges it at the installation's Dex (RFC 8693) and sends
+    # klaus-gateway the Dex token. Renders, on `hostname`:
+    #   /.well-known/agent-card.json  the public Agent Card, no token needed
+    #   /a2a                          A2A JSON-RPC, token checked and exchanged
+    # Independent of `enabled` above and of slack.enabled. The meta chart
+    # derives the klaus-gateway release's a2aServer block from this one
+    # (klaus-gateway >= 4.20.0-rc.6, agent-platform.klausGateway.a2aServerFloor;
+    # a branch build derives nothing: set klausGateway.a2aServer by hand).
+    # docs/authentication.md has the Dex setup it needs.
+    a2aServer:
+      enabled: false
+      # Public hostname of the A2A server. Empty means agentgatewayRoute.hostname.
+      hostname: ""
+      # The identity providers A2A clients get their token from: the
+      # installation's Dex (applications with a Dex client) and outside
+      # issuers Dex trusts through a connector. Each entry:
+      #   name: the issuer's security scheme in the Agent Card (unique).
+      #   issuer: the token's iss, exactly (unique).
+      #   audience: the client a token must be issued for, exactly.
+      #   allowedClients: the only clients whose tokens are accepted: the
+      #     token's azp, else its client_id, else its only aud.
+      #   connectorId: the Dex connector that verifies this issuer's tokens in
+      #     the exchange (connector_id).
+      #   jwks: {host, port, path, tls: {enabled, caSecretName, caSecretKey}}.
+      #     An inherited CA Secret uses global.identity.ca.key; an explicit
+      #     Secret uses ca.crt unless caSecretKey selects another key.
+      #   card: the Agent Card's scheme for the issuer, passed to
+      #     klaus-gateway: {tokenUrl, metadataUrl, openIdConnectUrl}.
+      issuers: []
+      exchange:
+        # Dex's token endpoint, the jwks shape: {host, port, path, tls:
+        # {enabled, caSecretName, caSecretKey}}. TLS is required: the exchange sends the
+        # client secret and the client's token. An empty host means
+        # global.identity.issuerUrl's host and port, its path + /token, TLS
+        # verified against global.identity.ca.secretName, else the system
+        # trust. An in-cluster host (<service>.<namespace>.svc.cluster.local)
+        # also opens the data plane's egress to that namespace and port.
+        endpoint:
+          host: ""
+          port: 443
+          path: ""
+          tls:
+            enabled: true
+            caSecretName: ""
+            caSecretKey: ""
+          # Native agentgateway BackendTunnel. Set a URL or backendRef for
+          # an installation HTTP proxy; omit it for NO_PROXY destinations.
+          tunnel: {}  # @schema additionalProperties: true
+        # The Dex client agentgateway exchanges as. It is the only client
+        # klaus-gateway accepts platform tokens from.
+        clientId: klaus-gateway-exchange
+        # Secret in this release's namespace holding the client's secret.
+        secretName: ""
+        secretKey: clientSecret
+        # The clients the exchanged token is issued for, each requested as
+        # Dex's audience:server:client_id:<aud> scope. The first is the
+        # audience klaus-gateway checks.
+        audiences:
+          - klaus-gateway
+          - agent-platform
+          - dex-k8s-authenticator
+        scopes:
+          - openid
+          - email
+          - profile
+          - groups
+        # The type of every issuer's tokens as the exchange names them
+        # (IdToken or AccessToken). agentgateway takes one per policy, so all
+        # issuers must send the same type.
+        subjectTokenType: IdToken
 
 agentgateway:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: agentgateway-controller
@@ -2499,7 +2620,6 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
     enabled: true
   oauth:
     enabled: true
-    provider: dex
     downstream:
       enabled: true
   muster:
@@ -2677,32 +2797,35 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
 # the pod's own network (userspace NAT), which the network policies below
 # admit (vmManager.networkPolicy.guestEgress).
 #
-# The user's identity, not a ServiceAccount: oauth.enabled makes vm-manager an
-# OAuth 2.1 resource server in front of its MCP endpoint and REST API, the
-# issuer, client, secret and CA from global.identity and the OAuth base URL from
-# global.domain inside the chart (an installation that sets no global.* names
-# them here, as for model-manager above); muster forwards the session's
-# id_token (the MCPServer CR's auth block). vm-manager calls no Kubernetes API,
-# so no downstream OAuth and no RBAC. The chart's own NetworkPolicy stays off;
-# this chart renders the policies (vmManager below).
+# The user's identity, not a ServiceAccount: vm-manager is an OAuth 2.1
+# resource server in front of its MCP endpoint, REST API and /metrics, always
+# (the chart has no anonymous mode), the issuer, client, secret and CA from
+# global.identity and the OAuth base URL from global.domain inside the chart
+# (an installation that sets no global.* names them here, as for model-manager
+# above); muster forwards the session's id_token (the MCPServer CR's auth
+# block). The ServiceMonitor scrapes with the chart's own scrape token.
+# vm-manager calls no Kubernetes API, so no downstream OAuth and no RBAC. The
+# chart's own NetworkPolicy is always on from the vm-manager release that
+# dropped its switch (off by default before): muster on the API port, DNS, and
+# the guests' public destinations, never the cluster's networks, link-local or
+# Azure's WireServer. An identity provider served from the cluster is its
+# networkPolicy.egressPeers entry ({namespace, matchLabels, ports}); the
+# ServiceMonitor's collectors are serviceMonitor.scrapers (the observability
+# platform's alloy-metrics by default).
+# This chart renders the platform's policies on top (vmManager below); both apply.
 vm-manager:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: vm-manager
   persistence:
     existingClaim: ""
     create: false
   oauth:
-    enabled: true
     provider: dex
-    dex:
-      allowPrivateURLs: false
   muster:
     mcpServer:
       enabled: true
       auth:
         forwardToken: true
         requiredAudiences: []
-  networkPolicy:
-    enabled: false
 
 # The wiring this chart renders for the vm-manager component (it reads this
 # block, not the chart's). Inert while components.vm-manager.enabled is false. No route: the portal has no VM pages yet, and the MCP tools reach
@@ -2720,8 +2843,9 @@ vmManager:  # @schema skipProperties: true; additionalProperties: true
     maxUnavailable: null
     unhealthyPodEvictionPolicy: AlwaysAllow
   # Network policy inputs; the policies render under networkPolicy (enabled +
-  # flavor). Ingress: muster (MCPServer on) and the kubelet's probes. Egress:
-  # DNS, the identity provider (oauth on: the Dex issuer by name, or for
+  # flavor). Ingress: muster (MCPServer on), the metrics agent
+  # (networkPolicy.mcpBackendScrapers, ServiceMonitor on) and the kubelet's
+  # probes. Egress: DNS, the identity provider (the Dex issuer by name, or for
   # vm-manager.oauth.provider google its hosts) and the guests' destinations.
   networkPolicy:
     ingress:
@@ -2732,13 +2856,25 @@ vmManager:  # @schema skipProperties: true; additionalProperties: true
       additionalPeers: []
     # The guests' egress. A VM reaches whatever the pod reaches — the networks
     # are userspace NAT out of this pod, on every port and protocol — so the
-    # policy admits these blocks for the pod without a port list; `except`
-    # carves out what the guests must not reach (the node network, the pod
-    # CIDR). Empty `cidrs` leaves the guests with no network beyond their own.
+    # policy admits every public address for the pod without a port list:
+    # 0.0.0.0/0 except 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and
+    # 100.64.0.0/10 (they hold the node, pod and Service CIDRs), the
+    # link-local range 169.254.0.0/16 (cloud metadata services) and Azure's
+    # WireServer 168.63.129.16/32, always. The vm-manager chart's own policy
+    # carries the same guest rule; both apply, so neither re-admits the
+    # excepted ranges. Nothing here opens every destination.
     guestEgress:
-      cidrs:
-        - 0.0.0.0/0
-      except: []
+      # The cluster's networks outside those private ranges (a node, pod or
+      # Service CIDR in public address space), excepted as they are. IPv4
+      # CIDRs.
+      excludedCIDRs: []
+      # Private destinations outside the cluster the guests reach on every
+      # port: a VPC-peered registry. IPv4 CIDRs inside 10.0.0.0/8,
+      # 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10; never a cluster CIDR.
+      # The render refuses one that overlaps 169.254.0.0/16 or 168.63.129.16.
+      # The same list belongs in vm-manager.networkPolicy.privateCIDRs, which
+      # the chart's own policy reads.
+      privateCIDRs: []
 
 # === Agent manager (agent-manager) ===
 # Values forwarded verbatim to the agent-manager component release
@@ -2781,9 +2917,6 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
     enabled: true
   oauth:
     enabled: true
-    provider: dex
-    dex:
-      allowPrivateURLs: false
     downstream:
       enabled: true
   muster:
@@ -2935,17 +3068,33 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
   # release once the last installation is cut over.
   migration:
     enabled: true
-    # agent-manager's image; the tag is the meta chart's BOM pin for the
-    # agent-manager component (components.agent-manager) and moves with it;
-    # the 1.x -> 2.x path of `migrate` exists from 1.10.0 (an older image
-    # reads the 2.x range as the 0.x -> 1.x path).
+    # agent-manager's image. The run is agent-manager's own release: the
+    # meta chart sets the tag to the floor of components.agent-manager
+    # .versionRange, the agent-manager it pins (an own tag there stands, and
+    # below agent-platform.agentManager.agentChartV3Floor fails on the 3.x
+    # line); this default is that floor for a connectivity release of its own.
+    # Empty fails the render. The 1.x -> 2.x path of `migrate` exists from
+    # 1.10.0, the 2.x -> 3.x hop from 4.1.0-rc.1 (giantswarm/giantswarm#38902).
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agent-manager
-      tag: 3.5.11
+      tag: 4.1.0-rc.7
     # --dry-run: the report and the diffs, nothing written — a rehearsal of
     # one installation's cut-over before the real run.
     dryRun: false
+    # A never-started CronJob <name>-agent-manager-preflight that runs `migrate --dry-run`
+    # against this range instead of the line's, e.g. ">=3.0.0 <4.0.0" before the
+    # agent chart line moves to 3.x (the mandatory check of UPGRADE.md; a dry
+    # run writes nothing). A 3.x range also grants the migration's identity the
+    # read-only access the 3.x path needs. Empty renders neither.
+    preflightSemver: ""
+    # true only while the organizations' 2.x -> 3.x cut-over runs, with
+    # agent-manager.agentChart.semver on 3.x and agentPlatformOrganizations
+    # enabled: the migration's identity may then update the organizations'
+    # HelmReleases (spec.values only) and write its report there, held by the
+    # ValidatingAdmissionPolicy agent-platform-organization-migrate-scope.
+    # Unset it once no organization is Ready=False with reason ChartSourceHeld.
+    cutover: false
     # Namespaces the GitOps-owned agents' HelmReleases and OCIRepositories live
     # in (a HelmRelease with targetNamespace: kagent applied from elsewhere —
     # the fleet's flux-giantswarm): the Job reads them there (get, list; a Role
@@ -2991,9 +3140,6 @@ cluster-manager:  # @schema skipProperties: true; additionalProperties: true
     enabled: true
   oauth:
     enabled: true
-    provider: dex
-    dex:
-      allowPrivateURLs: false
     downstream:
       enabled: true
   muster:
@@ -3549,6 +3695,14 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
   extraScopes:
     - federated:id
     - audience:server:client_id:dex-k8s-authenticator
+  # The portal's own OAuth client. Empty (default) signs in with
+  # global.identity.clientId and AGENT_PLATFORM_OIDC_CLIENT_SECRET. Set, the
+  # login provider takes this id and AGENT_PLATFORM_PORTAL_OIDC_CLIENT_SECRET
+  # (the meta chart mounts the key portal-dex-client-secret), and
+  # audience:server:client_id:<global.identity.clientId> is added to
+  # extraScopes (unless they are empty). The meta chart's values.yaml lists
+  # what the identity provider needs.
+  oidcClientId: ""
   # Extra query parameters on the login provider's authorize request (the
   # oidc authenticator's startUrlSearchParams). Dex needs none. Google models
   # offline access as authorize parameters, not as the offline_access scope
@@ -3671,6 +3825,45 @@ mcp-kubernetes:  # @schema skipProperties: true; additionalProperties: true
     # What the Dev Portal shows under the name (the MCPServer's
     # spec.description), at most 500 characters. Empty renders none.
     description: "Resources, events and pod logs of this installation's cluster, and the health of its workload clusters"
+    # The connector's tool approval (spec.approval; see
+    # https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md):
+    # `rule` (Allow | Ask | Block) for a tool without its own entry, new ones
+    # included, and `tools`, the server's own tool names -> Allow | Ask | Block
+    # (at most 512). Written out as the Recommended preset, equal to
+    # agent-platform-mcps' kubernetes family (make verify-tool-approval compares
+    # them): read-only tools run, every other one asks, new tools ask until
+    # listed. The deprecated kubernetes_* aliases follow the rule. On a governed
+    # platform muster also asks agents before every tool not on the meta chart's
+    # governedServers.mcp-kubernetes safe list. null renders none (not
+    # reviewed). Without spec.approval in muster's CRD, muster refuses the
+    # server's tools until the CRD is upgraded.
+    approval:
+      rule: Ask
+      tools:
+        get: Allow
+        list: Allow
+        describe: Allow
+        logs: Allow
+        api_resources: Allow
+        cluster_health: Allow
+        can_i: Allow
+        context_list: Allow
+        context_get_current: Allow
+        list_port_forward_sessions: Allow
+        capi_list_clusters: Allow
+        capi_get_cluster: Allow
+        capi_resolve_cluster: Allow
+        capi_cluster_health: Allow
+        context_use: Ask
+        create: Ask
+        apply: Ask
+        delete: Ask
+        patch: Ask
+        scale: Ask
+        exec: Ask
+        port_forward: Ask
+        stop_port_forward_session: Ask
+        stop_all_port_forward_sessions: Ask
 
 cloudnative-pg: {}  # @schema skipProperties: true; additionalProperties: true
 # The kagent-crds component's values (kagent main ships its CRDs as their own

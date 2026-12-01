@@ -135,10 +135,15 @@ OPERATOR_CRDS = {
     "resourcesets.fluxcd.controlplane.io",
     "resourcesetinputproviders.fluxcd.controlplane.io",
 }
-GATEWAY_API_CRDS = (
-    "https://github.com/kubernetes-sigs/gateway-api/releases/download/"
-    "v1.5.0/standard-install.yaml"
-)
+# The Gateway API CRDs, the one prerequisite the chart does not bring: the
+# fleet's gateway-api-crds chart from gsoci, whose installer Job applies the
+# CRDs its own image carries, at the chart and range the meta chart installs
+# in a workload cluster (components.gateway-api-crds). Nothing is fetched from
+# github.com, which refuses CI runners' release downloads. Its admission
+# policies stay off: a cluster that already serves the CRDs (the ATS image
+# applies a bundle with the safe-upgrades binding) holds them outside any
+# release, and the installer Job upgrades the CRDs over them server-side.
+GATEWAY_API_CRDS = yaml.safe_load((REPO_ROOT / "helm" / "agent-platform" / "values.yaml").read_text())["components"]["gateway-api-crds"]
 
 # The scenario of this run: the values files, the identity provider, how muster
 # is reached and the budgets, defaulting to the kind lab (scenarios.py).
@@ -1179,7 +1184,12 @@ def prerequisites(kube: Kube) -> None:
     a CoreDNS restart so the rewrite is live before muster resolves the issuer.
     A cluster that brings its own identity provider installs neither."""
     started = time.monotonic()
-    kube.apply_file(GATEWAY_API_CRDS)
+    r = run(["helm", "--kubeconfig", kube.kubeconfig, "upgrade", "--install", "gateway-api-crds",
+             f"{GATEWAY_API_CRDS['repository']}/{GATEWAY_API_CRDS['chart']}", "--version", GATEWAY_API_CRDS["versionRange"],
+             "--namespace", "kube-system", "--set", "ciliumNetworkPolicy.enabled=false", "--set", "install.admissionPolicies=false",
+             "--wait", "--timeout", "5m"],
+            timeout=10 * 60)
+    assert r.returncode == 0, f"installing the Gateway API CRDs failed:\n{r.stdout}\n{r.stderr}"
     # The ATS image applies the CRD families a Giant Swarm cluster serves
     # (Kyverno, Cilium, prometheus-operator, Gateway API, …) to the kind cluster
     # before the tests, so the cluster-shape knobs resolve the FLEET shape here:

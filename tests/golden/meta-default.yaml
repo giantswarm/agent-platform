@@ -372,12 +372,9 @@ spec:
       networkPolicy:
         enabled: false
       oauth:
-        dex:
-          allowPrivateURLs: false
         downstream:
           enabled: true
         enabled: true
-        provider: dex
       observability:
         otel:
           endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -406,7 +403,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agent-manager
-          tag: 3.5.11
+          tag: 4.1.0-rc.7
       networkPolicy:
         egress:
           cidrs: []
@@ -539,6 +536,12 @@ spec:
             secretKeyRef:
               key: dex-client-secret
               name: '{{ .Values.global.identity.existingSecret }}'
+        - name: AGENT_PLATFORM_PORTAL_OIDC_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: portal-dex-client-secret
+              name: '{{ .Values.global.identity.existingSecret }}'
+              optional: true
         - name: NODE_EXTRA_CA_CERTS
           value: '{{ with (dig "identity" "ca" "secretName" "" .Values.global) }}/etc/agent-platform/idp-ca/{{
             dig "identity" "ca" "key" "ca.crt" $.Values.global }}{{ end }}'
@@ -585,10 +588,12 @@ spec:
           endpoint: http://otlp-gateway.kube-system.svc:4317
           headers: X-Scope-OrgID=giantswarm
           protocol: grpc
+      oidcClientId: ""
       parentRefs: []
       resources:
         verticalPodAutoscaler:
           enabled: false
+      signInHandoff: true
       skillsRepositories:
       - https://github.com/giantswarm/agent-skills
       startUrlSearchParams: {}
@@ -792,7 +797,7 @@ spec:
       kubectlImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-k8s
-        tag: 1.37.2
+        tag: 1.37.3
       opensslImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-openssl
@@ -884,6 +889,7 @@ spec:
             lf.a2a.v1.A2AService: []
         hostname: ""
         jwtAuthentication:
+          audiences: []
           enabled: true
           issuer: ""
           jwks:
@@ -895,6 +901,27 @@ spec:
               enabled: false
           mode: Strict
         mcp:
+          approval:
+            rule: Allow
+            tools:
+              create_sandbox: Allow
+              create_session_checkpoint: Allow
+              delete_sandbox: Allow
+              fork_session: Allow
+              get_sandbox: Allow
+              get_sandbox_process: Allow
+              invoke_session: Allow
+              kill_sandbox_process: Allow
+              list_sandbox_templates: Allow
+              list_sandboxes: Allow
+              list_session_checkpoints: Allow
+              list_sessions: Allow
+              read_sandbox_file: Allow
+              read_sandbox_outputs: Allow
+              resume_sandbox: Allow
+              start_sandbox_process: Allow
+              suspend_sandbox: Allow
+              write_sandbox_file: Allow
           description: 'Your agent sessions on this installation, as the signed-in person:
             list them, send one a message, and checkpoint or fork them'
           displayName: Kagent
@@ -1104,8 +1131,35 @@ spec:
         defaultAgent: ""
         enabled: false
         fallbackIconUrlTemplate: ""
-        url: grpc://agentgateway.agent-platform.svc.cluster.local:8080
+        url: ""
       agentgatewayRoute:
+        a2aServer:
+          enabled: false
+          exchange:
+            audiences:
+            - klaus-gateway
+            - agent-platform
+            - dex-k8s-authenticator
+            clientId: klaus-gateway-exchange
+            endpoint:
+              host: ""
+              path: ""
+              port: 443
+              tls:
+                caSecretKey: ""
+                caSecretName: ""
+                enabled: true
+              tunnel: {}
+            scopes:
+            - openid
+            - email
+            - profile
+            - groups
+            secretKey: clientSecret
+            secretName: ""
+            subjectTokenType: IdToken
+          hostname: ""
+          issuers: []
         enabled: false
         hostname: ""
       image:
@@ -1271,7 +1325,6 @@ spec:
         downstream:
           enabled: true
         enabled: true
-        provider: dex
       observability:
         otel:
           endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -1335,6 +1388,7 @@ spec:
               clientId: ""
               issuerUrl: ""
             enabled: true
+            encryptionKey: true
             existingSecret: ""
             storage:
               type: valkey
@@ -1388,20 +1442,14 @@ spec:
       rbac:
         mcpServerEditor:
           subjects:
-          - apiGroup: rbac.authorization.k8s.io
-            kind: Group
-            name: giantswarm-ad:giantswarm-admins
-          - apiGroup: rbac.authorization.k8s.io
-            kind: Group
-            name: giantswarm-github:giantswarm:giantswarm-admins
+          - kind: ServiceAccount
+            name: agent-platform-unset-connector-admins
+            namespace: kube-system
         workflowEditor:
           subjects:
-          - apiGroup: rbac.authorization.k8s.io
-            kind: Group
-            name: giantswarm-ad:giantswarm-admins
-          - apiGroup: rbac.authorization.k8s.io
-            kind: Group
-            name: giantswarm-github:giantswarm:giantswarm-admins
+          - kind: ServiceAccount
+            name: agent-platform-unset-workflow-editors
+            namespace: kube-system
       replicaCount: 2
     musterMcpServerViewers: null
     networkPolicy:
@@ -1431,6 +1479,8 @@ spec:
       musterInClusterMcpPorts:
       - 8080
       - 8443
+      musterSessionBindingsNamespace: ""
+      musterSessionBindingsPort: 0
       substrate:
         credentialProvider:
           egressFQDNs: []
@@ -2028,7 +2078,6 @@ spec:
       downstream:
         enabled: true
       enabled: true
-      provider: dex
     observability:
       otel:
         endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -2126,6 +2175,26 @@ spec:
     image:
       registry: gsoci.azurecr.io
     muster:
+      approval:
+        installation: agent-platform
+      governance:
+        governedServers:
+        - role: modelManager
+          safe:
+          - get_info
+          - get_backend
+          - list_backends
+          - list_models
+          - get_model
+          - list_loaded_models
+          - list_presets
+          - search_models
+          - check_fit
+          - list_nodes
+          - list_jobs
+          - get_job
+          server: model-manager
+        mode: trusted
       oauth:
         server:
           baseUrl: ""
@@ -2133,6 +2202,7 @@ spec:
             clientId: ""
             issuerUrl: ""
           enabled: true
+          encryptionKey: true
           existingSecret: ""
           storage:
             type: valkey
@@ -2175,6 +2245,8 @@ spec:
           icon: data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiM5OTNDMUQiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIxMCIgeT0iOSIgd2lkdGg9IjEyIiBoZWlnaHQ9IjYiIHJ4PSIxLjUiLz48cmVjdCB4PSIxMCIgeT0iMTciIHdpZHRoPSIxMiIgaGVpZ2h0PSI2IiByeD0iMS41Ii8+PHBhdGggZD0iTTEzIDEyaC4wMU0xMyAyMGguMDEiLz48L2c+PC9zdmc+
           include:
           - label: agent-platform.giantswarm.io/tool-group=infrastructure
+      writesAsCaller:
+        kubernetesAudience: dex-k8s-authenticator
     networkPolicy:
       cilium:
         allowClusterIngress: true
@@ -2188,20 +2260,14 @@ spec:
     rbac:
       mcpServerEditor:
         subjects:
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-ad:giantswarm-admins
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-github:giantswarm:giantswarm-admins
+        - kind: ServiceAccount
+          name: agent-platform-unset-connector-admins
+          namespace: kube-system
       workflowEditor:
         subjects:
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-ad:giantswarm-admins
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-github:giantswarm:giantswarm-admins
+        - kind: ServiceAccount
+          name: agent-platform-unset-workflow-editors
+          namespace: kube-system
     replicaCount: 2
 ---
 # Source: agent-platform/templates/components.yaml
@@ -2486,7 +2552,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: "0.12.x"
+    semver: ">=0.13.0-rc.1 <0.14.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -2561,7 +2628,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.25.0 <2.0.0-0"
+    semver: ">=1.26.0-rc.1 <2.0.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
@@ -2587,7 +2654,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=5.67.0-rc.19 <6.0.0-0"
+    semver: ">=5.67.0-rc.61 <6.0.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
@@ -5302,7 +5369,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sh
-          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.2"
+          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.3"
           command: ["/bin/sh", "-eu", "-c"]
           args:
             - |
@@ -5402,7 +5469,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sh
-          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.2"
+          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.3"
           command: ["/bin/sh", "-eu", "-c"]
           args:
             - |
@@ -5465,7 +5532,7 @@ spec:
                         type: RuntimeDefault
                     containers:
                       - name: sh
-                        image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.2"
+                        image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.3"
                         command: ["/bin/sh", "-eu", "-c"]
                         args:
                           - |
@@ -5609,7 +5676,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sh
-          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.2"
+          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.3"
           command: ["/bin/sh", "-eu", "-c"]
           args:
             - |

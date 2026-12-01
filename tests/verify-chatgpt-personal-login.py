@@ -38,6 +38,10 @@ ON = ["-f", "tests/fixtures/workspaces-values.yaml", "-f", "tests/fixtures/works
       "--set", "global.identity.existingSecret=platform-oauth",
       "--set", "muster.muster.oauth.server.existingSecret=platform-oauth"]
 MUSTER_CHART = ("oci://gsoci.azurecr.io/charts/giantswarm/muster", "5.52.5")
+# The muster chart the release's values render against: the default range's
+# floor, whose schema takes what the meta chart derives from its release floors
+# (approval, governance, the session bindings port).
+MUSTER_RELEASE_CHART = ("oci://gsoci.azurecr.io/charts/giantswarm/muster", "5.67.0-rc.61")
 KAGENT_CHART = ("oci://gsoci.azurecr.io/giantswarm/kagent/helm/kagent", "1.24.0-rc.1")
 PROVIDER = "chatgpt:\n{i}  hostname: chatgpt.com\n{i}  pathPrefix: /backend-api/codex/\n{i}  scheme: Bearer\n"
 APP = "- flow: chatgptDeviceCode\n{i}  name: chatgpt\n"
@@ -132,13 +136,13 @@ def main(chart: str) -> int:
         fail(f"an own muster App chatgpt does not stand in place of the derived one:\n{apps}")
     ok("an own key of the provider entry and an own muster App chatgpt stand")
 
-    config = component_render(release(on, "muster"), MUSTER_CHART)
+    config = component_render(release(on, "muster"), MUSTER_RELEASE_CHART)
     if not re.search(r"providerApps:\n(?:\s+.*\n)*?\s+- flow: chatgptDeviceCode\n\s+name: chatgpt", config):
-        fail(f"the muster chart {MUSTER_CHART[1]} does not keep the chatgpt App:\n{config}")
+        fail(f"the muster chart {MUSTER_RELEASE_CHART[1]} does not keep the chatgpt App:\n{config}")
     controller = component_render(release(on, "kagent"), KAGENT_CHART).replace('\\"', '"')
     if '"chatgpt":{"hostname":"chatgpt.com","pathPrefix":"/backend-api/codex/","scheme":"Bearer"}' not in controller:
         fail(f"the kagent chart {KAGENT_CHART[1]} does not list the chatgpt provider in KAGENT_SESSION_ACTOR_JWT_PROVIDERS")
-    ok(f"the muster chart {MUSTER_CHART[1]} keeps the App; the kagent chart {KAGENT_CHART[1]} lists the provider")
+    ok(f"the muster chart {MUSTER_RELEASE_CHART[1]} keeps the App; the kagent chart {KAGENT_CHART[1]} lists the provider")
 
     # --- without a prerequisite nothing is derived -------------------------------------
     for flags, case in (
@@ -146,7 +150,8 @@ def main(chart: str) -> int:
         # The workspace on the deprecated pin, whose sign-in needs no OAuth client role.
         (["--set", "muster.muster.oauth.mcpClient.enabled=false", "--set", "workspace-manager.muster.mcpServer.auth.provider=github"], "muster's OAuth client off"),
         (["--set", "workspaces.enabled=false"], "the credential provider off"),
-        (["--set", "components.kagent-crds.versionRange=>=1.23.0 <1.25.0", "--set", "kagent.controller.image.repository=giantswarm/kagent/controller"], "the kagent-crds floor"),
+        (["--set", "components.kagent-crds.versionRange=>=1.23.0 <1.25.0", "--set", "kagent.controller.image.repository=giantswarm/kagent/controller",
+          "--set", "kagent.controller.auth.mode=insecure"], "the kagent-crds floor"),
         (["--set", "components.muster.versionRange=>=5.50.0 <6.0.0"], "the muster floor"),
     ):
         off = meta(chart, [*ON, *flags])

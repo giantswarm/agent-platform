@@ -4,11 +4,13 @@
 The meta chart fills what a manager's oauth block and global.identity leave
 unset from muster.muster.oauth.server (agent-platform.identity.apply):
 oauth.dex.issuerURL, oauth.dex.clientID with oauth.trustedAudiences, and
-oauth.existingSecret for agent-manager, vm-manager, cluster-manager and
-skill-manager, oauth.baseURL for agent-manager's route; model-manager, on
-mcp-oauth's values layout, gets oauth.authorizationServer.upstream.issuer,
-upstream.client.id, upstream.client.secretKeyRef and authorizationServer.issuer
-instead, and no trustedAudiences (its chart derives them from the client).
+oauth.existingSecret for vm-manager and skill-manager; model-manager,
+agent-manager and cluster-manager, on mcp-oauth's values layout, get
+oauth.authorizationServer.upstream.issuer, upstream.client.id and
+upstream.client.secretKeyRef instead, and no trustedAudiences (their charts
+derive them from the client); model-manager and agent-manager also get
+authorizationServer.issuer (agent-manager's from its route), while
+cluster-manager's chart derives its own from global.domain.
 The connectivity release receives the same filled blocks (not skill-manager's,
 which only its own release reads), so each case renders the meta chart, then
 the connectivity chart with the values its HelmRelease carries — where the
@@ -31,9 +33,13 @@ import yaml
 MANAGERS = ("model-manager", "agent-manager", "vm-manager", "cluster-manager", "skill-manager")
 # Blocks the connectivity release does not receive (components.agent-platform-connectivity.omitKeys).
 NOT_IN_CONNECTIVITY = ("skill-manager",)
-DEX_OPT_IN_UNSET = ("model-manager",)
+# Blocks that leave the no-op Dex opt-in out: model-manager's, agent-manager's
+# and cluster-manager's charts default it to false; vm-manager's chart (0.30.0
+# and later) has no such key and refuses it.
+DEX_OPT_IN_UNSET = ("model-manager", "agent-manager", "cluster-manager", "vm-manager")
 # Components with an oauth block that this script does not render, and where they are covered.
 EXEMPT = {"workspace-manager": "needs the workspaces fixture; verify-workspace-manager and verify-idp-egress cover it"}
+OWN_CLIENTS = {"credential-api": "its own PKCE browser client; verify-credential-api checks issuer and audience derivation"}
 # The managers that call the Kubernetes API as the person (oauth.downstream).
 DOWNSTREAM = ("model-manager", "agent-manager", "cluster-manager")
 ROUTED = {"model-manager": "/model-manager", "agent-manager": "/agent-manager"}
@@ -60,6 +66,7 @@ def sets(*pairs: str) -> list[str]:
 # Without an issuer the line's own controller runs, not the kagent-extensions binary.
 LOGIN = sets(
     "kagent.controller.image.repository=giantswarm/kagent/controller",
+    "kagent.controller.auth.audiences[0]=agent-platform",
     f"muster.muster.oauth.server.dex.issuerUrl={ISSUER}",
     f"muster.muster.oauth.server.dex.clientId={CLIENT}",
     f"muster.muster.oauth.server.existingSecret={SECRET}",
@@ -108,7 +115,7 @@ def oauth(rels: dict[str, dict], name: str) -> dict:
 
 # Managers on mcp-oauth's values layout: the meta chart fills
 # oauth.authorizationServer, not the deprecated keys.
-LAYOUT = ("model-manager",)
+LAYOUT = ("model-manager", "agent-manager", "cluster-manager")
 
 
 def filled(o: dict, name: str) -> dict:
@@ -165,26 +172,27 @@ def roster_covered(meta: str) -> None:
         values = yaml.safe_load(f)
     with open(f"{meta}/templates/_helpers.tpl") as f:
         helpers = f.read()
-    line = re.search(r"\{\{- range \$name, \$wiring := dict (.*?) -\}\}", helpers)
+    # The first range over component blocks inside the helper's own define.
+    line = re.search(r'\{\{- define "agent-platform\.identity\.apply" -\}\}.*?\{\{- range \$name := list (.*?) -\}\}\n\{\{- \$block := index \$v \$name -\}\}\n', helpers, re.S)
     if not line:
         sys.exit("FAIL: roster: the agent-platform.identity.apply list is not found in _helpers.tpl")
-    pairs = line.group(1)
-    if re.sub(r'"[^"]+"\s+"[^"]*"', "", pairs).strip():
-        sys.exit(f"FAIL: roster: the agent-platform.identity.apply list is not pairs of quoted strings: {pairs}")
-    listed = set(re.findall(r'"([^"]+)"\s+"[^"]*"', pairs))
+    names = line.group(1)
+    if re.sub(r'"[^"]+"', "", names).strip():
+        sys.exit(f"FAIL: roster: the agent-platform.identity.apply list is not quoted strings: {names}")
+    listed = set(re.findall(r'"([^"]+)"', names))
     # The helper reads the top-level block (index $v $name): the component's valuesFrom key.
     with_oauth = {
         c["valuesFrom"] for c in values["components"].values()
         if isinstance(values.get(c.get("valuesFrom") or ""), dict)
         and isinstance(values[c["valuesFrom"]].get("oauth"), dict)
     }
-    missing = sorted(with_oauth - listed)
+    missing = sorted(with_oauth - listed - set(OWN_CLIENTS))
     if missing:
         sys.exit(f"FAIL: roster: {missing} forward an oauth block but are not in agent-platform.identity.apply's list")
     if not set(MANAGERS) <= with_oauth:
         sys.exit(f"FAIL: roster: {sorted(set(MANAGERS) - with_oauth)} have no oauth block in values.yaml")
     # Every one of them is rendered below (its client and its identity-provider egress), or exempt with a reason.
-    unchecked = sorted(with_oauth - set(MANAGERS) - set(EXEMPT))
+    unchecked = sorted(with_oauth - set(MANAGERS) - set(EXEMPT) - set(OWN_CLIENTS))
     if unchecked:
         sys.exit(f"FAIL: roster: {unchecked} forward an oauth block but are not in MANAGERS: add them, so their login and identity-provider egress are checked")
 
@@ -203,7 +211,7 @@ def idp_rules(docs: list[dict], name: str) -> list[dict]:
 
 
 def expect_no_dex_opt_in(label: str, name: str, manager_oauth: dict) -> None:
-    """model-manager's chart defaults the no-op opt-in to false, so its block leaves the key out; the others set it to false."""
+    """The DEX_OPT_IN_UNSET blocks leave the key out; the others set it to false."""
     if name in DEX_OPT_IN_UNSET:
         expect(f"{label} obsolete Dex opt-in unset", "allowPrivateURLs" in manager_oauth.get("dex", {}), False)
     else:
@@ -250,6 +258,15 @@ def main() -> None:
 
     print("--> derived: muster's login fills every manager; the routed ones get the route's base URL")
     rels = releases(meta, [*base, *ALL_ON, *LOGIN])
+    muster = rels["muster"]["muster"]
+    expect("Muster encryption enabled by default", muster["oauth"]["server"]["encryptionKey"], True)
+    expect("Muster uses the existing OAuth Secret", muster["oauth"]["server"]["existingSecret"], SECRET)
+    expect("Muster has no separate request-state configuration", "requestState" in muster, False)
+    disabled = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
+        "muster.replicaCount=1",
+        "muster.muster.oauth.server.encryptionKey=false",
+    )])["muster"]["muster"]
+    expect("Muster encryption can be disabled explicitly", disabled["oauth"]["server"]["encryptionKey"], False)
     for name in MANAGERS:
         f = filled(oauth(rels, name), name)
         expect(f"{name} issuer", f["issuer"], ISSUER)
@@ -258,9 +275,10 @@ def main() -> None:
         expect(f"{name} oauth.trustedAudiences", f["audiences"], login_audiences(name, CLIENT))
         want = f"https://agentgateway.ci.example.com{ROUTED[name]}" if name in ROUTED else None
         expect(f"{name} base URL", f["base"], want)
-    expect("model-manager client secret key", filled(oauth(rels, "model-manager"), "model-manager")["secretKey"], "dex-client-secret")
-    for key in ("dex", "existingSecret", "baseURL", "trustedAudiences"):
-        expect(f"model-manager deprecated oauth.{key} left unset", key in oauth(rels, "model-manager"), False)
+    for name in LAYOUT:
+        expect(f"{name} client secret key", filled(oauth(rels, name), name)["secretKey"], "dex-client-secret")
+        for key in ("dex", "existingSecret", "baseURL", "trustedAudiences", "provider"):
+            expect(f"{name} deprecated oauth.{key} left unset", key in oauth(rels, name), False)
     cvals = rels["agent-platform-connectivity"]
     for name in MANAGERS:
         if name not in NOT_IN_CONNECTIVITY:
@@ -278,9 +296,9 @@ def main() -> None:
         sys.exit("FAIL: derived: model-manager's egress does not reach the derived issuer")
     print("ok: derived")
 
-    print("--> global.identity: the managers that call the Kubernetes API as the person take its provider and audiences where their blocks leave them unset")
+    print("--> global.identity: the managers that call the Kubernetes API as the person take its audiences where their blocks leave them unset; their values layout charts read global.identity.type themselves")
     for name in DOWNSTREAM:
-        expect(f"{name} oauth.provider from global.identity.type", oauth(rels, name).get("provider"), "dex")
+        expect(f"{name} oauth.provider left unset", oauth(rels, name).get("provider"), None)
         expect(f"{name} requiredAudiences from global.identity.kubernetes.audiences", required_audiences(rels, name), ["dex-k8s-authenticator"])
     expect("skill-manager requiredAudiences (its own)", required_audiences(rels, "skill-manager"), ["dex-k8s-authenticator"])
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
@@ -292,7 +310,9 @@ def main() -> None:
     expect("cluster-manager requiredAudiences (its own empty list wins)", required_audiences(rels, "cluster-manager"), [])
     expect("skill-manager requiredAudiences (not filled)", required_audiences(rels, "skill-manager"), ["dex-k8s-authenticator"])
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets("global.identity.type=google", "model-manager.oauth.provider=dex")])
-    expect("agent-manager oauth.provider from global.identity.type google", oauth(rels, "agent-manager").get("provider"), "google")
+    expect("agent-manager oauth.provider left unset with global.identity.type google", oauth(rels, "agent-manager").get("provider"), None)
+    expect("agent-manager no Dex fill with global.identity.type google", "upstream" in oauth(rels, "agent-manager").get("authorizationServer", {}), False)
+    expect("agent-manager authorizationServer.issuer with global.identity.type google", filled(oauth(rels, "agent-manager"), "agent-manager")["base"], "https://agentgateway.ci.example.com/agent-manager")
     expect("model-manager oauth.provider (its own wins)", oauth(rels, "model-manager").get("provider"), "dex")
     print("ok: global.identity")
 
@@ -307,29 +327,84 @@ def main() -> None:
             sys.exit(f"FAIL: idp egress: a Cilium policy gives {name}'s pods the cluster entity; it has {rules}")
     print("ok: idp egress")
 
-    print("--> trusted issuers: model-manager's egress reaches each issuer and key set host of oauth.resourceServer.trustedIssuers by name, an in-cluster one through its namespace, the login host once; an address fails the render")
-    values = copy.deepcopy(rels["agent-platform-connectivity"])
-    merge(values["model-manager"]["oauth"], {"resourceServer": {"trustedIssuers": [
-        {"issuer": "https://Other.Example.com/", "jwksURI": "https://keys.example.net/jwks", "audiences": ["a"]},
-        {"issuer": "http://dex.idp.svc.cluster.local:5556/dex", "jwksURI": "http://dex.idp.svc.cluster.local:5556/dex/keys", "audiences": ["a"]},
-        {"issuer": ISSUER, "jwksURI": f"{ISSUER}/keys", "audiences": ["a"]},
-    ]}})
-    result = connectivity(conn, values, base)
-    if result.returncode != 0:
-        sys.exit(f"FAIL: trusted issuers: the connectivity render failed\n{result.stderr}")
-    egress = next(d for d in yaml.safe_load_all(result.stdout) if d and d.get("kind") == "CiliumNetworkPolicy"
-                  and d["metadata"]["name"] == "agent-platform-connectivity-model-manager-egress")["spec"]["egress"]
-    names = [m["matchName"] for r in egress for m in r.get("toFQDNs", []) if "matchName" in m]
-    expect("trusted issuers: external hosts by name", sorted(n for n in names if n in ("other.example.com", "keys.example.net")), ["keys.example.net", "other.example.com"])
-    expect("trusted issuers: the login host once", names.count(urllib.parse.urlparse(ISSUER).hostname), 1)
-    expect("trusted issuers: no FQDN rule for an in-cluster Service", [n for n in names if n.endswith(".svc.cluster.local")], [])
-    if not any(m.get("matchLabels") == {"io.kubernetes.pod.namespace": "idp"} for r in egress for m in r.get("toEndpoints", [])):
-        sys.exit(f"FAIL: trusted issuers: no rule reaches the in-cluster issuer's namespace idp; egress is {egress}")
-    values["model-manager"]["oauth"]["resourceServer"]["trustedIssuers"].append({"issuer": "https://203.0.113.7/", "jwksURI": "https://203.0.113.7/keys", "audiences": ["a"]})
-    result = connectivity(conn, values, base)
-    if result.returncode == 0 or "model-manager.oauth.resourceServer.trustedIssuers[3].issuer names an address (203.0.113.7)" not in result.stderr:
-        sys.exit(f"FAIL: trusted issuers: an address literal did not fail the render naming the entry\n{result.stderr}")
+    for layout in LAYOUT:
+        print(f"--> trusted issuers: {layout}'s egress reaches each issuer and key set host of oauth.resourceServer.trustedIssuers by name, an in-cluster one through its namespace, the login host once; an address fails the render")
+        values = copy.deepcopy(rels["agent-platform-connectivity"])
+        merge(values[layout]["oauth"], {"resourceServer": {"trustedIssuers": [
+            {"issuer": "https://Other.Example.com:8443/", "jwksURI": "https://keys.example.net:9443/jwks", "audiences": ["a"]},
+            {"issuer": "https://dex.idp.svc.cluster.local:5556/dex", "jwksURI": "https://dex.idp.svc.cluster.local:5556/dex/keys", "audiences": ["a"]},
+            {"issuer": ISSUER, "jwksURI": f"https://{urllib.parse.urlparse(ISSUER).hostname}:9443/keys", "audiences": ["a"]},
+        ]}})
+        result = connectivity(conn, values, base)
+        if result.returncode != 0:
+            sys.exit(f"FAIL: trusted issuers: {layout}: the connectivity render failed\n{result.stderr}")
+        egress = next(d for d in yaml.safe_load_all(result.stdout) if d and d.get("kind") == "CiliumNetworkPolicy"
+                      and d["metadata"]["name"] == f"agent-platform-connectivity-{layout}-egress")["spec"]["egress"]
+        names = [m["matchName"] for r in egress for m in r.get("toFQDNs", []) if "matchName" in m]
+        expect(f"trusted issuers: {layout}: external hosts by name", sorted(n for n in names if n in ("other.example.com", "keys.example.net")), ["keys.example.net", "other.example.com"])
+        login_host = urllib.parse.urlparse(ISSUER).hostname
+        expect(f"trusted issuers: {layout}: the login host on distinct ports", names.count(login_host), 2)
+        for port in ("443", "9443"):
+            if not any({"matchName": login_host} in r.get("toFQDNs", []) and r.get("toPorts") == [{"ports": [{"port": port, "protocol": "TCP"}]}] for r in egress):
+                sys.exit(f"FAIL: trusted issuer endpoint {login_host}:{port} is not allowed for {layout}")
+        expect(f"trusted issuers: {layout}: no FQDN rule for an in-cluster Service", [n for n in names if n.endswith(".svc.cluster.local")], [])
+        service = {"k8sService": {"serviceName": "dex", "namespace": "idp"}}
+        if not any(service in r.get("toServices", []) and r.get("toPorts") == [{"ports": [{"port": "5556", "protocol": "TCP"}]}] for r in egress):
+            sys.exit(f"FAIL: trusted issuers: {layout}: no rule reaches Service idp/dex on 5556; egress is {egress}")
+        for host, port in (("other.example.com", "8443"), ("keys.example.net", "9443")):
+            if not any({"matchName": host} in r.get("toFQDNs", []) and r.get("toPorts") == [{"ports": [{"port": port, "protocol": "TCP"}]}] for r in egress):
+                sys.exit(f"FAIL: trusted issuer endpoint {host}:{port} is not allowed for {layout}")
+        if any(m.get("matchLabels") == {"io.kubernetes.pod.namespace": "idp"} for r in egress for m in r.get("toEndpoints", [])):
+            sys.exit(f"FAIL: trusted issuers: {layout}: the entire idp namespace is allowed")
+        translated = copy.deepcopy(values)
+        translated["networkPolicy"]["identityProvider"]["inClusterPeers"] = [{"namespace": "idp", "matchLabels": {"app": "dex"}, "ports": [7443]}]
+        mapped = connectivity(conn, translated, base)
+        if mapped.returncode != 0:
+            sys.exit(f"FAIL: trusted issuer backend mapping: {mapped.stderr}")
+        mapped_rules = next(d for d in yaml.safe_load_all(mapped.stdout) if d and d.get("kind") == "CiliumNetworkPolicy" and d["metadata"]["name"] == f"agent-platform-connectivity-{layout}-egress")["spec"]["egress"]
+        peer = {"matchLabels": {"app": "dex", "io.kubernetes.pod.namespace": "idp"}}
+        if not any(peer in r.get("toEndpoints", []) and r.get("toPorts") == [{"ports": [{"port": "7443", "protocol": "TCP"}]}] for r in mapped_rules):
+            sys.exit(f"FAIL: trusted issuer backend peer and port are not used for {layout}")
+        if any(service in r.get("toServices", []) for r in mapped_rules):
+            sys.exit(f"FAIL: trusted issuer retains derived Service ports beside explicit peers for {layout}")
+        translated["networkPolicy"]["flavor"] = "kubernetes"
+        native = connectivity(conn, translated, base)
+        if native.returncode != 0:
+            sys.exit(f"FAIL: Kubernetes trusted issuer ports: {native.stderr}")
+        native_rules = next(d for d in yaml.safe_load_all(native.stdout) if d and d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == f"agent-platform-connectivity-{layout}-egress")["spec"]["egress"]
+        public_ports = {p["port"] for r in native_rules if any(t.get("ipBlock", {}).get("cidr") == "0.0.0.0/0" for t in r.get("to", [])) for p in r.get("ports", [])}
+        expect(f"{layout} Kubernetes additional issuer ports", {8443, 9443} <= public_ports, True)
+        native_peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "idp"}}, "podSelector": {"matchLabels": {"app": "dex"}}}
+        if not any(native_peer in r.get("to", []) and r.get("ports") == [{"port": 7443, "protocol": "TCP"}] for r in native_rules):
+            sys.exit(f"FAIL: Kubernetes trusted issuer backend peer is absent for {layout}")
+        translated["networkPolicy"]["identityProvider"]["inClusterPeers"] = None
+        unsupported = connectivity(conn, translated, base)
+        if unsupported.returncode == 0 or "NetworkPolicy cannot select a Service" not in unsupported.stderr:
+            sys.exit(f"FAIL: Kubernetes Service issuer needs an explicit backend peer for {layout}")
+        values[layout]["oauth"]["resourceServer"]["trustedIssuers"].append({"issuer": "https://203.0.113.7/", "jwksURI": "https://203.0.113.7/keys", "audiences": ["a"]})
+        result = connectivity(conn, values, base)
+        if result.returncode == 0 or f"{layout}.oauth.resourceServer.trustedIssuers[3].issuer names an address (203.0.113.7)" not in result.stderr:
+            sys.exit(f"FAIL: trusted issuers: {layout}: an address literal did not fail the render naming the entry\n{result.stderr}")
     print("ok: trusted issuers")
+
+    for layout in LAYOUT:
+        values = copy.deepcopy(rels["agent-platform-connectivity"])
+        values[layout]["oauth"] = {
+            "enabled": True,
+            "authorizationServer": {"enabled": False, "issuer": f"https://{layout}.ci.example.com"},
+            "resourceServer": {
+                "authorizationServers": [ISSUER],
+                "trustedIssuers": [{"issuer": ISSUER, "jwksURI": f"{ISSUER}/keys", "audiences": [CLIENT], "openIDProvider": True}],
+            },
+        }
+        result = connectivity(conn, values, base)
+        if result.returncode != 0:
+            sys.exit(f"FAIL: resource-server-only {layout} requires unused client credentials: {result.stderr}")
+        values[layout]["oauth"]["resourceServer"]["authorizationServers"] = []
+        result = connectivity(conn, values, base)
+        if result.returncode == 0 or "resource-server-only mode requires" not in result.stderr:
+            sys.exit(f"FAIL: resource-server-only {layout} accepted missing authorization servers")
+    print("ok: resource-server-only modes need trust and discovery, not OAuth client credentials")
 
     print("--> skill-manager off: no policy selects its pods")
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets("components.skill-manager.enabled=false")])
@@ -365,7 +440,7 @@ def main() -> None:
 
     print("--> agent-manager's route hostname override is its base URL's host; model-manager, which has no route, keeps agentgateway.<domain>")
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets("agentManager.route.hostname=agents.ci.example.com")])
-    expect("agent-manager oauth.baseURL", oauth(rels, "agent-manager").get("baseURL"), "https://agents.ci.example.com/agent-manager")
+    expect("agent-manager authorizationServer.issuer", filled(oauth(rels, "agent-manager"), "agent-manager")["base"], "https://agents.ci.example.com/agent-manager")
     expect("model-manager base URL", filled(oauth(rels, "model-manager"), "model-manager")["base"], "https://agentgateway.ci.example.com/model-manager")
     print("ok: route hostname")
 
@@ -377,11 +452,14 @@ def main() -> None:
         "agent-manager.oauth.baseURL=https://am.example.com",
     )])
     o = oauth(rels, "agent-manager")
-    expect("agent-manager oauth.dex.clientID", o["dex"].get("clientID"), "own-client")
-    expect("agent-manager oauth.existingSecret", o.get("existingSecret"), "own-secret")
-    expect("agent-manager oauth.trustedAudiences", o.get("trustedAudiences"), ["own-audience"])
-    expect("agent-manager oauth.baseURL", o.get("baseURL"), "https://am.example.com")
-    expect("agent-manager oauth.dex.issuerURL (still derived)", o["dex"].get("issuerURL"), ISSUER)
+    f = filled(o, "agent-manager")
+    expect("agent-manager deprecated oauth.dex.clientID stands", o["dex"].get("clientID"), "own-client")
+    expect("agent-manager deprecated oauth.existingSecret stands", o.get("existingSecret"), "own-secret")
+    expect("agent-manager oauth.trustedAudiences stands", o.get("trustedAudiences"), ["own-audience"])
+    expect("agent-manager deprecated oauth.baseURL stands", o.get("baseURL"), "https://am.example.com")
+    expect("agent-manager upstream.client with deprecated keys set", (f["client"], f["secret"]), (None, None))
+    expect("agent-manager authorizationServer.issuer with deprecated baseURL set", f["base"], None)
+    expect("agent-manager upstream.issuer (still derived)", f["issuer"], ISSUER)
     print("ok: explicit wins")
 
     print("--> explicit wins on the values layout: model-manager's own keys stand, in either layout, and the rest is still filled")
@@ -407,6 +485,15 @@ def main() -> None:
     expect("model-manager upstream.client with deprecated keys set", (f["client"], f["secret"]), (None, None))
     expect("model-manager authorizationServer.issuer with deprecated baseURL set", f["base"], None)
     expect("model-manager upstream.issuer (still derived)", f["issuer"], ISSUER)
+    rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
+        "cluster-manager.oauth.authorizationServer.upstream.client.id=own-client",
+        "cluster-manager.oauth.authorizationServer.issuer=https://cm.example.com",
+    )])
+    f = filled(oauth(rels, "cluster-manager"), "cluster-manager")
+    expect("cluster-manager upstream.client.id", f["client"], "own-client")
+    expect("cluster-manager authorizationServer.issuer", f["base"], "https://cm.example.com")
+    expect("cluster-manager upstream.client.secretKeyRef (still derived)", (f["secret"], f["secretKey"]), (SECRET, "dex-client-secret"))
+    expect("cluster-manager upstream.issuer (still derived)", f["issuer"], ISSUER)
     print("ok: explicit wins on the values layout")
 
     print("--> global.identity wins: set, nothing is filled (the charts read it themselves)")
@@ -470,8 +557,7 @@ def main() -> None:
         sys.exit(f"FAIL: values layout, absence: the new keys did not satisfy the guard\n{result.stderr}")
     print("ok: values layout, absence")
     values = copy.deepcopy(rels["agent-platform-connectivity"])
-    # Both charts default model-manager.oauth.provider to dex; null removes it.
-    values["model-manager"]["oauth"]["provider"] = None
+    expect("connectivity model-manager oauth.provider unset", "provider" in values["model-manager"]["oauth"], False)
     values["global"]["identity"]["type"] = "google"
     result = connectivity(conn, values, base)
     if result.returncode != 0:

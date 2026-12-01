@@ -1139,6 +1139,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| credentialApi.namespace | string | `"agent-platform-credential-api"` |  |
 | global.registry | string | `"gsoci.azurecr.io"` |  |
 | global.imagePullSecrets | list | `[]` |  |
 | global.domain | string | `""` |  |
@@ -1277,11 +1278,13 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | networkPolicy.additionalEgressCIDRs | list | `[]` |  |
 | networkPolicy.additionalEgressFQDNs | list | `[]` |  |
 | networkPolicy.envoyGateway.proxyNamespace | string | `"envoy-gateway-system"` | Where Envoy Gateway runs the Gateways' proxy pods. The default is the controller's namespace of Envoy Gateway's default deploy mode (ControllerNamespace); change it when Envoy Gateway runs in another namespace, and set it empty when it runs in the GatewayNamespace mode, which puts each proxy in its Gateway's own namespace. |
-| networkPolicy.identityProvider.inClusterPeers | string | `nil` | The in-cluster peers of the identity provider egress, each a namespace, optional pod labels (matchLabels) and its ports. Unset (null), the chart derives them: the proxy pods of the public Gateway muster's route attaches to (ingress.parentRefs, else the chart-owned edge, else global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host <service>.<namespace>.svc[.cluster.local], that namespace on the URL's port. A list replaces the derived peers; [] renders no in-cluster leg. |
+| networkPolicy.identityProvider.inClusterPeers | string | `nil` | The in-cluster peers of the identity provider egress, each a namespace, optional pod labels (matchLabels) and its ports. Unset (null), the chart derives them: the proxy pods of the public Gateway muster's route attaches to (ingress.parentRefs, else the chart-owned edge, else global.gatewayApi.parentRefs) on 443 and 10443, and, for an issuer host <service>.<namespace>.svc[.cluster.local], only that Service's backends on the URL's port. This also supplies backend ports for additional trusted issuer Services: set the target ports when a Service translates them. A list replaces derived peers; [] renders no in-cluster leg. |
 | networkPolicy.substrate.credentialProvider.egressFQDNs | list | `[]` |  |
 | networkPolicy.substrate.egressGateway.privateCIDRs | list | `[]` |  |
 | networkPolicy.musterInClusterMcpPorts[0] | int | `8080` |  |
 | networkPolicy.musterInClusterMcpPorts[1] | int | `8443` |  |
+| networkPolicy.musterSessionBindingsPort | int | `0` |  |
+| networkPolicy.musterSessionBindingsNamespace | string | `""` |  |
 | networkPolicy.mcpBackends | object | `{}` |  |
 | networkPolicy.mcpBackendScrapers[0].namespace | string | `"kube-system"` |  |
 | networkPolicy.mcpBackendScrapers[0].matchLabels."app.kubernetes.io/instance" | string | `"alloy-metrics"` |  |
@@ -1310,7 +1313,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | kyvernoPolicies.rules.app-armor | string | `"restrict-apparmor-profiles"` |  |
 | hooks.kubectlImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.kubectlImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| hooks.kubectlImage.tag | string | `"1.37.2"` |  |
+| hooks.kubectlImage.tag | string | `"1.37.3"` |  |
 | hooks.opensslImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.opensslImage.repository | string | `"giantswarm/alpine-openssl"` |  |
 | hooks.opensslImage.tag | string | `"3.5.9"` |  |
@@ -1535,9 +1538,29 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | kagent.controllerRoute.mcp.timeout | int | `300` |  |
 | kagent.controllerRoute.mcp.displayName | string | `"Kagent"` |  |
 | kagent.controllerRoute.mcp.description | string | `"Your agent sessions on this installation, as the signed-in person: list them, send one a message, and checkpoint or fork them"` |  |
+| kagent.controllerRoute.mcp.approval.rule | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.list_sessions | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.invoke_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.create_session_checkpoint | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.list_session_checkpoints | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.fork_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.list_sandbox_templates | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.create_sandbox | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.list_sandboxes | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.get_sandbox | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.suspend_sandbox | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.resume_sandbox | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.delete_sandbox | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.start_sandbox_process | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.get_sandbox_process | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.kill_sandbox_process | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.read_sandbox_outputs | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.read_sandbox_file | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.write_sandbox_file | string | `"Allow"` |  |
 | kagent.controllerRoute.jwtAuthentication.enabled | bool | `true` |  |
 | kagent.controllerRoute.jwtAuthentication.mode | string | `"Strict"` |  |
 | kagent.controllerRoute.jwtAuthentication.issuer | string | `""` |  |
+| kagent.controllerRoute.jwtAuthentication.audiences | list | `[]` |  |
 | kagent.controllerRoute.jwtAuthentication.jwks.host | string | `"dex.giantswarm.svc.cluster.local"` |  |
 | kagent.controllerRoute.jwtAuthentication.jwks.port | int | `5556` |  |
 | kagent.controllerRoute.jwtAuthentication.jwks.path | string | `"/keys"` |  |
@@ -1674,6 +1697,27 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | klausGateway.a2a.url | string | `"grpc://agentgateway.agent-platform.svc.cluster.local:8080"` |  |
 | klausGateway.agentgatewayRoute.enabled | bool | `false` |  |
 | klausGateway.agentgatewayRoute.hostname | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.enabled | bool | `false` |  |
+| klausGateway.agentgatewayRoute.a2aServer.hostname | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.issuers | list | `[]` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.host | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.port | int | `443` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.path | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tls.enabled | bool | `true` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tls.caSecretName | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tls.caSecretKey | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.endpoint.tunnel | object | `{}` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.clientId | string | `"klaus-gateway-exchange"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.secretName | string | `""` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.secretKey | string | `"clientSecret"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[0] | string | `"klaus-gateway"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[1] | string | `"agent-platform"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[2] | string | `"dex-k8s-authenticator"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[0] | string | `"openid"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[1] | string | `"email"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[2] | string | `"profile"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.scopes[3] | string | `"groups"` |  |
+| klausGateway.agentgatewayRoute.a2aServer.exchange.subjectTokenType | string | `"IdToken"` |  |
 | agentgateway.fullnameOverride | string | `"agentgateway-controller"` |  |
 | agentgateway.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentgateway.controller.image.registry | string | `"gsoci.azurecr.io"` |  |
@@ -1713,7 +1757,6 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | model-manager.kagent.disableWiring | bool | `false` |  |
 | model-manager.mcp.enabled | bool | `true` |  |
 | model-manager.oauth.enabled | bool | `true` |  |
-| model-manager.oauth.provider | string | `"dex"` |  |
 | model-manager.oauth.downstream.enabled | bool | `true` |  |
 | model-manager.muster.mcpServer.enabled | bool | `true` |  |
 | model-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
@@ -1738,20 +1781,17 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | vm-manager.fullnameOverride | string | `"vm-manager"` |  |
 | vm-manager.persistence.existingClaim | string | `""` |  |
 | vm-manager.persistence.create | bool | `false` |  |
-| vm-manager.oauth.enabled | bool | `true` |  |
 | vm-manager.oauth.provider | string | `"dex"` |  |
-| vm-manager.oauth.dex.allowPrivateURLs | bool | `false` |  |
 | vm-manager.muster.mcpServer.enabled | bool | `true` |  |
 | vm-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
 | vm-manager.muster.mcpServer.auth.requiredAudiences | list | `[]` |  |
-| vm-manager.networkPolicy.enabled | bool | `false` |  |
 | vmManager.podDisruptionBudget.enabled | bool | `true` |  |
 | vmManager.podDisruptionBudget.minAvailable | int | `1` |  |
 | vmManager.podDisruptionBudget.maxUnavailable | string | `nil` |  |
 | vmManager.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
 | vmManager.networkPolicy.ingress.additionalPeers | list | `[]` |  |
-| vmManager.networkPolicy.guestEgress.cidrs[0] | string | `"0.0.0.0/0"` |  |
-| vmManager.networkPolicy.guestEgress.except | list | `[]` |  |
+| vmManager.networkPolicy.guestEgress.excludedCIDRs | list | `[]` |  |
+| vmManager.networkPolicy.guestEgress.privateCIDRs | list | `[]` |  |
 | agent-manager.fullnameOverride | string | `"agent-manager"` |  |
 | agent-manager.kagent.namespace | string | `"kagent"` |  |
 | agent-manager.agentChart.ociUrl | string | `"oci://gsoci.azurecr.io/charts/giantswarm/agent"` |  |
@@ -1759,8 +1799,6 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agent-manager.skills.repositories[0] | string | `"https://github.com/giantswarm/agent-skills"` |  |
 | agent-manager.mcp.enabled | bool | `true` |  |
 | agent-manager.oauth.enabled | bool | `true` |  |
-| agent-manager.oauth.provider | string | `"dex"` |  |
-| agent-manager.oauth.dex.allowPrivateURLs | bool | `false` |  |
 | agent-manager.oauth.downstream.enabled | bool | `true` |  |
 | agent-manager.muster.mcpServer.enabled | bool | `true` |  |
 | agent-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
@@ -1792,15 +1830,15 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentManager.migration.enabled | bool | `true` |  |
 | agentManager.migration.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentManager.migration.image.repository | string | `"giantswarm/agent-manager"` |  |
-| agentManager.migration.image.tag | string | `"3.5.11"` |  |
+| agentManager.migration.image.tag | string | `"4.1.0-rc.7"` |  |
 | agentManager.migration.dryRun | bool | `false` | dry-run: the report and the diffs, nothing written — a rehearsal of one installation's cut-over before the real run. |
+| agentManager.migration.preflightSemver | string | `""` |  |
+| agentManager.migration.cutover | bool | `false` |  |
 | agentManager.migration.gitopsNamespaces | list | `[]` |  |
 | cluster-manager.fullnameOverride | string | `"cluster-manager"` |  |
 | cluster-manager.installation.name | string | `""` |  |
 | cluster-manager.mcp.enabled | bool | `true` |  |
 | cluster-manager.oauth.enabled | bool | `true` |  |
-| cluster-manager.oauth.provider | string | `"dex"` |  |
-| cluster-manager.oauth.dex.allowPrivateURLs | bool | `false` |  |
 | cluster-manager.oauth.downstream.enabled | bool | `true` |  |
 | cluster-manager.muster.mcpServer.enabled | bool | `true` |  |
 | cluster-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
@@ -1924,6 +1962,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | backstage.installationName | string | `"agent-platform"` |  |
 | backstage.extraScopes[0] | string | `"federated:id"` |  |
 | backstage.extraScopes[1] | string | `"audience:server:client_id:dex-k8s-authenticator"` |  |
+| backstage.oidcClientId | string | `""` |  |
 | backstage.startUrlSearchParams | object | `{}` |  |
 | backstage.enabledExtensions | list | `[]` |  |
 | backstage.disabledExtensions[0] | string | `"page:gs/clusters"` |  |
@@ -1952,6 +1991,31 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | mcp-kubernetes.mcpServer.managementCluster | string | `""` |  |
 | mcp-kubernetes.mcpServer.displayName | string | `"Kubernetes"` |  |
 | mcp-kubernetes.mcpServer.description | string | `"Resources, events and pod logs of this installation's cluster, and the health of its workload clusters"` |  |
+| mcp-kubernetes.mcpServer.approval.rule | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.get | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.list | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.describe | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.logs | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.api_resources | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.cluster_health | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.can_i | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.context_list | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.context_get_current | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.list_port_forward_sessions | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.capi_list_clusters | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.capi_get_cluster | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.capi_resolve_cluster | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.capi_cluster_health | string | `"Allow"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.context_use | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.create | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.apply | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.delete | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.patch | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.scale | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.exec | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.port_forward | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.stop_port_forward_session | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.stop_all_port_forward_sessions | string | `"Ask"` |  |
 | cloudnative-pg | object | `{}` |  |
 | kagent-crds | object | `{}` |  |
 | substrate.createNamespace | bool | `false` |  |

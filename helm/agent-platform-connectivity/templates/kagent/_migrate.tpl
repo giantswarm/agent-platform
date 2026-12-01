@@ -23,6 +23,24 @@ the 8-hex hash of its spec).
 {{- end -}}
 
 {{/*
+The name of one of the migration's CronJobs: <name>-<suffix>, the migrate
+run's agent-manager-migrate (the migration's own name) and the preflight's
+agent-manager-preflight. A CronJob's name is at most 52 characters (the
+CronJob controller appends 11 to name its Jobs); a longer one is cut to 43
+and ends in an 8-hex hash of the whole name, so it fits whatever the chart is
+named and two names never meet. UPGRADE.md names both. Takes a dict: root,
+suffix.
+*/}}
+{{- define "agent-platform.kagent.migration.cronJobName" -}}
+{{- $full := printf "%s-%s" (include "name" .root) .suffix -}}
+{{- if le (len $full) 52 -}}
+{{- $full -}}
+{{- else -}}
+{{- printf "%s-%s" ($full | trunc 43 | trimSuffix "-") ($full | sha256sum | trunc 8) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The labels of the migration's objects; the component label is the pod
 selector of its network policy.
 */}}
@@ -104,11 +122,15 @@ spec:
 {{- end -}}
 
 {{/*
-agent-manager's image for the Job (agentManager.migration.image; the tag is the
-meta chart's BOM pin for the agent-manager component).
+agent-manager's image for the Job (agentManager.migration.image; the meta
+chart sets the tag to the agent-manager release it pins, the floor of
+components.agent-manager.versionRange; empty fails the render).
 */}}
 {{- define "agent-platform.kagent.migration.image" -}}
 {{- $i := .Values.agentManager.migration.image -}}
+{{- if not (toString $i.tag) -}}
+{{- fail "agentManager.migration.image.tag is empty: the migrate run starts agent-manager's own release; the meta chart sets it to the floor of components.agent-manager.versionRange, a connectivity release of its own names it" -}}
+{{- end -}}
 {{- printf "%s/%s:%s" $i.registry $i.repository $i.tag -}}
 {{- end -}}
 
@@ -126,4 +148,60 @@ if [ -n "$existing" ]; then
 fi
 kubectl -n {{ .namespace }} create job {{ .job }} --from=cronjob/{{ .cronJob }}
 echo "{{ .job }} started; its outcome: kubectl -n {{ .namespace }} get job {{ .job }}, the ConfigMap agent-manager-migrate-report"
+{{- end -}}
+
+{{/*
+Truthy when a range (the argument) admits a 3.x release, probed as
+agent-manager's migrate probes it (agent-platform.agentChart.majors in the
+meta chart): every version the range names with its next patch and minor, so
+each alternative of a `||` range counts, and 3.0.0, a late 3.x and the first
+and a late patch of every minor below 200.
+*/}}
+{{- define "agent-platform.kagent.migration.isV3" -}}
+{{- $range := toString . -}}
+{{- if and (regexMatch "[0-9]" $range) (not (regexMatch "(^|[\\s|,<>=~^])[A-Za-uwyzA-WYZ]" $range)) -}}
+{{- $hit := or (semverCompare $range "3.0.0") (semverCompare $range "3.999999.999999") -}}
+{{- range $lit := regexFindAll "[0-9]+(\\.[0-9]+)?(\\.[0-9]+)?" $range -1 -}}
+{{- $p := splitList "." $lit -}}
+{{- if eq (index $p 0) "3" -}}
+{{- $min := 0 -}}{{- if gt (len $p) 1 -}}{{- $min = atoi (index $p 1) -}}{{- end -}}
+{{- $pat := 0 -}}{{- if gt (len $p) 2 -}}{{- $pat = atoi (index $p 2) -}}{{- end -}}
+{{- range $v := list (printf "3.%d.%d" $min $pat) (printf "3.%d.%d" $min (add1 $pat)) (printf "3.%d.0" (add1 $min)) -}}
+{{- if and (not $hit) (semverCompare $range $v) -}}{{- $hit = true -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- range $n := until 200 -}}
+{{- if and (not $hit) (or (semverCompare $range (printf "3.%d.0" $n)) (semverCompare $range (printf "3.%d.999999" $n))) -}}{{- $hit = true -}}{{- end -}}
+{{- end -}}
+{{- if $hit -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Truthy when a run of the migration takes the 2.x -> 3.x path and reads the
+organization namespaces (migrate-rbac.yaml): agent-manager.agentChart.semver
+(as the run takes it) is a 3.x line, or agentManager.migration.preflightSemver
+is, for the dry run before the line moves.
+*/}}
+{{- define "agent-platform.kagent.migration.v3Line" -}}
+{{- $am := include "agent-platform.agentManager.chartValues" . | fromJson -}}
+{{- if or (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am)) (include "agent-platform.kagent.migration.isV3" (dig "migration" "preflightSemver" "" (.Values.agentManager | default dict))) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Truthy while the organizations' cut-over runs: agentManager.migration.cutover
+true (a boolean: a string such as "false" fails the render, it would read as
+set), agent-manager.agentChart.semver a 3.x line (not the preflight dry run)
+and organizations on. Only then the run writes organization releases and its
+report there (migrate-rbac.yaml, organizations/migrate-scope.yaml); unset
+afterwards, the identity keeps its reads on the 3.x line and no write there.
+*/}}
+{{- define "agent-platform.kagent.migration.v3Writes" -}}
+{{- $am := include "agent-platform.agentManager.chartValues" . | fromJson -}}
+{{- $cutover := dig "migration" "cutover" false (.Values.agentManager | default dict) -}}
+{{- if not (or (kindIs "bool" $cutover) (kindIs "invalid" $cutover)) -}}
+{{- fail (printf "agentManager.migration.cutover must be the boolean true or false, got the %s %q: only a boolean true grants the migration its organization writes" (kindOf $cutover) (toString $cutover)) -}}
+{{- end -}}
+{{- if and (eq (toString $cutover) "true") (include "agent-platform.organizations.enabled" .) (include "agent-platform.kagent.migration" .) (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am)) -}}true{{- end -}}
 {{- end -}}

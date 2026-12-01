@@ -77,22 +77,30 @@ spec:
       enabled: true
     muster:
       actorBearer: true
+      bindingsUrl: http://muster.default.svc.cluster.local:8091/session-bindings
       mcpServer:
         auth:
           forwardToken: true
           requiredAudiences:
           - dex-k8s-authenticator
         enabled: true
+      toolApproval:
+        enabled: true
+        platformReleases:
+        - agent:
+            name: default-agent
+            namespace: kagent
+          name: default-agent
+          namespace: default
+        releaseNamespaces:
+        - default
       url: http://muster.default.svc.cluster.local:8090/mcp
     networkPolicy:
       enabled: false
     oauth:
-      dex:
-        allowPrivateURLs: false
       downstream:
         enabled: true
       enabled: true
-      provider: dex
     observability:
       otel:
         endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -171,12 +179,9 @@ spec:
       networkPolicy:
         enabled: false
       oauth:
-        dex:
-          allowPrivateURLs: false
         downstream:
           enabled: true
         enabled: true
-        provider: dex
       observability:
         otel:
           endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -205,7 +210,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agent-manager
-          tag: 3.5.11
+          tag: 4.1.0-rc.7
       networkPolicy:
         egress:
           cidrs: []
@@ -342,6 +347,12 @@ spec:
             secretKeyRef:
               key: dex-client-secret
               name: '{{ .Values.global.identity.existingSecret }}'
+        - name: AGENT_PLATFORM_PORTAL_OIDC_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              key: portal-dex-client-secret
+              name: '{{ .Values.global.identity.existingSecret }}'
+              optional: true
         - name: NODE_EXTRA_CA_CERTS
           value: '{{ with (dig "identity" "ca" "secretName" "" .Values.global) }}/etc/agent-platform/idp-ca/{{
             dig "identity" "ca" "key" "ca.crt" $.Values.global }}{{ end }}'
@@ -388,10 +399,12 @@ spec:
           endpoint: http://otlp-gateway.kube-system.svc:4317
           headers: X-Scope-OrgID=giantswarm
           protocol: grpc
+      oidcClientId: ""
       parentRefs: []
       resources:
         verticalPodAutoscaler:
           enabled: false
+      signInHandoff: true
       skillsRepositories:
       - https://github.com/giantswarm/agent-skills
       startUrlSearchParams: {}
@@ -599,7 +612,7 @@ spec:
       kubectlImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-k8s
-        tag: 1.37.2
+        tag: 1.37.3
       opensslImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-openssl
@@ -628,6 +641,8 @@ spec:
         agentImage:
           repository: giantswarm/kagent/golang-adk
         auth:
+          audiences:
+          - agent-platform
           mode: trusted-proxy
           userIdClaim: email
         authorization:
@@ -639,7 +654,7 @@ spec:
           usernamePrefix: ""
         env:
         - name: KAGENT_EXTENSIONS_OIDC_ISSUERS
-          value: '[{"issuer":"https://dex.ci.example.com","jwksURL":"http://dex.giantswarm.svc.cluster.local:5556/keys"}]'
+          value: '[{"audiences":["agent-platform"],"issuer":"https://dex.ci.example.com","jwksURL":"http://dex.giantswarm.svc.cluster.local:5556/keys"}]'
         - name: KAGENT_EXTENSIONS_OIDC_USERNAME_CLAIM
           value: email
         - name: KAGENT_EXTENSIONS_OIDC_GROUPS_CLAIM
@@ -713,6 +728,7 @@ spec:
             lf.a2a.v1.A2AService: []
         hostname: ""
         jwtAuthentication:
+          audiences: []
           enabled: true
           issuer: ""
           jwks:
@@ -724,6 +740,27 @@ spec:
               enabled: false
           mode: Strict
         mcp:
+          approval:
+            rule: Allow
+            tools:
+              create_sandbox: Allow
+              create_session_checkpoint: Allow
+              delete_sandbox: Allow
+              fork_session: Allow
+              get_sandbox: Allow
+              get_sandbox_process: Allow
+              invoke_session: Allow
+              kill_sandbox_process: Allow
+              list_sandbox_templates: Allow
+              list_sandboxes: Allow
+              list_session_checkpoints: Allow
+              list_sessions: Allow
+              read_sandbox_file: Allow
+              read_sandbox_outputs: Allow
+              resume_sandbox: Allow
+              start_sandbox_process: Allow
+              suspend_sandbox: Allow
+              write_sandbox_file: Allow
           description: 'Your agent sessions on this installation, as the signed-in person:
             list them, send one a message, and checkpoint or fork them'
           displayName: Kagent
@@ -934,8 +971,35 @@ spec:
         defaultAgent: ""
         enabled: false
         fallbackIconUrlTemplate: ""
-        url: grpc://agentgateway.agent-platform.svc.cluster.local:8080
+        url: ""
       agentgatewayRoute:
+        a2aServer:
+          enabled: false
+          exchange:
+            audiences:
+            - klaus-gateway
+            - agent-platform
+            - dex-k8s-authenticator
+            clientId: klaus-gateway-exchange
+            endpoint:
+              host: ""
+              path: ""
+              port: 443
+              tls:
+                caSecretKey: ""
+                caSecretName: ""
+                enabled: true
+              tunnel: {}
+            scopes:
+            - openid
+            - email
+            - profile
+            - groups
+            secretKey: clientSecret
+            secretName: ""
+            subjectTokenType: IdToken
+          hostname: ""
+          issuers: []
         enabled: false
         hostname: ""
       image:
@@ -1101,7 +1165,6 @@ spec:
         downstream:
           enabled: true
         enabled: true
-        provider: dex
       observability:
         otel:
           endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -1165,6 +1228,7 @@ spec:
               clientId: ""
               issuerUrl: ""
             enabled: true
+            encryptionKey: true
             existingSecret: ""
             storage:
               type: valkey
@@ -1218,20 +1282,14 @@ spec:
       rbac:
         mcpServerEditor:
           subjects:
-          - apiGroup: rbac.authorization.k8s.io
-            kind: Group
-            name: giantswarm-ad:giantswarm-admins
-          - apiGroup: rbac.authorization.k8s.io
-            kind: Group
-            name: giantswarm-github:giantswarm:giantswarm-admins
+          - kind: ServiceAccount
+            name: agent-platform-unset-connector-admins
+            namespace: kube-system
         workflowEditor:
           subjects:
-          - apiGroup: rbac.authorization.k8s.io
-            kind: Group
-            name: giantswarm-ad:giantswarm-admins
-          - apiGroup: rbac.authorization.k8s.io
-            kind: Group
-            name: giantswarm-github:giantswarm:giantswarm-admins
+          - kind: ServiceAccount
+            name: agent-platform-unset-workflow-editors
+            namespace: kube-system
       replicaCount: 2
     musterMcpServerViewers: null
     networkPolicy:
@@ -1270,6 +1328,8 @@ spec:
       musterInClusterMcpPorts:
       - 8080
       - 8443
+      musterSessionBindingsNamespace: default
+      musterSessionBindingsPort: 8091
       substrate:
         credentialProvider:
           egressFQDNs: []
@@ -1593,12 +1653,8 @@ spec:
             forwardToken: true
             requiredAudiences: []
           enabled: true
-      networkPolicy:
-        enabled: false
       oauth:
-        dex:
-          allowPrivateURLs: false
-        enabled: true
+        dex: {}
         provider: dex
       observability:
         otel:
@@ -1616,9 +1672,8 @@ spec:
     vmManager:
       networkPolicy:
         guestEgress:
-          cidrs:
-          - 0.0.0.0/0
-          except: []
+          excludedCIDRs: []
+          privateCIDRs: []
         ingress:
           additionalPeers: []
       podDisruptionBudget:
@@ -2088,6 +2143,8 @@ spec:
       agentImage:
         repository: giantswarm/kagent/golang-adk
       auth:
+        audiences:
+        - agent-platform
         issuer: https://dex.ci.example.com
         jwksAllowHTTP: true
         jwksURL: http://dex.giantswarm.svc.cluster.local:5556/keys
@@ -2103,7 +2160,7 @@ spec:
         usernamePrefix: ""
       env:
       - name: KAGENT_EXTENSIONS_OIDC_ISSUERS
-        value: '[{"issuer":"https://dex.ci.example.com","jwksURL":"http://dex.giantswarm.svc.cluster.local:5556/keys"}]'
+        value: '[{"audiences":["agent-platform"],"issuer":"https://dex.ci.example.com","jwksURL":"http://dex.giantswarm.svc.cluster.local:5556/keys"}]'
       - name: KAGENT_EXTENSIONS_OIDC_USERNAME_CLAIM
         value: email
       - name: KAGENT_EXTENSIONS_OIDC_GROUPS_CLAIM
@@ -2399,7 +2456,7 @@ spec:
       defaultAgent: kagent/default-agent
       enabled: false
       fallbackIconUrlTemplate: ""
-      url: grpc://agentgateway.agent-platform.svc.cluster.local:8080
+      url: ""
     agentgatewayRoute:
       enabled: false
       hostname: ""
@@ -2558,7 +2615,6 @@ spec:
       downstream:
         enabled: true
       enabled: true
-      provider: dex
     observability:
       otel:
         endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -2657,12 +2713,89 @@ spec:
     image:
       registry: gsoci.azurecr.io
     muster:
+      approval:
+        installation: agent-platform
       credentialProvider:
         actorBearer:
           enabled: true
           issuer: https://idp.ate-system.svc
         enabled: true
         gatewayIdentity: spiffe://cluster.local/ns/ate-system/sa/atenet-egress
+        sessionBindings:
+          allowedFrom:
+          - namespace: default
+            podLabels:
+              app.kubernetes.io/name: agent-manager
+          onMainPort: false
+      governance:
+        governedServers:
+        - role: agentManager
+          safe:
+          - get_info
+          - list_agents
+          - get_agent
+          - get_agent_status
+          - validate_agent
+          - list_model_configs
+          - list_egress_policies
+          - list_skills
+          - list_sessions
+          - get_session
+          - get_session_turn
+          - toolchain_users
+          - list_organizations
+          - get_organization
+          - list_organization_members
+          - list_organization_connectors
+          server: agent-manager
+        - role: sessionManager
+          safe:
+          - list_sessions
+          - list_session_checkpoints
+          - list_sandbox_templates
+          - list_sandboxes
+          - get_sandbox
+          - get_sandbox_process
+          - read_sandbox_outputs
+          - read_sandbox_file
+          server: kagent
+        - role: modelManager
+          safe:
+          - get_info
+          - get_backend
+          - list_backends
+          - list_models
+          - get_model
+          - list_loaded_models
+          - list_presets
+          - search_models
+          - check_fit
+          - list_nodes
+          - list_jobs
+          - get_job
+          server: model-manager
+        - role: skillManager
+          safe:
+          - list_skill_sources
+          - list_skills
+          - resolve_skills
+          - get_skill
+          - get_skill_file
+          server: skill-manager
+        - role: vmManager
+          safe:
+          - get_info
+          - get_host
+          - list_images
+          - get_image
+          - list_networks
+          - get_network
+          - list_vms
+          - get_vm
+          - get_vm_metrics
+          - get_vm_attestation
+          server: vm-manager
+        mode: trusted
       oauth:
         server:
           baseUrl: ""
@@ -2670,6 +2803,7 @@ spec:
             clientId: ""
             issuerUrl: ""
           enabled: true
+          encryptionKey: true
           existingSecret: ""
           storage:
             type: valkey
@@ -2712,6 +2846,8 @@ spec:
           icon: data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiM5OTNDMUQiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIxMCIgeT0iOSIgd2lkdGg9IjEyIiBoZWlnaHQ9IjYiIHJ4PSIxLjUiLz48cmVjdCB4PSIxMCIgeT0iMTciIHdpZHRoPSIxMiIgaGVpZ2h0PSI2IiByeD0iMS41Ii8+PHBhdGggZD0iTTEzIDEyaC4wMU0xMyAyMGguMDEiLz48L2c+PC9zdmc+
           include:
           - label: agent-platform.giantswarm.io/tool-group=infrastructure
+      writesAsCaller:
+        kubernetesAudience: dex-k8s-authenticator
     networkPolicy:
       cilium:
         allowClusterIngress: true
@@ -2723,22 +2859,21 @@ spec:
       enabled: true
       minAvailable: 1
     rbac:
+      approvalBinder:
+        subjects:
+        - kind: ServiceAccount
+          name: agent-manager
+          namespace: default
       mcpServerEditor:
         subjects:
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-ad:giantswarm-admins
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-github:giantswarm:giantswarm-admins
+        - kind: ServiceAccount
+          name: agent-platform-unset-connector-admins
+          namespace: kube-system
       workflowEditor:
         subjects:
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-ad:giantswarm-admins
-        - apiGroup: rbac.authorization.k8s.io
-          kind: Group
-          name: giantswarm-github:giantswarm:giantswarm-admins
+        - kind: ServiceAccount
+          name: agent-platform-unset-workflow-editors
+          namespace: kube-system
     replicaCount: 2
 ---
 # Source: agent-platform/templates/components.yaml
@@ -3245,12 +3380,8 @@ spec:
           forwardToken: true
           requiredAudiences: []
         enabled: true
-    networkPolicy:
-      enabled: false
     oauth:
-      dex:
-        allowPrivateURLs: false
-      enabled: true
+      dex: {}
       provider: dex
     observability:
       otel:
@@ -3289,7 +3420,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=3.5.8 <5.0.0"
+    semver: ">=4.1.0-rc.7 <5.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3339,7 +3471,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: "0.12.x"
+    semver: ">=0.13.0-rc.1 <0.14.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3489,7 +3622,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.33.0 <1.34.0"
+    semver: ">=1.34.0-rc.4 <1.35.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3514,7 +3648,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.33.0 <1.34.0"
+    semver: ">=1.34.0-rc.4 <1.35.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3539,7 +3674,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=4.18.10 <5.0.0"
+    semver: ">=4.20.0-rc.8 <5.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3564,7 +3700,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.25.0 <2.0.0-0"
+    semver: ">=1.26.0-rc.1 <2.0.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
@@ -3590,7 +3726,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=5.67.0-rc.19 <6.0.0-0"
+    semver: ">=5.67.0-rc.61 <6.0.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
@@ -3616,7 +3752,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.4.0-rc.1 <0.5.0-0"
+    semver: ">=0.5.0-rc.1 <0.6.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
@@ -3717,4 +3853,5 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.29.0 <0.30.0"
+    semver: ">=0.30.0-rc.23 <0.31.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"

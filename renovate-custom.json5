@@ -65,6 +65,17 @@
       matchPackageNames: ['gsoci.azurecr.io/giantswarm/oauth2-proxy'],
       enabled: false,
     },
+    {
+      // agentManager.migration.image.tag is agent-manager's own release: the
+      // meta chart derives it from the floor of components.agent-manager
+      // .versionRange, and the connectivity chart's default mirrors that floor
+      // (verify-migration). A bump of the image alone would part the migrate
+      // run from the agent-manager it migrates for (giantswarm/giantswarm#38902).
+      description: 'The migrate image follows the agent-manager floor',
+      matchDatasources: ['docker'],
+      matchPackageNames: ['gsoci.azurecr.io/giantswarm/agent-manager'],
+      enabled: false,
+    },
   ],
   customManagers: [
     {

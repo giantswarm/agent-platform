@@ -150,36 +150,7 @@ spec:
         - kube-apiserver
     {{- if $oauthOn }}
     {{- include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.modelManager.oauthProvider" .) "issuerUrl" (include "agent-platform.modelManager.issuerUrl" .)) | trim | nindent 4 }}
-    {{- $trusted := include "agent-platform.modelManager.trustedIssuerHosts" . | fromJsonArray }}
-    {{- $external := list }}
-    {{- range $trusted }}
-    {{- if include "agent-platform.jwks.inCluster" . }}
-    # A trusted issuer served in the cluster
-    # (model-manager.oauth.resourceServer.trustedIssuers): its Service's namespace.
-    - toEndpoints:
-        - matchLabels:
-            io.kubernetes.pod.namespace: {{ index (splitList "." .) 1 }}
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
-    {{- else }}
-    {{- $external = append $external . }}
-    {{- end }}
-    {{- end }}
-    {{- with $external }}
-    # The other issuers model-manager validates tokens of
-    # (model-manager.oauth.resourceServer.trustedIssuers): discovery and the key
-    # set, by name.
-    - toFQDNs:
-        {{- range . }}
-        - matchName: {{ . }}
-        {{- end }}
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
-    {{- end }}
+    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "model-manager" "provider" (include "agent-platform.modelManager.oauthProvider" .) "issuerUrl" (include "agent-platform.modelManager.issuerUrl" .)) | nindent 4 }}
     {{- end }}
     {{- if $kserveOn }}
     {{- with $hf.fqdns }}
@@ -551,6 +522,10 @@ spec:
       ports:
         - port: 443
           protocol: TCP
+    {{- end }}
+    {{- if $oauthOn }}
+    {{- include "agent-platform.idpEgress.kubernetes" . | nindent 4 }}
+    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "kubernetes" "component" "model-manager" "provider" (include "agent-platform.modelManager.oauthProvider" .) "issuerUrl" (include "agent-platform.modelManager.issuerUrl" .)) | nindent 4 }}
     {{- end }}
     {{- with $egress.cidrs }}
     # Further destinations by address (modelManager.networkPolicy.egress.cidrs).

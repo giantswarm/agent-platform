@@ -10,6 +10,21 @@ check the Dex issuer, installation name and organization principals, then set
 Only the leader becomes Ready, so Flux skips the workload readiness wait on
 install and upgrade. Check the Service endpoints to verify leader readiness.
 
+## \<current\> → \<next\> (kagent token audiences)
+
+The kagent and kagent-crds ranges select `>=1.34.0-rc.4 <1.35.0-0`, including reserved MCP metadata validation. The controller requires an explicit audience on people's tokens. The platform preserves `kagent.controller.auth.audiences`, otherwise uses the controller route's configured audience list, otherwise derives the same issuer's platform login client while the UI is off. The derived list also reaches the extensions controller and the route's JWT policy.
+
+### Operator action
+
+- Set `global.identity.clientId` for the configured issuer, or set `kagent.controller.auth.audiences` to the trusted login client IDs. With the UI enabled, provide an explicit audience list including its login client and the other trusted clients.
+- With the A2A entry enabled, request audiences accepted by both the controller and its route in `klausGateway.agentgatewayRoute.a2aServer.exchange.audiences`, and configure Dex's matching cross-client `trustedPeers`.
+- An explicit `KAGENT_EXTENSIONS_OIDC_ISSUERS` environment entry remains authoritative. Include the intended `audiences` in that configuration too.
+- A pinned BOM moves `kagent` and `kagent-crds` together to `1.34.0-rc.4` or later on that minor line.
+- An explicitly pinned native controller needs `1.34.0-rc.3` or later for audience verification. Earlier native pins fail the render; the extensions controller retains its existing audience support.
+- Enabling `klausGateway.agentgatewayRoute.a2aServer` requires a klaus-gateway range starting at `4.20.0-rc.6` or later and the Dex setup in [authentication.md](docs/authentication.md). Its existing stable default range remains available with the entry off.
+- For the platform's muster, enable agent-manager's managed MCP registration or explicitly name an existing registration with `klausGateway.a2a.agentManagerToolsPrefix`. The derived prefix follows the managed MCPServer name.
+- The default API audience requested by the A2A exchange is `dex-k8s-authenticator`. For another API audience, align `global.identity.kubernetes.audiences`, any explicit `muster.muster.writesAsCaller.kubernetesAudience`, and `klausGateway.agentgatewayRoute.a2aServer.exchange.audiences` with the registered Dex clients.
+
 ## CRDs on an upgrade, per install path
 
 Every component ships its own CRDs and upgrades them with its release; there is no CRD chart to upgrade first ([Reference: CRD lifecycle](docs/reference.md#crd-lifecycle)). Who applies a changed CRD, and what is left to the operator:
@@ -22,6 +37,84 @@ Every component ships its own CRDs and upgrades them with its release; there is 
 | **Raw Helm, no Flux** (each component chart installed by hand; unsupported) | the template CRDs upgrade with their release; a chart's `crds/` (muster, agentgateway, agent-sandbox) Helm installs once and never upgrades | — | on every upgrade of muster, agentgateway or agent-sandbox, apply its CRDs first: `helm show crds <chart> --version <new> \| kubectl apply --server-side -f -` |
 
 A CRD version change that needs more than an apply (a stored version dropped, as with kagent's `v1alpha2`) has its own entry below, with the hook that does it.
+
+## \<current\> → \<next\> (vm-manager 0.30: every request needs a token)
+
+`components.vm-manager.versionRange` moves its floor to `0.30.0-rc.23` (the component is off by default): an older 0.30 release defaults OAuth off, so without `oauth.enabled: true`, which this block no longer sets, it would serve anonymously. vm-manager is an OAuth resource server, always: it has no anonymous mode, `serve` does not start and the chart does not render without an identity provider, and the chart's schema refuses `oauth.enabled`, `oauth.allowPublicClientRegistration`, `oauth.dex.allowPrivateURLs` and `oauth.sso.allowPrivateIPs` (giantswarm/vm-manager#155). `GET /metrics` answers only a token too (giantswarm/vm-manager#315): the chart generates a scrape token into the Secret `vm-manager-metrics` and its ServiceMonitor scrapes with it; the connectivity chart admits `networkPolicy.mcpBackendScrapers` (alloy-metrics by default) on vm-manager's port while the ServiceMonitor renders.
+
+### Operator action
+
+- With vm-manager on: remove `vm-manager.oauth.enabled`, `vm-manager.oauth.allowPublicClientRegistration`, `vm-manager.oauth.dex.allowPrivateURLs` and `vm-manager.oauth.sso.allowPrivateIPs` from the installation's values; the connectivity chart fails the render naming `oauth.enabled` while it is set. The identity (`global.identity`, `global.domain`, or the block's own `oauth.*`) is required; an installation that ran vm-manager with OAuth off names it now.
+- The metrics agent reads the Secret `vm-manager-metrics` in the release namespace for the scrape: an agent that cannot read Secrets there shows the target down with 401.
+- A client that called vm-manager's API without a token (a script, a port-forward) sends an id_token of the identity provider for a trusted audience now.
+- An installation that pins the BOM: move `vm-manager` to `0.30.0-rc.23` or later.
+
+## \<current\> → \<next\> (agent chart 3.0: `muster.requireApproval` becomes `default: Ask`)
+
+Agent chart 3.0 removes `muster.requireApproval` and the default of `modelConfig.name`. `default: Ask` replaces `requireApproval: true`: muster asks a person before every tool call the agent makes through it, from every client. `agent-manager.agentChart.semver` moves the agents of the whole installation: agent-manager composes new agents on it, its migrate run (the connectivity release's start hook) rewrites the existing releases, and the agent-platform-operator moves each organization's chart source once migrate marks that organization ready.
+
+The render allows the 3.x line only together with `make verify-agent-chart-line`'s conditions: agent-manager at `agent-platform.agentManager.agentChartV3Floor`, muster at `agent-platform.muster.agentApprovalFloor`, agent-manager's tool approval on, and the default agent's range on the same major. **Both floors are unset in this chart** until the releases carrying tool approval exist, so every 3.x range is refused for now; the platform release that pins those versions sets them. The other tool approval floors (`agentManager.toolApprovalFloor`, `muster.governanceFloor`, `muster.sessionBindingsPortFloor`) behave the same: unset, what they gate stays off and `governance: governed` fails. A range admitting two majors or only pre-releases fails.
+
+What migrate does:
+
+| Case | Result |
+|------|--------|
+| Release owned by agent-manager | Rewritten: `requireApproval: true` becomes `default: Ask`, the key is dropped, an unset `modelConfig.name` becomes `default-model-config` |
+| Release with `spec.valuesFrom` | `failed`: move the settings into `spec.values` |
+| Pinned, git-owned or platform release | `pending` with a diff to apply |
+| Organization namespace | Same rules; GitOps-owned releases get a diff. Annotates its report, the ConfigMap `agent-manager-migrate-report` in that namespace, `agent-platform.giantswarm.io/agent-chart-ready-major: "3"` once every release is on 3.x values |
+
+Any `failed` or `pending` release keeps the namespace in the expand phase. The operator moves an organization's source only on that annotation; until then the organization is `Ready=False` (`ChartSourceHeld`) and its releases stay on 2.x, still asking. A release created on the 2.x source after the run is not covered: the operator holds the source and names it until migrate runs again.
+
+### Operator action
+
+- **Before the upgrade (mandatory), with the line still on 2.x:** set `agentManager.migration.preflightSemver: ">=3.0.0 <4.0.0"`, run `kubectl -n <kagent namespace> create job --from=cronjob/agent-platform-connectivity-agent-manager-preflight preflight-1` and read `kubectl -n <kagent namespace> logs job/preflight-1` (a dry run writes nothing). Fix every release it lists that the run will not write (`failed`, and `diff` ones you own in git), organization namespaces included, then unset `preflightSemver`. Also list the agent chart releases with `valuesFrom` or without the 3.x settings: `kubectl get helmreleases -A -o json | jq -r '.items[] | select(.status.history[0].chartName == "agent") | select(.spec.values.muster.requireApproval != null or .spec.values.modelConfig.name == null or (.spec.valuesFrom // [] | length > 0)) | "\(.metadata.namespace)/\(.metadata.name)"'`.
+- **The migrate run is agent-manager's own release.** `agentManager.migration.image.tag` is empty by default and renders the floor of `components.agent-manager.versionRange`; it was pinned to `3.5.11`, whose migrate has no 2.x -> 3.x hop. Remove an own tag, or keep it at `agent-platform.agentManager.agentChartV3Floor` or later: below it the render fails while the line or `preflightSemver` selects 3.x. The preflight CronJob is `agent-platform-connectivity-agent-manager-preflight` (`…-migrate-preflight` passed the 52 characters a CronJob name may have and was refused).
+- **The repair is always `muster.requireApproval: true` to `default: Ask`**, never just deleting the key (that turns asks off); drop `false` and `null`; set `modelConfig.name` where unset. In git, apply it together with moving that release's chart source to 3.x.
+- Once the floors are set, move `agent-manager.agentChart.semver` and `components.default-agent.versionRange` to `>=3.0.0 <4.0.0` together with `components.agent-manager.versionRange` and `components.muster.versionRange` at or above the floors. With organizations on, set `agentManager.migration.cutover: true` in the same change (a boolean; without it the organizations' sources stay held).
+- Tool approval's prerequisites must hold (muster's OAuth server with Dex sign-in, Valkey; see the next entry): without them muster refuses every call that asks, so a migrated agent cannot call its tools. It never runs them unasked.
+- Running Sessions: with agent-manager at `agentManager.toolApprovalFloor`, it binds `default: Ask` for a Session of an agent still on `requireApproval: true` already on 2.x. That agent needs the prerequisites from then on and is asked twice (kagent and muster) until migrated. Sessions from an older agent-manager carry no settings and muster applies the agent's `X-Muster-Tool-Approval: default=Ask`.
+- Read the report: `kubectl -n <kagent namespace> get configmap agent-manager-migrate-report -o jsonpath='{.data.report\.yaml}'`. A release with `requireApproval: true` beside tool approval settings is `failed`: set its settings by hand. The run needs list on namespaces and, in organization namespaces, read access and update on HelmReleases and its report ConfigMap (granted only on the 3.x line with `cutover`, scoped by the ValidatingAdmissionPolicy `agent-platform-organization-migrate-scope`); without them it fails before writing.
+- **Per organization:** `kubectl get organizations.security.giantswarm.io -o json | jq -r '.items[] | select(any(.status.conditions[]?; .reason == "ChartSourceHeld")) | "\(.metadata.name) \(.status.namespace)"'` lists those still on 2.x and their namespaces (Organizations are cluster-scoped). The ready mark the operator waits for is the annotation `agent-platform.giantswarm.io/agent-chart-ready-major: "3"` on the ConfigMap `agent-manager-migrate-report` in the organization's namespace, not on the namespace; that report names the releases that hold it. Apply each diff in the organization's repository, then run migrate again: `kubectl -n <kagent namespace> create job --from=cronjob/agent-platform-connectivity-agent-manager-migrate migrate-2` (also after a failed write, and when the condition names releases created after the run). Once none is held, unset `cutover`.
+
+## \<current\> → \<next\> (tool approval and the governance mode)
+
+muster decides Allow, Ask or Block for every tool call; the chart renders its governance configuration, the approval page's installation name, the redirect allowlist and the approval binder ([chart README](helm/agent-platform/README.md#tool-approval-and-the-governance-mode)). None of it reaches a muster below `agent-platform.muster.governanceFloor`.
+
+### Operator action
+
+- Move `components.muster.versionRange` to the muster release carrying tool approval. `governance.mode: governed` below it fails the render.
+- The floors are muster `5.67.0-rc.61` and agent-manager `4.1.0-rc.1`. A pinned BOM moves muster, agent-manager and the MCPServer components to the pins in `examples/customer-bom.yaml`.
+- After muster's CRD upgrade, force a reconcile of the releases that render MCPServers (connectivity, agent-platform-mcps, the managers) if any was applied while the old CRD was served (its `spec.approval` was pruned): `flux reconcile helmrelease <name> -n <ns> --force`. Until then muster refuses every server tool. Check with `kubectl get mcpservers -A -o custom-columns=NAME:.metadata.name,RULE:.spec.approval.rule`.
+- **Editor defaults changed.** `muster.rbac.mcpServerEditor.subjects` (connector admins) and `muster.rbac.workflowEditor.subjects` default to a ServiceAccount nobody can authenticate as (`kube-system/agent-platform-unset-connector-admins`, `...-workflow-editors`); before, they named two fixed admin groups. Set both to your admin groups (with the OIDC groups prefix); `tenants.platformTeam` is still appended. Until then only cluster admins register servers, author workflows or change tool approval. Keep the lists non-empty: muster's chart fails the upgrade with an empty list while its old `system:authenticated` binding exists (`muster.rbac.mcpServerEditor.allowRemovingBinding: true` drops it). `tenants.platform.editors` keeps its earlier default groups: replace them too.
+- **`governance` is a map.** Write `governance.mode: governed` where you wrote `governance: governed`; a string fails the render.
+- **No server outside the platform's components is governed by default.** Own servers go in `governedServers` with `governance.roleFloors` (set below the muster governance floor, the render fails):
+
+  ```yaml
+  governance:
+    roleFloors:
+      exampleManager: [approve_change, merge_change]
+  governedServers:
+    example-manager:
+      role: exampleManager
+      safe: [get_info, list_changes]
+  ```
+- Replace an own `muster.muster.governance.servers.<role>` with `governedServers` entries (the earlier shape fails the render).
+- An edge not on 443: set `backstage.publicPort` and remove a hand-written portal entry from `muster.muster.oauth.mcpClient.postLoginRedirectAllowlist`. The allowlist reaches muster only with `muster.muster.oauth.mcpClient.enabled`.
+- An agent-manager ServiceAccount the chart does not create (`agent-manager.serviceAccount.create: false`) needs `agent-manager.serviceAccount.name`.
+- The connectivity release no longer renders `agent-platform:muster-approval-binder`; the muster release binds `muster-approval-binder` in muster's namespace instead.
+- Clients (portal, klaus-gateway, kagent) retry an approved call as the same client of the same person; another client asks anew.
+
+## \<current\> → \<next\> (vm-manager: the guests' egress never reaches the cluster, the chart's own policy always on)
+
+The guests' traffic is userspace NAT out of the vm-manager pod, so its egress policy is theirs. With the platform's network policies on, `vmManager.networkPolicy.guestEgress` no longer takes `cidrs` and `except`, which admitted `0.0.0.0/0` with nothing excepted: the vm-manager egress policy admits every public address on every port and always excepts `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10` (the cluster's node, pod and Service networks), `169.254.0.0/16` (cloud metadata services) and Azure's WireServer `168.63.129.16/32`. The `vm-manager:` block no longer forwards `networkPolicy.enabled: false`, the chart's default until the vm-manager release that drops the key: from that release its own NetworkPolicy is always on (muster on the API port, DNS, the same public destinations for the guests). Both policies apply and carry the same guest rule, so neither re-admits the excepted ranges.
+
+### Operator action
+
+- With vm-manager off: none.
+- `vmManager.networkPolicy.guestEgress.cidrs` or `except` set: the render fails, naming them. Move a cluster network outside the private ranges to `excludedCIDRs` and a private destination outside the cluster the guests need to `privateCIDRs` (inside the private ranges, never link-local or the WireServer), and set the same `privateCIDRs` under `vm-manager.networkPolicy.privateCIDRs` for the chart's own policy.
+- An identity provider the vm-manager pod reaches inside the cluster (an issuer Service): `vm-manager.networkPolicy.egressPeers: [{namespace, matchLabels, ports}]` once the vm-manager chart takes it. The ServiceMonitor's collectors reach vm-manager through its `serviceMonitor.scrapers` (the observability platform's `alloy-metrics` in `kube-system` by default); another collector: `vm-manager.serviceMonitor.scrapers: [{namespace, matchLabels}]` once the vm-manager chart takes it.
+- An earlier release of this chart forwards `vm-manager.networkPolicy.enabled: false`, which the vm-manager release without the key refuses: upgrade this chart first.
 
 ## \<current\> → \<next\> (vm-manager 0.29: guests run only signed code, pods only from signed layers)
 
@@ -1534,7 +1627,6 @@ giantswarm/agent-platform#439: on gazelle, whose fifteen workers are Karpenter s
 - **klaus-gateway needs chart 1.3.3 or later** (giantswarm/klaus-gateway#253): the earlier 1.x charts' generated schema declared `nodeSelector` and `affinity` with `additionalProperties: false`, so with the knob set the klaus-gateway release failed validation (`at '/nodeSelector': additional properties 'karpenter.sh/capacity-type' not allowed`). The meta chart's `components.klaus-gateway.versionRange: "1.x"` resolves 1.3.3; an installation that pins an older chart lifts the pin before setting the knob. The muster, valkey and kagent charts took the keys all along.
 - **Know what remains:** a spot reclaim still restarts everything else on the node (agent workers restore from checkpoints, the edge proxy has two replicas); an on-demand node can still fail. The component-side answers — klaus-gateway surviving a restart mid-turn and moving its link store off the RWO volume, mcp-oauth's token endpoint failing fast while Valkey is down — are tracked in those repos and complement the placement rather than replace it.
 - `make verify-disruption` asserts the merge (the four releases, a component's own keys first), the default (nothing forwarded), the hold-back from the connectivity release and the valkey guards.
-
 
 ## \<current\> → \<next\> (the Substrate line re-pins to `v0.0.27-gs.9`, the kagent line to `v0.11.0-gs.12`: a superseded template's crashed golden actor is collected and frees its worker)
 

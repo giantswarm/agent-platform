@@ -297,12 +297,21 @@ this chart renders carries no muster URL. The agent chart's own default is the
 same URL on a default install (muster.fullnameOverride "muster", release
 namespace agent-platform, port 8090) — the value exists so an installation
 whose muster answers elsewhere changes it in one place.
+muster.mcpUrl, when set, is the URL: the meta chart derives it with
+agentPlatformOrganizations.enabled from its own copy, which also follows
+components.muster.inKagentNamespace and the platform's namespace, so
+agent-platform-tenant-remotemcpserver-target compares with the URL the agents
+are given.
 Usage: include "agent-platform.musterMcpUrl" .
 */}}
 {{- define "agent-platform.musterMcpUrl" -}}
 {{- if (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- with dig "mcpUrl" "" (.Values.muster | default dict) -}}
+{{- . -}}
+{{- else -}}
 {{- $ns := dig "muster" "targetNamespace" "" (.Values.components | default dict) | default .Release.Namespace -}}
 {{- printf "http://%s.%s.svc.cluster.local:%v/mcp" (include "agent-platform.musterFullname" .) $ns (include "agent-platform.musterServicePort" .) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
@@ -1389,7 +1398,7 @@ Usage: include "agent-platform.backstage.edgeGateways" . | fromJsonArray
 
 {{/*
 The in-cluster pods a platform service reaches the login identity provider at,
-as a JSON list of {namespace, matchLabels, ports}
+as a JSON list of {namespace, matchLabels or serviceName, ports}
 (giantswarm/agent-platform#1383). An issuer served through an in-cluster
 Gateway whose LoadBalancer address Cilium translates (a private installation)
 is, at policy time, that Gateway's proxy pods on their own port (the Envoy edge
@@ -1403,7 +1412,7 @@ pods. networkPolicy.identityProvider.inClusterPeers, when set, is the list
   actors' egress reaches (agent-platform.substrate.egressEdge);
 - for an issuer host that names an in-cluster Service
   (<service>.<namespace>.svc[.cluster.local], agent-platform.jwks.inCluster),
-  every pod of that namespace on the URL's port (443 for https, 80 for http).
+  that Service's backends on the URL's port (443 for https, 80 for http).
 Usage: include "agent-platform.idpEgress.inClusterPeers" (dict "ctx" $ "issuerUrl" $url) | fromJsonArray
 */}}
 {{- define "agent-platform.idpEgress.inClusterPeers" -}}
@@ -1422,7 +1431,7 @@ Usage: include "agent-platform.idpEgress.inClusterPeers" (dict "ctx" $ "issuerUr
 {{- $host := include "agent-platform.jwks.normalizeHost" ($url.hostname | default "") -}}
 {{- if include "agent-platform.jwks.inCluster" $host -}}
 {{- $port := regexFind ":[0-9]+$" ($url.host | default "") | trimPrefix ":" | default (ternary "80" "443" (eq $url.scheme "http")) | int -}}
-{{- $peers = append $peers (dict "namespace" (index (splitList "." $host) 1) "matchLabels" dict "ports" (list $port)) -}}
+{{- $peers = append $peers (dict "namespace" (index (splitList "." $host) 1) "serviceName" (first (splitList "." $host)) "ports" (list $port)) -}}
 {{- end -}}
 {{- end -}}
 {{- $peers | toJson -}}
@@ -1431,14 +1440,18 @@ Usage: include "agent-platform.idpEgress.inClusterPeers" (dict "ctx" $ "issuerUr
 {{/*
 Cilium egress rules from a platform service to the login identity provider:
 the hosts of agent-platform.idpHosts (discovery, JWKS, userinfo, token) by
-name on 443 (through the DNS proxy rule the caller renders), plus the
-in-cluster peers of agent-platform.idpEgress.inClusterPeers, each by its
-namespace and pod labels on its ports — never the cluster entity, which would
-open every in-cluster endpoint on those ports (giantswarm/agent-platform#1383).
+name on the issuer URL's port (Google endpoints use 443), plus the in-cluster
+peers of agent-platform.idpEgress.inClusterPeers, selected by Service or
+namespace and optional pod labels on their backend ports.
 Rendered as YAML list items; the caller provides `egress:` and the indentation.
 Usage: include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" "dex" "issuerUrl" $url)
 */}}
 {{- define "agent-platform.idpEgress.cilium" -}}
+{{- $port := "443" -}}
+{{- if and (eq .provider "dex") (not (include "agent-platform.idp.googleIssuer" .issuerUrl)) -}}
+{{- $url := urlParse (toString (.issuerUrl | default "")) -}}
+{{- $port = regexFind ":[0-9]+$" ($url.host | default "") | trimPrefix ":" | default "443" -}}
+{{- end -}}
 {{- with (include "agent-platform.idpHosts" . | fromJsonArray) }}
 - toFQDNs:
     {{- range . }}
@@ -1446,16 +1459,23 @@ Usage: include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" "dex" 
     {{- end }}
   toPorts:
     - ports:
-        - port: "443"
+        - port: {{ $port | quote }}
           protocol: TCP
 {{- end }}
 {{- range (include "agent-platform.idpEgress.inClusterPeers" . | fromJsonArray) }}
+{{- if .serviceName }}
+- toServices:
+    - k8sService:
+        serviceName: {{ .serviceName }}
+        namespace: {{ .namespace }}
+{{- else }}
 - toEndpoints:
     - matchLabels:
         {{- with .matchLabels }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
         io.kubernetes.pod.namespace: {{ .namespace }}
+{{- end }}
   toPorts:
     - ports:
         {{- range .ports }}
@@ -1687,6 +1707,11 @@ the form a Cilium toFQDNs matchName is matched in.
 {{- end -}}
 {{- if (include "agent-platform.modelServing.modelsGateway.enabled" .) -}}
 {{- $sources = append $sources (include "agent-platform.modelServing.modelsGateway.jwks" . | fromJson) -}}
+{{- end -}}
+{{- if include "agent-platform.klausGateway.a2aServerOn" . -}}
+{{- range (dig "agentgatewayRoute" "a2aServer" "issuers" list .Values.klausGateway) -}}
+{{- $sources = append $sources (.jwks | default dict) -}}
+{{- end -}}
 {{- end -}}
 {{- range $sources -}}
 {{- $host := include "agent-platform.jwks.normalizeHost" (.host | default "") -}}
@@ -2557,4 +2582,47 @@ string, so `with` gates a caller's comment). Include with nindent under
 {{ end -}}
 {{- include "agent-platform.otlpEgressRule" (dict "target" $t "who" "kagent's exporters send to") -}}
 {{- end }}
+{{- end -}}
+
+{{/*
+An MCPServer's spec.approval from a values block (Governing tool calls),
+validated the way the CRD's CEL rules check it so
+a wrong value fails the render naming the key: `rule` Allow, Ask or Block (a
+Block rule hides and refuses every tool without its own entry), `tools` a
+map of at most 512 tool names to Allow, Ask or Block, nothing else. Renders the
+`approval:` block at two spaces of indentation, nothing for an empty or null
+block.
+Usage: include "agent-platform.mcpServerApproval" (dict "approval" $block "key" "<values path>")
+*/}}
+{{- define "agent-platform.mcpServerApproval" -}}
+{{- $a := .approval | default dict -}}
+{{- if $a -}}
+{{- if not (kindIs "map" $a) -}}
+{{- fail (printf "%s: want a map with rule and tools" .key) -}}
+{{- end -}}
+{{- range $k, $_ := $a -}}
+{{- if not (has $k (list "rule" "tools")) -}}
+{{- fail (printf "%s.%s: unknown key, want rule or tools" $.key $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $a "rule" -}}
+{{- if not (has (toString $a.rule) (list "Allow" "Ask" "Block")) -}}
+{{- fail (printf "%s.rule %q: want Allow, Ask or Block" .key (toString $a.rule)) -}}
+{{- end -}}
+{{- end -}}
+{{- $tools := $a.tools | default dict -}}
+{{- if not (kindIs "map" $tools) -}}
+{{- fail (printf "%s.tools: want a map of tool name to Allow, Ask or Block" .key) -}}
+{{- end -}}
+{{- if gt (len $tools) 512 -}}
+{{- fail (printf "%s.tools: %d tools, want at most 512 (the MCPServer CRD's maxProperties)" .key (len $tools)) -}}
+{{- end -}}
+{{- range $tool, $v := $tools -}}
+{{- if not (has (toString $v) (list "Allow" "Ask" "Block")) -}}
+{{- fail (printf "%s.tools.%s %q: want Allow, Ask or Block" $.key $tool (toString $v)) -}}
+{{- end -}}
+{{- end }}
+approval:
+  {{- toYaml $a | nindent 2 }}
+{{- end -}}
 {{- end -}}
