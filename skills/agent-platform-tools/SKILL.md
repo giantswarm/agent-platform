@@ -177,6 +177,10 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
   steps. At most 3 calls of one client (10 of one person) wait at a time. Never press *Approve*
   yourself or ask the person to approve something you did not show them; with no person to open the
   link the call expires and is refused.
+- `core_approval_get` and `core_approval_decide` are for a trusted human UI backend only. They
+  require the person's identity and a separately reviewed projected ServiceAccount bearer token.
+  An agent must never invoke them to answer its own approval, obtain that token or retry a refusal
+  through another transport. MCP Tasks and elicitation replies alone grant no approval authority.
 - **Built in, every mode** (agents only): asked before adding or repointing a connector, changing
   approval settings, creating, changing or deleting a workflow, granting or changing access
   (organization members, connectors, models, egress, credentials), adding a model backend,
