@@ -1,9 +1,11 @@
 {{- /*
 agent-platform:organization-everyone (giantswarm/giantswarm#39641): in every
 organization's public namespace, public-agents-<name>, agent-platform-operator
-binds the installation's "everyone" (tenants.platform.users, which the meta
-chart forwards to it as `everyone`) to agent-platform:platform-user, by the
-RoleBinding agent-platform:everyone. It holds none of platform-user's rules
+binds the installation's "everyone" (tenants.platform.users) to
+agent-platform:platform-user, by the RoleBinding agent-platform:everyone
+(from the operator release of giantswarm/giantswarm#39495; the meta chart
+forwards it the list with that release, not before: the operator chart's
+schema refuses an unknown value). It holds none of platform-user's rules
 (it creates no Session and reads no muster MCPServer), so RBAC asks it for
 `bind` on that ClusterRole: this role grants that and nothing else. The
 operator's own chart (rbac.yaml) grants its other `bind`s; this one renders

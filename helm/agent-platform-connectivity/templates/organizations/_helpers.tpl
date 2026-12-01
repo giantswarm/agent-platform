@@ -46,17 +46,24 @@ agent-platform.giantswarm.io/space
 
 {{/*
 The installation's "everyone" (tenants.platform.users, the subjects of
-agent-platform:platform-user in the kagent namespace) as a list of
-"<kind>/<namespace>/<name>" keys, each once (no namespace: empty), in JSON,
-which is also a CEL list literal. The operator binds exactly these subjects
-to agent-platform:platform-user in every public namespace, by the
-RoleBinding agent-platform:everyone; the meta chart forwards the same list to
-it (agent-platform-operator's `everyone`).
+agent-platform:platform-user in the kagent namespace) as RBAC identities, each
+once, in JSON, which is also a CEL list literal: "Group/<name>",
+"User/<name>", and a ServiceAccount as its User
+"User/system:serviceaccount:<namespace>:<name>" (no namespace: the kagent
+namespace, where the platform tenant binds it). RBAC ignores the namespace of
+a Group or User subject. The operator binds exactly these subjects to
+agent-platform:platform-user in every public namespace, by the RoleBinding
+agent-platform:everyone; agent-platform-organization-rolebinding-subjects
+compares a binding's subjects with them the same way.
 */}}
 {{- define "agent-platform.organizations.everyone" -}}
+{{- $kagentNs := dig "namespaceOverride" "" (.Values.kagent | default dict) | default .Release.Namespace -}}
 {{- $keys := list -}}
 {{- range (dig "platform" "users" list (.Values.tenants | default dict) | default list) -}}
-{{- $key := printf "%s/%s/%s" .kind (.namespace | default "") .name -}}
+{{- $key := printf "%s/%s" .kind .name -}}
+{{- if eq .kind "ServiceAccount" -}}
+{{- $key = printf "User/system:serviceaccount:%s:%s" (.namespace | default $kagentNs) .name -}}
+{{- end -}}
 {{- if not (has $key $keys) }}{{ $keys = append $keys $key }}{{ end -}}
 {{- end -}}
 {{- $keys | toJson -}}

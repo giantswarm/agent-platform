@@ -55,7 +55,8 @@ these.
     reader it binds to its provider only.
   * agent-platform-organization-labels: only the operator's ServiceAccount
     sets, changes or removes the two organization labels and the space label
-    of a namespace, on CREATE and UPDATE. kagent's authorization, Substrate's
+    of a namespace, on CREATE and UPDATE, through namespaces/status and
+    namespaces/finalize too (their strategies keep a change of the labels). kagent's authorization, Substrate's
     credential grants and these policies select on them, and the "everyone"
     binding needs space: public.
   * agent-platform-organizations-admin-rolebindings: a requester who may
@@ -91,7 +92,11 @@ these.
     organization's public namespace, giantswarm/giantswarm#39641). That
     binding is admitted with its system: subjects; any other binding of an
     "everyone" subject (another writer, name, role or namespace, a member
-    binding too) is refused.
+    binding too) is refused. Subjects compare as RBAC identities: a Group or
+    User by its name (RBAC ignores their namespace), a ServiceAccount as its
+    User name, in the binding's namespace when it names none. The namespace
+    controller and the garbage collector change such a binding without
+    changing what it grants (a finalizer).
   * agent-platform-organization-flux-writes: what an organization's Flux
     ServiceAccount (agents-* in fluxNamespace, not the operator) writes in an
     organization namespace: a RoleBinding binds the ClusterRole
@@ -219,7 +224,7 @@ spec:
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE", "DELETE"]
-        resources: ["namespaces"]
+        resources: ["namespaces", "namespaces/status", "namespaces/finalize"]
   matchConditions:
     - name: operator
       expression: {{ printf "request.userInfo.username == '%s'" $operator | quote }}
@@ -533,10 +538,11 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     resourceRules:
+      # The status and finalize subresources keep a change of the labels.
       - apiGroups: [""]
         apiVersions: ["v1"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["namespaces"]
+        resources: ["namespaces", "namespaces/status", "namespaces/finalize"]
   matchConditions:
     - name: not-operator
       expression: {{ printf "request.userInfo.username != '%s'" $operator | quote }}
@@ -680,12 +686,24 @@ spec:
         resources: ["rolebindings"]
   variables:
     # The installation's "everyone" (tenants.platform.users) and the binding's
-    # subjects, as <kind>/<namespace>/<name>.
+    # subjects, as RBAC identities: Group/<name>, User/<name>, and a
+    # ServiceAccount as its User name, in this namespace when it names none.
+    # RBAC ignores the namespace of a Group or User subject.
     - name: everyone
       expression: {{ $everyone | quote }}
     - name: subjects
       expression: >-
-        (has(object.subjects) ? object.subjects : []).map(s, s.kind + '/' + (has(s.namespace) ? s.namespace : '') + '/' + s.name)
+        (has(object.subjects) ? object.subjects : []).map(s, s.kind == 'ServiceAccount' ?
+        'User/system:serviceaccount:' + (has(s.namespace) && s.namespace != '' ? s.namespace : request.namespace) + ':' + s.name :
+        s.kind + '/' + s.name)
+    # The namespace controller or the garbage collector, by an update that
+    # keeps what the binding grants (the finalizer of a foreground or orphan
+    # deletion, as agent-platform-organization-admin-bindings admits).
+    - name: collectorKeeps
+      expression: >-
+        request.operation == 'UPDATE' && request.userInfo.username in {{ $collectors }} &&
+        object.roleRef == oldObject.roleRef &&
+        (has(object.subjects) ? object.subjects : []) == (has(oldObject.subjects) ? oldObject.subjects : [])
     # The operator's binding of "everyone" in a public namespace: named
     # agent-platform:everyone, to agent-platform:platform-user, with exactly
     # the "everyone" subjects, in a namespace labelled space: public (which
@@ -710,14 +728,14 @@ spec:
         (s.kind != 'ServiceAccount' && s.name.startsWith('system:') &&
         !(s.kind == 'User' && s.name.startsWith('system:serviceaccount:' + request.namespace + ':'))))
   validations:
-    - expression: "variables.everyoneBinding || size(variables.refused) == 0"
+    - expression: "variables.everyoneBinding || variables.collectorKeeps || size(variables.refused) == 0"
       reason: Forbidden
       messageExpression: >-
         'a RoleBinding in an organization namespace binds no system: group or user and no ServiceAccount of another namespace; refused: ' +
         variables.refused.map(s, s.kind + ' ' + (s.kind == 'ServiceAccount' ? s.namespace + '/' : '') + s.name).join(', ')
     # Nobody else binds "everyone" there: another writer, binding name, role
     # or namespace, a member binding of an OIDC everyone group too.
-    - expression: "variables.everyoneBinding || !variables.subjects.exists(k, k in variables.everyone)"
+    - expression: "variables.everyoneBinding || variables.collectorKeeps || !variables.subjects.exists(k, k in variables.everyone)"
       reason: Forbidden
       messageExpression: >-
         {{ printf "'the everyone subjects of the installation (tenants.platform.users) are bound in an organization namespace only by the agent-platform-operator RoleBinding agent-platform:everyone to the ClusterRole agent-platform:platform-user, with exactly those subjects, in a namespace labelled %s: public; refused: '" $space }} +

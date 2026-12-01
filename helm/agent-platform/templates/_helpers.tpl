@@ -210,16 +210,6 @@ in every organization namespace (its serviceAccountBindings).
 {{- define "agent-platform.operator.serviceAccountBindingsFloor" -}}0.1.0-rc.13{{- end -}}
 
 {{/*
-The first agent-platform-operator line that takes `everyone`, the subjects it
-binds to agent-platform:platform-user in an organization's public namespace
-(giantswarm/giantswarm#39495): the minor after the range's 0.6 line, as a
-change that needs this chart's wiring is (components.agent-platform-operator).
-Below it the meta chart forwards no `everyone`, which the 0.6 chart's schema
-refuses.
-*/}}
-{{- define "agent-platform.operator.everyoneFloor" -}}0.7.0-0{{- end -}}
-
-{{/*
 The Secret readers the operator binds in every organization namespace, as a
 JSON list of {clusterRole, serviceAccount: {namespace, name}}: Substrate's
 bundled provider (release substrate, so its names are bare) and, while its
@@ -7462,16 +7452,6 @@ agent-platform.organizations.operator, in the store's account. */ -}}
 {{- $_ := set $derived "erasure" $erasure -}}
 {{- with include "agent-platform.operator.serviceAccountBindings" . | fromJsonArray -}}
 {{- $_ := set $derived "serviceAccountBindings" . -}}
-{{- end -}}
-{{- /* The installation's "everyone" (tenants.platform.users), which the
-operator binds to agent-platform:platform-user in every public namespace by
-the RoleBinding agent-platform:everyone: the connectivity chart admits that
-binding with exactly these subjects (agent-platform-organization-rolebinding-subjects).
-From the operator floor agent-platform.operator.everyoneFloor only: an
-earlier operator chart's schema refuses the key. */ -}}
-{{- $opFloor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
-{{- if and $opFloor (semverCompare (printf ">=%s" (include "agent-platform.operator.everyoneFloor" .)) $opFloor) -}}
-{{- $_ := set $derived "everyone" (dig "platform" "users" list (.Values.tenants | default dict) | default list) -}}
 {{- end -}}
 {{- $own := index .Values "agent-platform-operator" | default dict -}}
 {{- /* Commit mode follows the Flux values the organizations' admission policy

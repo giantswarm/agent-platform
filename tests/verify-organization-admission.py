@@ -46,7 +46,8 @@ policy holds:
   replacement, which agent-manager runs as the person before mode commit
   writes git, is admitted (giantswarm/agent-platform#1527);
 - only the operator sets, changes or removes the organization labels and
-  the space label, and creates a namespace named agents-* or public-agents-*;
+  the space label, through namespaces/status and namespaces/finalize too,
+  and creates a namespace named agents-* or public-agents-*;
 - on an Organization the operator adds and removes its finalizer and writes
   the status, and changes nothing else of it;
 - in an organization namespace only the operator writes a RoleBinding to
@@ -60,7 +61,11 @@ policy holds:
   labelled space: public, which RBAC lets the operator bind
   (giantswarm/giantswarm#39641): with the default system:authenticated, and
   with an OIDC everyone group, which no other writer, binding name, role or
-  namespace binds there, a member binding of it too;
+  namespace binds there, a member binding of it too, also with a namespace
+  (RBAC ignores it on a Group); a ServiceAccount everyone by its other
+  spellings (no namespace, its User name); the garbage collector removes the
+  finalizer of a foreground deletion of the everyone binding, and changes no
+  subject of it;
 - the operator binds each credential provider's ServiceAccount alone to its
   own Secret reader, by a RoleBinding named after it, in organization
   namespaces only, and a Secret reader to its provider only; a cluster-admin
@@ -125,6 +130,7 @@ BOB = "bob"  # agent-platform:editor in the organization namespace
 
 ORG = "agents-payments"
 PUBLIC = "public-agents-payments"  # payments' public namespace (giantswarm/giantswarm#39641)
+PUBLIC2 = "public-agents-billing"  # billing's, whose everyone binding is being deleted
 ORG2 = "agents-billing"
 OLD = "agents-old"  # terminating
 PLAIN = "team-a"
@@ -139,6 +145,10 @@ SPACE = "agent-platform.giantswarm.io/space"  # public on an organization's publ
 # the default system:authenticated, which the system: rule already refuses.
 OIDC_EVERYONE = [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "oidc:everyone"},
                  {"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "oidc:contractors"}]
+# An everyone that is a ServiceAccount of an organization namespace: no
+# installation's choice, but the policy compares RBAC identities, and a
+# ServiceAccount has two more spellings there (no namespace, its User name).
+SA_EVERYONE = [{"kind": "ServiceAccount", "name": "ci", "namespace": "agents-payments"}]
 FINALIZER = "agent-platform.giantswarm.io/erasure"  # the operator's, on an Organization
 OBJECT_LABEL = "agent-platform.giantswarm.io/organization-object"
 
@@ -249,11 +259,13 @@ def check_render(chart):
             fail(f"{d['metadata']['name']}: failurePolicy {d['spec'].get('failurePolicy')}, not Fail")
     # The subjects policy and its binding of an installation whose everyone
     # is OIDC groups (prove_everyone_oidc applies them last).
-    oidc = [d for d in docs(render(chart, *ON, *SUBSTRATE, "--set-json", f"tenants.platform.users={json.dumps(OIDC_EVERYONE)}"))
-            if d["metadata"]["name"] == "agent-platform-organization-rolebinding-subjects"]
-    if sorted(d["kind"] for d in oidc) != ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"]:
-        fail("agent-platform-organization-rolebinding-subjects does not render with an OIDC everyone")
-    return roles, policies, oidc
+    others = {}
+    for what, users in (("oidc", OIDC_EVERYONE), ("sa", SA_EVERYONE)):
+        others[what] = [d for d in docs(render(chart, *ON, *SUBSTRATE, "--set-json", f"tenants.platform.users={json.dumps(users)}"))
+                        if d["metadata"]["name"] == "agent-platform-organization-rolebinding-subjects"]
+        if sorted(d["kind"] for d in others[what]) != ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"]:
+            fail(f"agent-platform-organization-rolebinding-subjects does not render with tenants.platform.users {users}")
+    return roles, policies, others
 
 
 # ---- the CRDs ----------------------------------------------------------------
@@ -464,6 +476,7 @@ def fixtures():
     a HelmRelease written before the lock, the objects each case acts on."""
     for n, labels in ((PLAIN, None), (FLUX_NS, None), ("kagent", None), (RELEASE_NS, None),
                       (ORG, LABELS), (PUBLIC, {**LABELS, SPACE: "public"}),
+                      (PUBLIC2, {**LABELS, "agent-platform.giantswarm.io/organization": "billing", SPACE: "public"}),
                       (ORG2, {**LABELS, "agent-platform.giantswarm.io/organization": "billing"}), (OLD, LABELS)):
         must(create(ns(n, labels), dry=False), f"create namespace {n}")
     objects = [
@@ -480,6 +493,10 @@ def fixtures():
         # collector removes its finalizer.
         {**rb("leaving-admins", ORG, role="agent-platform:admin"),
          "metadata": {"name": "leaving-admins", "namespace": ORG, "finalizers": ["foregroundDeletion"]}},
+        # The operator's binding of everyone being deleted in the foreground.
+        {**rb("agent-platform:everyone", PUBLIC2, role="agent-platform:platform-user",
+              subjects=[{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "system:authenticated"}]),
+         "metadata": {"name": "agent-platform:everyone", "namespace": PUBLIC2, "finalizers": ["foregroundDeletion"]}},
         # organizations-admin: alice by ClusterRoleBinding; bob an editor of
         # the organization; a binding of a namespace that is no organization's.
         crb("alice-organizations-admin", "agent-platform:organizations-admin", ALICE),
@@ -1098,6 +1115,21 @@ def prove_labels():
          labels, f"refused for jose: {SPACE}")
     case("a cluster-admin removes no space label", patch("namespace", PUBLIC, None, {"metadata": {"labels": {SPACE: None}}}, as_=PERSON),
          labels, f"refused for jose: {SPACE}")
+    case("a cluster-admin changes no space label", patch("namespace", PUBLIC, None, {"metadata": {"labels": {SPACE: "private"}}}, as_=PERSON),
+         labels, f"refused for jose: {SPACE}")
+    # The namespace's status and finalize subresources keep a change of its
+    # labels (the namespace strategies reset only spec or status).
+    case("a cluster-admin makes no organization namespace public through namespaces/status",
+         kubectl(["patch", "namespace", ORG, "--subresource=status", "--type=merge", "--dry-run=server",
+                  "-p", json.dumps({"metadata": {"labels": {SPACE: "public"}}})], None, PERSON), labels, f"refused for jose: {SPACE}")
+    current = json.loads(must(kubectl(["get", "namespace", ORG, "-o", "json"]), f"get namespace {ORG}"))
+
+    def finalize(labels, as_):
+        body = {**current, "metadata": {**current["metadata"], "labels": labels}}
+        return kubectl(["replace", "--raw", f"/api/v1/namespaces/{ORG}/finalize?dryRun=All", "-f", "-"], json.dumps(body), as_)
+    case("a cluster-admin makes no organization namespace public through namespaces/finalize",
+         finalize({**current["metadata"]["labels"], SPACE: "public"}, PERSON), labels, f"refused for jose: {SPACE}")
+    case("the namespace controller finalizes an organization namespace, its labels kept", finalize(current["metadata"]["labels"], NS_CONTROLLER))
     case("a cluster-admin adds no organization label to a namespace",
          patch("namespace", PLAIN, None, {"metadata": {"labels": {"agent-platform.giantswarm.io/organization": "x"}}}, as_=PERSON), "agent-platform-organization-labels")
     case("a cluster-admin changes no organization label",
@@ -1186,11 +1218,43 @@ def prove_subjects():
     wrong = {r: a for r, a in answers.items() if a != ("yes" if r == "agent-platform:platform-user" else "no")}
     case("the operator may bind agent-platform:platform-user and no other tenant role (agent-platform:organization-everyone)",
          (1 if wrong else 0, json.dumps(answers)))
+    case("the garbage collector removes the finalizer of a foreground deletion of the everyone binding",
+         patch("rolebinding", "agent-platform:everyone", PUBLIC2, {"metadata": {"finalizers": None}}, as_=GC))
+    case("the garbage collector changes no subject of the everyone binding",
+         patch("rolebinding", "agent-platform:everyone", PUBLIC2,
+               {"subjects": default + [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "acme-devs"}]}, as_=GC), policy)
 
 
 def everyone(namespace, subjects, name="agent-platform:everyone", role="agent-platform:platform-user"):
     """The operator's binding of the installation's everyone in a public namespace."""
     return rb(name, namespace, role=role, subjects=subjects)
+
+
+def apply_everyone(policy, what):
+    """Replace the subjects policy by the one of another everyone, in force."""
+    for d in policy:
+        must(kubectl(["apply", "--server-side", "-f", "-"], yaml.safe_dump(d)), f"apply {d['kind']} {d['metadata']['name']} ({what})")
+    API.settle(policy)
+
+
+def prove_everyone_sa(sa):
+    """A ServiceAccount everyone (agents-payments/ci): its binding without a
+    namespace (the binding's own) and its User name are the same identity, and
+    refused as members of agents-payments; another ServiceAccount there is
+    not held."""
+    apply_everyone(sa, "ServiceAccount everyone")
+    policy = "agent-platform-organization-rolebinding-subjects"
+    who = "binds User/system:serviceaccount:agents-payments:ci"
+    case("ServiceAccount everyone: no member binding of it without a namespace",
+         create(rb("members-ci", ORG, role="agent-platform:user", subjects=[{"kind": "ServiceAccount", "name": "ci"}]), as_=PERSON), policy, who)
+    case("ServiceAccount everyone: no member binding of its User name",
+         create(rb("members-ci", ORG, role="agent-platform:user",
+                   subjects=[{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": "system:serviceaccount:agents-payments:ci"}]), as_=PERSON),
+         policy, who)
+    case("ServiceAccount everyone: a member binding of another ServiceAccount of the namespace",
+         create(rb("members-ci", ORG, role="agent-platform:user", subjects=[{"kind": "ServiceAccount", "name": "deploy"}]), as_=PERSON))
+    case("ServiceAccount everyone: the operator binds it in a public namespace, by agent-platform:everyone",
+         create(everyone(PUBLIC, SA_EVERYONE), as_=OP))
 
 
 def prove_everyone_oidc(oidc):
@@ -1199,9 +1263,7 @@ def prove_everyone_oidc(oidc):
     and no other writer, binding name, role or namespace binds one of them in
     an organization namespace, a member binding of an admin too. Applied
     last: it replaces the subjects policy of the default render."""
-    for d in oidc:
-        must(kubectl(["apply", "--server-side", "-f", "-"], yaml.safe_dump(d)), f"apply {d['kind']} {d['metadata']['name']} (OIDC everyone)")
-    API.settle(oidc)
+    apply_everyone(oidc, "OIDC everyone")
     policy = "agent-platform-organization-rolebinding-subjects"
     only = ("the everyone subjects of the installation (tenants.platform.users) are bound in an organization namespace only by the "
             "agent-platform-operator RoleBinding agent-platform:everyone to the ClusterRole agent-platform:platform-user, with exactly those subjects")
@@ -1219,7 +1281,10 @@ def prove_everyone_oidc(oidc):
         case(f"OIDC everyone: {what}", create(obj, as_=as_), policy, only)
     case("OIDC everyone: an organization admin binds no everyone group as members",
          create(rb("members-everyone", ORG, role="agent-platform:user", subjects=first), *ADMIN), policy,
-         only + f", in a namespace labelled {SPACE}: public; refused: {ORG}/members-everyone to ClusterRole agent-platform:user binds Group//oidc:everyone")
+         only + f", in a namespace labelled {SPACE}: public; refused: {ORG}/members-everyone to ClusterRole agent-platform:user binds Group/oidc:everyone")
+    case("OIDC everyone: an organization admin binds no everyone group with a namespace, which RBAC ignores for a Group",
+         create(rb("members-everyone", ORG, role="agent-platform:user", subjects=[{**first[0], "namespace": "x"}]), *ADMIN), policy,
+         f"refused: {ORG}/members-everyone to ClusterRole agent-platform:user binds Group/oidc:everyone")
     case("OIDC everyone: an organization admin binds another OIDC group as members",
          create(rb("members-oidc", ORG, role="agent-platform:user", subjects=[{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "oidc:payments"}]), *ADMIN))
     case("OIDC everyone: the operator binds no system:authenticated, which is not everyone here",
@@ -1335,7 +1400,7 @@ def prove_sandbox():
 def main():
     global API
     meta, chart = sys.argv[1:3]
-    roles, policies, oidc = check_render(chart)
+    roles, policies, others = check_render(chart)
     with tempfile.TemporaryDirectory() as tmp:
         all_crds = crds(meta, tmp)
         API = APIServer()
@@ -1347,7 +1412,8 @@ def main():
             for prove in (prove_roles, prove_operator, prove_organizations, prove_names, prove_switch_off, prove_flux_role, prove_secret_deletes, prove_labels, prove_admin_bindings, prove_subjects, prove_helmreleases,
                           prove_delete_intent, prove_egress_floor, prove_copies, prove_sandbox):
                 prove()
-            prove_everyone_oidc(oidc)
+            prove_everyone_oidc(others["oidc"])
+            prove_everyone_sa(others["sa"])
         finally:
             API.stop()
     failed = [n for ok, n in results if not ok]

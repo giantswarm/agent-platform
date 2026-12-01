@@ -1561,9 +1561,6 @@ components:  # @schema additionalProperties: true
     # 0.6.0-rc.1 is the floor: it moves an organization's chart source to a
     # higher major only once migrate's ready mark names every release on it
     # (ChartSourceHeld otherwise), which the agent chart 3.x cut-over needs.
-    # From a floor of 0.7.0, the organizations' public namespaces
-    # (giantswarm/giantswarm#39495), this chart also forwards `everyone`
-    # (agent-platform.operator.everyoneFloor), which 0.6 refuses.
     versionRange: ">=0.6.0-rc.1 <0.7.0-0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
@@ -6369,11 +6366,7 @@ agentPlatformOrganizations:
 # authentication config accepts, and the signer and labels of the
 # ClusterTrustBundles with its serving roots); and, with the
 # Crossplane AWS snapshot store, serviceAccount.annotations
-# eks.amazonaws.com/role-arn (the role <store role>-operator); and, with a
-# components.agent-platform-operator.versionRange floor of 0.7.0 or later,
-# everyone (tenants.platform.users: the subjects it binds to
-# agent-platform:platform-user in every organization's public namespace,
-# which an earlier operator chart's schema refuses). Everything
+# eks.amazonaws.com/role-arn (the role <store role>-operator). Everything
 # else (erasure.snapshotDelay, objectQuota, syncPeriod, resources, image) is
 # yours.
 agent-platform-operator: {}  # @schema skipProperties: true; additionalProperties: true
