@@ -558,6 +558,25 @@ components:  # @schema additionalProperties: true
     enabled: true
     ownedCrds:
       - mcpservers.muster.giantswarm.io
+  beekeeper:  # @schema additionalProperties: true
+    chart: beekeeper
+    repository: oci://gsoci.azurecr.io/charts/giantswarm
+    # Floor 1.0.0-rc.5: coordinator network policies (giantswarm/beekeeper#4052), lost-task retirement (#4054), context_bundle (#4057), host-token wait (#4056).
+    versionRange: ">=1.0.0-rc.5 <2.0.0-0"
+    enabled: false
+    valuesFrom: beekeeper
+    injectGlobal: false
+    targetNamespace: beekeeper
+    # Only the elected leader passes readiness and receives Service traffic.
+    disableWait: true
+    crds: CreateReplace
+    ownedCrds:
+      - agentsessions.beekeeper.giantswarm.io
+      - agenttasks.beekeeper.giantswarm.io
+      - runners.beekeeper.giantswarm.io
+      - subscriptions.beekeeper.giantswarm.io
+    gatedValues: [beekeeper]
+    gatedRoster: true
   agentgateway:  # @schema additionalProperties: true
     chart: agentgateway
     # GS-vendored chart (upstream agentgateway controller flattened onto the
@@ -2806,6 +2825,10 @@ scheduling:
     # -- Tolerations appended to the four singletons' own, for a dedicated,
     # tainted on-demand pool. The fleet's NodePools carry no taint.
     tolerations: []
+
+# -- Coordinator chart overrides, forwarded when components.beekeeper.enabled is true.
+# The platform supplies the installation, Dex issuer, organizations and policy peers.
+beekeeper: {}  # @schema skipProperties: true; additionalProperties: true; $ref: files/beekeeper.schema.json
 
 # Arbitrary manifests rendered through `tpl` alongside the chart. Useful for
 # shipping the muster OAuth Secret in the same Helm release. Example:

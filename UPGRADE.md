@@ -2,6 +2,14 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## Optional Beekeeper coordinator
+
+Beekeeper is off by default. To install it, enable muster and organizations,
+check the Dex issuer, installation name and organization principals, then set
+`components.beekeeper.enabled: true`. The BOM pins the coordinator to 1.0.0-rc.5, which includes its network policies.
+Only the leader becomes Ready, so Flux skips the workload readiness wait on
+install and upgrade. Check the Service endpoints to verify leader readiness.
+
 ## \<current\> → \<next\> (kagent token audiences)
 
 The kagent and kagent-crds ranges select `>=1.34.0-rc.4 <1.35.0-0`, including reserved MCP metadata validation. The controller requires an explicit audience on people's tokens. The platform preserves `kagent.controller.auth.audiences`, otherwise uses the controller route's configured audience list, otherwise derives the same issuer's platform login client while the UI is off. The derived list also reaches the extensions controller and the route's JWT policy.

@@ -159,3 +159,15 @@ The optional credential-api component provides person-bound browser submission o
 
 An agent uses its own namespace's model configs and egress policies and, from agent-manager 3.3.0,
 its organization's own connectors. Choosing them for an agent: `agent-platform-agent-management`.
+
+## Tools for the organization's principal
+
+A tool that needs the organization's Dex identity is an MCPServer in the
+organization namespace with `spec.auth.principalAudience`. The platform team
+registers it there and allows its audience and Service URL in muster: the
+organization's Flux identity does not write MCPServers.
+
+Where Beekeeper is enabled, its MCPServer in the organization namespace uses the
+audience `beekeeper` and, by default, the URL
+`http://beekeeper.beekeeper.svc.cluster.local:8080/mcp` (another Service port or
+namespace if the installation changes them).

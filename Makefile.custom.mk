@@ -4810,6 +4810,14 @@ verify-s3-retention: ## Assert AWS backup and snapshot stores retain their bucke
 	@bash tests/verify-s3-retention.sh $(VERIFY_TMP)/s3-retention-observe.yaml observe
 	@bash tests/verify-orphan-s3-public-access-block.sh
 
+.PHONY: verify-muster-principal-backends
+verify-muster-principal-backends: ## Check the principal audience Service URLs and pod destinations the platform adds to muster's allowlists.
+	@HELM="$(HELM)" python3 tests/verify-muster-principal-backends.py
+
+.PHONY: verify-beekeeper
+verify-beekeeper: ## Check the optional Beekeeper release, identity, organization mapping and network policies.
+	@HELM="$(HELM)" python3 tests/verify-beekeeper.py
+
 # --- verify-all --------------------------------------------------------------
 # Every offline assertion of this repository in one target, which is what CI
 # runs. The list is read out of this file, so a new verify-* target reaches CI

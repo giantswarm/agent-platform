@@ -1,0 +1,11 @@
+muster:
+  muster:
+    oauth:
+      server:
+        organizationPrincipals:
+          - organization: example
+            namespace: agents-example
+            clientId: example-principal
+            clientSecret:
+              name: example-principal
+            toolset: ["server:agents-example/beekeeper"]

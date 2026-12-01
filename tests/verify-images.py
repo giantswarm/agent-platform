@@ -206,7 +206,12 @@ def main() -> None:
     meta, connectivity = sys.argv[1], sys.argv[2]
     shapes = [
         ("meta: defaults", meta, []),
-        ("meta: fleet APIs, the engine and every component on", meta, [*FLEET_APIS, *INPUTS, *every_component_on(meta)]),
+        # Beekeeper needs an organization. The organization operator needs the model routing policy API.
+        ("meta: fleet APIs, the engine and every component on", meta,
+         [*FLEET_APIS, *INPUTS, *every_component_on(meta),
+          "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy",
+          "--set", "agentPlatformOrganizations.enabled=true,llmRouting.enabled=true",
+          "-f", "tests/fixtures/beekeeper-organizations.yaml"]),
         ("connectivity: defaults", connectivity, ["--set", "ingress.parentRefs[0].name=x"]),
         # agentgateway in front of muster, with the MCPs behind muster.
         ("connectivity: fleet APIs and every component on", connectivity,

@@ -1,6 +1,64 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$defs": {
+        "beekeeper.schema.json": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+                "config": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "installation": {
+                            "type": "string"
+                        },
+                        "oidc": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "issuerURL": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "organizations": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": true
+                            }
+                        }
+                    }
+                },
+                "networkPolicy": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "muster": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "namespace": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
+                "service": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "port": {
+                            "type": "integer"
+                        }
+                    }
+                }
+            }
+        },
         "providers.schema.json": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "$defs": {
@@ -233,6 +291,12 @@
         "baseDomain": {
             "type": "string"
         },
+        "beekeeper": {
+            "$ref": "#/$defs/beekeeper.schema.json",
+            "type": "object",
+            "description": "Coordinator chart overrides, forwarded when components.beekeeper.enabled is true. The platform supplies the installation, Dex issuer, organizations and policy peers.",
+            "additionalProperties": true
+        },
         "bootstrapMode": {
             "type": "object",
             "additionalProperties": true
@@ -314,6 +378,15 @@
                     }
                 },
                 "backstage": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        }
+                    }
+                },
+                "beekeeper": {
                     "type": "object",
                     "additionalProperties": true,
                     "properties": {

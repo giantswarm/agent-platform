@@ -1166,7 +1166,11 @@ sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
 {{- $_ := set $derived "controller" (mergeOverwrite (get $derived "controller" | default dict) (dict "a2aGatewayUrl" .)) -}}
 {{- end -}}
 {{- end -}}
+{{- if eq .name "beekeeper" -}}
+{{- $_ := mergeOverwrite $derived (include "agent-platform.beekeeper.values" .root | fromJson) -}}
+{{- end -}}
 {{- if eq .name "muster" -}}
+{{- $_ := mergeOverwrite $derived (include "agent-platform.muster.principalBackendValues" .root | fromJson) -}}
 {{- if and (not (dig "muster" "writesAsCaller" "kubernetesAudience" "" (.root.Values.muster | default dict))) (dig "identity" "kubernetes" "audiences" list (.root.Values.global | default dict)) -}}
 {{- $_ := set $derived "muster" (mergeOverwrite (get $derived "muster" | default dict) (dict "writesAsCaller" (dict "kubernetesAudience" (include "agent-platform.muster.kubernetesAudience" .root)))) -}}
 {{- end -}}
@@ -5454,6 +5458,9 @@ The first muster release whose chart takes muster.mcpServerNamespaceSelector
 (giantswarm/muster#1783). One line, no comment inside the define.
 */}}
 {{- define "agent-platform.muster.organizationsFloor" -}}5.58.0{{- end -}}
+
+{{/* The first muster chart with networkPolicy.principalAudienceServers (giantswarm/muster#1965). */}}
+{{- define "agent-platform.muster.principalBackendsFloor" -}}5.67.0-rc.48{{- end -}}
 
 {{/*
 The first muster release that takes toolsetPresets.<name>.icon. One line, no

@@ -126,6 +126,8 @@ components:  # @schema additionalProperties: true
     enabled: false
   model-manager:  # @schema additionalProperties: true
     enabled: true
+  beekeeper:  # @schema additionalProperties: true
+    enabled: false
   agent-manager:  # @schema additionalProperties: true
     enabled: false
   # The default agent (kagent/default-agent), the portal's meta agent.
@@ -1029,6 +1031,10 @@ dashboards:
   # The Grafana folder, `/`-separated to nest. One folder for every board of
   # the platform, so an operator opens one place.
   folder: "Agent Platform"
+
+# -- Coordinator chart overrides, forwarded when components.beekeeper.enabled is true.
+# The platform supplies the installation, Dex issuer, organizations and policy peers.
+beekeeper: {}  # @schema skipProperties: true; additionalProperties: true; $ref: ../agent-platform/files/beekeeper.schema.json
 
 # Dicebear avatar service values. Consumed by the dicebear component chart and
 # forwarded here via forwardAllValues; declared so the schema accepts the block.
