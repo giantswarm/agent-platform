@@ -9,7 +9,11 @@ In an organization namespace `agent-platform:admin` now writes muster's `MCPServ
 ### Operator action
 
 - With `agentPlatformOrganizations.enabled`, a `components.muster.versionRange` whose floor is below `5.68.0-rc.1` fails the render. A pinned BOM moves muster to the pin in `examples/customer-bom.yaml`.
-- **Upgrade muster first.** The render checks the range, not the muster that runs: the connectivity release can apply the new grants while the old muster is still Ready. With organizations on, move muster on its own first (a pinned BOM: `components.muster.versionRange: "5.68.0-rc.1"` on the current release; the default range: the muster release resolves it at its next source interval) and wait until `kubectl -n <muster namespace> get helmrelease muster -o jsonpath='{.status.lastAttemptedRevision}'` shows `5.68.0-rc.1` or later and the release is Ready. Then take this release.
+- **Upgrade muster first.** The render checks the range, not the muster that runs: the connectivity release can apply the new grants while the old muster is still Ready. With organizations on, move muster on its own first (a pinned BOM: `components.muster.versionRange: "5.68.0-rc.1"` on the current release; the default range: the muster release resolves it at its next source interval) and wait until every muster pod runs it. A Ready HelmRelease is not enough: with `components.muster.disableWait` (or a remote target) Helm does not wait for the rollout, and old pods keep serving while new ones are Pending. Check both:
+  - `kubectl -n <muster namespace> rollout status deployment/<muster.fullnameOverride>` ends with `successfully rolled out`;
+  - `kubectl -n <muster namespace> get pods -l app.kubernetes.io/name=muster -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].image}{"\n"}{end}'` lists only images tagged `5.68.0-rc.1` or later, and no other muster pod exists.
+
+  Then take this release.
 - muster now refuses an organization connector at a private or in-cluster address unless its hostname is in `muster.muster.outbound.privateHosts`, and sends it through `muster.muster.outbound.proxy` where one is set (muster's `docs/operations/outbound.md`). Organization users sign in to their connectors once again after the upgrade.
 
 ## \<current\> → \<next\> (kagent token audiences)
