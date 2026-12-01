@@ -90,7 +90,8 @@ these.
     "everyone" (tenants.platform.users, system:authenticated by default), in
     a namespace labelled space: public (an organization's public namespace,
     giantswarm/giantswarm#39641), is admitted with its system: subjects. So a
-    system: "everyone" is bound there by that binding only. An OIDC group in
+    system: "everyone" is bound there by that binding only, also a
+    ServiceAccount of the binding's own namespace. An OIDC group in
     tenants.platform.users stays an ordinary group: admins, member bindings
     and an organization's files may bind it. Subjects compare as RBAC
     identities: a Group or User by its name (RBAC ignores their namespace), a
@@ -691,6 +692,10 @@ spec:
     # RBAC ignores the namespace of a Group or User subject.
     - name: everyone
       expression: {{ $everyone | quote }}
+    # Its system: identities (system:authenticated by default; a
+    # ServiceAccount, as its User name): an OIDC group stays an ordinary group.
+    - name: systemEveryone
+      expression: "variables.everyone.filter(k, k.substring(k.indexOf('/') + 1).startsWith('system:'))"
     - name: subjects
       expression: >-
         (has(object.subjects) ? object.subjects : []).map(s, s.kind == 'ServiceAccount' ?
@@ -733,6 +738,14 @@ spec:
       messageExpression: >-
         'a RoleBinding in an organization namespace binds no system: group or user and no ServiceAccount of another namespace; refused: ' +
         variables.refused.map(s, s.kind + ' ' + (s.kind == 'ServiceAccount' ? s.namespace + '/' : '') + s.name).join(', ')
+    # A system: identity of everyone that the rule above admits (a
+    # ServiceAccount of this namespace, in any spelling) is bound by the
+    # operator's agent-platform:everyone only, too.
+    - expression: "variables.everyoneBinding || variables.collectorKeeps || !variables.subjects.exists(k, k in variables.systemEveryone)"
+      reason: Forbidden
+      messageExpression: >-
+        'a system: subject of the everyone of the installation (tenants.platform.users) is bound in an organization namespace only by the agent-platform-operator RoleBinding agent-platform:everyone; refused: ' +
+        request.namespace + '/' + object.metadata.name + ' binds ' + variables.subjects.filter(k, k in variables.systemEveryone).join(', ')
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

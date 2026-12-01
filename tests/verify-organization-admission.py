@@ -61,8 +61,9 @@ policy holds:
   which RBAC lets the operator bind (giantswarm/giantswarm#39641): with the
   default system:authenticated; with an OIDC everyone group, which stays an
   ordinary group (the operator's admins binding, an admin's and git's member
-  bindings of it are admitted); with a ServiceAccount everyone, compared as
-  its User name; the garbage collector removes the finalizer of a foreground
+  bindings of it are admitted); with a ServiceAccount everyone, a system:
+  identity compared as its User name, which no member binding names in its
+  own namespace either; the garbage collector removes the finalizer of a foreground
   deletion of the everyone binding, and changes no subject of it;
 - the operator binds each credential provider's ServiceAccount alone to its
   own Secret reader, by a RoleBinding named after it, in organization
@@ -1236,13 +1237,24 @@ def apply_everyone(policy, what):
 
 
 def prove_everyone_sa(sa):
-    """A ServiceAccount everyone (agents-payments/ci): the operator's binding
-    of it in a public namespace passes, spelled as the ServiceAccount or as
-    its User name (one RBAC identity); a cluster-admin's is refused, as a
-    ServiceAccount of another namespace."""
+    """A ServiceAccount everyone (agents-payments/ci), a system: identity: the
+    operator's binding of it in a public namespace passes, spelled as the
+    ServiceAccount or as its User name (one RBAC identity); a cluster-admin's
+    is refused. In agents-payments, where the system: rule admits a
+    ServiceAccount of the namespace, no member binding names it, in any
+    spelling; another ServiceAccount of the namespace is not held."""
     apply_everyone(sa, "ServiceAccount everyone")
     policy = "agent-platform-organization-rolebinding-subjects"
     as_user = [{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": "system:serviceaccount:agents-payments:ci"}]
+    only = ("a system: subject of the everyone of the installation (tenants.platform.users) is bound in an organization namespace only by the "
+            f"agent-platform-operator RoleBinding agent-platform:everyone; refused: {ORG}/members-ci binds User/system:serviceaccount:agents-payments:ci")
+    for what, subjects in (("as a ServiceAccount of the namespace", [{"kind": "ServiceAccount", "name": "ci", "namespace": ORG}]),
+                           ("as a ServiceAccount without a namespace", [{"kind": "ServiceAccount", "name": "ci"}]),
+                           ("by its User name", as_user)):
+        case(f"ServiceAccount everyone: an organization admin binds it as members in no spelling: {what}",
+             create(rb("members-ci", ORG, role="agent-platform:editor", subjects=subjects), *ADMIN), policy, only)
+    case("ServiceAccount everyone: an organization admin binds another ServiceAccount of the namespace as members",
+         create(rb("members-ci", ORG, role="agent-platform:editor", subjects=[{"kind": "ServiceAccount", "name": "deploy"}]), *ADMIN))
     case("ServiceAccount everyone: the operator binds it in a public namespace, by agent-platform:everyone",
          create(everyone(PUBLIC, SA_EVERYONE), as_=OP))
     case("ServiceAccount everyone: the operator binds it by its User name, the same identity", create(everyone(PUBLIC, as_user), as_=OP))
