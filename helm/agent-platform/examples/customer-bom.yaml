@@ -49,14 +49,14 @@ components:
   klaus-gateway:                 { versionRange: "4.20.0" }
   agent-sandbox:                 { versionRange: "0.2.31" }
   dicebear:                      { versionRange: "0.3.10" }
-  model-manager:                 { versionRange: "1.26.0-rc.1" }
+  model-manager:                 { versionRange: "1.26.0" }
   credential-api:                { versionRange: "0.2.2" }
   agent-manager:                 { versionRange: "4.1.0" }
   # The default agent (components.default-agent): the agent chart.
   default-agent:       { versionRange: "2.6.0" }
   vm-manager:                    { versionRange: "0.30.0-rc.23" }
   # The cluster write surface (components.cluster-manager, off by default).
-  cluster-manager:               { versionRange: "0.40.0-rc.3" }
+  cluster-manager:               { versionRange: "0.40.0" }
   # The workspace surface (components.workspace-manager, follows
   # workspaces.enabled, off by default).
   workspace-manager:             { versionRange: "0.17.0" }
