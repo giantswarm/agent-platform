@@ -34,6 +34,30 @@ fi
 grep -Eq 'app.kubernetes.io/name: credential-api' "$test_directory/enabled.yaml"
 grep -Eq 'namespace: agent-platform-credential-api' "$test_directory/enabled.yaml"
 
+# The route's parent: the installation's public Gateway when nothing else names one.
+parents() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "HelmRelease" and doc["metadata"]["name"] == "credential-api":
+        print(json.dumps(doc["spec"]["values"]["gatewayAPI"]["parentRefs"], sort_keys=True))
+PY
+}
+want='[{"group": "gateway.networking.k8s.io", "kind": "Gateway", "name": "giantswarm-default", "namespace": "envoy-gateway-system", "sectionName": "https"}]'
+if [ "$(parents "$test_directory/enabled.yaml")" != "$want" ]; then
+  echo "credential-api must default to giantswarm-default's https listener, got $(parents "$test_directory/enabled.yaml")" >&2
+  exit 1
+fi
+"$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+  -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+  --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+  --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
+  --set 'global.gatewayApi.parentRefs[0].name=edge' --set 'global.gatewayApi.parentRefs[0].namespace=edge-system' > "$test_directory/global-parent.yaml"
+if [ "$(parents "$test_directory/global-parent.yaml")" != '[{"name": "edge", "namespace": "edge-system"}]' ]; then
+  echo "credential-api must take global.gatewayApi.parentRefs first, got $(parents "$test_directory/global-parent.yaml")" >&2
+  exit 1
+fi
+
 for flavor in cilium kubernetes; do
   "$helm_binary" template credential-test helm/agent-platform-connectivity --kube-context credential-api-validation \
     -f helm/agent-platform-connectivity/ci/ci-values.yaml --set components.credential-api.enabled=true \
