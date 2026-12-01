@@ -1,0 +1,7 @@
+[
+  {"id":"mcp-go-tasks","repository":"mark3labs/mcp-go","pull":987},
+  {"id":"kagent-url-relay","repository":"kagent-dev/kagent","pull":3500},
+  {"id":"python-adk-tasks","repository":"google/adk-python","issue":6826},
+  {"id":"go-sdk-task-subscriptions","repository":"modelcontextprotocol/go-sdk","issue":1559},
+  {"id":"human-confirmation-contract","repository":"modelcontextprotocol/modelcontextprotocol","issue":3589}
+]

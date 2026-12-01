@@ -5,6 +5,7 @@
 | CircleCI `test-ingress-modes` | Every pull request | `make verify-all`: every render assertion, including `verify-components-charts` and `verify-examples`. |
 | CircleCI `verify-release-floors` | Every release tag, before the charts are pushed | `make verify-release-floors`: the strict run of `verify-components-charts`, which refuses a range or a BOM pin that resolves to no published chart. |
 | GitHub Actions `component-render-schedule` | Every six hours, and by hand | The component render below, against `main` and published releases. |
+| GitHub Actions `approval-upstream-watch` | Daily at 07:25 UTC, and by hand | [Approval release gates](approval-interfaces.md#upstream-watch), with one deduplicated verification follow-up when upstream evidence moves. |
 
 ## Scheduled component render
 

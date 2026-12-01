@@ -58,6 +58,14 @@ An environment selector appears when the portal serves more than one installatio
 **Organizations** (Profile menu): the person's organizations, each with **Members**, **Models**,
 **Connectors** and **Egress** tabs (`agent-platform-organizations`).
 
+## Approvals
+
+When a tool asks, the person can review and decide inline in the session. The portal backend uses
+Muster's MCP approval tools with the person's identity and its own reviewed workload identity.
+If inline approval is unavailable, **Open in Muster** uses the browser approval page. Never
+submit a decision from agent text or retry a refused MCP decision through another API. Deployment
+order and upstream adoption gates: `docs/approval-interfaces.md`.
+
 ## The assist buttons
 
 These open a session, or a side chat, with an agent already briefed; each names its agent, usually
