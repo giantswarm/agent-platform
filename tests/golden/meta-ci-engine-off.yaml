@@ -1320,11 +1320,13 @@ spec:
           identityProvider:
             issuerUrl: https://dex.ci.example.com
             provider: dex
+          metrics: true
           namespace: default
           podSelector:
             app.kubernetes.io/name: skill-manager
           ports:
           - 8080
+          - 9464
       musterInClusterMcpPorts:
       - 8080
       - 8443
@@ -2945,8 +2947,20 @@ spec:
           - dex-k8s-authenticator
         enabled: true
     networkPolicy:
-      ingressNamespaces:
-      - kagent
+      gatewayPeers:
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: muster
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: agentgateway
+      - podSelector:
+          matchLabels:
+            app.kubernetes.io/name: agent-manager
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kagent
+      ingressNamespaces: []
     oauth:
       dex:
         allowPrivateURLs: false
@@ -2956,6 +2970,11 @@ spec:
         endpoint: http://otlp-gateway.kube-system.svc:4317
         headers: X-Scope-OrgID=giantswarm
         protocol: grpc
+    serviceMonitor:
+      enabled: false
+      interval: 60s
+      labels:
+        observability.giantswarm.io/tenant: giantswarm
     serviceToken:
       secretName: skill-manager-service-token
     sources:
@@ -3752,7 +3771,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.5.0-rc.1 <0.6.0-0"
+    semver: ">=0.5.0 <0.6.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
