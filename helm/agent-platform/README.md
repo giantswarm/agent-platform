@@ -633,7 +633,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-manager.versionRange | string | `">=4.1.0 <5.0.0"` |  |
+| components.agent-manager.versionRange | string | `">=4.1.6 <5.0.0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
 | components.agent-manager.enabled | bool | `false` |  |
@@ -810,7 +810,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[12] | string | `"defaultAgent"` |  |
 | components.agent-platform-connectivity.omitKeys[13] | string | `"agent-platform-operator"` |  |
 | components.agent-platform-connectivity.omitKeys[14] | string | `"agentPlatformOrganizations.operator"` |  |
-| components.agent-platform-connectivity.omitKeys[15] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[15] | string | `"agentPlatformOrganizations.approvalReader"` |  |
+| components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1653,6 +1654,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentPlatformOrganizations.operator.podLabels | object | `{}` | Derived: its pods' selector labels. |
 | agentPlatformOrganizations.operator.snapshotSecret | string | `""` | Derived, with substrate.rustfs.enabled: the Secret of RustFS's keys. |
 | agentPlatformOrganizations.operator.awsRoleName | string | `""` | Derived, with the Crossplane AWS snapshot store: its IRSA role. |
+| agentPlatformOrganizations.approvalReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706): the operator binds agent-manager's ServiceAccount in every organization namespace to a ClusterRole with get on HelmReleases only, so agent-manager reads an agent's tool approval settings for a starter who may not. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
+| agentPlatformOrganizations.approvalReader.clusterRole | string | `""` | Derived: the ClusterRole. |
+| agentPlatformOrganizations.approvalReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
 | agent-platform-operator | object | `{}` |  |
 | workspaces.enabled | bool | `false` |  |
 | workspaces.storage.storageClassName | string | `"workspaces-rwx"` |  |

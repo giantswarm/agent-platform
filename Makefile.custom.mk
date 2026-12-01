@@ -4709,6 +4709,13 @@ verify-operator-names: ## Assert agent-platform-operator's names have one source
 	@HELM="$(HELM)" python3 tests/verify-operator-names.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 	@echo "ok: $@"
 
+.PHONY: verify-approval-reader
+verify-approval-reader: ## Assert agent-manager's release reader in the organization namespaces (giantswarm/giantswarm#39706): with the organizations on, agent-manager on with tool approval and its floor at 4.1.6 or later, the operator's serviceAccountBindings end with agent-manager's ServiceAccount and agent-manager-helmrelease-reader, the connectivity release carries the same pair and its chart renders that ClusterRole with one rule (get on helmreleases); the pair is absent with tool approval off (muster off, an own false), a floor below 4.1.6, agent-manager off, a remote target and the organizations off; agent-manager.serviceAccount.create false without a name fails the render, an own approvalBinder list included; an own agentPlatformOrganizations.approvalReader fails it. Needs PyYAML. HELM selects the binary.
+	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
+	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
+	@HELM="$(HELM)" python3 tests/verify-approval-reader.py $(CHART_DIR) $(CONNECTIVITY_DIR)
+	@echo "ok: $@"
+
 .PHONY: verify-policyexception-userinfo
 verify-policyexception-userinfo: ## Assert no Kyverno PolicyException of the meta or connectivity chart matches on user info (subjects, roles, clusterRoles) while background scans apply it (spec.background unset or true), which Kyverno's admission refuses (giantswarm/agent-platform#1165): every exception rendered in the values sets that turn each one on — Agent Substrate with agentPlatformOrganizations off and on, the pgvector ImageVolume, model serving, the meta chart's ci-values with agentPlatformOrganizations off and on and its CSI companion per preset — and every template that renders a PolicyException renders one in some set; the fixture tests/fixtures/policyexception-userinfo-background.yaml fails it, naming its two refused exceptions and their fields, and only them. Needs PyYAML. HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR) $(CONNECTIVITY_DIR))"

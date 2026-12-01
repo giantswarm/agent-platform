@@ -3401,6 +3401,22 @@ agentPlatformOrganizations:
     snapshotSecret: ""
     # -- Its IRSA role. Required with the Crossplane AWS snapshot store.
     awsRoleName: ""
+  # -- agent-manager's entry of the operator's serviceAccountBindings, derived
+  # by the meta chart while the organizations, agent-manager and its tool
+  # approval are on (agent-platform.operator.approvalReader there,
+  # giantswarm/giantswarm#39706): agent-platform-operator binds the
+  # ServiceAccount to the ClusterRole in every organization namespace, so
+  # agent-manager reads an agent's tool approval settings in its release for a
+  # starter who may not. Set, this chart renders the ClusterRole (get on
+  # HelmReleases, nothing else) and its admission policies admit that binding
+  # by the operator alone. Unset: neither. Never set it yourself.
+  approvalReader:
+    # -- The ClusterRole.
+    clusterRole: ""
+    # -- agent-manager's ServiceAccount.
+    serviceAccount:
+      namespace: ""
+      name: ""
 
 # === Workspaces (workspaces, workspace-manager) ===
 # The one switch of the platform's workspaces: an Organization's repositories

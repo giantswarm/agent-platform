@@ -2,6 +2,17 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (organizations: agent-manager reads an agent's release for tool approval, agent-manager 4.1.6)
+
+With tool approval on, agent-manager reads the HelmRelease of an agent before it starts a Session, because the release holds the agent's Allow, Ask and Block settings. In an organization namespace a member with `agent-platform:user` only, or an A2A caller, may not read the release, so the start failed (giantswarm/giantswarm#39706). With `agentPlatformOrganizations.enabled`, agent-manager on with tool approval and its range floor at 4.1.6 or later, agent-platform-operator now binds agent-manager's ServiceAccount in every organization namespace to the ClusterRole `agent-manager-helmrelease-reader`, which has only `get` on HelmReleases. People get no new right. The default range of `components.agent-manager` is `>=4.1.6 <5.0.0`: agent-manager 4.1.6 refuses the start when no reader may read the agent's `RemoteMCPServer`, where an earlier release started it without that check.
+
+### Operator action
+
+- None on the default range. The connectivity release rolls before the operator's, so the policies admit the binding before the operator writes it.
+- An own `components.agent-manager.versionRange` with a floor below 4.1.6 keeps the binding off: such members cannot start a Session on the organization's agents until the floor moves.
+- `agent-manager.serviceAccount.create: false` without `agent-manager.serviceAccount.name` fails the render with the organizations on, also with your own `muster.rbac.approvalBinder.subjects`: name agent-manager's ServiceAccount.
+- With a remote target (`gitops.target.kubeConfig`) the binding stays off.
+
 ## \<current\> → \<next\> (organizations: admission for the public namespaces)
 
 With `agentPlatformOrganizations.enabled`, the chart admits each organization's public namespace `public-agents-<name>`, which the agent-platform-operator release of giantswarm/giantswarm#39495 creates (giantswarm/giantswarm#39641); this release forwards that operator nothing new. Only the operator creates a namespace named `public-agents-*` and sets the label `agent-platform.giantswarm.io/space`. An `Organization` whose Agent Platform is turned on has a name of at most 49 characters (56 before). The installation's "everyone" (`tenants.platform.users`, `system:authenticated` by default) keeps its `system:` subjects out of organization namespaces, with one exception: the operator's RoleBinding `agent-platform:everyone` in a public namespace. An OIDC group in `tenants.platform.users` stays an ordinary group: admins, member bindings and an organization's files in git may bind it, as before.

@@ -39,6 +39,37 @@ rules:
     resourceNames: ["agent-platform:user", "agent-platform:editor"]
 {{- end }}
 {{- /*
+agent-manager's release reader (giantswarm/giantswarm#39706), named by
+agentPlatformOrganizations.approvalReader, which the meta chart derives while
+the organizations, agent-manager and its tool approval are on: get on
+HelmReleases, and nothing else. With tool approval on, agent-manager reads the
+HelmRelease that renders an agent before it starts a Session, since its values
+hold the agent's tool approval settings, and the start fails closed without
+them. A member with agent-platform:user only and an A2A caller may not read
+it in an organization namespace, so agent-platform-operator binds
+agent-manager's ServiceAccount to this role there (its serviceAccountBindings),
+and the admission policies admit that binding from the operator alone (the
+reader map, agent-platform.organizations.secretReaders). One verb on one kind:
+list or watch would read every release of the namespace at once, and the
+role reads no other kind. This release rolls before the operator's (its
+dependsOn), so the role exists before the operator binds it.
+*/ -}}
+{{- if include "agent-platform.organizations.enabled" . }}
+{{- with include "agent-platform.organizations.approvalReader" . | fromJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .clusterRole }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+rules:
+  - apiGroups: ["helm.toolkit.fluxcd.io"]
+    resources: ["helmreleases"]
+    verbs: ["get"]
+{{- end }}
+{{- end }}
+{{- /*
 agent-platform:organization-flux (giantswarm/giantswarm#38989): what an
 organization's Flux ServiceAccount applies from the organization's path in
 git (commit mode). agent-platform-operator keeps one ServiceAccount per
