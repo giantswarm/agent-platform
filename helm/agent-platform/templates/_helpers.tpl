@@ -440,6 +440,10 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- if dig "gatewayApi" "gateway" "create" false $configuration -}}
 {{- $parents = list (dict "name" .root.Values.gateway.name "namespace" .root.Release.Namespace "group" "gateway.networking.k8s.io" "kind" "Gateway" "sectionName" "https") -}}
 {{- end -}}
+{{- /* Neither: the installation's public Gateway, the parent every other public route defaults to. */ -}}
+{{- if not $parents -}}
+{{- $parents = list (dict "name" "giantswarm-default" "namespace" "envoy-gateway-system" "group" "gateway.networking.k8s.io" "kind" "Gateway" "sectionName" "https") -}}
+{{- end -}}
 {{- $_ := set $derived "gatewayAPI" (dict "parentRefs" $parents) -}}
 {{- end -}}
 {{- end -}}

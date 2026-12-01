@@ -24,7 +24,7 @@ credential-api:
 - `oauth.issuer`: `global.identity.issuerUrl`, else muster's login issuer.
 - `oauth.kubernetesAudience`: the first of `global.identity.kubernetes.audiences`.
 - `tenancy`: `agentPlatformOrganizations.enabled`. `platformNamespace`: the kagent namespace.
-- `gatewayAPI.parentRefs`: the chart-owned edge Gateway's `https` listener when `gatewayApi.gateway.create` is true, else `global.gatewayApi.parentRefs`.
+- `gatewayAPI.parentRefs`: the chart-owned edge Gateway's `https` listener when `gatewayApi.gateway.create` is true, else `global.gatewayApi.parentRefs`, else the `https` listener of `giantswarm-default` in `envoy-gateway-system`, the Gateway the chart's other public routes default to.
 
 A value set under `credential-api` wins over the derived one.
 
