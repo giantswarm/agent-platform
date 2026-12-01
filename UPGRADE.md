@@ -2,6 +2,15 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (organization admins write connectors, muster 5.68.0-rc.1)
+
+In an organization namespace `agent-platform:admin` now writes muster's `MCPServer`s, and the organizations' Flux roles (`agent-platform:organization-flux`, `agent-platform-tenant-flux`) apply them. `agent-platform:editor` still only reads them. muster calls such a connector through its outbound guard, which needs muster `5.68.0-rc.1` (giantswarm/muster#1996, #2002), so the default range is `>=5.68.0-rc.1 <6.0.0-0`.
+
+### Operator action
+
+- With `agentPlatformOrganizations.enabled`, a `components.muster.versionRange` whose floor is below `5.68.0-rc.1` fails the render. A pinned BOM moves muster to the pin in `examples/customer-bom.yaml`.
+- muster now refuses an organization connector at a private or in-cluster address unless its hostname is in `muster.muster.outbound.privateHosts`, and sends it through `muster.muster.outbound.proxy` where one is set (muster's `docs/operations/outbound.md`). Organization users sign in to their connectors once again after the upgrade.
+
 ## \<current\> → \<next\> (kagent token audiences)
 
 The kagent and kagent-crds ranges select `>=1.34.0-rc.4 <1.35.0-0`, including reserved MCP metadata validation. The controller requires an explicit audience on people's tokens. The platform preserves `kagent.controller.auth.audiences`, otherwise uses the controller route's configured audience list, otherwise derives the same issuer's platform login client while the UI is off. The derived list also reaches the extensions controller and the route's JWT policy.

@@ -12,10 +12,13 @@ Each case pins one property of the render:
   the editor writes
   HelmReleases, Agents, AgentTemplates and RemoteMCPServers and reads the
   agent chart's OCIRepository without writing it (giantswarm/agent-platform#1267);
-  the admin also writes ModelConfigs, EgressPolicies and RoleBindings, places
+  the editor reads muster MCPServers and writes none;
+  the admin also writes ModelConfigs, EgressPolicies, RoleBindings and muster
+  MCPServers (giantswarm/giantswarm#39603), places
   Secrets (create, update, delete) and reads none (a patch answers with the
   stored Secret, so it reads too), may `bind` the
   user and editor roles only, and no role carries `escalate` or reads a Secret;
+  agent-platform-tenant-flux applies muster MCPServers;
   agent-platform:platform-user holds the user's rules but the EgressPolicies
   and the RoleBindings;
 - the ValidatingAdmissionPolicy agent-platform-tenant-egress-credentials
@@ -175,8 +178,13 @@ def check_roles(docs: list) -> None:
             if (g, res, v, None) not in editor:
                 fail(f"agent-platform:editor cannot {v} {res}.{g}")
     for t in editor:
-        if t[1] in ("modelconfigs", "egresspolicies", "secrets", "rolebindings", "clusterroles", "ocirepositories") and t[2] in WRITES | {"bind"}:
+        if t[1] in ("modelconfigs", "egresspolicies", "secrets", "rolebindings", "clusterroles", "ocirepositories", "mcpservers") and t[2] in WRITES | {"bind"}:
             fail(f"agent-platform:editor holds {t}")
+    # A connector writer can loosen its approval: the agent builders only read
+    # muster's MCPServers (giantswarm/giantswarm#39603).
+    editor_mcp = {t[2] for t in editor if t[0] == "muster.giantswarm.io" and t[1] == "mcpservers"}
+    if editor_mcp != {"get", "list", "watch"}:
+        fail(f"agent-platform:editor holds {sorted(editor_mcp)} on mcpservers.muster.giantswarm.io, want get, list and watch only")
     editor_rb = {t[2] for t in editor if t[0] == "rbac.authorization.k8s.io" and t[1] == "rolebindings"}
     if editor_rb != {"get", "list"}:
         fail(f"agent-platform:editor holds {sorted(editor_rb)} on rolebindings, want get and list: it reads the members, as a user does")
@@ -185,15 +193,26 @@ def check_roles(docs: list) -> None:
             fail(f"agent-platform:editor cannot {v} ocirepositories.source.toolkit.fluxcd.io")
     ok("agent-platform:editor writes what agent-manager writes as the caller, reads the agent chart's OCIRepository, and writes no OCIRepository, ModelConfig, EgressPolicy, Secret or RoleBinding")
     for g, res in (("api.kagent.dev", "modelconfigs"), ("api.kagent.dev", "egresspolicies"), ("", "secrets"),
-                   ("rbac.authorization.k8s.io", "rolebindings")):
+                   ("rbac.authorization.k8s.io", "rolebindings"), ("muster.giantswarm.io", "mcpservers")):
         for v in WRITES - (SECRET_READS if res == "secrets" else set()):
             if (g, res, v, None) not in admin:
                 fail(f"agent-platform:admin cannot {v} {res}.{g}")
     binds = {t[3] for t in admin if t[2] == "bind"}
     if binds != {"agent-platform:user", "agent-platform:editor"}:
         fail(f"agent-platform:admin binds {sorted(binds, key=str)}, want user and editor only: only agent-platform-operator binds the admins")
-    ok("agent-platform:admin writes ModelConfigs, EgressPolicies and RoleBindings, places Secrets it cannot read, "
+    ok("agent-platform:admin writes ModelConfigs, EgressPolicies, RoleBindings and muster MCPServers, places Secrets it cannot read, "
        "and binds user and editor only")
+    # The two roles Flux applies an organization's objects with
+    # (giantswarm/giantswarm#39603): agent-platform-tenant-flux renders with
+    # kagent on; agent-platform:organization-flux with the organizations and
+    # their fluxNamespace (verify-organization-admission proves it on an API server).
+    role = find(docs, "ClusterRole", "agent-platform-tenant-flux")
+    if role is None:
+        fail("ClusterRole agent-platform-tenant-flux missing with kagent on")
+    missing = {v for v in WRITES | {"get", "list", "watch"} if ("muster.giantswarm.io", "mcpservers", v, None) not in grants(role["rules"])}
+    if missing:
+        fail(f"agent-platform-tenant-flux cannot {sorted(missing)} mcpservers.muster.giantswarm.io")
+    ok("agent-platform-tenant-flux applies the organization's muster MCPServers")
     role = find(docs, "ClusterRole", "agent-platform:platform-user")
     if role is None:
         fail("ClusterRole agent-platform:platform-user missing with kagent on")

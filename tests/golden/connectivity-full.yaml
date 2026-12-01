@@ -13081,6 +13081,9 @@ rules:
   - apiGroups: ["api.kagent.dev"]
     resources: ["agents", "remotemcpservers"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["muster.giantswarm.io"]
+    resources: ["mcpservers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 # Source: agent-platform-connectivity/templates/tenants/clusterroles.yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -13221,6 +13224,16 @@ rules:
     verbs: ["get", "list", "watch"]
   - apiGroups: ["api.kagent.dev"]
     resources: ["modelconfigs", "egresspolicies"]
+    verbs: ["create", "update", "patch", "delete"]
+  # The admin is the tenant's connector admin (giantswarm/giantswarm#39603):
+  # it writes muster's MCPServers, their approval settings included, which
+  # connector-manager writes as the person. An editor only reads them (the
+  # user's rules): a connector writer can loosen its approval, so the agent
+  # builders do not hold it. muster calls an organization's connector through
+  # its outbound guard, from the floor the meta chart requires with
+  # organizations on (agent-platform.muster.outboundSafetyFloor).
+  - apiGroups: ["muster.giantswarm.io"]
+    resources: ["mcpservers"]
     verbs: ["create", "update", "patch", "delete"]
   # No patch: its response is the stored Secret, data included. A delete
   # answered with the Secret (Orphan or Foreground propagation, a finalizer
