@@ -335,6 +335,25 @@ if CONN:
     if not scope_policy(*v3, "--set-json", "agentManager.migration.cutover=true", "--set", "agentPlatformOrganizations.enabled=true"):
         fail("a boolean true cutover (set as JSON) renders no migrate scope policy")
 
+    # Once the cut-over is done (cutover unset on the 3.x line) the run may not
+    # write its report in an organization namespace, so it skips them; while
+    # the cut-over runs it migrates them, and the 2.x line reads none anyway.
+    def migrate_cronjob(*args: str) -> str:
+        r = subprocess.run([*conn_base, *args], capture_output=True, text=True)
+        if r.returncode != 0:
+            fail(f"connectivity render {args} failed:\n{r.stderr[-600:]}")
+            return ""
+        found = [d for d in r.stdout.split("\n---\n") if "\nkind: CronJob\n" in "\n" + d and "-agent-manager-migrate\n" in d]
+        return found[0] if found else ""
+    skip = re.compile(r"name: AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES\n\s+value: none\n")
+    orgs = ("--set", "agentPlatformOrganizations.enabled=true")
+    if not skip.search(migrate_cronjob(*v3, *orgs)):
+        fail("the 3.x line with cutover unset does not keep the migrate run out of the organization namespaces")
+    for what, args in (("3.x line with cutover set", (*v3, *cutover, *orgs)), ("2.x line", orgs)):
+        text = migrate_cronjob(*args)
+        if not text or "AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES" in text:
+            fail(f"{what}: the migrate run's organization namespaces are restricted")
+
     # D-GO-08: every alternative of a || range and every version a range
     # names counts, here as in migrate and the agent-platform-operator.
     refused("an alternative on another major", "admits agent chart majors 2, 3", "--set", "agent-manager.agentChart.semver=3.0.1 || 2.6.0")

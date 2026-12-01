@@ -101,6 +101,13 @@ over.
 migrate-rbac.yaml grant exactly that read there). */ -}}
 {{- $env = append $env (dict "name" "AGENT_MANAGER_MIGRATE_GITOPS_NAMESPACES" "value" (join "," .)) }}
 {{- end }}
+{{- /* On the 3.x line with the cut-over done (agentManager.migration.cutover
+unset), the identity may no longer write the report in an organization
+namespace (migrate-rbac.yaml), so the run leaves the organizations alone instead
+of failing on that write; while the cut-over runs it migrates them. */ -}}
+{{- if and (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am)) (not (include "agent-platform.kagent.migration.v3Writes" .)) }}
+{{- $env = append $env (dict "name" "AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES" "value" "none") }}
+{{- end }}
 {{- /* The installation's skills credential and its earlier names, as
 agent-manager's chart derives them: a release naming an earlier name is moved
 to the current one. */ -}}
