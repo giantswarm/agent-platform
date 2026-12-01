@@ -41,5 +41,6 @@ Whoever can change these values can switch the mode or shorten a safe list, and 
 - `governed` fails the render below the release floors (`agent-platform.muster.governanceFloor` and the others in `values.yaml`); a safe list naming a floor, or a `role` declared nowhere, fails muster's start.
 - The editor groups default to a ServiceAccount nobody can authenticate as, so until you name your admin groups only cluster admins change approval.
 - muster refuses every connector's tools while the `MCPServer` CRD lacks `spec.approval`.
+- A session with an agent is refused unless agent-manager can read the HelmRelease that renders it: its own, the default agent's, or one in a trusted release namespace (`agent-manager.muster.toolApproval.releaseNamespaces`). The chart trusts its own GitOps namespace (`gitops.namespace`, else the release namespace), so agents you deploy through it start sessions; whoever may write HelmReleases there decides those agents' settings. Add a namespace to the list only if its writers are trusted the same way.
 
 A selection of tools (the agent's [toolset](toolset-presets.md)) is separate from whether a selected tool runs, asks or is hidden.

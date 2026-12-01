@@ -618,8 +618,8 @@ def check_agent_manager_tool_approval() -> None:
     if release(["--set", am]).split() != ["toolApproval:", "enabled:", "false"]:
         fail(f"below muster's agent approval floor agent-manager must bind no settings (toolApproval.enabled false):\n{release(['--set', am])}")
     on = release(["--set", am, "--set", "components.muster.versionRange=>=5.71.0 <6.0.0-0"])
-    if on.split() != ["toolApproval:", "enabled:", "true"]:
-        fail(f"from both floors agent-manager must bind approval settings:\n{on}")
+    if on.split() != ["toolApproval:", "enabled:", "true", "releaseNamespaces:", "-", "default"]:
+        fail(f"from both floors agent-manager must bind approval settings, the platform's GitOps namespace trusted:\n{on}")
     if release([]):
         fail("below agent-manager's tool approval floor its chart takes no muster.toolApproval")
     own = release(["--set", am, "--set", "components.muster.versionRange=>=5.71.0 <6.0.0-0", "--set", "agent-manager.muster.toolApproval.enabled=false"])
@@ -902,6 +902,40 @@ def check_default_agent_release_readable() -> None:
     print("ok: agent-manager may get the default agent's release (muster.toolApproval.platformReleases: <Flux namespace>/default-agent, with the Agent kagent/default-agent it renders) from its tool approval floor, none without the default agent or below the floor")
 
 
+def check_release_namespaces() -> None:
+    """The platform's own GitOps namespace is a trusted release namespace
+    (muster.toolApproval.releaseNamespaces) from agent-manager's floor for
+    the key: a release there carries the approval settings of the agent it
+    renders, so agents an installation deploys through its own GitOps start
+    sessions. An own list is kept and added to; without the default agent
+    too; none below the floor."""
+    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
+    below = "components.agent-manager.versionRange=>=4.1.0-rc.1 <5.0.0-0"
+    musters = "components.muster.versionRange=>=5.71.0 <6.0.0-0"
+
+    def namespaces(args: list[str]) -> list[str]:
+        out = render_meta([*DEFAULT_AGENT_ON, *args])
+        hr = doc(out, "HelmRelease", "agent-manager")
+        if hr is None:
+            fail(f"no agent-manager HelmRelease with {args}")
+        got = block(hr, "        releaseNamespaces:")
+        return [line.strip().removeprefix("- ") for line in got.split("\n")[1:] if line.strip()]
+
+    if (got := namespaces(["--set", musters, "--set", am])) != ["agent-platform"]:
+        fail(f"the release namespace is trusted: {got}")
+    if (got := namespaces(["--set", musters, "--set", am, "--set", "gitops.namespace=flux-giantswarm"])) != ["flux-giantswarm"]:
+        fail(f"gitops.namespace is trusted: {got}")
+    if (got := namespaces(["--set", musters, "--set", am, "--set", "agent-manager.muster.toolApproval.releaseNamespaces={flux-system}"])) != ["flux-system", "agent-platform"]:
+        fail(f"an own list is kept and the GitOps namespace added: {got}")
+    if (got := namespaces(["--set", musters, "--set", am, "--set", "components.default-agent.enabled=false"])) != ["agent-platform"]:
+        fail(f"trusted without the default agent too: {got}")
+    if (got := namespaces(["--set", musters, "--set", below])):
+        fail(f"below agent-manager 4.1.0-rc.7 its chart takes no releaseNamespaces: {got}")
+    if (got := namespaces(["--set", am])):
+        fail(f"tool approval off (below muster's floor): no releaseNamespaces: {got}")
+    print("ok: agent-manager trusts the platform's GitOps namespace with the approval settings of the agents rendered there (muster.toolApproval.releaseNamespaces) from 4.1.0-rc.7, an own list kept and added to, none below the floor or with tool approval off")
+
+
 def check_default_agent_on_remote_target() -> None:
     """With a remote target (gitops.target.kubeConfig) agent-manager runs on
     the target and cannot read the default agent's release on this cluster:
@@ -1164,6 +1198,7 @@ if __name__ == "__main__":
     check_binder()
     check_agent_manager_tool_approval()
     check_default_agent_release_readable()
+    check_release_namespaces()
     check_default_agent_on_remote_target()
     check_session_bindings()
     check_approval()
