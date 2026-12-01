@@ -35,6 +35,41 @@ agent-platform.giantswarm.io/organization
 {{- end -}}
 
 {{/*
+The label of an organization's public namespace, public-agents-<name>
+(giantswarm/giantswarm#39641): `public` there, absent on its private
+namespace agents-<name>. A namespace is public only with this label set to
+`public`, and only the operator sets, changes or removes it.
+*/}}
+{{- define "agent-platform.organizations.spaceLabel" -}}
+agent-platform.giantswarm.io/space
+{{- end -}}
+
+{{/*
+The installation's "everyone" (tenants.platform.users, the subjects of
+agent-platform:platform-user in the kagent namespace) as RBAC identities, each
+once, in JSON, which is also a CEL list literal: "Group/<name>",
+"User/<name>", and a ServiceAccount as its User
+"User/system:serviceaccount:<namespace>:<name>" (no namespace: the kagent
+namespace, where the platform tenant binds it). RBAC ignores the namespace of
+a Group or User subject. The operator binds exactly these subjects to
+agent-platform:platform-user in every public namespace, by the RoleBinding
+agent-platform:everyone; agent-platform-organization-rolebinding-subjects
+compares a binding's subjects with them the same way.
+*/}}
+{{- define "agent-platform.organizations.everyone" -}}
+{{- $kagentNs := dig "namespaceOverride" "" (.Values.kagent | default dict) | default .Release.Namespace -}}
+{{- $keys := list -}}
+{{- range (dig "platform" "users" list (.Values.tenants | default dict) | default list) -}}
+{{- $key := printf "%s/%s" .kind .name -}}
+{{- if eq .kind "ServiceAccount" -}}
+{{- $key = printf "User/system:serviceaccount:%s:%s" (.namespace | default $kagentNs) .name -}}
+{{- end -}}
+{{- if not (has $key $keys) }}{{ $keys = append $keys $key }}{{ end -}}
+{{- end -}}
+{{- $keys | toJson -}}
+{{- end -}}
+
+{{/*
 The finalizer agent-platform-operator puts on an Organization with the Agent
 Platform enabled, which holds its deletion until the operator erased the
 organization's Agent Platform: the one change it makes to an Organization

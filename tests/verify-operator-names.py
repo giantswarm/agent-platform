@@ -39,8 +39,8 @@ the connectivity release in another namespace) the meta chart is rendered,
 then the connectivity chart with the values that render hands it, and the two
 must agree on:
 - the operator's namespace: its release's targetNamespace is the connectivity
-  release's; the erasure ClusterRoleBinding, the IRSA trust and the admission
-  policies name system:serviceaccount:<that namespace>:<serviceAccountName>;
+  release's; the erasure and everyone ClusterRoleBindings, the IRSA trust and
+  the admission policies name system:serviceaccount:<that namespace>:<serviceAccountName>;
 - its pods: the kagent release admits podLabels in that namespace, and the
   connectivity chart's operator network policies select podLabels;
 - the RustFS Secret the operator reads (snapshots.credentials.existingSecret)
@@ -292,13 +292,16 @@ def agreement(m, c):
     out.append((ns == release(m, "agent-platform-connectivity")["targetNamespace"],
                 f"the operator installs into the connectivity release's namespace ({ns})"))
     user = f"system:serviceaccount:{ns}:{names['serviceAccountName']}"
-    erasure = find(c, "ClusterRoleBinding", "agent-platform:organization-erasure")
-    out.append((bool(erasure) and erasure["subjects"] == [{"kind": "ServiceAccount", "name": names["serviceAccountName"], "namespace": ns}],
-                "the erasure binding names the operator's ServiceAccount in its namespace"))
+    for binding, what in (("agent-platform:organization-erasure", "the erasure binding"),
+                          ("agent-platform:organization-everyone", "the binding of its bind on agent-platform:platform-user")):
+        b = find(c, "ClusterRoleBinding", binding)
+        out.append((bool(b) and b["subjects"] == [{"kind": "ServiceAccount", "name": names["serviceAccountName"], "namespace": ns}],
+                    f"{what} names the operator's ServiceAccount in its namespace"))
     vaps = {d["metadata"]["name"]: d for d in c if d["kind"] == "ValidatingAdmissionPolicy"}
     for name in ("agent-platform-organization-operator-scope", "agent-platform-organization-operator-objects",
                  "agent-platform-organization-labels", "agent-platform-organization-copies",
-                 "agent-platform-organization-namespace-names", "agent-platform-organization-operator-organizations"):
+                 "agent-platform-organization-namespace-names", "agent-platform-organization-operator-organizations",
+                 "agent-platform-organization-rolebinding-subjects"):
         out.append((name in vaps and f"'{user}'" in flat(vaps[name]), f"{name} names the operator as {user}"))
 
     peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}}, "podSelector": {"matchLabels": names["podLabels"]}}

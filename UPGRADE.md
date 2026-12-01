@@ -2,6 +2,14 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (organizations: admission for the public namespaces)
+
+With `agentPlatformOrganizations.enabled`, the chart admits each organization's public namespace `public-agents-<name>`, which the agent-platform-operator release of giantswarm/giantswarm#39495 creates (giantswarm/giantswarm#39641); this release forwards that operator nothing new. Only the operator creates a namespace named `public-agents-*` and sets the label `agent-platform.giantswarm.io/space`. An `Organization` whose Agent Platform is turned on has a name of at most 49 characters (56 before). The installation's "everyone" (`tenants.platform.users`, `system:authenticated` by default) keeps its `system:` subjects out of organization namespaces, with one exception: the operator's RoleBinding `agent-platform:everyone` in a public namespace. An OIDC group in `tenants.platform.users` stays an ordinary group: admins, member bindings and an organization's files in git may bind it, as before.
+
+### Operator action
+
+- None. An organization enabled before with a name of 50 to 56 characters keeps its private namespace; the operator release of giantswarm/giantswarm#39495 gives it no public namespace.
+
 ## \<current\> → \<next\> (organization admins write connectors, muster 5.68.0-rc.1)
 
 In an organization namespace `agent-platform:admin` now writes muster's `MCPServer`s, and the organizations' Flux role (`agent-platform:organization-flux`) applies them. `agent-platform:editor` still only reads them. muster calls such a connector through its outbound guard, which needs muster `5.68.0-rc.1` (giantswarm/muster#1996, #2002), so the default range is `>=5.68.0-rc.1 <6.0.0-0`.

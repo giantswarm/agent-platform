@@ -3252,7 +3252,13 @@ tenants:
     # default, system:authenticated, includes every ServiceAccount: every pod
     # with a token can read the platform tenant's Agents, RemoteMCPServer URLs
     # and muster's MCPServer specs. An installation can set its OIDC
-    # "everyone" group instead.
+    # "everyone" group instead. With agentPlatformOrganizations.enabled,
+    # agent-platform-organization-rolebinding-subjects admits a system:
+    # subject of these in an organization namespace only in
+    # agent-platform-operator's RoleBinding agent-platform:everyone to
+    # agent-platform:platform-user in a public namespace (labelled
+    # agent-platform.giantswarm.io/space: public); an OIDC group stays an
+    # ordinary group there.
     users:  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
       - apiGroup: rbac.authorization.k8s.io
         kind: Group

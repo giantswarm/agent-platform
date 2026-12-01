@@ -145,7 +145,9 @@ The optional credential-api component provides person-bound browser submission o
   `agent-platform:organizations-admin`, bound cluster-wide (platform staff, or a customer's
   platform team).
   - `x_agent-manager_create_organization` takes the `name` and the admins: `adminGroups` (prefer a
-    group) and `adminUsers`, both optional. It writes the `Organization` and answers at once:
+    group) and `adminUsers`, both optional. The `name` is lowercase letters, digits and hyphens, at
+    most 49 characters, no dot (room for its public namespace `public-agents-<name>`); the
+    platform refuses a longer one. It writes the `Organization` and answers at once:
     agent-platform-operator then creates the namespace and binds the admins. Until
     `x_agent-manager_list_organizations` shows the namespace, the organization is not ready yet.
   - `x_agent-manager_update_organization` changes the admins: `adminGroups` replaces the admin
