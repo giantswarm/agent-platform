@@ -576,7 +576,9 @@ def guards() -> None:
     target_on = ["-f", FIXTURES["efs"], "--set", "kyvernoPolicies.enabled=true", "--api-versions", "kyverno.io/v1",
                  "--set", "gitops.target.kubeConfig.secretRef.name=target-kubeconfig"]
     helm(META, [*target_on, "--set", "kyvernoPolicyExceptions.enabled=false"])
-    helm(META, [*target_on, "--set", "kyvernoPolicyExceptions.legacy.enabled=false"])
+    # kyvernoPolicies.enabled=true would force the CEL exceptions on too; left at auto, they follow the CEL API, which is not served here.
+    helm(META, ["-f", FIXTURES["efs"], "--set", "kyvernoPolicies.enabled=auto", "--api-versions", "kyverno.io/v1",
+                "--set", "gitops.target.kubeConfig.secretRef.name=target-kubeconfig", "--set", "kyvernoPolicyExceptions.legacy.enabled=false"])
     ok("both charts: the companion without a preset, with an unknown one (schema, then the guard), beside a storage preset of another driver, a client identity "
        "that is no SPIFFE ID, a socket directory outside the plugins directory and an unknown key fail naming the key; the meta chart refuses the companion "
        "with a target and Kyverno PolicyExceptions, and renders it with a target and Kyverno off, kyvernoPolicyExceptions.enabled false, or only the "
