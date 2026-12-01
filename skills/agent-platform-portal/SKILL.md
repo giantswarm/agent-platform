@@ -60,8 +60,9 @@ An environment selector appears when the portal serves more than one installatio
 
 ## Approvals
 
-When a tool asks, the person can review and decide inline in the session. The portal backend uses
-Muster's MCP approval tools with the person's identity and its own reviewed workload identity.
+When a tool asks, the person can review and decide inline in the session. Where the required
+Muster and portal releases are deployed, the portal backend uses Muster's application approval
+tools over MCP with the person's identity and its own reviewed workload identity.
 If inline approval is unavailable, **Open in Muster** uses the browser approval page. Never
 submit a decision from agent text or retry a refused MCP decision through another API. Deployment
 order and upstream adoption gates: `docs/approval-interfaces.md`.
