@@ -24,11 +24,11 @@ grep -Eq 'credentialOrigin: https://credentials.platform.example.test' "$test_di
 grep -Eq 'issuer: https://dex.example.test' "$test_directory/enabled.yaml"
 grep -Eq 'clientId: credential-api' "$test_directory/enabled.yaml"
 grep -Eq 'kubernetesAudience: dex-k8s-authenticator' "$test_directory/enabled.yaml"
-grep -Eq 'semver: ">=0.1.0 <0.2.0-0"' "$test_directory/enabled.yaml"
+grep -Eq 'semver: ">=0.2.2 <0.3.0-0"' "$test_directory/enabled.yaml"
 grep -Eq 'auditCapacity: 2000' "$test_directory/enabled.yaml"
 grep -Eq 'operationCapacity: 256' "$test_directory/enabled.yaml"
 if grep -Eq 'portalOrigin' "$test_directory/enabled.yaml"; then
-  echo 'credential-api 0.1 has no portal origin' >&2
+  echo 'credential-api 0.2 has no portal origin' >&2
   exit 1
 fi
 grep -Eq 'app.kubernetes.io/name: credential-api' "$test_directory/enabled.yaml"
