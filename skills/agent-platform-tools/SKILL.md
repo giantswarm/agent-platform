@@ -2,7 +2,7 @@
 name: agent-platform-tools
 description: Use when a question is about tools on the Agent Platform — Muster's meta-tools and call_tool, finding or running a tool, what a toolset or preset resolves to, why a tool is missing, refused or asks for approval, a connector's Allow/Ask/Block settings and presets, connectors and signing in to one, workflows, or model-manager.
 metadata:
-  version: "3.5.0"
+  version: "3.5.1"
 ---
 
 # Tools on the Agent Platform
@@ -107,6 +107,14 @@ of those names select by it; no label means an installation or a person register
   `Connected` when a session calls it with its own token; a call that still fails is the person's
   token or access — sign in to the platform again, then check `status.conditions`.
 - **`Failed`** is the outage; `status.lastError` says why.
+
+When a muster `MCPServer` write is refused with "may name only Secrets they may get",
+check the writer's permission on the Secret in the namespace that the reference resolves to.
+`clientCredentialsSecretRef.namespace` selects that namespace; omitted or empty means the
+MCPServer's namespace. A permission on a same-named Secret elsewhere does not apply, and a
+`tenant-credential-` name grants no exemption. Report the refusal to the platform operator;
+do not grant Secret read access to bypass the restriction on credentials that are write-only
+for the person. The refusal is Kubernetes authorization, so another OAuth sign-in will not fix it.
 
 An organization's connector with a credential (`x_agent-manager_set_organization_connector`,
 organization admin): create it with a credential field — `credentialHeader` (default
