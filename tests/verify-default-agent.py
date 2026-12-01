@@ -308,7 +308,8 @@ checks = {
     "muster.mcpServer": (v["muster"]["mcpServer"], {"enabled": True, "auth": {"forwardToken": True, "requiredAudiences": ["dex-k8s-authenticator"]}}),
     "oauth.enabled": (v["oauth"]["enabled"], True),
     "MCP backend": (find(docs, "HelmRelease", "agent-platform-connectivity")["spec"]["values"]["networkPolicy"]["mcpBackends"]["skill-manager"],
-                    {"namespace": "agent-platform", "ports": [8080], "podSelector": {"app.kubernetes.io/name": "skill-manager"},
+                    # The metrics port, with the collectors admitted there.
+                    {"namespace": "agent-platform", "ports": [8080, 9464], "metrics": True, "podSelector": {"app.kubernetes.io/name": "skill-manager"},
                      # Its login, for its identity-provider egress (verify-managers pins the issuer order).
                      "identityProvider": {"provider": "dex", "issuerUrl": "https://dex.example.com"}}),
 }
@@ -404,13 +405,27 @@ def sm_values(docs: list[dict]) -> dict:
     return find(docs, "HelmRelease", "skill-manager")["spec"]["values"]
 
 
+CHART_PEERS = [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": app}}} for app in ("muster", "agentgateway", "agent-manager")]
+
+
+def ns_peers(*names: str) -> list[dict]:
+    return [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": n}}} for n in names]
+
+
 v = sm_values(render(META, *ON, *BELOW))
-if v["networkPolicy"].get("ingressNamespaces") != [] or "serviceToken" in v:
-    fail(f"skill-manager below agent-manager's floor, all in one namespace: ingressNamespaces {v['networkPolicy'].get('ingressNamespaces')!r}, serviceToken {v.get('serviceToken')!r}; want [] and none")
+if v["networkPolicy"] != {"gatewayPeers": CHART_PEERS, "ingressNamespaces": []} or "serviceToken" in v:
+    fail(f"skill-manager below agent-manager's floor, all in one namespace: networkPolicy {v['networkPolicy']!r}, serviceToken {v.get('serviceToken')!r}; want the chart's peers alone and no token")
 docs = render(META, *ON, *FLOORS, *PORTAL, "--set", "components.backstage.targetNamespace=portal", "--set", "skill-manager.networkPolicy.ingressNamespaces[0]=monitoring")
 v = sm_values(docs)
-if v["networkPolicy"]["ingressNamespaces"] != ["monitoring", "portal", "kagent"] or v.get("serviceToken") != {"secretName": "skill-manager-service-token"}:
-    fail(f"skill-manager at agent-manager's floor: ingressNamespaces {v['networkPolicy']['ingressNamespaces']!r}, serviceToken {v.get('serviceToken')!r}; want the own entry, the portal's and kagent, and the generated Secret")
+if v["networkPolicy"] != {"gatewayPeers": CHART_PEERS + ns_peers("monitoring", "portal", "kagent"), "ingressNamespaces": []} or v.get("serviceToken") != {"secretName": "skill-manager-service-token"}:
+    fail(f"skill-manager at agent-manager's floor: networkPolicy {v['networkPolicy']!r}, serviceToken {v.get('serviceToken')!r}; want the chart's peers, then the own namespace, the portal's and kagent as namespace peers, and the generated Secret")
+own = {"podSelector": {"matchLabels": {"app": "gateway"}}}
+v = sm_values(render(META, *ON, *FLOORS, "--set-json", "skill-manager.networkPolicy.gatewayPeers=" + json.dumps([own])))
+if v["networkPolicy"]["gatewayPeers"] != [own, *ns_peers("kagent")]:
+    fail(f"skill-manager's own gatewayPeers are not kept ahead of the callers' namespaces: {v['networkPolicy']['gatewayPeers']!r}")
+v = sm_values(render(META, *ON, *FLOORS, "--set", "components.skill-manager.versionRange=>=0.3.0 <0.4.0"))
+if v["networkPolicy"] != {"ingressNamespaces": ["kagent"]}:
+    fail(f"skill-manager below agent-platform.skillManager.gatewayPeersFloor (0.3): networkPolicy {v['networkPolicy']!r}; want ingressNamespaces only, the key that chart has")
 refused(META, "skill-manager.serviceToken.secretName", *ON, *FLOORS, "--set", "skill-manager.serviceToken.secretName=own")
 v = sm_values(render(META, *ON, *FLOORS, "--set", "skill-manager.oauth.enabled=false"))
 if "serviceToken" in v:

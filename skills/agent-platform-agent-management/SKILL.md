@@ -109,6 +109,11 @@ never assume an argument. The agent tools drop an unknown key without an error: 
 Follow `agent-platform-tools`' consent and retry rules. Do not report a session as
 started while its tool call awaits input, or retry with changed arguments.
 
+With a first `message`, agent-manager requests kagent's HITL extension on the
+initial A2A turn. An approval or URL interaction may leave that task waiting for
+the person; the portal resumes the same task after their answer. A started
+session or an accepted URL interaction does not authorize the pending operation.
+
 If an unchanged retry fails with invalid request state after reaching another
 Muster replica, ask the platform owner to check that all replicas read the same
 `oauth-encryption-key` from the existing OAuth Secret. This key also encrypts

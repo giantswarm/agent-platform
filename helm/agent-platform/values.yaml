@@ -1279,9 +1279,9 @@ components:  # @schema additionalProperties: true
     # without it. The ceiling is the next minor: a skill-manager minor rolls
     # in with the chart release that renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    # 0.5.0-rc.1 is the floor: its MCPServer carries its tool approval
-    # (spec.approval, giantswarm/giantswarm#38902).
-    versionRange: ">=0.5.0-rc.1 <0.6.0-0"
+    # 0.5.0 is the floor: the first stable release whose MCPServer carries its
+    # tool approval (spec.approval, giantswarm/giantswarm#38902), and whose NetworkPolicy takes networkPolicy.gatewayPeers.
+    versionRange: ">=0.5.0 <0.6.0-0"
     valuesFrom: skill-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
     # app); the reference is dropped at render time when muster is off.
@@ -1451,9 +1451,9 @@ components:  # @schema additionalProperties: true
     # minor: a workspace-manager minor rolls in with the chart release that
     # renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    # 0.17.0-rc.1 is the floor: its MCPServer carries its tool approval
-    # (spec.approval, giantswarm/giantswarm#38902).
-    versionRange: ">=0.17.0-rc.1 <0.18.0-0"
+    # 0.17.0 is the floor: the first stable release whose MCPServer carries its
+    # tool approval (spec.approval, giantswarm/giantswarm#38902).
+    versionRange: ">=0.17.0 <0.18.0-0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With
@@ -1489,9 +1489,9 @@ components:  # @schema additionalProperties: true
     # lists the manager's ServiceAccount in its allowedCallers). The ceiling is
     # the next minor: a toolchain-manager minor rolls in with the chart release
     # that renders its values.
-    # 0.6.0-rc.16 is the floor: its MCPServer carries its tool approval
-    # (spec.approval, giantswarm/giantswarm#38902).
-    versionRange: ">=0.6.0-rc.16 <0.7.0-0"
+    # 0.6.0 is the floor: the first stable release whose MCPServer carries its
+    # tool approval (spec.approval, giantswarm/giantswarm#38902), and whose chart takes observability.* and serviceMonitor.
+    versionRange: ">=0.6.0 <0.7.0-0"
     valuesFrom: toolchain-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -5848,6 +5848,13 @@ skill-manager:  # @schema skipProperties: true; additionalProperties: true
         forwardToken: true
         requiredAudiences:
           - dex-k8s-authenticator
+  serviceMonitor:
+    enabled: auto  # auto | true | false
+    interval: 60s
+    # Routes the scrape to the right Mimir instance in the GS Observability
+    # Platform.
+    labels:
+      observability.giantswarm.io/tenant: giantswarm
 
 # === Default agent (components.default-agent) ===
 defaultAgent:
@@ -7017,6 +7024,20 @@ workspaceManager:  # @schema skipProperties: true; additionalProperties: true
 # (networkPolicy.mcpBackends.toolchain-manager, derived while the component is
 # on).
 toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
+  # OTLP trace export: `auto` takes global.observability.traces.otlp (endpoint,
+  # protocol, the tenant as X-Scope-OrgID next to headers).
+  observability:
+    otel:
+      endpoint: auto
+      protocol: auto
+      headers: auto
+  serviceMonitor:
+    enabled: auto  # auto | true | false
+    interval: 60s
+    # Routes the scrape to the right Mimir instance in the GS Observability
+    # Platform.
+    labels:
+      observability.giantswarm.io/tenant: giantswarm
   muster:
     mcpServer:
       # Muster requests this cross-client audience at login. The manager's

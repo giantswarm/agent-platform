@@ -802,10 +802,28 @@ own entry of that name would declare it twice: the render fails. */ -}}
 {{- end -}}
 {{- $_ := set $derived "sources" (include "agent-platform.skills.repositories" (dict "root" .root "consumer" "skill-manager") | fromJson).list -}}
 {{- /* Its callers' namespaces, which its own NetworkPolicy admits
-(agent-platform.skillManager.callerNamespaces), after the block's own. */ -}}
+(agent-platform.skillManager.callerNamespaces), after the block's own. From
+agent-platform.skillManager.gatewayPeersFloor on, each is a gatewayPeers entry
+selecting the namespace, after the block's own peers (the chart's muster,
+agentgateway and agent-manager pods of its namespace when it sets none);
+below it, the chart has only ingressNamespaces. */ -}}
 {{- $sm := index .root.Values "skill-manager" | default dict -}}
 {{- $own := dig "networkPolicy" "ingressNamespaces" list $sm -}}
-{{- $_ := set $derived "networkPolicy" (dict "ingressNamespaces" (concat $own (include "agent-platform.skillManager.callerNamespaces" .root | fromJson).list | uniq)) -}}
+{{- $namespaces := concat $own (include "agent-platform.skillManager.callerNamespaces" .root | fromJson).list | uniq -}}
+{{- if include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "skill-manager" "version" (include "agent-platform.skillManager.gatewayPeersFloor" .root)) -}}
+{{- $peers := dig "networkPolicy" "gatewayPeers" list $sm | default list -}}
+{{- if not $peers -}}
+{{- range $app := list "muster" "agentgateway" "agent-manager" -}}
+{{- $peers = append $peers (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" $app))) -}}
+{{- end -}}
+{{- end -}}
+{{- range $namespaces -}}
+{{- $peers = append $peers (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .))) -}}
+{{- end -}}
+{{- $_ := set $derived "networkPolicy" (dict "gatewayPeers" $peers "ingressNamespaces" list) -}}
+{{- else -}}
+{{- $_ := set $derived "networkPolicy" (dict "ingressNamespaces" $namespaces) -}}
+{{- end -}}
 {{- /* The platform's own bearer, agent-manager's migrate (no person), while
 agent-manager pins through it and OAuth is on: the Secret the connectivity
 release generates (agent-platform.skillManager.serviceToken). */ -}}
@@ -1932,6 +1950,19 @@ Usage: include "agent-platform.componentFloorAtLeast" (dict "root" $root "name" 
 {{- end -}}
 
 {{/*
+The metrics port a manager's chart block serves (observability.metrics.port,
+9464 by default, while observability.metrics.enabled, which the managers'
+charts default to true), so its MCP backend entry admits the metrics
+collectors there; empty when off.
+Usage: include "agent-platform.managerMetricsPort" $block
+*/}}
+{{- define "agent-platform.managerMetricsPort" -}}
+{{- if dig "observability" "metrics" "enabled" true . -}}
+{{- dig "observability" "metrics" "port" 9464 . | int -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The toolchain-manager's MCP backend entry for the connectivity release
 (networkPolicy.mcpBackends.toolchain-manager), while the component is on: its
 pods in the namespace its release lands in, on the port the manager listens
@@ -1944,6 +1975,10 @@ Usage: include "agent-platform.toolchainManager.mcpBackend" . | fromJson
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "toolchain-manager") -}}
 {{- $ns := dig "toolchain-manager" "targetNamespace" "" .Values.components | default (include "agent-platform.targetNamespace" .) -}}
 {{- $out = dict "namespace" $ns "ports" (list 8080) "podSelector" (dict "app.kubernetes.io/name" "toolchain-manager") -}}
+{{- with include "agent-platform.managerMetricsPort" (index .Values "toolchain-manager" | default dict) -}}
+{{- $_ := set $out "ports" (append $out.ports (int .)) -}}
+{{- $_ := set $out "metrics" true -}}
+{{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -4737,6 +4772,8 @@ release opens the gateway's refusal egress exactly while the notices run. */ -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "agent-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "cluster-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "workspace-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
+{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "skill-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
+{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "toolchain-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "kserve-llmisvc-resources" "kserve" "llmisvc" "controller" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- /* valkey PodMonitor: the chart's own default is on, so only "off" is written. */ -}}
 {{- if not $monitors -}}
@@ -4808,7 +4845,7 @@ klaus-gateway gates read the endpoints. Emits nothing.
               resolved endpoint (the model pods' egress);
               <manager>.observability.otel.endpoint (model-manager,
               agent-manager, skill-manager, vm-manager, cluster-manager, workspace-manager,
-              backstage);
+              toolchain-manager, backstage);
               mcp-kubernetes.mcpKubernetes.instrumentation.otlpEndpoint as
               host:port (the scheme and path dropped, the port the scheme's or
               protocol's default when it names none), with .otlpInsecure false for an
@@ -4893,7 +4930,7 @@ is turned off, where the chart would export to the SDK's localhost default. */ -
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" $path "value" $protocol) -}}
 {{- end -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "muster" "muster" "observability" "otel" "headers") "value" $joined) -}}
-{{- range $name := list "model-manager" "agent-manager" "skill-manager" "vm-manager" "cluster-manager" "workspace-manager" "backstage" -}}
+{{- range $name := list "model-manager" "agent-manager" "skill-manager" "vm-manager" "cluster-manager" "workspace-manager" "toolchain-manager" "backstage" -}}
 {{- $base := list $name "observability" "otel" -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (append $base "endpoint") "value" $endpoint) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (append $base "protocol") "value" $protocol) -}}
@@ -6288,6 +6325,12 @@ Usage: include "agent-platform.skillManager.url" $
 {{- end -}}
 
 {{/*
+The first skill-manager release whose NetworkPolicy takes networkPolicy.gatewayPeers.
+Usage: include "agent-platform.skillManager.gatewayPeersFloor" $
+*/}}
+{{- define "agent-platform.skillManager.gatewayPeersFloor" -}}0.5.0{{- end -}}
+
+{{/*
 The namespaces of the skill-manager's callers other than its own, as JSON
 {"list": [...]}: muster's (the MCP tools), the portal's while
 components.backstage is on, and, while agent-manager pins through it
@@ -6339,6 +6382,10 @@ Usage: include "agent-platform.skillManager.mcpBackend" . | fromJson
 {{- $sm := index .Values "skill-manager" | default dict -}}
 {{- $ns := dig "skill-manager" "targetNamespace" "" .Values.components | default (include "agent-platform.targetNamespace" .) -}}
 {{- $out = dict "namespace" $ns "ports" (list (int (dig "service" "port" 8080 $sm))) "podSelector" (dict "app.kubernetes.io/name" (include "agent-platform.skillManager.name" $sm)) -}}
+{{- with include "agent-platform.managerMetricsPort" $sm -}}
+{{- $_ := set $out "ports" (append $out.ports (int .)) -}}
+{{- $_ := set $out "metrics" true -}}
+{{- end -}}
 {{- $amNs := dig "agent-manager" "targetNamespace" "" .Values.components | default (include "agent-platform.targetNamespace" .) -}}
 {{- if and (include "agent-platform.agentManager.viaSkillManager" .) (ne $amNs $ns) -}}
 {{- $_ := set $out "additionalPeers" (list (dict "namespace" $amNs "matchLabels" (dict "app.kubernetes.io/name" (dig "nameOverride" "agent-manager" (index .Values "agent-manager" | default dict))))) -}}
