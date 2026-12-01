@@ -13081,9 +13081,6 @@ rules:
   - apiGroups: ["api.kagent.dev"]
     resources: ["agents", "remotemcpservers"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["muster.giantswarm.io"]
-    resources: ["mcpservers"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 # Source: agent-platform-connectivity/templates/tenants/clusterroles.yaml
 apiVersion: rbac.authorization.k8s.io/v1

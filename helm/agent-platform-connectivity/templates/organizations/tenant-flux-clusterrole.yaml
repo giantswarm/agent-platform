@@ -5,12 +5,12 @@ Helm ServiceAccount, kagent.fluxServiceAccountName, which agent-platform-operato
 binds to this ClusterRole in the organization namespace only). The rules are
 those of the kagent namespace's Role <kagent.fluxServiceAccountName>-agent-releases
 (kagent/flux-service-account.yaml): the two kinds the Generic agent chart 2.x
-renders and Helm's release Secrets, plus the organization's muster MCPServers
-(giantswarm/giantswarm#39603): the second of the two roles Flux applies an
-organization's objects with, beside agent-platform:organization-flux. The
-agent chart renders no MCPServer today and its writer cannot change the chart
-(the namespace's OCIRepository is the operator's, the HelmRelease field lock
-refuses spec.chart), so an editor's HelmRelease writes no connector.
+renders and Helm's release Secrets. No muster MCPServer: the agent chart
+renders none, and an editor writes the HelmReleases that run as this role, so
+a connector grant here would serve nothing (giantswarm/giantswarm#39603). A
+connector committed in commit mode is applied by
+agent-platform:organization-flux. Add the grant when a chart this role
+installs renders connectors.
 
 Exactly one chart renders it: this one, whenever kagent is on, so an
 organization's binding never names a missing role and turning the organizations
@@ -35,8 +35,5 @@ rules:
     verbs: ["get", "list", "create", "update", "delete"]
   - apiGroups: ["api.kagent.dev"]
     resources: ["agents", "remotemcpservers"]
-    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-  - apiGroups: ["muster.giantswarm.io"]
-    resources: ["mcpservers"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 {{- end }}

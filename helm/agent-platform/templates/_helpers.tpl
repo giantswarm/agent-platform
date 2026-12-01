@@ -5446,7 +5446,7 @@ naming what is missing, when the switch is on and:
     (an earlier chart refuses the key);
   * the floor of components.muster.versionRange is below
     agent-platform.muster.outboundSafetyFloor: organization admins and the
-    organizations' Flux roles write connectors, which muster may call only
+    organizations' Flux role write connectors, which muster may call only
     through its outbound guard (giantswarm/giantswarm#39603);
   * muster's OAuth server is off or not on the dex provider: muster lists the
     servers with the person's Dex token and refuses to start otherwise;
@@ -5478,7 +5478,7 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- end -}}
 {{- $outbound := include "agent-platform.muster.outboundSafetyFloor" . -}}
 {{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" $outbound)) -}}
-{{- fail (printf "agentPlatformOrganizations.enabled needs muster %s or later, which guards its calls to an organization's connectors (giantswarm/muster#1996): organization admins and the organizations' Flux roles write connectors: components.muster.versionRange (%s) — raise the range's floor to %s" $outbound (dig "muster" "versionRange" "" .Values.components) $outbound) -}}
+{{- fail (printf "agentPlatformOrganizations.enabled needs muster %s or later, which guards its calls to an organization's connectors (giantswarm/muster#1996): organization admins and the organizations' Flux role write connectors: components.muster.versionRange (%s) — raise the range's floor to %s" $outbound (dig "muster" "versionRange" "" .Values.components) $outbound) -}}
 {{- end -}}
 {{- if not (and (dig "oauth" "server" "enabled" false $m) (eq (toString (dig "oauth" "server" "provider" "dex" $m)) "dex")) -}}
 {{- fail "agentPlatformOrganizations.enabled needs muster.muster.oauth.server.enabled with the provider dex: muster lists the organizations' MCP servers with the person's Dex token and refuses to start with mcpServerNamespaceSelector otherwise" -}}
@@ -5505,7 +5505,7 @@ The first muster release with outbound safety for organizations' connectors
 (giantswarm/muster#1996, #2002): it refuses internal addresses, drops
 credentials on a cross-origin redirect and drops the grants on a new
 destination. The connectivity chart lets organization admins and the
-organizations' Flux roles write MCPServers (giantswarm/giantswarm#39603), so
+organizations' Flux role write MCPServers (giantswarm/giantswarm#39603), so
 agentPlatformOrganizations.enabled refuses a lower muster floor
 (agent-platform.muster.organizations). One line, no comment inside the define.
 */}}

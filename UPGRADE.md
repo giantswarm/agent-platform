@@ -4,7 +4,7 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 
 ## \<current\> → \<next\> (organization admins write connectors, muster 5.68.0-rc.1)
 
-In an organization namespace `agent-platform:admin` now writes muster's `MCPServer`s, and the organizations' Flux roles (`agent-platform:organization-flux`, `agent-platform-tenant-flux`) apply them. `agent-platform:editor` still only reads them. muster calls such a connector through its outbound guard, which needs muster `5.68.0-rc.1` (giantswarm/muster#1996, #2002), so the default range is `>=5.68.0-rc.1 <6.0.0-0`.
+In an organization namespace `agent-platform:admin` now writes muster's `MCPServer`s, and the organizations' Flux role (`agent-platform:organization-flux`) applies them. `agent-platform:editor` still only reads them. muster calls such a connector through its outbound guard, which needs muster `5.68.0-rc.1` (giantswarm/muster#1996, #2002), so the default range is `>=5.68.0-rc.1 <6.0.0-0`.
 
 ### Operator action
 

@@ -710,19 +710,24 @@ def prove_flux_role():
         for n in (ORG, ORG2):
             if (a := sar(FLUX_SA, "create", "api.kagent.dev", r, n)) != ("yes" if n == ORG else "no"):
                 wrong[f"create {r}.api.kagent.dev in {n}"] = a
-    # A connector committed in commit mode (giantswarm/giantswarm#39603), by
-    # either of the two roles Flux applies an organization's objects with: the
-    # organization's Helm ServiceAccount is bound to agent-platform-tenant-flux
-    # as the operator binds it, in its namespace only.
+    # A connector committed in commit mode (giantswarm/giantswarm#39603) is
+    # applied by this role. The organization's Helm ServiceAccount, bound to
+    # agent-platform-tenant-flux as the operator binds it, runs the HelmReleases
+    # editors write, and writes no connector: an editor only reads them.
+    helm_sa = f"system:serviceaccount:{ORG}:kagent-flux"
     must(create(rb("agent-platform-tenant-flux", ORG, role="agent-platform-tenant-flux",
                    subjects=[{"kind": "ServiceAccount", "name": "kagent-flux", "namespace": ORG}]), dry=False),
          "bind the organization's Helm ServiceAccount")
     API.settle()
-    for who in (FLUX_SA, f"system:serviceaccount:{ORG}:kagent-flux"):
-        for v in ("create", "update", "patch", "delete"):
-            for n in (ORG, ORG2):
-                if (a := sar(who, v, "muster.giantswarm.io", "mcpservers", n)) != ("yes" if n == ORG else "no"):
-                    wrong[f"{who} {v} mcpservers.muster.giantswarm.io in {n}"] = a
+    for v in ("create", "update", "patch", "delete"):
+        for n in (ORG, ORG2):
+            if (a := sar(FLUX_SA, v, "muster.giantswarm.io", "mcpservers", n)) != ("yes" if n == ORG else "no"):
+                wrong[f"{FLUX_SA} {v} mcpservers.muster.giantswarm.io in {n}"] = a
+            if (a := sar(helm_sa, v, "muster.giantswarm.io", "mcpservers", n)) != "no":
+                wrong[f"{helm_sa} {v} mcpservers.muster.giantswarm.io in {n}"] = a
+    # The binding grants what it should: the Helm ServiceAccount does write Agents there.
+    if (a := sar(helm_sa, "create", "api.kagent.dev", "agents", ORG)) != "yes":
+        wrong[f"{helm_sa} create agents.api.kagent.dev in {ORG}"] = a
     case("the organization's Flux ServiceAccount writes the organization's kinds in its namespace and nowhere else", (1 if wrong else 0, json.dumps(wrong)))
     case("a merged Secret lands in the organization namespace", create({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "tenant-credential-a", "namespace": ORG}},
          as_=FLUX_SA, groups=()))

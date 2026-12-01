@@ -18,7 +18,6 @@ Each case pins one property of the render:
   Secrets (create, update, delete) and reads none (a patch answers with the
   stored Secret, so it reads too), may `bind` the
   user and editor roles only, and no role carries `escalate` or reads a Secret;
-  agent-platform-tenant-flux applies muster MCPServers;
   agent-platform:platform-user holds the user's rules but the EgressPolicies
   and the RoleBindings;
 - the ValidatingAdmissionPolicy agent-platform-tenant-egress-credentials
@@ -202,17 +201,6 @@ def check_roles(docs: list) -> None:
         fail(f"agent-platform:admin binds {sorted(binds, key=str)}, want user and editor only: only agent-platform-operator binds the admins")
     ok("agent-platform:admin writes ModelConfigs, EgressPolicies, RoleBindings and muster MCPServers, places Secrets it cannot read, "
        "and binds user and editor only")
-    # The two roles Flux applies an organization's objects with
-    # (giantswarm/giantswarm#39603): agent-platform-tenant-flux renders with
-    # kagent on; agent-platform:organization-flux with the organizations and
-    # their fluxNamespace (verify-organization-admission proves it on an API server).
-    role = find(docs, "ClusterRole", "agent-platform-tenant-flux")
-    if role is None:
-        fail("ClusterRole agent-platform-tenant-flux missing with kagent on")
-    missing = {v for v in WRITES | {"get", "list", "watch"} if ("muster.giantswarm.io", "mcpservers", v, None) not in grants(role["rules"])}
-    if missing:
-        fail(f"agent-platform-tenant-flux cannot {sorted(missing)} mcpservers.muster.giantswarm.io")
-    ok("agent-platform-tenant-flux applies the organization's muster MCPServers")
     role = find(docs, "ClusterRole", "agent-platform:platform-user")
     if role is None:
         fail("ClusterRole agent-platform:platform-user missing with kagent on")

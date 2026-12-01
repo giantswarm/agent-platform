@@ -506,7 +506,7 @@ components:  # @schema additionalProperties: true
     # muster calls an organization's connector and its authorization server
     # through a guard that refuses internal addresses, drops credentials on a
     # redirect to another origin and drops the grants when the destination
-    # changes. Organization admins and the organizations' Flux roles write
+    # changes. Organization admins and the organizations' Flux role write
     # connectors from this release (giantswarm/giantswarm#39603), so
     # agentPlatformOrganizations.enabled refuses a lower floor
     # (agent-platform.muster.outboundSafetyFloor).
