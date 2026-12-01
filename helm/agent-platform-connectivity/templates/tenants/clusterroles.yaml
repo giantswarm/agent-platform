@@ -21,8 +21,9 @@ editor's writes are the ones agent-manager performs as the caller
 (oauth.downstream): the agent's HelmRelease, the Agent and RemoteMCPServer it
 deletes when a release leaves them behind, and the reads it reports on
 (Harnesses, events, the namespace's agent chart OCIRepository, which the
-editor reads and never writes). The admin also owns the
-tenant's egress: it writes EgressPolicies and places the Secrets they name,
+editor reads and never writes). The admin also writes the tenant's muster
+MCPServers (its connectors), which the user and the editor only read, and owns
+the tenant's egress: it writes EgressPolicies and places the Secrets they name,
 which it may create, replace and delete but never read back (no get, list,
 watch or patch on Secrets, as a patch answers with the stored Secret; a delete
 answered with it, by Orphan or Foreground propagation, on a Secret a
@@ -72,6 +73,16 @@ rules:
   {{- include "agent-platform.tenants.editorRules" . | nindent 2 }}
   - apiGroups: ["api.kagent.dev"]
     resources: ["modelconfigs", "egresspolicies"]
+    verbs: ["create", "update", "patch", "delete"]
+  # The admin is the tenant's connector admin (giantswarm/giantswarm#39603):
+  # it writes muster's MCPServers, their approval settings included, which
+  # connector-manager writes as the person. An editor only reads them (the
+  # user's rules): a connector writer can loosen its approval, so the agent
+  # builders do not hold it. muster calls an organization's connector through
+  # its outbound guard, from the floor the meta chart requires with
+  # organizations on (agent-platform.muster.outboundSafetyFloor).
+  - apiGroups: ["muster.giantswarm.io"]
+    resources: ["mcpservers"]
     verbs: ["create", "update", "patch", "delete"]
   # No patch: its response is the stored Secret, data included. A delete
   # answered with the Secret (Orphan or Foreground propagation, a finalizer

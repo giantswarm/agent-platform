@@ -10,6 +10,20 @@ With `agentPlatformOrganizations.enabled`, the chart admits each organization's 
 
 - None. An organization enabled before with a name of 50 to 56 characters keeps its private namespace; the operator release of giantswarm/giantswarm#39495 gives it no public namespace.
 
+## \<current\> → \<next\> (organization admins write connectors, muster 5.68.0-rc.1)
+
+In an organization namespace `agent-platform:admin` now writes muster's `MCPServer`s, and the organizations' Flux role (`agent-platform:organization-flux`) applies them. `agent-platform:editor` still only reads them. muster calls such a connector through its outbound guard, which needs muster `5.68.0-rc.1` (giantswarm/muster#1996, #2002), so the default range is `>=5.68.0-rc.1 <6.0.0-0`.
+
+### Operator action
+
+- With `agentPlatformOrganizations.enabled`, a `components.muster.versionRange` whose floor is below `5.68.0-rc.1` fails the render. A pinned BOM moves muster to the pin in `examples/customer-bom.yaml`.
+- **Upgrade muster first.** The render checks the range, not the muster that runs: the connectivity release can apply the new grants while the old muster is still Ready. With organizations on, move muster on its own first (a pinned BOM: `components.muster.versionRange: "5.68.0-rc.1"` on the current release; the default range: the muster release resolves it at its next source interval) and wait until every muster pod runs it. A Ready HelmRelease is not enough: with `components.muster.disableWait` (or a remote target) Helm does not wait for the rollout, and old pods keep serving while new ones are Pending. Check both:
+  - `kubectl -n <muster namespace> rollout status deployment/<muster.fullnameOverride>` ends with `successfully rolled out`;
+  - `kubectl -n <muster namespace> get pods -l app.kubernetes.io/name=muster -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].image}{"\n"}{end}'` lists only images tagged `5.68.0-rc.1` or later, and no other muster pod exists.
+
+  Then take this release.
+- muster now refuses an organization connector at a private or in-cluster address unless its hostname is in `muster.muster.outbound.privateHosts`, and sends it through `muster.muster.outbound.proxy` where one is set (muster's `docs/operations/outbound.md`). Organization users sign in to their connectors once again after the upgrade.
+
 ## \<current\> → \<next\> (kagent token audiences)
 
 The kagent and kagent-crds ranges select `>=1.34.0-rc.4 <1.35.0-0`, including reserved MCP metadata validation. The controller requires an explicit audience on people's tokens. The platform preserves `kagent.controller.auth.audiences`, otherwise uses the controller route's configured audience list, otherwise derives the same issuer's platform login client while the UI is off. The derived list also reaches the extensions controller and the route's JWT policy.

@@ -41,7 +41,7 @@ MUSTER_CHART = ("oci://gsoci.azurecr.io/charts/giantswarm/muster", "5.52.5")
 # The muster chart the release's values render against: the default range's
 # floor, whose schema takes what the meta chart derives from its release floors
 # (approval, governance, the session bindings port).
-MUSTER_RELEASE_CHART = ("oci://gsoci.azurecr.io/charts/giantswarm/muster", "5.67.0-rc.61")
+MUSTER_RELEASE_CHART = ("oci://gsoci.azurecr.io/charts/giantswarm/muster", "5.68.0-rc.1")
 KAGENT_CHART = ("oci://gsoci.azurecr.io/giantswarm/kagent/helm/kagent", "1.24.0-rc.1")
 PROVIDER = "chatgpt:\n{i}  hostname: chatgpt.com\n{i}  pathPrefix: /backend-api/codex/\n{i}  scheme: Bearer\n"
 APP = "- flow: chatgptDeviceCode\n{i}  name: chatgpt\n"

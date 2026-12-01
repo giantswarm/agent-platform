@@ -62,7 +62,7 @@ A role bound in the agent's namespace:
 |---|---|
 | `agent-platform:user` | see the agents and start sessions with them |
 | `agent-platform:editor` | the above, and create, change and delete agents |
-| `agent-platform:admin` | the above, and manage models, egress policies, credentials and members (users and editors) |
+| `agent-platform:admin` | the above, and manage connectors (muster `MCPServer`s and their tool approval; editors only see them), models, egress policies, credentials and members (users and editors) |
 
 - **Platform namespace**: everyone signed in is a user (the installation can narrow it to a group);
   the platform's operators and the customer's platform team are editors.
