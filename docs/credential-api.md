@@ -2,7 +2,7 @@
 
 The optional `components.credential-api` component lets a person enter a credential in the browser, and writes it as a Secret with that person's identity. It has no MCP endpoint and no API that reads credentials. It runs in `agent-platform-credential-api`, apart from the managers. Managers authenticate with TokenRequest tokens issued for the `credential-api` audience and may open operations only under their configured kind prefixes. The service's own contract is in credential-api's [`docs/api.md`](https://github.com/giantswarm/credential-api/blob/main/docs/api.md).
 
-The component is off by default and installs credential-api `>=0.2.2 <0.3.0-0`.
+The component is off by default and installs credential-api `>=0.2.2 <1.0.0`: the floor is the release the wiring needs, the ceiling the next major, as for the other 0.x components.
 
 ```yaml
 components:
