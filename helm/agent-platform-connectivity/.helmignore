@@ -1,0 +1,8 @@
+# Kept out of the packaged chart: nothing reads them at install time, and the
+# Helm release Secret, which stores the packaged chart, must stay under 1 MiB.
+README.md
+README.md.gotmpl
+ci/
+.abs/
+.schema.yaml
+*.back
