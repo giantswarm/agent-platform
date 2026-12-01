@@ -5084,7 +5084,8 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- $login := include "agent-platform.identity.musterLogin" $v | fromJson -}}
 {{- range $name := list "model-manager" "agent-manager" "vm-manager" "cluster-manager" "workspace-manager" "skill-manager" -}}
 {{- $block := index $v $name -}}
-{{- if and (kindIs "map" $block) (kindIs "map" (index $block "oauth")) (dig "oauth" "enabled" false $block) -}}
+{{- /* vm-manager has no oauth.enabled: it is a resource server, always. */ -}}
+{{- if and (kindIs "map" $block) (kindIs "map" (index $block "oauth")) (or (eq $name "vm-manager") (dig "oauth" "enabled" false $block)) -}}
 {{- $oauth := index $block "oauth" -}}
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}

@@ -1350,9 +1350,13 @@ components:  # @schema additionalProperties: true
     # writes the image certificate the artifact carries into each VM's UEFI db,
     # and create_vm's layer_certificates and cni_version are optional
     # (giantswarm/vm-manager#266, #286). The chart's values are those of 0.27.
-    # 0.30.0-rc.2 is the floor: its MCPServer carries its tool approval
-    # (spec.approval, giantswarm/giantswarm#38902).
-    versionRange: ">=0.30.0-rc.2 <0.31.0-0"
+    # 0.30.0-rc.2 carries the MCPServer's tool approval (spec.approval,
+    # giantswarm/giantswarm#38902). 0.30.0-rc.23 is the floor: vm-manager is an OAuth
+    # resource server always, /metrics included, and its schema refuses the
+    # removed switches (oauth.enabled, oauth.dex.allowPrivateURLs), which the
+    # vm-manager block no longer sets; an older 0.30 release would default
+    # OAuth off and serve anonymously (giantswarm/vm-manager#155, #315).
+    versionRange: ">=0.30.0-rc.23 <0.31.0-0"
     valuesFrom: vm-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
@@ -5431,21 +5435,22 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
 # the pod's own network (userspace NAT), which the network policies below
 # admit (vmManager.networkPolicy.guestEgress).
 #
-# The user's identity, not a ServiceAccount: oauth.enabled makes vm-manager an
-# OAuth 2.1 resource server in front of its MCP endpoint and REST API, the
-# issuer, client, secret and CA from global.identity and the OAuth base URL from
-# global.domain inside the chart (an installation that sets no global.* names
-# them here, as for model-manager above); muster forwards the session's
-# id_token (the MCPServer CR's auth block). vm-manager calls no Kubernetes API,
-# so no downstream OAuth and no RBAC. The chart's own NetworkPolicy is always
-# on from the vm-manager release that dropped its switch (off by default
-# before): muster on the API port, DNS, and the guests' public destinations,
-# never the cluster's networks, link-local or Azure's WireServer. An identity provider
-# served from the cluster is its networkPolicy.egressPeers entry ({namespace,
-# matchLabels, ports}); the ServiceMonitor's collectors are
-# serviceMonitor.scrapers (the observability platform's alloy-metrics by
-# default). The connectivity chart renders the
-# platform's policies on top (vmManager below); both apply.
+# The user's identity, not a ServiceAccount: vm-manager is an OAuth 2.1
+# resource server in front of its MCP endpoint, REST API and /metrics, always
+# (the chart has no anonymous mode), the issuer, client, secret and CA from
+# global.identity and the OAuth base URL from global.domain inside the chart
+# (an installation that sets no global.* names them here, as for model-manager
+# above); muster forwards the session's id_token (the MCPServer CR's auth
+# block). The ServiceMonitor scrapes with the chart's own scrape token.
+# vm-manager calls no Kubernetes API, so no downstream OAuth and no RBAC. The
+# chart's own NetworkPolicy is always on from the vm-manager release that
+# dropped its switch (off by default before): muster on the API port, DNS, and
+# the guests' public destinations, never the cluster's networks, link-local or
+# Azure's WireServer. An identity provider served from the cluster is its
+# networkPolicy.egressPeers entry ({namespace, matchLabels, ports}); the
+# ServiceMonitor's collectors are serviceMonitor.scrapers (the observability
+# platform's alloy-metrics by default).
+# The connectivity chart renders the platform's policies on top (vmManager below); both apply.
 vm-manager:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: vm-manager
   # OTLP trace export: `auto` takes global.observability.traces.otlp (endpoint,
@@ -5459,10 +5464,7 @@ vm-manager:  # @schema skipProperties: true; additionalProperties: true
     existingClaim: ""
     create: false
   oauth:
-    enabled: true
     provider: dex
-    dex:
-      allowPrivateURLs: false
   muster:
     mcpServer:
       enabled: true
@@ -5473,7 +5475,10 @@ vm-manager:  # @schema skipProperties: true; additionalProperties: true
   # global.observability.metrics.serviceMonitor.enabled, like every other
   # monitor of this platform; `true` / `false` force it. `vm_manager_*` (host)
   # and `vm_guest_*` (the guest systemd report) both come off the one
-  # /metrics the chart's Service already serves.
+  # /metrics the chart's Service already serves, which answers only a token:
+  # the monitor presents the chart's scrape token (Secret vm-manager-metrics),
+  # which the metrics agent reads in the release namespace, and the
+  # connectivity chart admits networkPolicy.mcpBackendScrapers on the port.
   serviceMonitor:
     enabled: auto  # auto | true | false
     interval: 60s
@@ -5499,8 +5504,9 @@ vmManager:  # @schema skipProperties: true; additionalProperties: true
     maxUnavailable: null
     unhealthyPodEvictionPolicy: AlwaysAllow
   # Network policy inputs; the policies render under networkPolicy (enabled +
-  # flavor). Ingress: muster (MCPServer on) and the kubelet's probes. Egress:
-  # DNS, the identity provider (oauth on: the Dex issuer by name, or for
+  # flavor). Ingress: muster (MCPServer on), the metrics agent
+  # (networkPolicy.mcpBackendScrapers, ServiceMonitor on) and the kubelet's
+  # probes. Egress: DNS, the identity provider (the Dex issuer by name, or for
   # vm-manager.oauth.provider google its hosts) and the guests' destinations.
   networkPolicy:
     ingress:
