@@ -177,10 +177,12 @@ def targeted(doc: str) -> str:
 
 
 def without_platform_agents(doc: str) -> str:
-    """The document without agent-manager's muster.toolApproval.platformReleases
-    or platformAgents block: with a remote target agent-manager gets the default
-    agent's approval values instead of its release (tests/verify-tool-approval.py,
-    check_default_agent_on_remote_target)."""
+    """The document without agent-manager's muster.toolApproval.platformReleases,
+    platformAgents or releaseNamespaces block: with a remote target agent-manager
+    gets the default agent's approval values instead of its release, and no
+    trusted release namespace, whose releases it could not read there
+    (tests/verify-tool-approval.py, check_default_agent_on_remote_target,
+    check_release_namespaces)."""
     out, skip = [], -1
     for line in doc.split("\n"):
         indent = len(line) - len(line.lstrip())
@@ -190,7 +192,7 @@ def without_platform_agents(doc: str) -> str:
             skip = -1
         if skip >= 0:
             continue
-        if re.match(r"^ +platform(Releases|Agents):$", line):
+        if re.match(r"^ +(platformReleases|platformAgents|releaseNamespaces):$", line):
             skip = indent
             continue
         out.append(line)
