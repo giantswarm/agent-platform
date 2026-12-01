@@ -39,8 +39,8 @@ the connectivity release in another namespace) the meta chart is rendered,
 then the connectivity chart with the values that render hands it, and the two
 must agree on:
 - the operator's namespace: its release's targetNamespace is the connectivity
-  release's; the erasure ClusterRoleBinding, the IRSA trust and the admission
-  policies name system:serviceaccount:<that namespace>:<serviceAccountName>;
+  release's; the erasure and everyone ClusterRoleBindings, the IRSA trust and
+  the admission policies name system:serviceaccount:<that namespace>:<serviceAccountName>;
 - its pods: the kagent release admits podLabels in that namespace, and the
   connectivity chart's operator network policies select podLabels;
 - the RustFS Secret the operator reads (snapshots.credentials.existingSecret)
@@ -60,12 +60,19 @@ must agree on:
   ServiceAccount (helmReleaseServiceAccount) is the one the HelmRelease lock
   names;
 - the organization label kagent's authorizer selects namespaces by is the
-  label the connectivity chart's policies select them by.
+  label the connectivity chart's policies select them by;
+- the "everyone" it binds to agent-platform:platform-user in every public
+  namespace (everyone, tenants.platform.users, giantswarm/giantswarm#39641)
+  are exactly the subjects the subjects policy admits in that binding. The
+  meta chart forwards everyone only from the operator floor 0.7.0 (an earlier
+  operator chart's schema refuses the key), so the shape with an OIDC
+  everyone group raises the operator's range to that line.
 Each check reads the one object that must match (the named policy, rule or
 CEL variable), never a string anywhere in the render. Teeth: on a copy of the
 kubernetes shape's connectivity render, a changed ate-api-server egress port,
 ingress namespace, swapped Secret-reader roles, a renamed workers' policy,
-other operator pod labels and another commit-mode source each fail it.
+other operator pod labels and another commit-mode source each fail it, and on
+the everyone shape's, another everyone in the subjects policy.
 
 Needs PyYAML. HELM selects the binary. Network: gsoci.azurecr.io (the operator
 chart).
@@ -74,6 +81,7 @@ Usage: verify-operator-names.py META_CHART CONNECTIVITY_CHART
 """
 
 import copy
+import json
 import os
 import re
 import subprocess
@@ -292,14 +300,23 @@ def agreement(m, c):
     out.append((ns == release(m, "agent-platform-connectivity")["targetNamespace"],
                 f"the operator installs into the connectivity release's namespace ({ns})"))
     user = f"system:serviceaccount:{ns}:{names['serviceAccountName']}"
-    erasure = find(c, "ClusterRoleBinding", "agent-platform:organization-erasure")
-    out.append((bool(erasure) and erasure["subjects"] == [{"kind": "ServiceAccount", "name": names["serviceAccountName"], "namespace": ns}],
-                "the erasure binding names the operator's ServiceAccount in its namespace"))
+    for binding, what in (("agent-platform:organization-erasure", "the erasure binding"),
+                          ("agent-platform:organization-everyone", "the binding of its bind on agent-platform:platform-user")):
+        b = find(c, "ClusterRoleBinding", binding)
+        out.append((bool(b) and b["subjects"] == [{"kind": "ServiceAccount", "name": names["serviceAccountName"], "namespace": ns}],
+                    f"{what} names the operator's ServiceAccount in its namespace"))
     vaps = {d["metadata"]["name"]: d for d in c if d["kind"] == "ValidatingAdmissionPolicy"}
     for name in ("agent-platform-organization-operator-scope", "agent-platform-organization-operator-objects",
                  "agent-platform-organization-labels", "agent-platform-organization-copies",
-                 "agent-platform-organization-namespace-names", "agent-platform-organization-operator-organizations"):
+                 "agent-platform-organization-namespace-names", "agent-platform-organization-operator-organizations",
+                 "agent-platform-organization-rolebinding-subjects"):
         out.append((name in vaps and f"'{user}'" in flat(vaps[name]), f"{name} names the operator as {user}"))
+    if "everyone" in ov:
+        admits = next((v["expression"] for v in vaps.get("agent-platform-organization-rolebinding-subjects", {}).get("spec", {}).get("variables", [])
+                       if v["name"] == "everyone"), "[]")
+        binds = sorted({f"{s['kind']}/{s.get('namespace', '')}/{s['name']}" for s in ov["everyone"]})
+        out.append((sorted(json.loads(admits)) == binds,
+                    f"the subjects policy admits in agent-platform:everyone exactly the everyone the operator binds ({binds}; {admits})"))
 
     peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}}, "podSelector": {"matchLabels": names["podLabels"]}}
     out.append((peer in release(m, "kagent")["values"]["controller"]["networkPolicy"]["from"],
@@ -417,9 +434,30 @@ def check_teeth(m, c):
         expect(failed, f"teeth: {what} changed in the connectivity render fails the cross-check ({failed[:1]})")
 
 
+def check_everyone(chart, conn):
+    """The operator's everyone: below the floor 0.7.0 not forwarded; from it,
+    tenants.platform.users, which the connectivity release admits in the
+    operator's agent-platform:everyone binding and in no other."""
+    below = release(docs(meta(chart, *ON), "meta, the operator's range"), "agent-platform-operator")["values"]
+    expect("everyone" not in below, "below the operator floor 0.7.0, the meta chart forwards no everyone, which the 0.6 chart's schema refuses")
+    groups = [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "oidc:everyone"}]
+    m, c = check_shape(chart, conn, "operator 0.7 with an OIDC everyone group",
+                       ["--set", "components.agent-platform-operator.versionRange=>=0.7.0-0 <0.8.0-0",
+                        "--set-json", f"tenants.platform.users={json.dumps(groups)}"])
+    expect(release(m, "agent-platform-operator")["values"].get("everyone") == groups,
+           "from the operator floor 0.7.0, the operator's everyone is tenants.platform.users")
+    objs = copy.deepcopy(c)
+    for v in find(objs, "ValidatingAdmissionPolicy", "agent-platform-organization-rolebinding-subjects")["spec"]["variables"]:
+        if v["name"] == "everyone":
+            v["expression"] = '["Group//system:authenticated"]'
+    failed = [msg for good, msg in agreement(m, objs) if not good]
+    expect(failed, f"teeth: another everyone in the subjects policy fails the cross-check ({failed[:1]})")
+
+
 def main():
     chart, conn = sys.argv[1:3]
     check_source(chart, conn)
+    check_everyone(chart, conn)
     first = None
     for what, extra in (("kubernetes", []),
                         ("cilium", ["--set", "networkPolicy.flavor=cilium"]),

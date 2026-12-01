@@ -71,7 +71,8 @@ A role bound in the agent's namespace:
   with `role` `editor` or `user`, a `group` first). The admins themselves are the organization's
   `spec.admins`, which the platform team sets with `x_agent-manager_update_organization` (below);
   `x_agent-manager_list_organization_members` marks such an admin with `from`. A person in no
-  organization sees who can add them on the **Organizations** page.
+  organization sees who can add them on the **Organizations** page. The installation's group of
+  everyone signed in is never a member: the platform refuses it.
 
 Each list holds only what the person may see, so two people get different lists. An agent someone
 cannot find is a missing role, not a bug: name the owner, and who grants the role there.
@@ -145,7 +146,9 @@ The optional credential-api component provides person-bound browser submission o
   `agent-platform:organizations-admin`, bound cluster-wide (platform staff, or a customer's
   platform team).
   - `x_agent-manager_create_organization` takes the `name` and the admins: `adminGroups` (prefer a
-    group) and `adminUsers`, both optional. It writes the `Organization` and answers at once:
+    group) and `adminUsers`, both optional. The `name` is lowercase letters, digits and hyphens, at
+    most 49 characters, no dot (room for its public namespace `public-agents-<name>`); the
+    platform refuses a longer one. It writes the `Organization` and answers at once:
     agent-platform-operator then creates the namespace and binds the admins. Until
     `x_agent-manager_list_organizations` shows the namespace, the organization is not ready yet.
   - `x_agent-manager_update_organization` changes the admins: `adminGroups` replaces the admin

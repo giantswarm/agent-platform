@@ -13,13 +13,18 @@ policies each refuse on their own, and a Kyverno PolicyException lifts none of
 these.
 
   * agent-platform-organization-operator-namespaces: the operator's
-    ServiceAccount creates only the namespace named agents-<organization>
-    that carries the two organization labels, and updates or deletes only a
-    namespace that carries them.
+    ServiceAccount creates only the namespaces named agents-<organization>
+    (the private namespace) and public-agents-<organization> (the public
+    namespace, giantswarm/giantswarm#39641) that carry the two organization
+    labels, and updates or deletes only a namespace that carries them. A
+    namespace it writes carries agent-platform.giantswarm.io/space: public
+    when it is named public-agents-<organization>, and no space label
+    otherwise: a namespace is public only with that label.
   * agent-platform-organization-namespace-names: only the operator's
-    ServiceAccount creates a namespace named agents-*, a cluster-admin held
-    too. An organization's namespace name is fixed, so a namespace made
-    before its organization would stop the operator from creating it.
+    ServiceAccount creates a namespace named agents-* or public-agents-*, a
+    cluster-admin held too. An organization's namespace names are fixed, so a
+    namespace made before its organization would stop the operator from
+    creating it.
   * agent-platform-organization-operator-organizations: on an `Organization`
     the operator's ServiceAccount adds and removes its own finalizer
     (agent-platform.organizations.finalizer) and nothing else: it creates
@@ -49,9 +54,10 @@ these.
     own Secret reader, by a RoleBinding named after that ClusterRole; a Secret
     reader it binds to its provider only.
   * agent-platform-organization-labels: only the operator's ServiceAccount
-    sets, changes or removes the two organization labels of a namespace, on
-    CREATE and UPDATE. kagent's authorization, Substrate's credential grants
-    and these policies select on them.
+    sets, changes or removes the two organization labels and the space label
+    of a namespace, on CREATE and UPDATE. kagent's authorization, Substrate's
+    credential grants and these policies select on them, and the "everyone"
+    binding needs space: public.
   * agent-platform-organizations-admin-rolebindings: a requester who may
     create Organizations (agent-platform:organizations-admin's own right, by
     a ClusterRoleBinding or a RoleBinding of that namespace) and may not
@@ -60,9 +66,10 @@ these.
     RoleBinding there.
   * agent-platform-organization-names: an Organization whose write turns
     the Agent Platform on (a create, or an update from off) has a name that
-    makes agents-<name> a namespace name: a DNS label of at most 63
-    characters, so no dot. The CRD does not hold it,
-    and the operator could create no namespace for it.
+    makes public-agents-<name>, and so agents-<name>, a namespace name: a DNS
+    label of at most 63 characters, so a name of at most 49 characters and no
+    dot. The CRD does not hold it, and the operator could create no namespace
+    for it.
   * agent-platform-organization-admin-bindings: in an organization namespace
     only the operator's ServiceAccount creates, changes or deletes a
     RoleBinding to the ClusterRole agent-platform:admin, a cluster-admin held
@@ -76,7 +83,15 @@ these.
     ServiceAccount of another namespace, whoever writes it; only the operator
     binds a ServiceAccount of fluxNamespace, and only the one named after the
     binding's namespace (the organization's Flux ServiceAccount), and a
-    credential provider's ServiceAccount of Substrate's namespace.
+    credential provider's ServiceAccount of Substrate's namespace. The
+    installation's "everyone" (tenants.platform.users, system:authenticated
+    by default) is bound there by one RoleBinding only: the operator's
+    agent-platform:everyone, to the ClusterRole agent-platform:platform-user,
+    with exactly those subjects, in a namespace labelled space: public (an
+    organization's public namespace, giantswarm/giantswarm#39641). That
+    binding is admitted with its system: subjects; any other binding of an
+    "everyone" subject (another writer, name, role or namespace, a member
+    binding too) is refused.
   * agent-platform-organization-flux-writes: what an organization's Flux
     ServiceAccount (agents-* in fluxNamespace, not the operator) writes in an
     organization namespace: a RoleBinding binds the ClusterRole
@@ -161,6 +176,8 @@ controllers) is the same pair of policies as a tenant's
 {{- $label := include "agent-platform.organizations.label" . }}
 {{- $labels := include "agent-platform.organizations.labels" . | fromJsonArray }}
 {{- $labelList := printf "['%s']" (join "', '" $labels) }}
+{{- $space := include "agent-platform.organizations.spaceLabel" . }}
+{{- $everyone := include "agent-platform.organizations.everyone" . }}
 {{- $uidLabel := include "agent-platform.organizations.uidLabel" . }}
 {{- $objectLabel := include "agent-platform.organizations.objectLabel" . }}
 {{- $copiedFrom := include "agent-platform.organizations.copiedFromAnnotation" . }}
@@ -218,9 +235,18 @@ spec:
       messageExpression: {{ printf "'the agent-platform-operator writes only organization namespaces, labelled %s; refused: ' + request.operation + ' ' + request.name" (join ", " $labels) | quote }}
     - expression: >-
         request.operation != 'CREATE' || (has(object.metadata.labels) && {{ squote $label }} in object.metadata.labels &&
-        object.metadata.name == 'agents-' + object.metadata.labels[{{ squote $label }}])
+        object.metadata.name in ['agents-' + object.metadata.labels[{{ squote $label }}], 'public-agents-' + object.metadata.labels[{{ squote $label }}]])
       reason: Forbidden
-      messageExpression: {{ printf "'the agent-platform-operator creates only the namespace named agents-<organization> (the %s label); refused: ' + object.metadata.name" $label | quote }}
+      messageExpression: {{ printf "'the agent-platform-operator creates only the namespaces named agents-<organization> and public-agents-<organization> (the %s label); refused: ' + object.metadata.name" $label | quote }}
+    # A namespace is public only with space: public, which the operator writes
+    # on the public namespace public-agents-<organization> and on no other.
+    - expression: >-
+        request.operation == 'DELETE' || !has(object.metadata.labels) || !({{ squote $label }} in object.metadata.labels) ||
+        (object.metadata.name == 'public-agents-' + object.metadata.labels[{{ squote $label }}]) ==
+        ({{ squote $space }} in object.metadata.labels && object.metadata.labels[{{ squote $space }}] == 'public') &&
+        (!({{ squote $space }} in object.metadata.labels) || object.metadata.labels[{{ squote $space }}] == 'public')
+      reason: Forbidden
+      messageExpression: {{ printf "'the agent-platform-operator labels %s: public the namespace public-agents-<organization> only, and sets no other value; refused: ' + request.operation + ' ' + request.name" $space | quote }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -248,16 +274,16 @@ spec:
         resources: ["namespaces"]
   matchConditions:
     # Every requester but the operator, a cluster-admin too: an
-    # organization's namespace is agents-<name>, a fixed name, and one made
-    # before the operator's would hold it.
+    # organization's namespaces are agents-<name> and public-agents-<name>,
+    # fixed names, and one made before the operator's would hold it.
     - name: not-operator
       expression: {{ printf "request.userInfo.username != '%s'" $operator | quote }}
-    - name: agents-name
-      expression: "object.metadata.name.startsWith('agents-')"
+    - name: organization-name
+      expression: "object.metadata.name.startsWith('agents-') || object.metadata.name.startsWith('public-agents-')"
   validations:
     - expression: "false"
       reason: Forbidden
-      messageExpression: {{ printf "'only the agent-platform-operator (%s) creates a namespace named agents-*, an organization namespace; refused for ' + request.userInfo.username + ': ' + object.metadata.name" $operator | quote }}
+      messageExpression: {{ printf "'only the agent-platform-operator (%s) creates a namespace named agents-* or public-agents-*, an organization namespace; refused for ' + request.userInfo.username + ': ' + object.metadata.name" $operator | quote }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -515,10 +541,11 @@ spec:
     - name: not-operator
       expression: {{ printf "request.userInfo.username != '%s'" $operator | quote }}
   variables:
-    # The organization labels whose presence or value the write changes.
+    # The organization labels and the space label whose presence or value
+    # the write changes.
     - name: changed
       expression: >-
-        {{ $labelList }}.filter(k,
+        {{ printf "['%s']" (join "', '" (append $labels $space)) }}.filter(k,
         (has(object.metadata.labels) && k in object.metadata.labels) !=
         (request.operation == 'UPDATE' && has(oldObject.metadata.labels) && k in oldObject.metadata.labels) ||
         (has(object.metadata.labels) && k in object.metadata.labels &&
@@ -526,7 +553,7 @@ spec:
   validations:
     - expression: "size(variables.changed) == 0"
       reason: Forbidden
-      messageExpression: {{ printf "'only the agent-platform-operator (%s) sets, changes or removes the organization labels of a namespace; refused for ' + request.userInfo.username + ': ' + variables.changed.join(', ')" $operator | quote }}
+      messageExpression: {{ printf "'only the agent-platform-operator (%s) sets, changes or removes the organization labels and the space label of a namespace; refused for ' + request.userInfo.username + ': ' + variables.changed.join(', ')" $operator | quote }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -652,6 +679,24 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["rolebindings"]
   variables:
+    # The installation's "everyone" (tenants.platform.users) and the binding's
+    # subjects, as <kind>/<namespace>/<name>.
+    - name: everyone
+      expression: {{ $everyone | quote }}
+    - name: subjects
+      expression: >-
+        (has(object.subjects) ? object.subjects : []).map(s, s.kind + '/' + (has(s.namespace) ? s.namespace : '') + '/' + s.name)
+    # The operator's binding of "everyone" in a public namespace: named
+    # agent-platform:everyone, to agent-platform:platform-user, with exactly
+    # the "everyone" subjects, in a namespace labelled space: public (which
+    # only the operator sets, on public-agents-<organization> only).
+    - name: everyoneBinding
+      expression: >-
+        request.userInfo.username == {{ squote $operator }} && object.metadata.name == 'agent-platform:everyone' &&
+        object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'agent-platform:platform-user' &&
+        has(namespaceObject.metadata.labels) && {{ squote $space }} in namespaceObject.metadata.labels &&
+        namespaceObject.metadata.labels[{{ squote $space }}] == 'public' &&
+        variables.subjects.all(k, k in variables.everyone) && variables.everyone.all(k, k in variables.subjects)
     # A system: identity (a group or a user) other than a ServiceAccount of
     # this namespace, or a ServiceAccount of another namespace: for the
     # operator, but the one of the Flux namespace named after this
@@ -665,11 +710,19 @@ spec:
         (s.kind != 'ServiceAccount' && s.name.startsWith('system:') &&
         !(s.kind == 'User' && s.name.startsWith('system:serviceaccount:' + request.namespace + ':'))))
   validations:
-    - expression: "size(variables.refused) == 0"
+    - expression: "variables.everyoneBinding || size(variables.refused) == 0"
       reason: Forbidden
       messageExpression: >-
         'a RoleBinding in an organization namespace binds no system: group or user and no ServiceAccount of another namespace; refused: ' +
         variables.refused.map(s, s.kind + ' ' + (s.kind == 'ServiceAccount' ? s.namespace + '/' : '') + s.name).join(', ')
+    # Nobody else binds "everyone" there: another writer, binding name, role
+    # or namespace, a member binding of an OIDC everyone group too.
+    - expression: "variables.everyoneBinding || !variables.subjects.exists(k, k in variables.everyone)"
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'the everyone subjects of the installation (tenants.platform.users) are bound in an organization namespace only by the agent-platform-operator RoleBinding agent-platform:everyone to the ClusterRole agent-platform:platform-user, with exactly those subjects, in a namespace labelled %s: public; refused: '" $space }} +
+        request.namespace + '/' + object.metadata.name + ' to ' + object.roleRef.kind + ' ' + object.roleRef.name + ' binds ' +
+        variables.subjects.filter(k, k in variables.everyone).join(', ')
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -945,10 +998,11 @@ spec:
         !(has(oldObject.spec) && has(oldObject.spec.capabilities) && has(oldObject.spec.capabilities.agentPlatform) &&
         has(oldObject.spec.capabilities.agentPlatform.enabled) && oldObject.spec.capabilities.agentPlatform.enabled)
   validations:
-    - expression: "('agents-' + object.metadata.name).matches('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')"
+    # public-agents-<name> is the longer of its two namespaces.
+    - expression: "('public-agents-' + object.metadata.name).matches('^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$')"
       reason: Invalid
       messageExpression: >-
-        'an Organization with the Agent Platform enabled has a name that makes agents-<name> a namespace name (a DNS label of at most 63 characters, no dot); refused: ' +
+        'an Organization with the Agent Platform enabled has a name that makes public-agents-<name> a namespace name (a DNS label of at most 63 characters: a name of at most 49 characters, no dot); refused: ' +
         object.metadata.name
 ---
 apiVersion: admissionregistration.k8s.io/v1

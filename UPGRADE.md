@@ -2,6 +2,15 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (organizations: admission for the public namespaces)
+
+With `agentPlatformOrganizations.enabled`, the chart admits each organization's public namespace `public-agents-<name>`, which agent-platform-operator 0.7.0 creates (giantswarm/giantswarm#39641, giantswarm/giantswarm#39495). Only the operator creates a namespace named `public-agents-*` and sets the label `agent-platform.giantswarm.io/space`. An `Organization` whose Agent Platform is turned on has a name of at most 49 characters (56 before). The installation's "everyone" (`tenants.platform.users`) is bound in an organization namespace only by the operator's RoleBinding `agent-platform:everyone`, in a public namespace; admission refuses every other binding of it there.
+
+### Operator action
+
+- With an OIDC everyone group in `tenants.platform.users`: remove each RoleBinding of an organization namespace that binds that group, in git first for an organization from Git (Flux's apply of such a file is refused, and its Kustomization fails until the file goes). List them with `kubectl get rolebindings -A -o json | jq -r --arg g '<group>' '.items[] | select(any(.subjects[]?; .name == $g)) | "\(.metadata.namespace)/\(.metadata.name)"'` and keep those in namespaces labelled `agent-platform.giantswarm.io/organization`. With the default `system:authenticated` there is nothing to do: such a binding was refused already.
+- An organization enabled before with a name of 50 to 56 characters keeps its private namespace; agent-platform-operator 0.7.0 gives it no public namespace.
+
 ## \<current\> → \<next\> (kagent token audiences)
 
 The kagent and kagent-crds ranges select `>=1.34.0-rc.4 <1.35.0-0`, including reserved MCP metadata validation. The controller requires an explicit audience on people's tokens. The platform preserves `kagent.controller.auth.audiences`, otherwise uses the controller route's configured audience list, otherwise derives the same issuer's platform login client while the UI is off. The derived list also reaches the extensions controller and the route's JWT policy.

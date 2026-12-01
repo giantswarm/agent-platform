@@ -1,0 +1,43 @@
+{{- /*
+agent-platform:organization-everyone (giantswarm/giantswarm#39641): in every
+organization's public namespace, public-agents-<name>, agent-platform-operator
+binds the installation's "everyone" (tenants.platform.users, which the meta
+chart forwards to it as `everyone`) to agent-platform:platform-user, by the
+RoleBinding agent-platform:everyone. It holds none of platform-user's rules
+(it creates no Session and reads no muster MCPServer), so RBAC asks it for
+`bind` on that ClusterRole: this role grants that and nothing else. The
+operator's own chart (rbac.yaml) grants its other `bind`s; this one renders
+here, beside the role it names and the policy that admits that binding
+alone (agent-platform-organization-rolebinding-subjects, admission.yaml).
+agent-platform:platform-user itself does not change.
+*/ -}}
+{{- if include "agent-platform.organizations.enabled" . }}
+{{- $sa := include "agent-platform.organizations.operatorServiceAccount" . | fromJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-platform:organization-everyone
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+rules:
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames: ["agent-platform:platform-user"]
+    verbs: ["bind"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-platform:organization-everyone
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-platform:organization-everyone
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa.name }}
+    namespace: {{ $sa.namespace }}
+{{- end }}
