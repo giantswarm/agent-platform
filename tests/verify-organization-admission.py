@@ -38,13 +38,18 @@ policy holds:
   labelled ones, writes RoleBindings
   only in organization namespaces, and Kustomizations and ServiceAccounts in
   the Flux namespace only when labelled with the organization's UID; a
-  Kustomization there runs as the ServiceAccount of its own name and applies
-  into the namespace of its own name, and the operator binds a Flux-namespace
-  ServiceAccount only in the namespace of its name;
+  Kustomization there is named agents-<organization> or
+  public-agents-<organization> of the organization it labels, runs as the
+  ServiceAccount of its own name, applies into the namespace of its own name,
+  and applies the path that follows its name: the organization's path, or its
+  public/ for the public namespace (giantswarm/giantswarm#39707); the
+  operator binds a Flux-namespace ServiceAccount only in the namespace of its
+  name;
 - agent-platform:organization-flux, bound there, lets the organization's Flux
   ServiceAccount write the organization's kinds (muster MCPServers among
   them) in its namespace only, and
-  bind no role but user and editor;
+  bind no role but user and editor; the public namespace's Flux
+  ServiceAccount is held as the private one;
 - a Secret the organization's Kustomization applied is replaced by no one but
   that Kustomization's ServiceAccount; a server-side dry run of the
   replacement, which agent-manager runs as the person before mode commit
@@ -124,6 +129,7 @@ API_HOST = "api.acme.example.io"
 POOL = "kagent-default"
 OP = f"system:serviceaccount:{RELEASE_NS}:agent-platform-operator"
 FLUX_SA = f"system:serviceaccount:{FLUX_NS}:agents-payments"  # named after ORG, as the operator names it
+PUBLIC_FLUX_SA = f"system:serviceaccount:{FLUX_NS}:public-agents-payments"  # named after PUBLIC
 SOURCE_CONTROLLER = f"system:serviceaccount:{FLUX_NS}:source-controller"
 NS_CONTROLLER = "system:serviceaccount:kube-system:namespace-controller"
 PERSON = "jose"  # with system:masters: a cluster-admin
@@ -431,18 +437,23 @@ def helmrelease(name, namespace, **spec_extra):
             "spec": {k: v for k, v in spec.items() if v is not None}}
 
 
-def kustomization(name, namespace, uid=True):
+def kustomization(name, namespace, uid=True, organization=None):
     """An organization's Kustomization as the operator writes it: named after
-    the organization namespace (agents-<organization>), labelled with the
+    one of the organization's namespaces (agents-<organization>, or
+    public-agents-<organization> for its public namespace), labelled with the
     organization, running as the Flux ServiceAccount of that name, applying
-    the organization's path into that namespace."""
-    organization = name.split("-", 1)[1] if name.startswith("agents-") else name
+    the organization's path (its public/ for the public namespace) into that
+    namespace. organization: a label other than the name's."""
+    public = name.startswith("public-agents-")
+    organization = organization or (name.removeprefix("public-agents-") if public else
+                                    name.split("-", 1)[1] if name.startswith("agents-") else name)
     meta = {"name": name, "namespace": namespace,
             "labels": {"agent-platform.giantswarm.io/organization": organization}}
     if uid:
         meta["labels"]["agent-platform.giantswarm.io/organization-uid"] = UID
+    path = f"{ORG_PATHS}{organization}" + ("/public" if public else "")
     return {"apiVersion": "kustomize.toolkit.fluxcd.io/v1", "kind": "Kustomization", "metadata": meta,
-            "spec": {"interval": "10m", "prune": True, "path": f"{ORG_PATHS}{organization}", "serviceAccountName": name, "targetNamespace": name,
+            "spec": {"interval": "10m", "prune": True, "path": path, "serviceAccountName": name, "targetNamespace": name,
                      "sourceRef": {"kind": "GitRepository", "name": FLUX_SOURCE, "namespace": namespace},
                      "decryption": {"provider": "sops", "secretRef": {"name": SOPS_KEY}}}}
 
@@ -515,7 +526,7 @@ def fixtures():
         {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "workers", "namespace": ORG,
          "labels": {OBJECT_LABEL: "curated"}, "annotations": {"agent-platform.giantswarm.io/copied-from": "kagent/workers"}},
          "automountServiceAccountToken": False},
-        kustomization(ORG, FLUX_NS), kustomization("installation", FLUX_NS, uid=False),
+        kustomization(ORG, FLUX_NS), kustomization(PUBLIC, FLUX_NS), kustomization("installation", FLUX_NS, uid=False),
     ]
     for o in objects:
         must(create(o, dry=False), f"create {o['kind']} {o['metadata'].get('namespace', '')}/{o['metadata']['name']}")
@@ -638,8 +649,8 @@ def prove_operator():
     as_sa = "runs as the organization Flux ServiceAccount, spec.serviceAccountName " + ORG2
     into = "applies into the organization namespace, spec.targetNamespace " + ORG2
 
-    def changed(**spec):
-        k = kustomization(ORG2, FLUX_NS)
+    def changed(of=ORG2, **spec):
+        k = kustomization(of, FLUX_NS)
         for key, value in spec.items():
             if value is None:
                 del k["spec"][key]
@@ -657,8 +668,13 @@ def prove_operator():
     case("the operator creates no Kustomization without a targetNamespace (its files' own namespaces)",
          create(changed(targetNamespace=None), as_=OP), pinned, into + "; refused: " + FLUX_NS + "/" + ORG2 + " with none")
     other = kustomization("kube-system", FLUX_NS)
+    named = "is an organization Kustomization, named agents-<organization> or public-agents-<organization>"
     case("the operator creates no Kustomization outside the agents-* names, its ServiceAccount and target of the same name",
-         create(other, as_=OP), pinned, "is an organization Kustomization, named agents-<organization>;")
+         create(other, as_=OP), pinned, named + f" (the agent-platform.giantswarm.io/organization label); refused: {FLUX_NS}/kube-system")
+    # The name is the one of the organization it labels, whose path it applies.
+    for what, name, path in (("private", ORG, "billing"), ("public", PUBLIC, "billing/public")):
+        case(f"the operator creates no {what} Kustomization named after another organization than its label's (billing's path in payments' namespace)",
+             create(kustomization(name, FLUX_NS, organization="billing"), as_=OP), pinned, named + f" (the agent-platform.giantswarm.io/organization label); refused: {FLUX_NS}/{name}")
     case("the operator moves no Kustomization into another organization's namespace",
          patch("kustomization", ORG, FLUX_NS, {"spec": {"targetNamespace": ORG2}}, as_=OP), pinned, "spec.targetNamespace " + ORG + "; refused")
     for field, value in (("kubeConfig", {"secretRef": {"name": "other-cluster"}}),
@@ -677,20 +693,43 @@ def prove_operator():
     case("the operator creates no Kustomization that decrypts as a ServiceAccount",
          create(changed(decryption={"provider": "sops", "secretRef": {"name": SOPS_KEY}, "serviceAccountName": "kustomize-controller"}), as_=OP), pinned, key)
     case("the operator creates a Kustomization that decrypts nothing", create(changed(decryption=None), as_=OP))
-    # ORG2 is billing: its path is ORG_PATHS + billing.
-    own = (f"applies its organization path, {ORG_PATHS}<agent-platform.giantswarm.io/organization>; "
-           f"refused: {FLUX_NS}/{ORG2} with ")
+    # ORG2 is billing: its path is ORG_PATHS + billing, PUBLIC2's that path's
+    # public/ (giantswarm/giantswarm#39707). The path follows the name.
+    own = (f"applies its organization path, {ORG_PATHS}<agent-platform.giantswarm.io/organization> for agents-<organization> and "
+           f"{ORG_PATHS}<agent-platform.giantswarm.io/organization>/public for public-agents-<organization>; refused: {FLUX_NS}/")
     for what, path in (("outside the organizations' paths", "./management-clusters/acme"),
                        ("that steps out with ..", f"{ORG_PATHS}billing/../../management-clusters/acme"),
                        ("of the prefix alone", ORG_PATHS),
                        ("of the organizations' root (.)", ORG_PATHS + "."),
                        ("with an empty segment (//)", ORG_PATHS + "/"),
                        ("below its own (a second segment)", f"{ORG_PATHS}acme/billing"),
-                       ("of another organization", f"{ORG_PATHS}payments")):
-        case(f"the operator creates no Kustomization with a path {what}", create(changed(path=path), as_=OP), pinned, own + path)
+                       ("of another organization", f"{ORG_PATHS}payments"),
+                       ("of its public namespace (its public/)", f"{ORG_PATHS}billing/public")):
+        case(f"the operator creates no Kustomization with a path {what}", create(changed(path=path), as_=OP), pinned, own + f"{ORG2} with {path}")
     case("the operator creates its Kustomization with its organization's own path", create(changed(path=f"{ORG_PATHS}billing"), as_=OP))
     case("the operator updates its Kustomization within the pins",
          patch("kustomization", ORG, FLUX_NS, {"spec": {"path": "./agent-platform/organizations/payments"}}, as_=OP))
+    # The public namespace's Kustomization, public-agents-<organization>:
+    # its organization's public/, as its own ServiceAccount into its own
+    # namespace, never the private one's.
+    case("the operator creates the public namespace's Kustomization with its organization's public/ path",
+         create(changed(of=PUBLIC2), as_=OP))
+    for what, path in (("its organization's private path", f"{ORG_PATHS}billing"),
+                       ("another organization's public/", f"{ORG_PATHS}payments/public"),
+                       ("a path below its public/", f"{ORG_PATHS}billing/public/agents")):
+        case(f"the operator creates no public namespace's Kustomization with {what}", create(changed(of=PUBLIC2, path=path), as_=OP), pinned,
+             own + f"{PUBLIC2} with {path}")
+    case("the operator creates no public namespace's Kustomization that runs as the private namespace's Flux ServiceAccount",
+         create(changed(of=PUBLIC2, serviceAccountName=ORG2), as_=OP), pinned,
+         f"spec.serviceAccountName {PUBLIC2}; refused: {FLUX_NS}/{PUBLIC2} with {ORG2}")
+    case("the operator creates no public namespace's Kustomization that applies into the private namespace",
+         create(changed(of=PUBLIC2, targetNamespace=ORG2), as_=OP), pinned,
+         f"spec.targetNamespace {PUBLIC2}; refused: {FLUX_NS}/{PUBLIC2} with {ORG2}")
+    case("the operator updates its public namespace's Kustomization within the pins",
+         patch("kustomization", PUBLIC, FLUX_NS, {"spec": {"interval": "5m"}}, as_=OP))
+    case("the operator moves no public namespace's Kustomization to its organization's private path",
+         patch("kustomization", PUBLIC, FLUX_NS, {"spec": {"path": f"{ORG_PATHS}payments"}}, as_=OP), pinned,
+         own + f"{PUBLIC} with {ORG_PATHS}payments")
     case("the operator creates no Kustomization outside the Flux namespace", create(kustomization(ORG2, PLAIN), as_=OP),
          "agent-platform-organization-operator-objects")
     case("the operator deletes its labelled Kustomization", delete("kustomization", ORG, FLUX_NS, as_=OP))
@@ -721,6 +760,18 @@ def prove_operator():
     case("the operator binds no other organization's Flux ServiceAccount",
          create(rb("organization-flux", ORG2, role="agent-platform:organization-flux", subjects=[{"kind": "ServiceAccount", "name": ORG, "namespace": FLUX_NS}]), as_=OP),
          "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {FLUX_NS}/{ORG}")
+    # The public namespace's Flux ServiceAccount, public-agents-<organization>
+    # (giantswarm/giantswarm#39707): bound in the public namespace only, and
+    # the private one in the private namespace only.
+    case("the operator creates the public namespace's labelled Flux ServiceAccount in the Flux namespace", create(sa(PUBLIC, FLUX_NS), as_=OP))
+    flux_sa = {PUBLIC: [{"kind": "ServiceAccount", "name": PUBLIC, "namespace": FLUX_NS}], ORG: [{"kind": "ServiceAccount", "name": ORG, "namespace": FLUX_NS}]}
+    case("the operator binds the public namespace's Flux ServiceAccount in the public namespace",
+         create(rb("organization-flux", PUBLIC, role="agent-platform:organization-flux", subjects=flux_sa[PUBLIC]), as_=OP))
+    for what, bound, into in (("the public namespace's Flux ServiceAccount in the private namespace", PUBLIC, ORG),
+                              ("the private namespace's Flux ServiceAccount in the public namespace", ORG, PUBLIC)):
+        case(f"the operator does not bind {what}",
+             create(rb("organization-flux", into, role="agent-platform:organization-flux", subjects=flux_sa[bound]), as_=OP),
+             "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {FLUX_NS}/{bound}")
     # The credential providers' Secret readers (giantswarm/agent-platform#1269):
     # the operator binds each provider's ServiceAccount of Substrate's
     # namespace alone to its own reader, named after it; nobody else binds it.
@@ -806,10 +857,10 @@ def prove_flux_role():
     # organization's Kustomization; members (a fixture written by people)
     # carries none.
     took = "agent-platform-organization-flux-writes"
-    def applied_by(name, ks):
-        b = rb(name, ORG)
+    def applied_by(name, ks, namespace=ORG):
+        b = rb(name, namespace)
         b["metadata"]["labels"] = {"kustomize.toolkit.fluxcd.io/name": ks, "kustomize.toolkit.fluxcd.io/namespace": FLUX_NS}
-        must(create(b, as_=PERSON, dry=False), f"create RoleBinding {ORG}/{name}")
+        must(create(b, as_=PERSON, dry=False), f"create RoleBinding {namespace}/{name}")
     applied_by("members-from-git", ORG)
     applied_by("members-other-git", ORG2)
     more = {"subjects": [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "acme-git"}]}
@@ -843,9 +894,9 @@ def prove_flux_role():
     # An organization admin (acme-devs, bound by organization-admins) replaces
     # a credential Secret by an update it cannot read back; one git applied
     # stays git's, which admission tells from the stored labels.
-    def secret(name, labels=None):
+    def secret(name, labels=None, namespace=ORG):
         return {"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
-                "metadata": {"name": name, "namespace": ORG, **({"labels": labels} if labels else {})},
+                "metadata": {"name": name, "namespace": namespace, **({"labels": labels} if labels else {})},
                 "data": {"apiKey": "c3ludGhldGlj"}}
     from_git = {"kustomize.toolkit.fluxcd.io/name": ORG, "kustomize.toolkit.fluxcd.io/namespace": FLUX_NS}
     must(create(secret("tenant-credential-from-git", from_git), dry=False), "create a Secret git applied")
@@ -882,6 +933,40 @@ def prove_flux_role():
     # delete), with their answers: prove_secret_deletes.
     case("a requester that may get the Secret deletes it with orphan propagation",
          delete("secret", "tenant-credential-held", ORG, cascade="orphan"))
+    # The public namespace's Flux ServiceAccount (public-agents-<organization>,
+    # giantswarm/giantswarm#39707), bound as the operator binds it, is held as
+    # the private one: RBAC admits each refusal below, the policies refuse it.
+    must(create(rb("organization-flux", PUBLIC, role="agent-platform:organization-flux",
+                   subjects=[{"kind": "ServiceAccount", "name": PUBLIC, "namespace": FLUX_NS}]), as_=OP, dry=False),
+         "bind the public namespace's Flux ServiceAccount")
+    API.settle()
+    case("a merged RoleBinding of the public namespace binds agent-platform:user",
+         create(rb("members-git", PUBLIC, role="agent-platform:user"), as_=PUBLIC_FLUX_SA, groups=()))
+    case("a merged RoleBinding of the public namespace binds no ClusterRole agent-platform:organization-flux, whose rules it holds",
+         create(rb("members-git", PUBLIC, role="agent-platform:organization-flux"), as_=PUBLIC_FLUX_SA, groups=()), took,
+         f"refused: {PUBLIC}/members-git to ClusterRole agent-platform:organization-flux")
+    case("a merged Secret of the public namespace is no ServiceAccount token",
+         create({**token, "metadata": {**token["metadata"], "namespace": PUBLIC}}, as_=PUBLIC_FLUX_SA, groups=()), took,
+         f"is no ServiceAccount token; refused: {PUBLIC}/minted")
+    must(create(rb("members", PUBLIC), as_=PERSON, dry=False), f"create RoleBinding {PUBLIC}/members")
+    applied_by("members-from-git", PUBLIC, PUBLIC)
+    applied_by("members-private-git", ORG, PUBLIC)
+    case("a file in git of the public namespace takes over no RoleBinding people wrote",
+         patch("rolebinding", "members", PUBLIC, more, as_=PUBLIC_FLUX_SA, groups=()), took, f"refused: UPDATE {PUBLIC}/members")
+    case("a file in git of the public namespace changes no RoleBinding the private namespace's Kustomization applied",
+         patch("rolebinding", "members-private-git", PUBLIC, more, as_=PUBLIC_FLUX_SA, groups=()), took, f"refused: UPDATE {PUBLIC}/members-private-git")
+    case("a file in git of the public namespace changes a RoleBinding its own Kustomization applied",
+         patch("rolebinding", "members-from-git", PUBLIC, more, as_=PUBLIC_FLUX_SA, groups=()))
+    # agent-platform-organization-git-secrets compares the requester with the
+    # Kustomization that applied the Secret, whatever its name.
+    public_git = {"kustomize.toolkit.fluxcd.io/name": PUBLIC, "kustomize.toolkit.fluxcd.io/namespace": FLUX_NS}
+    must(create(secret("tenant-credential-from-git", public_git, PUBLIC), dry=False), "create a Secret the public namespace's Kustomization applied")
+    must(create(secret("tenant-credential-private-git", from_git, PUBLIC), dry=False), "create a Secret of the public namespace the private namespace's Kustomization applied")
+    case("the public namespace's Flux ServiceAccount changes a Secret its Kustomization applied",
+         replace(secret("tenant-credential-from-git", public_git, PUBLIC), as_=PUBLIC_FLUX_SA, groups=(), dry=False))
+    case("the public namespace's Flux ServiceAccount changes no Secret the private namespace's Kustomization applied",
+         replace(secret("tenant-credential-private-git", from_git, PUBLIC), as_=PUBLIC_FLUX_SA, groups=(), dry=False),
+         "agent-platform-organization-git-secrets", f"is changed in git; refused: {PUBLIC}/tenant-credential-private-git")
     # A Flux controller acting as itself (a platform Kustomization) is not an
     # organization's Flux ServiceAccount.
     case("kustomize-controller as itself is not held as an organization's Flux ServiceAccount",

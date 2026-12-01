@@ -38,17 +38,26 @@ these.
     only in fluxNamespace; there only objects labelled
     agent-platform.giantswarm.io/organization-uid, before and after the write.
     A Kustomization there is the organization's own (giantswarm/giantswarm#38989):
-    named agents-*, it names its own name in spec.serviceAccountName (the
-    organization's Flux ServiceAccount, which Flux impersonates) and in
-    spec.targetNamespace (the organization namespace). The operator names
-    both after the organization namespace; a policy cannot read another
-    namespace's labels, so the pin is that name. It applies its own path,
-    fluxPathPrefix + <organization> from the label the operator writes on
-    it, from the installation's source (fluxSource,
+    named after one of its namespaces, agents-<organization> or
+    public-agents-<organization> (the public namespace,
+    giantswarm/giantswarm#39707), from the organization label the operator
+    writes on it, it names its own name in spec.serviceAccountName (that
+    namespace's Flux ServiceAccount, which Flux impersonates) and in
+    spec.targetNamespace (that namespace). The operator names both after the
+    namespace; a policy cannot read another namespace's labels, so the pin
+    is that name. The path follows the name: agents-<organization> applies
+    fluxPathPrefix + <organization>, public-agents-<organization> that
+    path's public/ and nothing else, from the installation's source (fluxSource,
     its name required with fluxNamespace) and decrypts with its key
     (fluxDecryptionSecret) only, and sets no kubeConfig, postBuild
     substituteFrom, patches or components: kustomize-controller acts on those
-    as itself. The operator binds a ServiceAccount of fluxNamespace to
+    as itself. Admission sees no file in git: that the private path's
+    Kustomization leaves its public/ out is its kustomization.yaml's work,
+    which lists what it builds (a path without one gets Flux's generated
+    kustomization, which takes in every subdirectory), and must not list
+    public (gitops-commit's layout.Build adds a written subdirectory to its
+    parent's list); nothing checks either. The operator binds a
+    ServiceAccount of fluxNamespace to
     agent-platform:organization-flux only, and a credential provider's
     ServiceAccount (agent-platform.organizations.secretReaders) alone to its
     own Secret reader, by a RoleBinding named after that ClusterRole; a Secret
@@ -99,8 +108,8 @@ these.
     none. The namespace controller and the garbage collector change such a
     binding without changing what it grants (a finalizer).
   * agent-platform-organization-flux-writes: what an organization's Flux
-    ServiceAccount (agents-* in fluxNamespace, not the operator) writes in an
-    organization namespace: a RoleBinding binds the ClusterRole
+    ServiceAccount (agents-* or public-agents-* in fluxNamespace, not the
+    operator) writes in an organization namespace: a RoleBinding binds the ClusterRole
     agent-platform:user or editor (RBAC lets an identity bind any role
     whose rules it holds without `bind`, agent-platform:organization-flux
     itself among them, which reads every Secret of the namespace); it changes
@@ -442,14 +451,16 @@ spec:
       messageExpression: {{ printf "'the agent-platform-operator writes %s; refused: ' + request.namespace + '/' + request.name" (ternary (printf "only Kustomizations labelled %s in %s" $uidLabel $fluxNs) "no Kustomization (agentPlatformOrganizations.fluxNamespace is empty)" (ne $fluxNs "")) | quote }}
     # Flux impersonates spec.serviceAccountName; without one, or with a Flux
     # controller's own, kustomize-controller applies with a controller's
-    # identity. The organization's Flux ServiceAccount and namespace carry
-    # the Kustomization's name, agents-<organization>: a Flux controller's
-    # name is never one.
+    # identity. The Flux ServiceAccount and namespace of an organization's
+    # namespace carry the Kustomization's name, agents-<organization> or
+    # public-agents-<organization>, of the organization it labels: a Flux
+    # controller's name is never one.
     - expression: >-
         request.resource.resource != 'kustomizations' || request.operation == 'DELETE' ||
-        object.metadata.name.startsWith('agents-')
+        (has(object.metadata.labels) && {{ squote $orgLabel }} in object.metadata.labels &&
+        object.metadata.name in ['agents-' + object.metadata.labels[{{ squote $orgLabel }}], 'public-agents-' + object.metadata.labels[{{ squote $orgLabel }}]])
       reason: Forbidden
-      messageExpression: "'a Kustomization of the agent-platform-operator is an organization Kustomization, named agents-<organization>; refused: ' + request.namespace + '/' + object.metadata.name"
+      messageExpression: {{ printf "'a Kustomization of the agent-platform-operator is an organization Kustomization, named agents-<organization> or public-agents-<organization> (the %s label); refused: ' + request.namespace + '/' + object.metadata.name" $orgLabel | quote }}
     - expression: >-
         request.resource.resource != 'kustomizations' || request.operation == 'DELETE' ||
         (has(object.spec) && has(object.spec.serviceAccountName) && object.spec.serviceAccountName == object.metadata.name)
@@ -495,19 +506,25 @@ spec:
       messageExpression: >-
         {{ printf "'a Kustomization of the agent-platform-operator applies from the installation source %s %s/%s; refused: '" $fluxSourceKind $fluxNs $fluxSourceName }} +
         request.namespace + '/' + object.metadata.name
-    # Its own organization's path only: the prefix, then the name the
-    # operator labels it with (a DNS label, so no `.`, `..` or empty
-    # segment). One organization's Kustomization never applies the
-    # organizations' root, another organization's path or the installation's.
+    # Its own organization's path only, and the path follows the name: the
+    # prefix, then the name the operator labels it with (a DNS label, so no
+    # `.`, `..` or empty segment), for agents-<organization>; that path's
+    # public/ for public-agents-<organization>. One organization's
+    # Kustomization never applies the organizations' root, another
+    # organization's path or the installation's, and neither of an
+    # organization's two applies the other's path.
     - expression: >-
         request.resource.resource != 'kustomizations' || request.operation == 'DELETE' ||
         (has(object.spec) && has(object.spec.path) &&
-        object.spec.path.matches({{ printf "r'^%s%s$'" (regexQuoteMeta $fluxPathPrefix) $segment }}) &&
+        object.spec.path.matches({{ printf "r'^%s%s(/public)?$'" (regexQuoteMeta $fluxPathPrefix) $segment }}) &&
         has(object.metadata.labels) && {{ squote $orgLabel }} in object.metadata.labels &&
-        object.spec.path == {{ squote $fluxPathPrefix }} + object.metadata.labels[{{ squote $orgLabel }}])
+        ((object.metadata.name == 'agents-' + object.metadata.labels[{{ squote $orgLabel }}] &&
+        object.spec.path == {{ squote $fluxPathPrefix }} + object.metadata.labels[{{ squote $orgLabel }}]) ||
+        (object.metadata.name == 'public-agents-' + object.metadata.labels[{{ squote $orgLabel }}] &&
+        object.spec.path == {{ squote $fluxPathPrefix }} + object.metadata.labels[{{ squote $orgLabel }}] + '/public')))
       reason: Forbidden
       messageExpression: >-
-        {{ printf "'a Kustomization of the agent-platform-operator applies its organization path, %s<%s>; refused: '" $fluxPathPrefix $orgLabel }} +
+        {{ printf "'a Kustomization of the agent-platform-operator applies its organization path, %s<%s> for agents-<organization> and %s<%s>/public for public-agents-<organization>; refused: '" $fluxPathPrefix $orgLabel $fluxPathPrefix $orgLabel }} +
         request.namespace + '/' + object.metadata.name + ' with ' + (has(object.spec) && has(object.spec.path) ? object.spec.path : 'none')
     - expression: >-
         request.resource.resource != 'kustomizations' || request.operation == 'DELETE' ||
@@ -780,10 +797,10 @@ spec:
         resources: ["secrets"]
   matchConditions:
     - name: organization-flux
-      # An organization's Flux ServiceAccount: agents-* in fluxNamespace, as
-      # the operator names it. Neither the operator nor a Flux controller
-      # acting as itself.
-      expression: {{ printf "request.userInfo.username.startsWith('system:serviceaccount:%s:agents-') && request.userInfo.username != '%s'" $fluxNs $operator | quote }}
+      # An organization's Flux ServiceAccount: agents-* or public-agents-*
+      # (its public namespace's) in fluxNamespace, as the operator names
+      # them. Neither the operator nor a Flux controller acting as itself.
+      expression: {{ printf "(request.userInfo.username.startsWith('system:serviceaccount:%s:agents-') || request.userInfo.username.startsWith('system:serviceaccount:%s:public-agents-')) && request.userInfo.username != '%s'" $fluxNs $fluxNs $operator | quote }}
   validations:
     # A binding that exists is changed or deleted only when this
     # ServiceAccount's own Kustomization (of its name, in fluxNamespace)
