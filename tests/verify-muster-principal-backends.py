@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+import fluxsemver
+from floors import floor
 from principal_chart import (
     BELOW_FLOOR, CI, META, ORGS, PRINCIPAL, PRINCIPAL_BACKENDS_FLOOR, PRINCIPALS, release, render, value,
 )
@@ -51,13 +53,15 @@ def check_audiences():
 
 
 def check_floor_chart():
-    """The muster chart at the floor takes the derived values and opens egress to the backend."""
+    """The muster chart at the range's floor takes the derived values and opens egress to the backend."""
+    version = floor("muster")
+    assert fluxsemver.Version(version).key() >= fluxsemver.Version(PRINCIPAL_BACKENDS_FLOOR).key(), f"muster's floor {version} derives no backends"
     docs = render(META, *CI, *ORGS, *value(PRINCIPALS, [PRINCIPAL]),
                   "--set", "global.identity.clientId=platform,muster.muster.oauth.server.existingSecret=muster-oauth")
     spec = release(docs, "muster")
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([os.environ.get("HELM", "helm"), "pull", "oci://gsoci.azurecr.io/charts/giantswarm/muster",
-                        "--version", PRINCIPAL_BACKENDS_FLOOR, "--untar", "--untardir", tmp], check=True, timeout=300)
+                        "--version", version, "--untar", "--untardir", tmp], check=True, timeout=300)
         objects = render(Path(tmp) / "muster", values=spec["values"], name=spec["releaseName"],
                          namespace=spec["targetNamespace"])
 
