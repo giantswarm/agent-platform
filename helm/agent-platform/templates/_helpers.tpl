@@ -594,12 +594,17 @@ the Agent's Flux labels and the agent chart's X-Muster-Tool-Approval header. */ 
 {{- /* The platform's own GitOps namespace, where the default agent's release
 lives, is trusted like its release list for every agent a release there
 renders (muster.toolApproval.releaseNamespaces): an installation deploys its
-own agents through it. An own list is kept and added to. From the release
+own agents through it. An own list is kept and added to. Only while tool
+approval is on. From the release
 that takes the key (agent-platform.agentManager.releaseNamespacesFloor); not
 with a remote target, where agent-manager cannot read releases here. */ -}}
-{{- if and (include "agent-platform.agentManager.releaseNamespacesFloor" .root) (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.releaseNamespacesFloor" .root))) (not (include "agent-platform.targetSecretName" .root)) -}}
+{{- $taOn := dig "toolApproval" "enabled" (dig "muster" "toolApproval" "enabled" false (index .root.Values "agent-manager" | default dict)) $musterValues -}}
+{{- if and $taOn (include "agent-platform.agentManager.releaseNamespacesFloor" .root) (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.releaseNamespacesFloor" .root))) (not (include "agent-platform.targetSecretName" .root)) -}}
 {{- $ta := get $musterValues "toolApproval" | default dict -}}
-{{- $own := dig "muster" "toolApproval" "releaseNamespaces" list (index .root.Values "agent-manager" | default dict) -}}
+{{- $own := dig "muster" "toolApproval" "releaseNamespaces" list (index .root.Values "agent-manager" | default dict) | default list -}}
+{{- if not (kindIs "slice" $own) -}}
+{{- fail (printf "agent-manager.muster.toolApproval.releaseNamespaces must be a list of namespaces, got %v" $own) -}}
+{{- end -}}
 {{- $gitops := dig "namespace" "" (.root.Values.gitops | default dict) | default .root.Release.Namespace -}}
 {{- $_ := set $ta "releaseNamespaces" (append $own $gitops | uniq) -}}
 {{- $_ := set $musterValues "toolApproval" $ta -}}
