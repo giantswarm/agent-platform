@@ -628,9 +628,9 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.13.0-rc.1 is the floor: its servers carry their tool approval
+    # 0.13.0 is the floor: its servers carry their tool approval
     # (spec.approval), which needs muster's tool approval floor.
-    versionRange: ">=0.13.0-rc.1 <0.14.0-0"
+    versionRange: ">=0.13.0 <0.14.0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
@@ -1065,9 +1065,9 @@ components:  # @schema additionalProperties: true
     # on (giantswarm/klaus-gateway#616); an earlier gateway sends the
     # organization namespace, and the first Slack message to an organization's
     # agent is answered invalid_request.
-    # The floor is 4.20.0-rc.8: tool approval, approvals bound to the calling
+    # The floor is 4.20.0: tool approval, approvals bound to the calling
     # client and returned to Slack (giantswarm/giantswarm#38902).
-    versionRange: ">=4.20.0-rc.8 <5.0.0-0"
+    versionRange: ">=4.20.0 <5.0.0"
     valuesFrom: klausGateway
     # klausGateway.observability.enabled is this chart's knob (auto | true |
     # false, resolved by agent-platform.shape.apply); the klaus-gateway chart's
@@ -1252,13 +1252,13 @@ components:  # @schema additionalProperties: true
     # policies and skills are written for, and its schema has
     # oauth.authorizationServer and oauth.resourceServer, the keys
     # agent-platform.identity.apply fills. The ceiling is the next major.
-    # 4.1.0-rc.1 is the floor: per-agent tool approval and the migrate hop
-    # to agent chart 3.x (agent-platform.agentManager.toolApprovalFloor,
-    # agentChartV3Floor; giantswarm/giantswarm#38902). 4.1.0-rc.7 is the
-    # floor: it trusts the platform's GitOps namespace with the approval
-    # settings of the agents rendered there
-    # (agent-platform.agentManager.releaseNamespacesFloor).
-    versionRange: ">=4.1.0-rc.7 <5.0.0-0"
+    # 4.1.0 is the floor: per-agent tool approval and the migrate hop to
+    # agent chart 3.x (agent-platform.agentManager.toolApprovalFloor,
+    # agentChartV3Floor; giantswarm/giantswarm#38902), and the trust of the
+    # platform's GitOps namespace with the approval settings of the agents
+    # rendered there (agent-platform.agentManager.releaseNamespacesFloor).
+    # Stable releases only: production installations follow no candidate.
+    versionRange: ">=4.1.0 <5.0.0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1566,10 +1566,10 @@ components:  # @schema additionalProperties: true
     # AgentPlatformOrganizations, whose namespaces and Kustomizations these
     # policies refuse. Its chart ships no crds/ dir: the Organization CRD is
     # organization-operator's, or agentPlatformOrganizations.organizationCRD's.
-    # 0.6.0-rc.1 is the floor: it moves an organization's chart source to a
+    # 0.6.0 is the floor: it moves an organization's chart source to a
     # higher major only once migrate's ready mark names every release on it
     # (ChartSourceHeld otherwise), which the agent chart 3.x cut-over needs.
-    versionRange: ">=0.6.0-rc.1 <0.7.0-0"
+    versionRange: ">=0.6.0 <0.7.0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
