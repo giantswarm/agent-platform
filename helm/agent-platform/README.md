@@ -1599,6 +1599,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | skill-manager.muster.mcpServer.enabled | bool | `true` |  |
 | skill-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
 | skill-manager.muster.mcpServer.auth.requiredAudiences[0] | string | `"dex-k8s-authenticator"` |  |
+| skill-manager.serviceMonitor.enabled | string | `"auto"` |  |
+| skill-manager.serviceMonitor.interval | string | `"60s"` |  |
+| skill-manager.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | defaultAgent.displayName | string | `"General Assistant"` |  |
 | defaultAgent.description | string | `"Start here. Handles everyday tasks with your connectors and helps you find or create the right agent."` |  |
 | defaultAgent.modelConfig | string | `""` |  |
@@ -1748,6 +1751,12 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | workspaceManager.networkPolicy.ingress.additionalPeers | list | `[]` |  |
 | workspaceManager.networkPolicy.egress.fqdns | list | `[]` |  |
 | workspaceManager.networkPolicy.egress.cidrs | list | `[]` |  |
+| toolchain-manager.observability.otel.endpoint | string | `"auto"` |  |
+| toolchain-manager.observability.otel.protocol | string | `"auto"` |  |
+| toolchain-manager.observability.otel.headers | string | `"auto"` |  |
+| toolchain-manager.serviceMonitor.enabled | string | `"auto"` |  |
+| toolchain-manager.serviceMonitor.interval | string | `"60s"` |  |
+| toolchain-manager.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | toolchain-manager.muster.mcpServer.requiredAudiences[0] | string | `"dex-k8s-authenticator"` |  |
 | toolchain-manager.owners.groups | list | `[]` |  |
 | toolchain-manager.owners.emails | list | `[]` |  |
