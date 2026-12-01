@@ -623,7 +623,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.model-manager.dependsOn[2] | string | `"kserve-llmisvc-resources"` |  |
 | components.credential-api.chart | string | `"credential-api"` |  |
 | components.credential-api.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.credential-api.versionRange | string | `">=0.1.0 <0.2.0-0"` |  |
+| components.credential-api.versionRange | string | `">=0.2.2 <0.3.0-0"` |  |
 | components.credential-api.valuesFrom | string | `"credential-api"` |  |
 | components.credential-api.enabled | bool | `false` |  |
 | components.credential-api.injectGlobal | bool | `false` |  |
@@ -659,7 +659,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.default-agent.dependsOn[0] | string | `"kagent"` |  |
 | components.vm-manager.chart | string | `"vm-manager"` |  |
 | components.vm-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.vm-manager.versionRange | string | `">=0.30.0-rc.2 <0.31.0-0"` |  |
+| components.vm-manager.versionRange | string | `">=0.30.0-rc.23 <0.31.0-0"` |  |
 | components.vm-manager.valuesFrom | string | `"vm-manager"` |  |
 | components.vm-manager.enabled | bool | `false` |  |
 | components.vm-manager.dependsOn[0] | string | `"muster"` |  |
@@ -1525,9 +1525,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | vm-manager.observability.otel.headers | string | `"auto"` |  |
 | vm-manager.persistence.existingClaim | string | `""` |  |
 | vm-manager.persistence.create | bool | `false` |  |
-| vm-manager.oauth.enabled | bool | `true` |  |
 | vm-manager.oauth.provider | string | `"dex"` |  |
-| vm-manager.oauth.dex.allowPrivateURLs | bool | `false` |  |
 | vm-manager.muster.mcpServer.enabled | bool | `true` |  |
 | vm-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
 | vm-manager.muster.mcpServer.auth.requiredAudiences | list | `[]` |  |

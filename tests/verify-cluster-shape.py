@@ -71,11 +71,14 @@ ON = [
     "--set", "components.modelServing.enabled=true",
     "--set", "components.kserve-llmisvc-crd.enabled=true",
     "--set", "components.kserve-llmisvc-resources.enabled=true",
-    # oauth off: the ServiceMonitor gate this suite exercises does not depend
-    # on it, and turning it on needs global.domain or vm-manager.oauth.baseURL,
-    # neither of which any other case here sets.
+    # vm-manager has no OAuth switch: it needs its base URL, issuer, client and
+    # secret, which no other case here sets; the ServiceMonitor gate this suite
+    # exercises does not depend on them.
     "--set", "components.vm-manager.enabled=true",
-    "--set", "vm-manager.oauth.enabled=false",
+    "--set", "vm-manager.oauth.baseURL=https://vm-manager.example.test",
+    "--set", "vm-manager.oauth.dex.issuerURL=https://dex.example.test",
+    "--set", "vm-manager.oauth.dex.clientID=ci-platform",
+    "--set", "vm-manager.oauth.existingSecret=ci-oauth",
     "--set", "components.agent-manager.enabled=true",
     "--set", "agent-manager.oauth.enabled=false",
     "--set", "components.cluster-manager.enabled=true",

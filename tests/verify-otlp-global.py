@@ -58,12 +58,14 @@ ON = [
     "--set", "components.substrate.enabled=true", "--set", "components.substrate-crds.enabled=true",
     "--set", "components.klaus-gateway.enabled=true",
     "--set", "components.agentgateway.enabled=true",
-    # OAuth off for the managers and mcp-kubernetes: their OTLP keys and
-    # egress do not depend on it, and on it needs each one's issuer and client.
+    # OAuth off for the managers and mcp-kubernetes that have the switch: their
+    # OTLP keys and egress do not depend on it, and on it needs each one's
+    # issuer and client. vm-manager has none: its client and secret are named.
     *[f for c in ("agent-manager", "vm-manager", "cluster-manager", "backstage", "mcp-kubernetes")
       for f in ("--set", f"components.{c}.enabled=true")],
-    *[f for c in ("model-manager", "agent-manager", "vm-manager", "cluster-manager")
+    *[f for c in ("model-manager", "agent-manager", "cluster-manager")
       for f in ("--set", f"{c}.oauth.enabled=false")],
+    "--set", "vm-manager.oauth.dex.clientID=ci-platform", "--set", "vm-manager.oauth.existingSecret=ci-oauth",
     "--set", "mcp-kubernetes.mcpKubernetes.oauth.enabled=false",
     # The portal's egress policy names the login issuer, its route a Gateway,
     # its public URL the domain.

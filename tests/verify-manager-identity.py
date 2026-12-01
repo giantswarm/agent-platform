@@ -33,7 +33,10 @@ import yaml
 MANAGERS = ("model-manager", "agent-manager", "vm-manager", "cluster-manager", "skill-manager")
 # Blocks the connectivity release does not receive (components.agent-platform-connectivity.omitKeys).
 NOT_IN_CONNECTIVITY = ("skill-manager",)
-DEX_OPT_IN_UNSET = ("model-manager", "agent-manager", "cluster-manager")
+# Blocks that leave the no-op Dex opt-in out: model-manager's, agent-manager's
+# and cluster-manager's charts default it to false; vm-manager's chart (0.30.0
+# and later) has no such key and refuses it.
+DEX_OPT_IN_UNSET = ("model-manager", "agent-manager", "cluster-manager", "vm-manager")
 # Components with an oauth block that this script does not render, and where they are covered.
 EXEMPT = {"workspace-manager": "needs the workspaces fixture; verify-workspace-manager and verify-idp-egress cover it"}
 OWN_CLIENTS = {"credential-api": "its own PKCE browser client; verify-credential-api checks issuer and audience derivation"}
@@ -169,7 +172,8 @@ def roster_covered(meta: str) -> None:
         values = yaml.safe_load(f)
     with open(f"{meta}/templates/_helpers.tpl") as f:
         helpers = f.read()
-    line = re.search(r"\{\{- range \$name := list (.*?) -\}\}\n\{\{- \$block := index \$v \$name -\}\}\n\{\{- if and \(kindIs \"map\" \$block\) \(kindIs \"map\" \(index \$block \"oauth\"\)\) \(dig \"oauth\" \"enabled\"", helpers)
+    # The first range over component blocks inside the helper's own define.
+    line = re.search(r'\{\{- define "agent-platform\.identity\.apply" -\}\}.*?\{\{- range \$name := list (.*?) -\}\}\n\{\{- \$block := index \$v \$name -\}\}\n', helpers, re.S)
     if not line:
         sys.exit("FAIL: roster: the agent-platform.identity.apply list is not found in _helpers.tpl")
     names = line.group(1)
@@ -207,7 +211,7 @@ def idp_rules(docs: list[dict], name: str) -> list[dict]:
 
 
 def expect_no_dex_opt_in(label: str, name: str, manager_oauth: dict) -> None:
-    """model-manager's and cluster-manager's charts default the no-op opt-in to false, so their blocks leave the key out; the others set it to false."""
+    """The DEX_OPT_IN_UNSET blocks leave the key out; the others set it to false."""
     if name in DEX_OPT_IN_UNSET:
         expect(f"{label} obsolete Dex opt-in unset", "allowPrivateURLs" in manager_oauth.get("dex", {}), False)
     else:

@@ -1654,9 +1654,7 @@ spec:
             requiredAudiences: []
           enabled: true
       oauth:
-        dex:
-          allowPrivateURLs: false
-        enabled: true
+        dex: {}
         provider: dex
       observability:
         otel:
@@ -3383,9 +3381,7 @@ spec:
           requiredAudiences: []
         enabled: true
     oauth:
-      dex:
-        allowPrivateURLs: false
-      enabled: true
+      dex: {}
       provider: dex
     observability:
       otel:
@@ -3857,5 +3853,5 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.30.0-rc.2 <0.31.0-0"
+    semver: ">=0.30.0-rc.23 <0.31.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"

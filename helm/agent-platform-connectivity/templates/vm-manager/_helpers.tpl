@@ -45,16 +45,6 @@ The port the vm-manager Service listens on (vm-manager.service.port, default 808
 {{- end -}}
 
 {{/*
-Truthy when the component validates the caller's identity itself
-(vm-manager.oauth.enabled): the network policies then admit egress to the
-identity provider.
-*/}}
-{{- define "agent-platform.vmManager.oauthEnabled" -}}
-{{- $chart := include "agent-platform.vmManager.chartValues" . | fromJson -}}
-{{- if dig "oauth" "enabled" false $chart }}true{{ end -}}
-{{- end -}}
-
-{{/*
 The identity provider the component validates tokens with
 (vm-manager.oauth.provider): dex (the default) or google.
 */}}

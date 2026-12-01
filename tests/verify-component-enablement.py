@@ -54,7 +54,8 @@ WIRING = {
     # only muster (the MCPServer CRD), which the CI values have.
     "vm-manager": (
         "agent-platform-connectivity-vm-manager-egress",
-        ["--set", "vm-manager.oauth.enabled=false"],
+        ["--set", "vm-manager.oauth.baseURL=https://vm-manager.example.test", "--set", "vm-manager.oauth.dex.issuerURL=https://dex.example.test",
+         "--set", "vm-manager.oauth.dex.clientID=ci-platform", "--set", "vm-manager.oauth.existingSecret=ci-oauth"],
         [],
     ),
 }
