@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify Beekeeper opt-in, its chart inputs and its organization principal route."""
 
-from procedure_chart import BELOW_FLOOR, CI, META, ORGS, PRINCIPAL, PRINCIPALS, connectivity, release, render, value
+from principal_chart import BELOW_FLOOR, CI, META, ORGS, PRINCIPAL, PRINCIPALS, connectivity, release, render, value
 
 ON = ["--set", "components.beekeeper.enabled=true"]
 SECOND = {"organization": "second", "namespace": "agents-second", "clientId": "second-principal",

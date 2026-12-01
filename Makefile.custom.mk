@@ -4687,9 +4687,9 @@ verify-s3-retention: ## Assert AWS backup and snapshot stores retain their bucke
 	@bash tests/verify-s3-retention.sh $(VERIFY_TMP)/s3-retention-observe.yaml observe
 	@bash tests/verify-orphan-s3-public-access-block.sh
 
-.PHONY: verify-muster-procedures
-verify-muster-procedures: ## Check muster's durable runs, organization Flux writers and principal audience Service destinations.
-	@HELM="$(HELM)" python3 tests/verify-muster-procedures.py
+.PHONY: verify-muster-principal-backends
+verify-muster-principal-backends: ## Check the principal audience Service URLs and pod destinations the platform adds to muster's allowlists.
+	@HELM="$(HELM)" python3 tests/verify-muster-principal-backends.py
 
 .PHONY: verify-beekeeper
 verify-beekeeper: ## Check the optional Beekeeper release, identity, organization mapping and network policies.

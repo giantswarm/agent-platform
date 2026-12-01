@@ -2,12 +2,6 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
-## Durable runs with muster
-
-The default muster range and the example BOM now start at 5.67.0-rc.54.
-If you pin muster separately, raise your floor to this version to use durable runs.
-Durable runs are off by default. To enable them, follow the [durable runs configuration](helm/agent-platform/README.md#durable-runs-with-muster).
-
 ## Optional Beekeeper coordinator
 
 Beekeeper is off by default. To install it, enable muster and organizations,

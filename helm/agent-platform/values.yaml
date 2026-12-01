@@ -492,16 +492,13 @@ components:  # @schema additionalProperties: true
     # The upper bound stays at the next major so minor releases still roll
     # forward on their own.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    # Since 5.67.0-rc.19 the chart turns muster.oauth.server.encryptionKey on
+    # Floor 5.67.0-rc.19: the chart turns muster.oauth.server.encryptionKey on
     # by default and, without a Secret that holds the key, generates one shared
     # key for every replica (giantswarm/muster#1929). 5.67.0-rc.15 to rc.18
     # refuse more than one replica without encryptionKey (giantswarm/muster#1919),
     # and an older chart keeps the tokens unencrypted; muster.replicaCount is 2.
-    # The durable engine requires muster 5.67.0-rc.54 or later (giantswarm/muster#1934).
-    versionRange: ">=5.67.0-rc.54 <6.0.0-0"
+    versionRange: ">=5.67.0-rc.19 <6.0.0-0"
     valuesFrom: muster
-    # Reinsert the switch only on chart versions that accept it.
-    omitKeys: [muster.procedures.enabled]
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
     # atomically with the app on every release (Helm never upgrades crds/-dir CRDs
@@ -556,11 +553,6 @@ components:  # @schema additionalProperties: true
     enabled: true
     ownedCrds:
       - mcpservers.muster.giantswarm.io
-      - procedures.muster.giantswarm.io
-      - procedureruns.muster.giantswarm.io
-      - triggers.muster.giantswarm.io
-      - queues.muster.giantswarm.io
-      - observations.muster.giantswarm.io
   beekeeper:  # @schema additionalProperties: true
     chart: beekeeper
     repository: oci://gsoci.azurecr.io/charts/giantswarm
@@ -2807,7 +2799,7 @@ beekeeper: {}  # @schema skipProperties: true; additionalProperties: true; $ref:
 #         valkey-password: REPLACE_ME
 extraObjects: []
 
-muster:  # @schema skipProperties: true; additionalProperties: true; $ref: files/muster-procedures.schema.json
+muster:  # @schema skipProperties: true; additionalProperties: true
   enabled: true
   image:
     registry: gsoci.azurecr.io

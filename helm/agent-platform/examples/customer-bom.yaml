@@ -37,7 +37,7 @@ gitops:
   interval: 30m
 
 components:
-  muster:                        { versionRange: "5.67.0-rc.54" }
+  muster:                        { versionRange: "5.67.0-rc.19" }
   beekeeper:                     { versionRange: "1.0.0-rc.5" }
   agentgateway:                  { versionRange: "2.8.0" }
   valkey:                        { versionRange: "0.1.4" }

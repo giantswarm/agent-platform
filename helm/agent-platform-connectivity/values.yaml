@@ -1025,7 +1025,7 @@ beekeeper: {}  # @schema skipProperties: true; additionalProperties: true; $ref:
 # forwarded here via forwardAllValues; declared so the schema accepts the block.
 dicebear: {}  # @schema skipProperties: true; additionalProperties: true
 
-muster:  # @schema skipProperties: true; additionalProperties: true; $ref: ../agent-platform/files/muster-procedures.schema.json
+muster:  # @schema skipProperties: true; additionalProperties: true
   enabled: true
   image:
     registry: gsoci.azurecr.io

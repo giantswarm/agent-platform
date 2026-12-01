@@ -11,24 +11,15 @@
 
 {{ template "chart.requirementsSection" . }}
 
-## Durable runs with muster
+## Organization principal backends
 
-Durable runs require muster 5.67.0-rc.54 or later. The default range and the example BOM meet this requirement.
-To opt in, set `muster.muster.procedures.enabled: true`
-and name the history database Secret in `muster.muster.procedures.postgres.existingSecret`.
-Configure egress to that database in `muster.networkPolicy.postgres` with its port
-and either a CIDR or a namespace and pod labels. The two muster replicas share
-the history database. The holder of the `muster` Lease drives the runs.
-
-Keep `muster.procedures.admissionPolicy.enabled` on. List the installation's
-Flux usernames in `muster.procedures.admissionPolicy.definitionWriters`. With
-organizations enabled, each namespace in `muster.muster.oauth.server.organizationPrincipals`
-also contributes its Flux ServiceAccount from `agentPlatformOrganizations.fluxNamespace`.
-At least one writer is required. For organization principals, the platform adds
-the MCP Service URL and pod destination of each enabled backend (agent-manager
-or Beekeeper) to muster's
-`principalAudiences` and `networkPolicy.principalAudienceServers` allowlists.
-Installations can add other backends through those same muster values.
+For organization principals in `muster.muster.oauth.server.organizationPrincipals`,
+the platform adds the MCP Service URL and pod destination of each enabled backend
+(agent-manager or Beekeeper) to muster's `principalAudiences` and
+`networkPolicy.principalAudienceServers` allowlists. It does so once the floor of
+`components.muster.versionRange` is 5.67.0-rc.48 or later, the first muster chart
+that takes both keys. Installations can add other backends through those same
+muster values.
 
 ## Beekeeper coordinator
 

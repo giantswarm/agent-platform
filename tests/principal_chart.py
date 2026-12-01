@@ -1,4 +1,4 @@
-"""Render the platform and its connectivity release for the organization engine checks."""
+"""Render the platform and its connectivity release for the organization principal checks."""
 
 import json
 import os
@@ -8,13 +8,12 @@ import yaml
 
 META = "helm/agent-platform"
 CONNECTIVITY = "helm/agent-platform-connectivity"
-ENGINE_FLOOR = "5.67.0-rc.54"
+PRINCIPAL_BACKENDS_FLOOR = "5.67.0-rc.48"
 BELOW_FLOOR = ["--set-string", "components.muster.versionRange=5.67.0-rc.19"]
 MAP = "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"
 CI = ["-f", f"{META}/ci/ci-values.yaml", "--api-versions", MAP, "--set",
       "global.domain=example.com,kagent.fluxServiceAccountName=kagent-flux,llmRouting.enabled=true"]
 ORGS = ["--set", "agentPlatformOrganizations.enabled=true"]
-FLUX = ["--set", "agentPlatformOrganizations.fluxNamespace=flux-example,agentPlatformOrganizations.fluxSource.name=example"]
 PRINCIPAL = {"organization": "example", "namespace": "agents-example", "clientId": "example-principal",
              "clientSecret": {"name": "example-principal"}}
 PRINCIPALS = "muster.muster.oauth.server.organizationPrincipals"

@@ -1,37 +1,11 @@
-{{/* Values introduced with the durable engine. Older releases have a closed schema. */}}
-{{- define "agent-platform.muster.procedures" -}}
+{{/* The principal backends muster's allowlists gain for organization principals.
+The keys arrived with muster 5.67.0-rc.48, and older charts have a closed schema. */}}
+{{- define "agent-platform.muster.principalBackendValues" -}}
 {{- $out := dict -}}
-{{- $engine := dig "muster" "procedures" dict .Values.muster -}}
-{{- $needs := include "agent-platform.muster.proceduresFloor" . -}}
+{{- $needs := include "agent-platform.muster.principalBackendsFloor" . -}}
 {{- $floor := include "agent-platform.semverRangeFloor" .Values.components.muster.versionRange -}}
-{{- if and $floor (ge ((semver $floor).Compare (semver $needs)) 0) -}}
-{{- $_ := set $out "muster" (dict "procedures" (dict "enabled" ($engine.enabled | default false))) -}}
-{{- $principals := dig "muster" "oauth" "server" "organizationPrincipals" list .Values.muster -}}
-{{- if $engine.enabled -}}
-{{- $_ := required "muster.muster.procedures.enabled needs durable history: set muster.muster.procedures.postgres.existingSecret to the database connection Secret" (dig "postgres" "existingSecret" "" $engine) -}}
-{{- $policy := dig "procedures" "admissionPolicy" dict .Values.muster -}}
-{{- if not (dig "enabled" true $policy) -}}
-{{- fail "muster.muster.procedures.enabled needs muster.procedures.admissionPolicy.enabled: turn the admission policy on to restrict who can act as an organization" -}}
-{{- end -}}
-{{- $writers := $policy.definitionWriters | default list -}}
-{{- $flux := .Values.agentPlatformOrganizations.fluxNamespace -}}
-{{- if and $flux (include "agent-platform.organizations.on" .) -}}
-{{- range $principals -}}
-{{- with .namespace -}}
-{{- $writers = append $writers (printf "system:serviceaccount:%s:%s" $flux .) -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- if not $writers -}}
-{{- fail "name the installation's Flux identity in muster.procedures.admissionPolicy.definitionWriters, or configure organization principals with agentPlatformOrganizations.fluxNamespace" -}}
-{{- end -}}
-{{- $_ := set $out "procedures" (dict "admissionPolicy" (dict "definitionWriters" (uniq $writers))) -}}
-{{- end -}}
-{{- if $principals -}}
-{{- $_ := mergeOverwrite $out (include "agent-platform.muster.principalBackends" . | fromJson) -}}
-{{- end -}}
-{{- else if $engine.enabled -}}
-{{- fail (printf "muster.muster.procedures.enabled needs muster %s or later: raise components.muster.versionRange" $needs) -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver $needs)) 0) (dig "muster" "oauth" "server" "organizationPrincipals" list .Values.muster) -}}
+{{- $out = include "agent-platform.muster.principalBackends" . | fromJson -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
