@@ -2,7 +2,7 @@
 name: agent-platform-tools
 description: Use when a question is about tools on the Agent Platform — Muster's meta-tools and call_tool, finding or running a tool, what a toolset or preset resolves to, why a tool is missing, refused or asks for approval, a connector's Allow/Ask/Block settings and presets, connectors and signing in to one, workflows, or model-manager.
 metadata:
-  version: "3.5.1"
+  version: "3.5.2"
 ---
 
 # Tools on the Agent Platform
@@ -115,6 +115,15 @@ MCPServer's namespace. A permission on a same-named Secret elsewhere does not ap
 `tenant-credential-` name grants no exemption. Report the refusal to the platform operator;
 do not grant Secret read access to bypass the restriction on credentials that are write-only
 for the person. The refusal is Kubernetes authorization, so another OAuth sign-in will not fix it.
+
+When the operator enables `mcpServerSecretReferences.boundCredentialSecretNamePrefix`, a muster
+MCPServer outside muster's namespace may reference only `<prefix><MCPServer name>` in its own
+namespace without Secret read access. The credential form must confirm that consumer's current
+Kubernetes UID and every destination. Muster checks credential-api's consumer metadata before
+reading values and when using a shared OAuth client. A changed endpoint or recreated connector
+needs a newly confirmed credential; removing and reattaching the reference does not authorize it.
+Bound OAuth clients require explicit authorization and token endpoints. This setting does not
+enable the flow for kagent `RemoteMCPServer`s or migrate agent-manager's connector wizard.
 
 An organization's connector with a credential (`x_agent-manager_set_organization_connector`,
 organization admin): create it with a credential field — `credentialHeader` (default
