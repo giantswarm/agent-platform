@@ -6159,10 +6159,11 @@ tenants:
     # specs. To give it to people only, replace the default with an OIDC
     # group that every user belongs to, written as the API server sees it
     # (with the installation's OIDC groups prefix). With
-    # agentPlatformOrganizations.enabled, these subjects are bound in an
-    # organization namespace only by agent-platform-operator's RoleBinding
-    # agent-platform:everyone, to agent-platform:platform-user in an
-    # organization's public namespace: no member binding names them.
+    # agentPlatformOrganizations.enabled, a system: subject of these is bound
+    # in an organization namespace only by agent-platform-operator's
+    # RoleBinding agent-platform:everyone, to agent-platform:platform-user in
+    # an organization's public namespace; an OIDC group stays an ordinary
+    # group there.
     users:  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
       - apiGroup: rbac.authorization.k8s.io
         kind: Group

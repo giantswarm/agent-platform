@@ -84,19 +84,19 @@ these.
     ServiceAccount of another namespace, whoever writes it; only the operator
     binds a ServiceAccount of fluxNamespace, and only the one named after the
     binding's namespace (the organization's Flux ServiceAccount), and a
-    credential provider's ServiceAccount of Substrate's namespace. The
-    installation's "everyone" (tenants.platform.users, system:authenticated
-    by default) is bound there by one RoleBinding only: the operator's
-    agent-platform:everyone, to the ClusterRole agent-platform:platform-user,
-    with exactly those subjects, in a namespace labelled space: public (an
-    organization's public namespace, giantswarm/giantswarm#39641). That
-    binding is admitted with its system: subjects; any other binding of an
-    "everyone" subject (another writer, name, role or namespace, a member
-    binding too) is refused. Subjects compare as RBAC identities: a Group or
-    User by its name (RBAC ignores their namespace), a ServiceAccount as its
-    User name, in the binding's namespace when it names none. The namespace
-    controller and the garbage collector change such a binding without
-    changing what it grants (a finalizer).
+    credential provider's ServiceAccount of Substrate's namespace. One
+    exception: the operator's RoleBinding agent-platform:everyone, to the
+    ClusterRole agent-platform:platform-user, with exactly the installation's
+    "everyone" (tenants.platform.users, system:authenticated by default), in
+    a namespace labelled space: public (an organization's public namespace,
+    giantswarm/giantswarm#39641), is admitted with its system: subjects. So a
+    system: "everyone" is bound there by that binding only. An OIDC group in
+    tenants.platform.users stays an ordinary group: admins, member bindings
+    and an organization's files may bind it. Subjects compare as RBAC
+    identities: a Group or User by its name (RBAC ignores their namespace), a
+    ServiceAccount as its User name, in the binding's namespace when it names
+    none. The namespace controller and the garbage collector change such a
+    binding without changing what it grants (a finalizer).
   * agent-platform-organization-flux-writes: what an organization's Flux
     ServiceAccount (agents-* in fluxNamespace, not the operator) writes in an
     organization namespace: a RoleBinding binds the ClusterRole
@@ -733,14 +733,6 @@ spec:
       messageExpression: >-
         'a RoleBinding in an organization namespace binds no system: group or user and no ServiceAccount of another namespace; refused: ' +
         variables.refused.map(s, s.kind + ' ' + (s.kind == 'ServiceAccount' ? s.namespace + '/' : '') + s.name).join(', ')
-    # Nobody else binds "everyone" there: another writer, binding name, role
-    # or namespace, a member binding of an OIDC everyone group too.
-    - expression: "variables.everyoneBinding || variables.collectorKeeps || !variables.subjects.exists(k, k in variables.everyone)"
-      reason: Forbidden
-      messageExpression: >-
-        {{ printf "'the everyone subjects of the installation (tenants.platform.users) are bound in an organization namespace only by the agent-platform-operator RoleBinding agent-platform:everyone to the ClusterRole agent-platform:platform-user, with exactly those subjects, in a namespace labelled %s: public; refused: '" $space }} +
-        request.namespace + '/' + object.metadata.name + ' to ' + object.roleRef.kind + ' ' + object.roleRef.name + ' binds ' +
-        variables.subjects.filter(k, k in variables.everyone).join(', ')
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

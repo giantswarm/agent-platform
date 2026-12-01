@@ -71,8 +71,7 @@ A role bound in the agent's namespace:
   with `role` `editor` or `user`, a `group` first). The admins themselves are the organization's
   `spec.admins`, which the platform team sets with `x_agent-manager_update_organization` (below);
   `x_agent-manager_list_organization_members` marks such an admin with `from`. A person in no
-  organization sees who can add them on the **Organizations** page. The installation's group of
-  everyone signed in is never a member: the platform refuses it.
+  organization sees who can add them on the **Organizations** page.
 
 Each list holds only what the person may see, so two people get different lists. An agent someone
 cannot find is a missing role, not a bug: name the owner, and who grants the role there.

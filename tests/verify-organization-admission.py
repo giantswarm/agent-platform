@@ -55,17 +55,15 @@ policy holds:
   cluster-admin is held too), and the namespace controller deletes one in a
   terminating namespace (giantswarm/giantswarm#39501);
 - a RoleBinding there binds no system: identity and no ServiceAccount of
-  another namespace; the installation's "everyone" (tenants.platform.users)
-  only in the operator's RoleBinding agent-platform:everyone to
-  agent-platform:platform-user, with exactly those subjects, in a namespace
-  labelled space: public, which RBAC lets the operator bind
-  (giantswarm/giantswarm#39641): with the default system:authenticated, and
-  with an OIDC everyone group, which no other writer, binding name, role or
-  namespace binds there, a member binding of it too, also with a namespace
-  (RBAC ignores it on a Group); a ServiceAccount everyone by its other
-  spellings (no namespace, its User name); the garbage collector removes the
-  finalizer of a foreground deletion of the everyone binding, and changes no
-  subject of it;
+  another namespace, but the operator's RoleBinding agent-platform:everyone
+  to agent-platform:platform-user, with exactly the installation's
+  "everyone" (tenants.platform.users), in a namespace labelled space: public,
+  which RBAC lets the operator bind (giantswarm/giantswarm#39641): with the
+  default system:authenticated; with an OIDC everyone group, which stays an
+  ordinary group (the operator's admins binding, an admin's and git's member
+  bindings of it are admitted); with a ServiceAccount everyone, compared as
+  its User name; the garbage collector removes the finalizer of a foreground
+  deletion of the everyone binding, and changes no subject of it;
 - the operator binds each credential provider's ServiceAccount alone to its
   own Secret reader, by a RoleBinding named after it, in organization
   namespaces only, and a Secret reader to its provider only; a cluster-admin
@@ -147,7 +145,7 @@ OIDC_EVERYONE = [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "nam
                  {"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "oidc:contractors"}]
 # An everyone that is a ServiceAccount of an organization namespace: no
 # installation's choice, but the policy compares RBAC identities, and a
-# ServiceAccount has two more spellings there (no namespace, its User name).
+# ServiceAccount is also its User name.
 SA_EVERYONE = [{"kind": "ServiceAccount", "name": "ci", "namespace": "agents-payments"}]
 FINALIZER = "agent-platform.giantswarm.io/erasure"  # the operator's, on an Organization
 OBJECT_LABEL = "agent-platform.giantswarm.io/organization-object"
@@ -1238,55 +1236,39 @@ def apply_everyone(policy, what):
 
 
 def prove_everyone_sa(sa):
-    """A ServiceAccount everyone (agents-payments/ci): its binding without a
-    namespace (the binding's own) and its User name are the same identity, and
-    refused as members of agents-payments; another ServiceAccount there is
-    not held."""
+    """A ServiceAccount everyone (agents-payments/ci): the operator's binding
+    of it in a public namespace passes, spelled as the ServiceAccount or as
+    its User name (one RBAC identity); a cluster-admin's is refused, as a
+    ServiceAccount of another namespace."""
     apply_everyone(sa, "ServiceAccount everyone")
     policy = "agent-platform-organization-rolebinding-subjects"
-    who = "binds User/system:serviceaccount:agents-payments:ci"
-    case("ServiceAccount everyone: no member binding of it without a namespace",
-         create(rb("members-ci", ORG, role="agent-platform:user", subjects=[{"kind": "ServiceAccount", "name": "ci"}]), as_=PERSON), policy, who)
-    case("ServiceAccount everyone: no member binding of its User name",
-         create(rb("members-ci", ORG, role="agent-platform:user",
-                   subjects=[{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": "system:serviceaccount:agents-payments:ci"}]), as_=PERSON),
-         policy, who)
-    case("ServiceAccount everyone: a member binding of another ServiceAccount of the namespace",
-         create(rb("members-ci", ORG, role="agent-platform:user", subjects=[{"kind": "ServiceAccount", "name": "deploy"}]), as_=PERSON))
+    as_user = [{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": "system:serviceaccount:agents-payments:ci"}]
     case("ServiceAccount everyone: the operator binds it in a public namespace, by agent-platform:everyone",
          create(everyone(PUBLIC, SA_EVERYONE), as_=OP))
+    case("ServiceAccount everyone: the operator binds it by its User name, the same identity", create(everyone(PUBLIC, as_user), as_=OP))
+    case("ServiceAccount everyone: a cluster-admin binds it in no public namespace", create(everyone(PUBLIC, SA_EVERYONE), as_=PERSON), policy,
+         "ServiceAccount agents-payments/ci")
 
 
 def prove_everyone_oidc(oidc):
     """An installation whose everyone is OIDC groups (no system: subject): the
-    operator's binding of exactly those groups in a public namespace passes,
-    and no other writer, binding name, role or namespace binds one of them in
-    an organization namespace, a member binding of an admin too. Applied
-    last: it replaces the subjects policy of the default render."""
+    operator's binding of them in a public namespace passes, and the groups
+    stay ordinary groups (giantswarm/giantswarm#39641, option A): the
+    operator binds one as the organization's admins, an admin as members,
+    and the organization's files in git as members. system:authenticated,
+    no part of everyone here, is refused even in the operator's binding.
+    Applied last: it replaces the subjects policy of the default render."""
     apply_everyone(oidc, "OIDC everyone")
     policy = "agent-platform-organization-rolebinding-subjects"
-    only = ("the everyone subjects of the installation (tenants.platform.users) are bound in an organization namespace only by the "
-            "agent-platform-operator RoleBinding agent-platform:everyone to the ClusterRole agent-platform:platform-user, with exactly those subjects")
     first = OIDC_EVERYONE[:1]
-    devs = [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "acme-devs"}]
     case("the operator binds everyone (the OIDC groups) to platform-user in a public namespace, by agent-platform:everyone",
          create(everyone(PUBLIC, OIDC_EVERYONE), as_=OP))
-    for what, obj, as_ in (
-            ("the operator binds not part of everyone", everyone(PUBLIC, first), OP),
-            ("the operator binds everyone with no other subject", everyone(PUBLIC, OIDC_EVERYONE + devs), OP),
-            ("the operator binds everyone by no other binding name", everyone(PUBLIC, OIDC_EVERYONE, name="everyone"), OP),
-            ("the operator binds everyone to no other role", everyone(PUBLIC, OIDC_EVERYONE, role="agent-platform:user"), OP),
-            ("the operator binds everyone in no private namespace", everyone(ORG, OIDC_EVERYONE), OP),
-            ("a cluster-admin binds everyone in no public namespace", everyone(PUBLIC, OIDC_EVERYONE), PERSON)):
-        case(f"OIDC everyone: {what}", create(obj, as_=as_), policy, only)
-    case("OIDC everyone: an organization admin binds no everyone group as members",
-         create(rb("members-everyone", ORG, role="agent-platform:user", subjects=first), *ADMIN), policy,
-         only + f", in a namespace labelled {SPACE}: public; refused: {ORG}/members-everyone to ClusterRole agent-platform:user binds Group/oidc:everyone")
-    case("OIDC everyone: an organization admin binds no everyone group with a namespace, which RBAC ignores for a Group",
-         create(rb("members-everyone", ORG, role="agent-platform:user", subjects=[{**first[0], "namespace": "x"}]), *ADMIN), policy,
-         f"refused: {ORG}/members-everyone to ClusterRole agent-platform:user binds Group/oidc:everyone")
-    case("OIDC everyone: an organization admin binds another OIDC group as members",
-         create(rb("members-oidc", ORG, role="agent-platform:user", subjects=[{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "oidc:payments"}]), *ADMIN))
+    case("OIDC everyone: the operator binds an everyone group as the organization's admins",
+         patch("rolebinding", "organization-admins", ORG, {"subjects": first}, as_=OP))
+    case("OIDC everyone: an organization admin binds an everyone group as members",
+         create(rb("members-everyone", ORG, role="agent-platform:user", subjects=first), *ADMIN))
+    case("OIDC everyone: the organization's files in git bind an everyone group as members",
+         create(rb("members-everyone-git", ORG, role="agent-platform:user", subjects=first), as_=FLUX_SA, groups=()))
     case("OIDC everyone: the operator binds no system:authenticated, which is not everyone here",
          create(everyone(PUBLIC, [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "system:authenticated"}]), as_=OP), policy,
          "binds no system: group or user")
