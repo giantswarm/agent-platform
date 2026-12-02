@@ -85,6 +85,10 @@ policy holds:
   with tool approval on, giantswarm/giantswarm#39706); a cluster-admin binds
   none of them there, nor does an organization admin, whom RBAC lets bind
   the release reader (the admin holds get on HelmReleases);
+- the connectivity release's writer (the platform's tenant ServiceAccount, a
+  cluster-admin) creates agent-manager's Kustomization reader, a Role and its
+  RoleBinding in the Flux namespace (agentPlatformOrganizations.kustomizationReader,
+  giantswarm/giantswarm#39600): no organization policy holds them;
 - an organization admin's Secret delete is answered with a Status, never the
   Secret: a delete the API server would answer with it (Orphan, Foreground,
   orphanDependents, a finalizer, also one the admin's own update added) is
@@ -178,6 +182,14 @@ PLUGIN, PLUGIN_READER = "google-access-token-credential-provider", "google-acces
 AGENT_MANAGER, AM_READER = "agent-manager", "agent-manager-helmrelease-reader"
 APPROVAL_READER = ["--set-json", "agentPlatformOrganizations.approvalReader=" + json.dumps(
     {"clusterRole": AM_READER, "serviceAccount": {"namespace": RELEASE_NS, "name": AGENT_MANAGER}})]
+# agent-manager's Kustomization reader in the Flux namespace, as the meta
+# chart derives its ServiceAccount (agent-platform.agentManager.kustomizationReader),
+# and the writer of the connectivity release: the tenant ServiceAccount that
+# helm-controller impersonates, a cluster-admin.
+AM_KUSTOMIZATION_READER = "agent-manager-kustomization-reader"
+KUSTOMIZATION_READER = ["--set-json", "agentPlatformOrganizations.kustomizationReader=" + json.dumps(
+    {"serviceAccount": {"namespace": RELEASE_NS, "name": AGENT_MANAGER}})]
+TENANT = f"system:serviceaccount:{RELEASE_NS}:agent-platform-flux"
 UID ="6c1f9a52-0d7e-4b3a-9a51-2f4f0e1a2b3c"
 LABELS = {"agent-platform.giantswarm.io/organization": "payments", "agent-platform.giantswarm.io/organization-uid": UID}
 SPACE = "agent-platform.giantswarm.io/space"  # public on an organization's public namespace, absent on the private one
@@ -262,7 +274,12 @@ def check_render(chart):
     if {"agent-platform-organization-workers", "agent-platform-organization-workerpool-copy"} & no_substrate:
         fail("the organization workers' policies render with Substrate off")
     print("ok:  on with Substrate off, no workers policy renders")
-    objs = docs(render(chart, *ON, *SUBSTRATE, *APPROVAL_READER, *KAGENT_RELEASE))
+    objs = docs(render(chart, *ON, *SUBSTRATE, *APPROVAL_READER, *KAGENT_RELEASE, *KUSTOMIZATION_READER))
+    # Written in the Flux namespace by the release's writer
+    # (prove_kustomization_reader), not installed with the policies.
+    kustomization_reader = [d for d in objs if d["metadata"]["name"] == AM_KUSTOMIZATION_READER]
+    if sorted(d["kind"] for d in kustomization_reader) != ["Role", "RoleBinding"]:
+        fail(f"on with agentPlatformOrganizations.kustomizationReader, the Role and RoleBinding {AM_KUSTOMIZATION_READER} do not render")
     roles = [d for d in objs if d["kind"] == "ClusterRole" and d["metadata"]["name"] in
              ("agent-platform:user", "agent-platform:editor", "agent-platform:admin", "agent-platform:organizations-admin",
               "agent-platform:organization-flux", "agent-platform-tenant-flux", "agent-platform:organization-everyone", AM_READER)]
@@ -325,6 +342,7 @@ def check_render(chart):
                              if d["metadata"]["name"] in ("agent-platform-organization-operator-objects", "agent-platform-organization-rolebinding-subjects")]
     if len(others["flux-shared"]) != 4:
         fail("the operator's policies do not render with agent-manager in the Flux namespace")
+    others["kustomization-reader"] = kustomization_reader
     return roles, policies, others
 
 
@@ -884,6 +902,15 @@ def prove_operator():
         case(f"the operator binds {role} to no other subject",
              create(rb(role, ORG, role=role), as_=OP),
              "agent-platform-organization-operator-objects", f"to its own ServiceAccount only; refused: {ORG}/{role}")
+
+
+def prove_kustomization_reader(objs):
+    """agent-manager's Kustomization reader (giantswarm/giantswarm#39600): the
+    connectivity release's writer creates its Role and RoleBinding in the Flux
+    namespace with every organization policy in place, none holding them."""
+    for d in objs:
+        case(f"the connectivity release's writer creates the {d['kind']} {AM_KUSTOMIZATION_READER} in the Flux namespace",
+             create(d, as_=TENANT))
 
 
 def prove_flux_role():
@@ -1772,6 +1799,7 @@ def main():
             for prove in (prove_roles, prove_operator, prove_organizations, prove_names, prove_switch_off, prove_flux_role, prove_secret_deletes, prove_labels, prove_admin_bindings, prove_subjects, prove_helmreleases,
                           prove_delete_intent, prove_egress_floor, prove_copies, prove_sandbox, prove_platform_public_namespace):
                 prove()
+            prove_kustomization_reader(others["kustomization-reader"])
             prove_everyone_oidc(others["oidc"])
             prove_everyone_sa(others["sa"])
             prove_reader_in_flux_namespace(others["flux-shared"])
