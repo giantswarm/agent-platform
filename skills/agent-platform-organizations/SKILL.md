@@ -23,6 +23,8 @@ Every agent lives in one namespace, and that namespace is its owner (agent-manag
 - **An organization**: a team or customer with its own members, models, connectors and egress
   policies. Its agents are for its members only. It is a Giant Swarm `Organization` with the Agent
   Platform enabled (`spec.capabilities.agentPlatform.enabled`); agent-platform-operator creates its namespace.
+  From agent-platform-operator 0.7 it also keeps the organization's public namespace
+  `public-agents-<name>`, whose agents everyone signed in may see and start (below).
 
 Organizations are an installation's opt-in. Without them every agent is the platform's. An
 `Organization` without the Agent Platform is not listed; its `org-<name>` namespace holds its
@@ -72,6 +74,10 @@ A role bound in the agent's namespace:
   `spec.admins`, which the platform team sets with `x_agent-manager_update_organization` (below);
   `x_agent-manager_list_organization_members` marks such an admin with `from`. A person in no
   organization sees who can add them on the **Organizations** page.
+- **An organization's public namespace** (`public-agents-<name>`): everyone signed in (the
+  installation's `tenants.platform.users`) holds `agent-platform:platform-user` there, bound by the
+  operator's `agent-platform:everyone`: they see its agents and MCP servers and start sessions, and
+  write nothing. The organization's admins are its admins.
 
 Each list holds only what the person may see, so two people get different lists. An agent someone
 cannot find is a missing role, not a bug: name the owner, and who grants the role there.
