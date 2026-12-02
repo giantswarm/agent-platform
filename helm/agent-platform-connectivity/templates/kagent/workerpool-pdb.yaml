@@ -16,17 +16,20 @@ reclaim, a node failure) is not covered: the pool's nodeSelector
 from a worker node altogether — both documented on kagent.substrateWorkerPool
 .template, neither set by default. Inert while components.kagent is off; the
 meta chart never forwards the knob to the kagent release
-(components.kagent.omitKeys). */ -}}
+(components.kagent.omitKeys). It covers the workers the platform's agents run
+on, in the platform's namespace (agent-platform.platformNamespace): after the
+change-over (giantswarm/giantswarm#39703) the kagent namespace's pool runs no
+worker, and the platform's agents run on agent-platform-operator's copy of the
+pool in public-agents, which carries the pool's name and labels. */ -}}
 {{- $pool := .Values.kagent.substrateWorkerPool }}
 {{- $pdb := $pool.podDisruptionBudget }}
 {{- if and (include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent")) $pdb.enabled }}
-{{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: {{ required "kagent.substrateWorkerPool.name must be set — the platform Harness's workerPoolRef and this budget's selector name this exact pool" $pool.name | quote }}
-  namespace: {{ $kagentNs }}
+  namespace: {{ include "agent-platform.platformNamespace" . }}
   labels:
     {{- include "labels.common" . | nindent 4 }}
     app.kubernetes.io/component: substrate-worker-pool

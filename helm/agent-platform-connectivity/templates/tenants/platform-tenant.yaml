@@ -9,9 +9,16 @@ platform's operators (tenants.platform.editors) and the customer's platform
 team (tenants.platformTeam) are agent-platform:editor. A list left empty, or
 tenants.platform unset, renders no binding. muster's MCP-server viewers are
 not bound here (muster-mcpservers.yaml, musterMcpServerViewers).
+
+The platform tenant is the platform's shared place
+(agent-platform.platformNamespace). After the change-over that is the platform
+public namespace public-agents, whose bindings for people
+organizations/platform-public-namespace.yaml renders (agent-platform:editor,
+agent-platform:everyone), and this template renders nothing: the kagent
+namespace keeps no binding for people (giantswarm/giantswarm#39703).
 */ -}}
-{{- if (include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent")) }}
-{{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
+{{- $ns := include "agent-platform.platformNamespace" . }}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent")) (ne $ns (include "agent-platform.platformPublicNamespace" .)) }}
 {{- $t := .Values.tenants | default dict }}
 {{- $p := $t.platform | default dict }}
 {{- with include "agent-platform.tenants.subjects" (list $p.users) }}
@@ -20,7 +27,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: agent-platform:platform-user
-  namespace: {{ $kagentNs }}
+  namespace: {{ $ns }}
   labels:
     {{- include "labels.common" $ | nindent 4 }}
 roleRef:
@@ -36,7 +43,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: agent-platform:editor
-  namespace: {{ $kagentNs }}
+  namespace: {{ $ns }}
   labels:
     {{- include "labels.common" $ | nindent 4 }}
 roleRef:

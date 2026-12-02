@@ -1814,6 +1814,16 @@
                 }
             }
         },
+        "platformPublicNamespace": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "changeOver": {
+                    "type": "boolean",
+                    "description": "The change-over to public-agents as the platform's shared place (giantswarm/giantswarm#39703, agent-platform.platformNamespace): every person (tenants.platform.users) is bound there (agent-platform:everyone) and the kagent namespace keeps no binding for people; the workers' PodDisruptionBudget, kagent.remoteMcpServers, the portal's meta agents and agent-manager migrate's default namespace move there; agent-manager's and model-manager's kagent.namespace must name it. Needs agentPlatformOrganizations.enabled. The meta chart sets it from its own platformPublicNamespace.changeOver, only while that is on."
+                }
+            }
+        },
         "postgres": {
             "type": "object",
             "additionalProperties": false,
@@ -2314,7 +2324,7 @@
                     "properties": {
                         "editors": {
                             "type": "array",
-                            "description": "The platform's operators: agent-platform:editor in the kagent namespace.",
+                            "description": "The platform's operators: agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents.",
                             "items": {
                                 "type": "object",
                                 "required": [
@@ -2378,7 +2388,7 @@
                         },
                         "users": {
                             "type": "array",
-                            "description": "Every signed-in person: agent-platform:platform-user in the kagent namespace, and, while musterMcpServerViewers is unset, list (get, watch) on muster's MCPServers in muster's namespace. The default, system:authenticated, includes every ServiceAccount: every pod with a token can read the platform tenant's Agents, RemoteMCPServer URLs and muster's MCPServer specs. An installation can set its OIDC \"everyone\" group instead. With agentPlatformOrganizations.enabled, agent-platform-organization-rolebinding-subjects admits a system: subject of these in an organization namespace only in agent-platform-operator's RoleBinding agent-platform:everyone to agent-platform:platform-user in a public namespace (labelled agent-platform.giantswarm.io/space: public); an OIDC group stays an ordinary group there.",
+                            "description": "Every signed-in person: agent-platform:platform-user in the platform namespace (the kagent namespace; public-agents, by the RoleBinding agent-platform:everyone, after platformPublicNamespace.changeOver), and, while musterMcpServerViewers is unset, list (get, watch) on muster's MCPServers in muster's namespace. The default, system:authenticated, includes every ServiceAccount: every pod with a token can read the platform tenant's Agents, RemoteMCPServer URLs and muster's MCPServer specs. An installation can set its OIDC \"everyone\" group instead. With agentPlatformOrganizations.enabled, agent-platform-organization-rolebinding-subjects admits a system: subject of these in an organization namespace only in agent-platform-operator's RoleBinding agent-platform:everyone to agent-platform:platform-user in a public namespace (labelled agent-platform.giantswarm.io/space: public); an OIDC group stays an ordinary group there.",
                             "items": {
                                 "type": "object",
                                 "required": [
@@ -2406,7 +2416,7 @@
                 },
                 "platformTeam": {
                     "type": "array",
-                    "description": "The customer's platform team: agent-platform:editor in the kagent namespace beside platform.editors (the meta chart also adds it to muster's editor bindings).",
+                    "description": "The customer's platform team: agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents beside platform.editors (the meta chart also adds it to muster's editor bindings).",
                     "items": {
                         "type": "object",
                         "required": [

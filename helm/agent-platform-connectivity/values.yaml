@@ -3057,8 +3057,9 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
   # create job --from=cronjob/…` by hand, or the next upgrade after its
   # ttlSecondsAfterFinished (UPGRADE.md). Idempotent: a run with nothing left
   # to do changes nothing. Rendered when kagent and agent-manager are on. The
-  # report is the ConfigMap agent-manager-migrate-report in the kagent
-  # namespace. Retires, with its migration-only bindings, in a later 4.x
+  # report is the ConfigMap agent-manager-migrate-report in the platform's
+  # namespace (the kagent namespace; public-agents after
+  # platformPublicNamespace.changeOver) and in each further managed namespace. Retires, with its migration-only bindings, in a later 4.x
   # release once the last installation is cut over.
   migration:
     enabled: true
@@ -3241,13 +3242,15 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
 # The RBAC of agent tenants: with kagent on, the three ClusterRoles
 # agent-platform:user, agent-platform:editor and agent-platform:admin
 # (templates/tenants/clusterroles.yaml) and the platform tenant's
-# RoleBindings in the kagent namespace; muster's MCPServers listed to every
+# RoleBindings in the platform namespace (the kagent namespace; public-agents
+# after platformPublicNamespace.changeOver); muster's MCPServers listed to every
 # signed-in person in muster's namespace. The meta chart's copy of this block
 # documents every key and forwards it.
 tenants:
   platform:
-    # -- Every signed-in person: agent-platform:platform-user in the kagent
-    # namespace, and, while musterMcpServerViewers is unset, list (get, watch)
+    # -- Every signed-in person: agent-platform:platform-user in the platform
+    # namespace (the kagent namespace; public-agents, by the RoleBinding
+    # agent-platform:everyone, after platformPublicNamespace.changeOver), and, while musterMcpServerViewers is unset, list (get, watch)
     # on muster's MCPServers in muster's namespace. The
     # default, system:authenticated, includes every ServiceAccount: every pod
     # with a token can read the platform tenant's Agents, RemoteMCPServer URLs
@@ -3263,8 +3266,9 @@ tenants:
       - apiGroup: rbac.authorization.k8s.io
         kind: Group
         name: system:authenticated
-    # -- The platform's operators: agent-platform:editor in the kagent
-    # namespace.
+    # -- The platform's operators: agent-platform:editor in the platform
+    # namespace (the kagent namespace; public-agents after the change-over)
+    # and in public-agents.
     editors:  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
       - apiGroup: rbac.authorization.k8s.io
         kind: Group
@@ -3284,8 +3288,9 @@ tenants:
       # -- The identities that write it: RBAC-style subjects of kind User,
       # Group or ServiceAccount (with its namespace).
       writers: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"kind": {"type": "string", "enum": ["User", "Group", "ServiceAccount"]}, "name": {"type": "string"}, "namespace": {"type": "string"}}
-  # -- The customer's platform team: agent-platform:editor in the kagent
-  # namespace beside platform.editors (the meta chart also adds it to muster's
+  # -- The customer's platform team: agent-platform:editor in the platform
+  # namespace (the kagent namespace; public-agents after the change-over) and
+  # in public-agents beside platform.editors (the meta chart also adds it to muster's
   # editor bindings).
   platformTeam: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
 
@@ -3419,6 +3424,21 @@ agentPlatformOrganizations:
     serviceAccount:
       namespace: ""
       name: ""
+
+# === The platform public namespace public-agents (giantswarm/giantswarm#39639) ===
+# The namespace, its editors' binding and the policies that hold it render
+# with agentPlatformOrganizations.enabled (organizations/platform-public-namespace.yaml).
+platformPublicNamespace:
+  # -- The change-over to public-agents as the platform's shared place
+  # (giantswarm/giantswarm#39703, agent-platform.platformNamespace): every
+  # person (tenants.platform.users) is bound there (agent-platform:everyone)
+  # and the kagent namespace keeps no binding for people; the workers'
+  # PodDisruptionBudget, kagent.remoteMcpServers, the portal's meta agents and
+  # agent-manager migrate's default namespace move there; agent-manager's and
+  # model-manager's kagent.namespace must name it. Needs
+  # agentPlatformOrganizations.enabled. The meta chart sets it from its own
+  # platformPublicNamespace.changeOver, only while that is on.
+  changeOver: false
 
 # === Workspaces (workspaces, workspace-manager) ===
 # The one switch of the platform's workspaces: an Organization's repositories

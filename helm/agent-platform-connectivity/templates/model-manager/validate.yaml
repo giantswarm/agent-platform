@@ -101,17 +101,22 @@ login provider beside global.identity.
     {{- fail "model-manager.backend is kserve but the serving.kserve.io/v1alpha2 API (LLMInferenceService) is not on the cluster and no component of this chart installs it: turn on the llm-d components (components.kserve-llmisvc-crd, components.kserve-llmisvc-resources, components.kserve-runtime-configs; with components.modelServing for the platform's serving layer) or install KServe's LLMInferenceService controller first. For an offline render pass --api-versions serving.kserve.io/v1alpha2, or set modelManager.kserve.requireApi=false to skip this check." }}
   {{- end }}
 
-  {{- /* ModelConfig wiring lands in the kagent namespace: the ModelConfigs
-         model-manager creates must land where the kagent controller reads them.
+  {{- /* ModelConfig wiring lands in the platform's namespace: the ModelConfigs
+         model-manager creates must land where the platform's agents read them.
          With kagent off the meta chart forwards kagent.disableWiring: true to
          the model-manager release (agent-platform.componentDerivedValues) —
          model-manager is on by default and kagent is not — so the block's own
          value is only read with kagent on. */ -}}
   {{- if and (not (dig "kagent" "disableWiring" false $chart)) (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) }}
-    {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
+    {{- /* The platform's namespace (agent-platform.platformNamespace): the
+           kagent component's, public-agents after the change-over, where the
+           installation's models are; the meta chart sets it. */ -}}
+    {{- $platformNs := include "agent-platform.platformNamespace" . }}
     {{- $mmKagentNs := include "agent-platform.modelManager.kagentNamespace" . }}
-    {{- if ne $kagentNs $mmKagentNs }}
-      {{- fail (printf "model-manager.kagent.namespace (%s) must equal the kagent component's namespace (%s, kagent.namespaceOverride): the ModelConfigs model-manager creates must land where the kagent controller reads them" $mmKagentNs $kagentNs) }}
+    {{- if and (ne $platformNs $mmKagentNs) (include "agent-platform.changeOver" .) }}
+      {{- fail (printf "model-manager.kagent.namespace (%s) must equal the platform public namespace (%s) after platformPublicNamespace.changeOver: the ModelConfigs model-manager creates must land where the installation's models are; the meta chart sets it" $mmKagentNs $platformNs) }}
+    {{- else if ne $platformNs $mmKagentNs }}
+      {{- fail (printf "model-manager.kagent.namespace (%s) must equal the kagent component's namespace (%s, kagent.namespaceOverride): the ModelConfigs model-manager creates must land where the kagent controller reads them" $mmKagentNs $platformNs) }}
     {{- end }}
   {{- end }}
 
