@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.5.0"
+  version: "3.6.0"
 ---
 
 # Managing agents and their building blocks
@@ -54,11 +54,26 @@ Where the reference lives — fetch it, never quote it from memory:
 
 `x_agent-manager_list_agents` reports `managed` per agent:
 
-- **`helmrelease`** — written live through agent-manager, as you.
-- **`gitops`** — applied by Flux from a repository. A live write is refused; with `mode: commit`
+- **`helmrelease`** — written live through agent-manager, as you. This includes a release whose
+  Flux labels name a Kustomization that does not list it: the labels are forged or left over.
+- **`gitops`** — the Flux Kustomization that the release's labels name lists it, so Flux applies it.
+  A live write is refused; with `mode: commit`
   (where `get_info` `capabilities.commit` is true) agent-manager opens the pull request as you.
   Without your grant of its GitHub App, the commit answers with that App's sign-in link.
+  Where the Kustomization builds from a source that is not a GitRepository (an OCIRepository, a
+  Bucket), both modes refuse the release and name that source: the change belongs there.
   Never `force` a write onto it.
+- **`unconfirmed`** (agent-manager 4.2.0 and later) — the release's Flux labels name a Kustomization
+  that cannot confirm them. `gitOpsUnconfirmed` says why. Flux may apply the release, so a live
+  write is refused. Never `force` a write onto it. What to do depends on the reason:
+  - The Kustomization is gone, or has no inventory yet: use `mode: commit`. Where agent-manager
+    finds no target, its answer asks you to name `repository`, `branch` and `path`: ask the person
+    for them. Without them, call again once Flux applied the Kustomization.
+  - You may not read the Kustomization: for the organization's own Kustomization, which
+    agent-manager may not read either, `mode: commit` uses the organization's content path. For
+    any other Kustomization, `mode: commit` is refused too, also with a named target: tell the
+    person that someone who may read that Kustomization must make the change.
+  - The read failed: call again later.
 - **`platform`** — ships with the Agent Platform (the default agent itself). Every update, re-pin and
   delete is refused; it changes only through the platform's configuration and releases. Say so.
   Its model is set once from the installation's default; `defaultAgent.modelConfig` pins or changes it.
