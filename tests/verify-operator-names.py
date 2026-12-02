@@ -71,13 +71,28 @@ must agree on:
   One more shape gives tenants.platform.users an OIDC group, ServiceAccounts
   with and without a namespace, a Group with a namespace and duplicates, and
   the operator chart at its floor renders --everyone-subjects with exactly the
-  forwarded list.
+  forwarded list;
+- the platform public namespace the operator keeps (platformPublicNamespace,
+  giantswarm/giantswarm#39702) is the Namespace the connectivity chart makes,
+  with no organization label, and the namespace its operator scope, its
+  ServiceAccount exception and the workers' policy pair name; the
+  ServiceAccount that exception admits there is the one the platform
+  WorkerPool's workers run as, and the Harnesses the operator copies are the
+  ones the kagent release renders (both read from the kagent chart at the
+  floor of components.kagent.versionRange, rendered with the forwarded values;
+  network: gsoci.azurecr.io); the operator chart at its floor renders the
+  three flags of the forwarded values.
 Each check reads the one object that must match (the named policy, rule or
 CEL variable), never a string anywhere in the render. Teeth: on a copy of the
 kubernetes shape's connectivity render, a changed ate-api-server egress port,
 ingress namespace, swapped Secret-reader roles, a renamed workers' policy,
 other operator pod labels, another commit-mode source and another everyone
 each fail it.
+
+The platform public namespace's gate: nothing is forwarded below the first
+operator release that takes it (0.7.0-rc.2: a pin at 0.7.0-rc.1 forwards the
+everyone and no platformPublicNamespace); an own value that differs fails the
+render, one equal to the derived renders.
 
 The everyone's gate: nothing is forwarded below the first operator release
 that takes the key (gazelle's own pin `>=0.6.0 <0.7.0`: the 0.6 chart's
@@ -132,6 +147,13 @@ USERS = [{"apiGroup": RBAC, "kind": "Group", "name": "customer:everyone"},
 EVERYONE = ["--set-json", f"tenants.platform.users={json.dumps(USERS)}"]
 # The release whose chart and binary take publicNamespace.everyone.
 EVERYONE_FLOOR = "0.7.0-rc.1"
+# The release whose chart and binary take platformPublicNamespace.
+PUBLIC_FLOOR = "0.7.0-rc.2"
+# Two further Harnesses beside the platform's (kagent.harnesses), and a
+# worker count of its own: what the operator copies into public-agents.
+HARNESSES = ["--set-json", 'kagent.harnesses=[{"name":"claude","runtime":"claude","snapshotLocation":"s3://ci-agent-snapshots/claude"},'
+             '{"name":"codex","runtime":"codex","snapshotLocation":"s3://ci-agent-snapshots/codex"}]',
+             "--set", "platformPublicNamespace.workers.replicas=2"]
 
 
 def fail(msg):
@@ -435,6 +457,23 @@ def agreement(m, c):
                 f"every ServiceAccount of the operator's everyone names its namespace, no User or Group one ({forwarded})"))
 
     label = release(m, "kagent")["values"]["controller"]["authorization"]["namespaceSelector"]
+    # The platform public namespace the operator keeps: the connectivity
+    # chart's Namespace, unlabelled, named by the policies that admit the
+    # operator and hold the workers there.
+    public = (ov.get("platformPublicNamespace") or {}).get("name")
+    if public:
+        namespace = find(c, "Namespace", public)
+        out.append((bool(namespace) and label not in (namespace["metadata"].get("labels") or {}),
+                    f"the platform public namespace the operator keeps ({public}) is a Namespace the connectivity chart makes, without the label {label}"))
+        out.append((f"request.namespace == '{public}'" in flat(vaps.get("agent-platform-organization-operator-scope", {})),
+                    f"agent-platform-organization-operator-scope admits the operator's copies in {public}"))
+        objects = vaps.get("agent-platform-organization-operator-objects", {}).get("spec", {}).get("variables", [])
+        account = next((v["expression"] for v in objects if v["name"] == "platformPublicServiceAccount"), "")
+        out.append((f"'namespace': '{public}'" in account, f"agent-platform-organization-operator-objects admits a ServiceAccount in {public} ({account})"))
+        for policy in ("workers", "workerpool-copy"):
+            selector = vaps.get(f"agent-platform-{public}-{policy}", {}).get("spec", {}).get("matchConstraints", {}).get("namespaceSelector")
+            out.append((selector == {"matchLabels": {"kubernetes.io/metadata.name": public}},
+                        f"agent-platform-{public}-{policy} holds {public} by its name ({selector})"))
     held = vaps.get("agent-platform-organization-copies", {}).get("spec", {}).get("matchConstraints", {}).get("namespaceSelector", {})
     out.append(({"key": label, "operator": "Exists"} in held.get("matchExpressions", []),
                 f"the connectivity chart selects organization namespaces by {label}, kagent's authorizer's label"))
@@ -484,6 +523,11 @@ def check_teeth(m, c):
         for v in find(objs, "ValidatingAdmissionPolicy", "agent-platform-organization-operator-objects")["spec"]["validations"]:
             v["expression"] = v["expression"].replace("'giantswarm-config'", "'other'")
 
+    def other_public_namespace(objs):
+        for d in objs:
+            if d["kind"] == "Namespace" and d["metadata"]["name"] == "public-agents":
+                d["metadata"]["name"] = "shared-agents"
+
     def other_everyone(objs):
         for v in find(objs, "ValidatingAdmissionPolicy", "agent-platform-organization-rolebinding-subjects")["spec"]["variables"]:
             if v["name"] == "everyone":
@@ -492,7 +536,8 @@ def check_teeth(m, c):
     for what, edit in (("ate-api-server's egress port", ate_egress_port), ("ate-api-server's ingress namespace", ate_ingress_namespace),
                        ("the Secret readers' roles swapped", swapped_readers), ("a worker policy renamed", renamed_worker_policy),
                        ("the operator egress policy's pod labels", other_pod_labels), ("commit mode's source", other_source),
-                       ("the everyone admission admits", other_everyone)):
+                       ("the everyone admission admits", other_everyone),
+                       ("the platform public namespace the connectivity chart makes", other_public_namespace)):
         failed = mutated(edit)
         expect(failed, f"teeth: {what} changed in the connectivity render fails the cross-check ({failed[:1]})")
 
@@ -542,6 +587,66 @@ def check_everyone(chart, conn):
     expect(r.returncode == 0, f"an own everyone equal to tenants.platform.users renders ({r.stderr.strip()[-300:]})")
 
 
+# ---- the platform public namespace ----------------------------------------------
+
+def kagent_chart(meta_chart, values):
+    """The kagent chart at the floor of its range, rendered with the values the meta render forwards."""
+    c = yaml.safe_load(open(os.path.join(meta_chart, "values.yaml")))["components"]["kagent"]
+    floor = floors.floor("kagent", meta_chart)
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+        yaml.safe_dump(values, f)
+    try:
+        return floor, docs(run([HELM, "template", "kagent", f"{c['repository']}/{c['chart']}", "--version", floor, "-n", "kagent", "-f", f.name]),
+                           f"the kagent chart {floor} with the forwarded values")
+    finally:
+        os.unlink(f.name)
+
+
+def check_public_namespace(chart, conn):
+    """platformPublicNamespace, forwarded to the operator from its floor: the
+    namespace, every Harness the kagent release renders and the worker count;
+    the kagent chart and the operator chart take it as forwarded; its gate."""
+    for what, extra, want_harnesses in (("the platform public namespace", HARNESSES, ["kagent", "claude", "codex"]),
+                                        ("the platform public namespace without the platform Harness",
+                                         [*HARNESSES, "--set", "kagent.harness.create=false"], ["claude", "codex"])):
+        m, c = check_shape(chart, conn, what, extra)
+        values = release(m, "agent-platform-operator")["values"]
+        want = {"name": "public-agents", "harnesses": want_harnesses, "workers": {"replicas": 2}}
+        expect(values.get("platformPublicNamespace") == want,
+               f"{what}: the operator keeps public-agents with the Harnesses the kagent release renders and platformPublicNamespace.workers.replicas "
+               f"({values.get('platformPublicNamespace')})")
+        floor, rendered = kagent_chart(chart, release(m, "kagent")["values"])
+        harnesses = sorted(d["metadata"]["name"] for d in rendered if d.get("kind") == "Harness")
+        expect(harnesses == sorted(want_harnesses), f"{what}: the kagent chart {floor} renders exactly the Harnesses the operator copies ({harnesses})")
+        pools = [d for d in rendered if d.get("kind") == "WorkerPool"]
+        objects = next(d for d in c if d["kind"] == "ValidatingAdmissionPolicy" and d["metadata"]["name"] == "agent-platform-organization-operator-objects")
+        account = next(v["expression"] for v in objects["spec"]["variables"] if v["name"] == "platformPublicServiceAccount")
+        worker_sa = pools[0]["spec"]["template"]["serviceAccountName"] if len(pools) == 1 else None
+        expect(f"'name': '{worker_sa}'" in account,
+               f"{what}: the ServiceAccount the operator may write in public-agents ({account}) is the one the kagent chart {floor} runs the workers as ({worker_sa})")
+        floor, args = operator_args(chart, values)
+        flags = [a for a in args if a.startswith("--platform-public-namespace")]
+        expect(flags == ["--platform-public-namespace=public-agents", f"--platform-public-namespace-harnesses={','.join(want_harnesses)}",
+                         "--platform-public-namespace-workers=2"],
+               f"{what}: the operator chart {floor} takes the forwarded values and runs with their three flags ({flags})")
+
+    def public(*extra):
+        return release(docs(meta(chart, *ON, *extra), f"meta {' '.join(extra)}"), "agent-platform-operator")["values"]
+
+    expect("platformPublicNamespace" not in public("--set", "components.agent-platform-operator.versionRange=>=0.6.0 <0.7.0"),
+           "gazelle's own pin >=0.6.0 <0.7.0: no platformPublicNamespace forwarded (the 0.6 chart's closed schema refuses it)")
+    at_everyone = public("--set", f"components.agent-platform-operator.versionRange={EVERYONE_FLOOR}")
+    expect("platformPublicNamespace" not in at_everyone and "publicNamespace" in at_everyone,
+           f"a pin at {EVERYONE_FLOOR}: the everyone is forwarded, no platformPublicNamespace (that chart's schema refuses it)")
+    expect(public("--set", f"components.agent-platform-operator.versionRange={PUBLIC_FLOOR}").get("platformPublicNamespace", {}).get("name") == "public-agents",
+           f"a pin at {PUBLIC_FLOOR}, the first release that takes it, forwards platformPublicNamespace")
+    r = meta(chart, *ON, "--set", "agent-platform-operator.platformPublicNamespace.workers.replicas=7")
+    expect(r.returncode != 0 and "agent-platform-operator.platformPublicNamespace.workers.replicas (7) differs from what the chart derives (4)" in r.stderr,
+           f"an own platformPublicNamespace that differs fails the render, naming the key ({r.stderr.strip()[-300:]})")
+    r = meta(chart, *ON, "--set", "agent-platform-operator.platformPublicNamespace.name=public-agents")
+    expect(r.returncode == 0, f"an own platformPublicNamespace equal to the derived one renders ({r.stderr.strip()[-300:]})")
+
+
 def main():
     chart, conn = sys.argv[1:3]
     check_source(chart, conn)
@@ -555,6 +660,7 @@ def main():
         first = first or shape
     check_teeth(*first)
     check_everyone(chart, conn)
+    check_public_namespace(chart, conn)
 
 
 if __name__ == "__main__":

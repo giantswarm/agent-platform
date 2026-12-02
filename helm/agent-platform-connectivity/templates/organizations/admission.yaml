@@ -225,7 +225,7 @@ controllers) is the same pair of policies as a tenant's
 {{- $chartSource := include "agent-platform.organizations.chartSource" . }}
 {{- $collectors := "['system:serviceaccount:kube-system:namespace-controller', 'system:serviceaccount:kube-system:generic-garbage-collector']" }}
 {{- $public := include "agent-platform.platformPublicNamespace" . }}
-{{- $workerSA := required "agentPlatformOrganizations.enabled needs kagent.substrateWorkerPool.name: agent-platform-operator copies the platform WorkerPool with its ServiceAccount into the platform public namespace" (include "agent-platform.kagent.workerServiceAccountName" .) }}
+{{- $workerSA := required "agentPlatformOrganizations.enabled needs kagent.substrateWorkerPool.name: the operator copies the platform WorkerPool with its ServiceAccount into the platform public namespace" (include "agent-platform.kagent.workerServiceAccountName" .) }}
 {{- $apiHosts := list }}
 {{- range (include "agent-platform.organizations.apiHostnames" . | fromJsonArray) }}{{ $apiHosts = append $apiHosts (squote .) }}{{ end }}
 ---
@@ -404,6 +404,10 @@ spec:
     # <namespace>/<ServiceAccount> -> the ClusterRole the operator binds it to.
     - name: readers
       expression: {{ $readerMap | quote }}
+    # The one ServiceAccount the operator writes in the platform public
+    # namespace: the platform WorkerPool's, which it copies there with the pool.
+    - name: platformPublicServiceAccount
+      expression: {{ printf "{'namespace': '%s', 'name': '%s'}" $public $workerSA | quote }}
     # An organization's object in the Flux namespace: the UID label before and
     # after the write.
     - name: organizationObject
@@ -455,7 +459,7 @@ spec:
     # name, which the operator copies there with the pool.
     - expression: >-
         request.resource.resource != 'serviceaccounts' || variables.organizationNamespace || variables.organizationObject ||
-        (request.namespace == {{ squote $public }} && request.name == {{ squote $workerSA }})
+        (request.namespace == variables.platformPublicServiceAccount.namespace && request.name == variables.platformPublicServiceAccount.name)
       reason: Forbidden
       messageExpression: {{ printf "'the agent-platform-operator writes ServiceAccounts only in organization namespaces%s, and in %s only %s; refused: ' + request.namespace + '/' + request.name" (ternary (printf ", labelled %s, in %s" $uidLabel $fluxNs) "" (ne $fluxNs "")) $public $workerSA | quote }}
     - expression: "request.resource.resource != 'kustomizations' || variables.organizationObject"
