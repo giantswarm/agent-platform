@@ -231,7 +231,9 @@ stored credentials; do not replace it to repair a retry. See
   the answer; never confirm the plan with `ask_user`. The person cannot see your reasoning, so never
   point at "the plan above" you have not written out; when the person says they see none, write it out instead of asking again. When a tool cannot
   express what the person confirmed, stop and say so; never run a different write instead.
-  Delete only on an explicit request that names the agent, one at a time.
+  Delete only on an explicit request that names the agent, one at a time. A move between an
+  organization's namespace and its public namespace is `x_agent-manager_move_agent` where
+  `filter_tools` finds it (`agent-platform-organizations`).
 
 ## Status and troubleshooting
 

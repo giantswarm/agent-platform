@@ -1,8 +1,8 @@
 ---
 name: agent-platform-organizations
-description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
+description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # Organizations: who owns an agent, who may use it
@@ -106,8 +106,10 @@ Two owners reach every person signed in:
 - **The Platform**: the editor role in the platform namespace, usually the platform team. In the
   **New agent** form, set **Owner** to **Platform**.
 
-Editing never moves an agent: to share an existing one, create it again with one of these owners
-and delete the old one once the person confirms. To share with one team instead, create it in that
+Editing never moves an agent. An organization's admin moves its agent between the organization
+namespace and the public namespace with `x_agent-manager_move_agent` (below); to or from the
+Platform, or where `filter_tools` does not find that tool, create it again with the new owner and
+delete the old one once the person confirms. To share with one team instead, create it in that
 team's organization.
 
 ## The public namespace
@@ -131,6 +133,31 @@ team's organization.
   path has no kustomization file: a person adds a `kustomization.yaml` there that lists its files and
   directories and not `public/`. Without the organizations commit mode, mode commit refuses a public
   write (`unsupported`).
+
+## Moving an agent between the two namespaces
+
+`x_agent-manager_move_agent` takes `organization`, `name` and `to`, all required: `to: public`
+shares the agent with every person, `to: private` takes it back; it takes no `public`. As the
+person, it writes the agent's release in the target with the same values, then deletes the source,
+so only the organization's admins may move (they alone write both namespaces). Call it with
+`dryRun: true` first, show the person what goes, and move only on their yes:
+
+- **Sessions**: kagent deletes the agent's Sessions in the source, the person's and every other
+  person's. `sessions.yours` names the person's own; `sessions.others` counts the others, or, where
+  kagent refuses the count (it does for an organization's admin), `sessions.othersUnavailable`
+  states that they go too.
+- **MCP servers**: the move takes none along and rewrites no tool list. On a move to `public`,
+  `privateServers` and `warnings` name the tool list's servers outside the public namespaces and
+  muster's own: a person who is no member gets none of their tools. An admin creates such a server
+  in the public namespace, with its credential entered again.
+- **What stays behind** (`notes`): the approval grants do not move (a connector admin grants an
+  Allow over a connector's Ask again with `set_agent_approval`), nor does the agent's own skills
+  credential Secret.
+
+It refuses, writing nothing, a name the target holds and values that name what the target does not
+hold (model, egress policies, connectors, Harness): change the agent, or add what is missing to the
+target, first. In mode commit the move is one pull request that adds the target's file and removes
+the source's, by the public path's rules above.
 
 ## Who manages models and egress policies
 
