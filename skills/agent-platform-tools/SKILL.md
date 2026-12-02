@@ -2,7 +2,7 @@
 name: agent-platform-tools
 description: Use when a question is about tools on the Agent Platform — Muster's meta-tools and call_tool, finding or running a tool, what a toolset or preset resolves to, why a tool is missing, refused or asks for approval, a connector's Allow/Ask/Block settings and presets, connectors and signing in to one, workflows, or model-manager.
 metadata:
-  version: "3.5.1"
+  version: "3.5.2"
 ---
 
 # Tools on the Agent Platform
@@ -92,7 +92,8 @@ An invalid-state or sealing error is a failure, not permission to retry without 
 
 "Connector" names two things. A **Muster connector** is a Muster `MCPServer`, and an agent reaches
 its tools through its `toolset`. An **organization's own connector** is a kagent `RemoteMCPServer`
-in the organization namespace, and an agent of that organization takes it by name with
+in the organization namespace, or in its public namespace for a public agent, and an agent of that
+namespace takes it by name with
 `connectors` (`agent-platform-agent-management`); its calls go from the agent straight to the
 connector with the connector's credential, not through Muster.
 
@@ -139,7 +140,9 @@ offer and use only the entries without `musterBindingOf`, which marks it with th
 from agent-manager 3.3.4 (`musterBindingOf` in the tool's description). When no entry carries
 the field (an older agent-manager, or you may not list the organization's Agents), leave out each
 entry named like an agent of the organization. Every organization tool takes the organization by
-its name, `organization` (`agent-platform-organizations`).
+its name, `organization`. Where its schema has `public`, `public: true` reaches the organization's
+public namespace instead, except on the member tools, which refuse it
+(`agent-platform-organizations`).
 
 To replace a model key or an egress credential, read its Secret from the list:
 `x_agent-manager_list_model_configs` (each model with a key) and
@@ -147,7 +150,7 @@ To replace a model key or an egress credential, read its Secret from the list:
 `credentialSecret` and `credentialKey` — names only, never a value. Pass them as `secret` and `key`
 to `x_agent-manager_replace_organization_credential`, or as `credentialSecret` and `credentialKey`
 to `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`,
-with the same `organization` as the list; never ask the person for them.
+with the same `organization` and `public` as the list; never ask the person for them.
 
 Tools register live when a server connects. Adding connectors:
 https://docs.giantswarm.io/tutorials/agent-platform/managing-mcp-servers/ and

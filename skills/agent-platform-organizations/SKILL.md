@@ -1,16 +1,16 @@
 ---
 name: agent-platform-organizations
-description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) is, how to share an agent with everyone or with a team, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
+description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # Organizations: who owns an agent, who may use it
 
 Kubernetes RBAC decides everything here; the portal and Slack only show the result. Read the live
 answer, never guess: `x_agent-manager_list_agents` and `x_agent-manager_get_agent` name each
-agent's `organization` (none for a Platform agent), `x_agent-manager_list_organizations` the
-organizations the person manages or belongs to.
+agent's `organization` (none for a Platform agent) and `public`, `x_agent-manager_list_organizations`
+the organizations the person manages or belongs to.
 Access set-up: https://docs.giantswarm.io/tutorials/agent-platform/access-control/.
 
 ## Owners
@@ -21,10 +21,10 @@ Every agent lives in one namespace, and that namespace is its owner (agent-manag
 - **Platform**: the installation's `kagent` namespace. Its agents are available to everyone signed in;
   the portal shows "Owner: Platform", "Available to all organizations". The default agent (`default-agent`) is one.
 - **An organization**: a team or customer with its own members, models, connectors and egress
-  policies. Its agents are for its members only. It is a Giant Swarm `Organization` with the Agent
-  Platform enabled (`spec.capabilities.agentPlatform.enabled`); agent-platform-operator creates its namespace.
-  From agent-platform-operator 0.7 it also keeps the organization's public namespace
-  `public-agents-<name>`, whose agents everyone signed in may see and start (below).
+  policies. It is a Giant Swarm `Organization` with the Agent Platform enabled
+  (`spec.capabilities.agentPlatform.enabled`); agent-platform-operator creates its organization
+  namespace, whose agents are for its members only, and, from agent-platform-operator 0.7, its
+  public namespace `public-agents-<name>`, whose agents everyone signed in may see and start (below).
 
 Organizations are an installation's opt-in. Without them every agent is the platform's. An
 `Organization` without the Agent Platform is not listed; its `org-<name>` namespace holds its
@@ -39,22 +39,31 @@ an argument.
 | You mean | Arguments |
 |---|---|
 | An organization's agents, members, models, connectors, egress policies, credentials | `organization: <name>` |
+| Its public namespace: the agents, models, connectors, egress policies and credentials it shares | `organization: <name>` with `public: true` |
+| The agents of every public namespace (`x_agent-manager_list_agents` only) | `public: true`, no `organization` |
 | The Platform: the installation's own agents (`kagent`) and models (cluster admins) | no `organization` |
 | An organization's agent on one of its workload clusters | `organization: <name>` with `cluster` |
-| The organization itself (`get_organization`, `create_organization`, `update_organization`, `delete_organization`) | `name: <name>` |
+| The organization itself (`get_organization`, `create_organization`, `update_organization`, `delete_organization`) | `name: <name>`; `public` changes nothing |
+
+`public` comes with agent-manager 4.2.0: pass it only where `describe_tool` shows it in the tool's
+schema. It is refused with `namespace` or `cluster`, and by the member tools
+(`list_organization_members`, `add_organization_member`, `remove_organization_member`): the public
+namespace has no members of its own.
 
 A tool that cannot use the organization refuses and writes nothing. Act on its state:
 
 - **Not found** (`not_found`, "organization <name> not found"): no such organization, or the person
-  has no role in it. Take a name from `x_agent-manager_list_organizations`; with no fitting one, the
+  has no role in it and called without `public: true`. Take a name from
+  `x_agent-manager_list_organizations`, or from the public agents (below); with no fitting one, the
   person needs a role (below).
 - **The Agent Platform is not enabled for it** (`conflict`): its `Organization` exists without the
   switch on. Tell the person; the platform team enables it.
-- **Not ready yet** (`conflict`): agent-platform-operator has not reported its namespace, as just
-  after a create. Tell the person and call again shortly; `x_agent-manager_list_organizations` shows
-  the namespace once it is ready.
+- **Not ready yet** (`conflict`): agent-platform-operator has not reported the namespace the call
+  goes to (the public one with `public: true`), as just after a create. Tell the person and call
+  again shortly; `x_agent-manager_list_organizations` shows the namespaces once they are ready.
 
-An `invalid_request` that names `namespace` asks for `organization` in its place.
+An `invalid_request` that names `namespace` asks for `organization` in its place; for
+`public-agents-<name>` it names the organization and `public: true`: call again with those.
 
 ## Who sees and starts an agent
 
@@ -82,19 +91,73 @@ A role bound in the agent's namespace:
 - **An organization's public namespace** (`public-agents-<name>`): everyone signed in (the
   installation's `tenants.platform.users`) holds `agent-platform:platform-user` there, bound by the
   operator's `agent-platform:everyone`: they see its agents and MCP servers and start sessions, and
-  write nothing. The organization's admins are its admins.
+  write nothing. The operator binds nobody else there but the organization's admins, so only they
+  write it; its editors and users are like everyone else.
 
 Each list holds only what the person may see, so two people get different lists. An agent someone
 cannot find is a missing role, not a bug: name the owner, and who grants the role there.
 
 ## Making an agent available to everyone
 
-Only agents owned by the Platform reach every organization. Creating one needs the editor role in the
-platform namespace, usually the platform team. In the **New agent** form, set **Owner** to
-**Platform**. Editing never moves an agent: to share an organization's agent platform-wide, create it
-again with Owner **Platform** and delete the old one once the person confirms.
+Two owners reach every person signed in:
 
-To share with one team instead, create it in that team's organization.
+- **An organization's public namespace**: its admins create the agent with
+  `x_agent-manager_create_agent`, `organization: <name>` and `public: true`.
+- **The Platform**: the editor role in the platform namespace, usually the platform team. In the
+  **New agent** form, set **Owner** to **Platform**.
+
+Editing never moves an agent. An organization's admin moves its agent between the organization
+namespace and the public namespace with `x_agent-manager_move_agent` (below); to or from the
+Platform, or where `filter_tools` does not find that tool, create it again with the new owner and
+delete the old one once the person confirms. To share with one team instead, create it in that
+team's organization.
+
+## The public namespace
+
+- **Who reaches what**: every person may reach an organization's public namespace and its agents;
+  only members reach its organization namespace. A person who runs a public agent acts with their
+  own rights, as with every agent; but a static credential in the public namespace (a model key, a
+  connector's or an egress policy's credential) is used by every person who runs its agents. Say so
+  to an admin before they save one there.
+- **Finding public agents**: `x_agent-manager_list_agents` with `public: true` and no
+  `organization` answers the agents of every public namespace the person may list, each with its
+  `organization`, and `publicNamespaces` names each public namespace that holds an agent or a muster
+  MCP server. An empty public namespace is named nowhere, and `x_agent-manager_list_organizations`
+  lists only the organizations the person manages or belongs to: a person finds an organization by
+  what it shares, or by its name.
+- **Its models**: `x_agent-manager_set_organization_model` with `public: true` sets the public
+  namespace's own model and key; `x_agent-manager_list_model_configs` with `public: true` lists them.
+- **Mode commit**: a public write goes under `public/` of the organization's content path (its
+  directory in git), which the Kustomization `public-agents-<name>` applies; the content path's
+  `kustomization.yaml` never lists `public`. A public write is refused (`conflict`) while the content
+  path has no kustomization file: a person adds a `kustomization.yaml` there that lists its files and
+  directories and not `public/`. Without the organizations commit mode, mode commit refuses a public
+  write (`unsupported`).
+
+## Moving an agent between the two namespaces
+
+`x_agent-manager_move_agent` takes `organization`, `name` and `to`, all required: `to: public`
+shares the agent with every person, `to: private` takes it back; it takes no `public`. As the
+person, it writes the agent's release in the target with the same values, then deletes the source,
+so only the organization's admins may move (they alone write both namespaces). Call it with
+`dryRun: true` first, show the person what goes, and move only on their yes:
+
+- **Sessions**: kagent deletes the agent's Sessions in the source, the person's and every other
+  person's. `sessions.yours` names the person's own; `sessions.others` counts the others, or, where
+  kagent refuses the count (it does for an organization's admin), `sessions.othersUnavailable`
+  states that they go too.
+- **MCP servers**: the move takes none along and rewrites no tool list. On a move to `public`,
+  `privateServers` and `warnings` name the tool list's servers outside the public namespaces and
+  muster's own: a person who is no member gets none of their tools. An admin creates such a server
+  in the public namespace, with its credential entered again.
+- **What stays behind** (`notes`): the approval grants do not move (a connector admin grants an
+  Allow over a connector's Ask again with `set_agent_approval`), nor does the agent's own skills
+  credential Secret.
+
+It refuses, writing nothing, a name the target holds and values that name what the target does not
+hold (model, egress policies, connectors, Harness): change the agent, or add what is missing to the
+target, first. In mode commit the move is one pull request that adds the target's file and removes
+the source's, by the public path's rules above.
 
 ## Who manages models and egress policies
 
@@ -159,16 +222,19 @@ The optional credential-api component provides person-bound browser submission o
     group) and `adminUsers`, both optional. The `name` is lowercase letters, digits and hyphens, at
     most 49 characters, no dot (room for its public namespace `public-agents-<name>`); the
     platform refuses a longer one. It writes the `Organization` and answers at once:
-    agent-platform-operator then creates the namespace and binds the admins. Until
+    agent-platform-operator then creates both namespaces and binds the admins. Until
     `x_agent-manager_list_organizations` shows the namespace, the organization is not ready yet.
+    It and `x_agent-manager_get_organization` answer `publicNamespace` beside `namespace`.
   - `x_agent-manager_update_organization` changes the admins: `adminGroups` replaces the admin
     groups and `adminUsers` the admin users (`[]` removes them); an omitted one stays.
-  - `x_agent-manager_delete_organization` erases it. Without `confirm` it answers what the erase
-    deletes: show it to the person, who types the organization's name, then call again with that
-    name as `confirm`. An organization from Git takes two steps: `mode: commit` without `confirm`
-    opens the pull request that removes it; once merged, the organization shows `Orphaned=True`
-    reason `DeleteMerged` (Pending erase), and `mode: commit` with `confirm: <name>`, typed by the
-    person, erases it.
+  - `x_agent-manager_delete_organization` erases it, both namespaces. Without `confirm` it answers
+    what the erase deletes, the public namespace under `erases.public` with its agents and their
+    sessions, which people who are not members started too: show it to the person, who types the
+    organization's name, then call again with that name as `confirm`. An organization from Git
+    takes two steps: `mode: commit` without `confirm` opens the pull request that removes it; once
+    merged, the organization shows `Orphaned=True` reason `DeleteMerged` (Pending erase), and
+    `mode: commit` with `confirm: <name>`, typed by the person, erases it.
 
-An agent uses its own namespace's model configs and egress policies and, from agent-manager 3.3.0,
-its organization's own connectors. Choosing them for an agent: `agent-platform-agent-management`.
+An agent uses the model configs, egress policies and (from agent-manager 3.3.0) connectors of its
+own namespace: a public agent those of the public namespace. Choosing them for an agent:
+`agent-platform-agent-management`.

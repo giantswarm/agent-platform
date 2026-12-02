@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.4.1"
+  version: "3.5.0"
 ---
 
 # Managing agents and their building blocks
@@ -78,10 +78,13 @@ never assume an argument. The agent tools drop an unknown key without an error: 
 
 1. `x_agent-manager_get_info` and the owner: an organization by its name
    (`x_agent-manager_list_organizations`), or the Platform. Every agent tool takes it the same way:
-   `organization: <name>` for an organization's agent, no `organization` for the Platform's, and
-   `organization` with `cluster` for an agent on that organization's workload cluster; never an
-   organization's namespace (refusals: `agent-platform-organizations`). Then the choices from live
-   lists: `x_agent-manager_list_model_configs` with that `organization` and without it (the
+   `organization: <name>` for an organization's agent, `organization` with `public: true` for an
+   agent of its public namespace (every person may start it; only the organization's admins write
+   there; only where `describe_tool` shows `public`, and check that the answer carries
+   `public: true`), no `organization` for the Platform's, and `organization` with `cluster` for an agent on
+   that organization's workload cluster; never an organization's namespace (refusals and `public`:
+   `agent-platform-organizations`). Then the choices from live lists:
+   `x_agent-manager_list_model_configs` with that `organization` and `public` and without them (the
    Platform's),
    `x_skill-manager_list_skills` before any prompt is drafted (per source: ref, the commit it resolves
    to, path, readOnly, each skill's description, and each plugin with its `format`: `agent-plugins`
@@ -135,9 +138,9 @@ stored credentials; do not replace it to repair a retry. See
   what the portal and Slack show.
 - **Model**: the cheapest config from the live list that can do the job, never invented — an agent
   on a missing or not-accepted config never boots. No suitable model: a hosted API model with a key is
-  `x_agent-manager_set_organization_model` (organization admin with `organization`, or cluster
-  admin without it for the installation's models; the key goes into the credential form it
-  links). Native Vertex models also take nonsecret `projectID` and `location`;
+  `x_agent-manager_set_organization_model` (organization admin with `organization`, and
+  `public: true` for the public namespace's own model and key, or cluster admin without it for the
+  installation's models; the key goes into the credential form it links). Native Vertex models also take nonsecret `projectID` and `location`;
   upload their JSON only in that credential form. Direct Vertex calls are
   unmetered by the LLM gateway. A local or Hugging Face model is model-manager (`agent-platform-tools`); a
   subscription (OAuth) model — `openAI.credentialType: chatgptOAuth`, `apiFormat: responses` — is the
@@ -178,12 +181,14 @@ stored credentials; do not replace it to repair a retry. See
   (`x_agent-manager_set_organization_connector`), not a Muster server, so no `toolset` selector
   reaches it. From agent-manager 3.3.0 (`connectors` in `x_agent-manager_create_agent`'s schema;
   without it the agent takes none), pass the names of the connectors that
-  `x_agent-manager_list_organization_connectors` gives as `connectors` to `create_agent`,
+  `x_agent-manager_list_organization_connectors` gives, with the agent's `organization` and
+  `public`, as `connectors` to `create_agent`,
   `validate_agent` or `update_agent_access` (`update_agent` before agent-manager split its update
   tools): each name alone, once. On update the list replaces the
   agent's connectors, `[]` removes them, and an absent argument keeps them; `get_agent` and
-  `list_agents` return them. The agent calls the connector itself with the connector's credential;
-  its host needs no `EgressPolicy`. A connector that does not point at Muster, or that sends a
+  `list_agents` return them. The agent calls the connector itself with the connector's credential,
+  so in a public namespace every person who runs the agent uses that credential; its host needs no
+  `EgressPolicy`. A connector that does not point at Muster, or that sends a
   Secret or ConfigMap header, is admitted with a warning and recorded in the cluster's audit log;
   a later release refuses it, so tell the person that the backend belongs in Muster as a
   connector-manager connector. Choose only a usable one (`agent-platform-tools`). Refused: a
@@ -207,7 +212,7 @@ stored credentials; do not replace it to repair a retry. See
   `credentialSecret` and `credentialKey`: names only, never a value. Pass them as `secret` and `key`
   to `x_agent-manager_replace_organization_credential`, or as `credentialSecret` and `credentialKey`
   to `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`,
-  with the same `organization` as the list; never ask the person for them. A change of a model's provider, or of a Vertex model's project,
+  with the same `organization` and `public` as the list; never ask the person for them. A change of a model's provider, or of a Vertex model's project,
   needs a new `credentialSecret` that does not exist yet.
   A credential link belongs to the provider account's issuer and subject. The
   person can open a link prepared in an MCP client through the portal using
@@ -220,12 +225,15 @@ stored credentials; do not replace it to repair a retry. See
 - **Icon**: `iconUrl` only where the installation serves avatars; omit it otherwise.
 - **Confirm every choice you made for the person** — the technical name above all, and the display
   name, description and system prompt verbatim — and wait for a yes before writing. Write the plan in
-  your reply text and end your turn there: owner (the organization), name, display name, description,
+  your reply text and end your turn there: owner (the organization, and whether public: every
+  person may start a public agent and uses its static credentials), name, display name, description,
   harness, model, toolset, connectors, skills, egress and system prompt. The person's next message is
   the answer; never confirm the plan with `ask_user`. The person cannot see your reasoning, so never
   point at "the plan above" you have not written out; when the person says they see none, write it out instead of asking again. When a tool cannot
   express what the person confirmed, stop and say so; never run a different write instead.
-  Delete only on an explicit request that names the agent, one at a time.
+  Delete only on an explicit request that names the agent, one at a time. A move between an
+  organization's namespace and its public namespace is `x_agent-manager_move_agent` where
+  `filter_tools` finds it (`agent-platform-organizations`).
 
 ## Status and troubleshooting
 
@@ -248,7 +256,7 @@ to the owning release.
 
 Why an agent went in circles, guessed arguments or gave up is in its session; the fix is a change to
 its prompt, skills or toolset. agent-manager reads sessions as the person:
-`x_agent-manager_list_sessions` (the agent's `organization`, none for a Platform agent; your own
+`x_agent-manager_list_sessions` (the agent's `organization` and `public`, none for a Platform agent; your own
 sessions, every person's with `allCreators` where you are authorized), then
 `x_agent-manager_get_session` and `x_agent-manager_get_session_turn` — read their schemas first.
 
