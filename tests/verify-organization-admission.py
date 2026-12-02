@@ -176,6 +176,7 @@ LOST = "agents-lost"  # lost its organization label, kept its UID label
 LOST_PUBLIC = "public-agents-lost"  # an empty organization label, no space label, its UID label kept
 STRAY = "agents-stray"  # an organization's name, neither label: not an organization namespace
 NO_UID = "agents-nouid"  # lost its UID label: not the organization's
+EMPTY_UID = "agents-emptyuid"  # an empty UID label, no organization label: not the organization's
 # The platform public namespace (giantswarm/giantswarm#39639), a fixed name,
 # no organization label; ERIN is a platform editor there and in kagent.
 PLATFORM_PUBLIC = "public-agents"
@@ -577,7 +578,8 @@ def fixtures():
                       (ORG2, {**LABELS, "agent-platform.giantswarm.io/organization": "billing"}), (OLD, LABELS),
                       (LOST, {"agent-platform.giantswarm.io/organization-uid": UID}),
                       (LOST_PUBLIC, {"agent-platform.giantswarm.io/organization": "", "agent-platform.giantswarm.io/organization-uid": UID}),
-                      (STRAY, None), (NO_UID, {"agent-platform.giantswarm.io/organization": "nouid"})):
+                      (STRAY, None), (NO_UID, {"agent-platform.giantswarm.io/organization": "nouid"}),
+                      (EMPTY_UID, {"agent-platform.giantswarm.io/organization-uid": ""})):
         must(create(ns(n, labels), dry=False), f"create namespace {n}")
     objects = [
         workerpool("kagent", replicas=1),
@@ -947,6 +949,8 @@ def prove_label_repair():
          repair(STRAY, {organization: "stray", uid: UID, SPACE: None}), namespaces, labelled)
     case("the operator brings back no UID label (a namespace that lost it is not the organization's)",
          repair(NO_UID, {uid: UID, SPACE: None}), namespaces, labelled)
+    case("the operator brings back no organization label of a namespace whose UID label is empty",
+         repair(EMPTY_UID, {organization: "emptyuid", SPACE: None}), namespaces, labelled)
     case("the operator removes no organization label", repair(ORG, {organization: None}), namespaces, labelled)
     case("a cluster-admin brings back no organization label", repair(LOST, {organization: "lost"}, as_=PERSON),
          "agent-platform-organization-labels", f"refused for {PERSON}: {organization}")
