@@ -2,6 +2,16 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (organizations: the platform public namespace `public-agents`)
+
+With `agentPlatformOrganizations.enabled`, the chart makes the namespace `public-agents`, a fixed name, where the platform's editors (`tenants.platform.editors`, `tenants.platformTeam`) prepare the agents the platform will offer to every person (giantswarm/giantswarm#39702). Nobody else is bound there, so people see no change: every person is bound there only from the change-over, a later release (`platformPublicNamespace.changeOver`, `false`, has no effect yet). The HelmRelease lock, the credential-reference rule and the `llm` listener's routing hold it as they hold the kagent namespace. agent-platform-operator keeps there copies of the kagent namespace's Harnesses and WorkerPool, the workers' network policies and the agent chart's source; its workers run while the namespace holds a ModelConfig and an Agent or a session (`platformPublicNamespace.workers.replicas`, default 4). kagent, agent-manager, agent-manager migrate and Substrate's credential provider serve it beside the kagent namespace; the credential provider's Secret readers are bound there. Nothing changes with the organizations off.
+
+### Operator action
+
+- None, unless a namespace `public-agents` exists already: Helm cannot adopt it, and the upgrade fails. Delete it, or move what it holds, before this release.
+- An installation with its own `components.agent-platform-operator.versionRange` below 0.7.0-rc.2 gets no `platformPublicNamespace` forwarded (the earlier chart's schema refuses it), and its operator keeps nothing in `public-agents`: the namespace and its bindings still render.
+- Leave `agent-platform-operator.platformPublicNamespace` unset: an own value that differs from what the chart derives fails the render. Set the worker count with `platformPublicNamespace.workers.replicas`.
+
 ## \<current\> → \<next\> (organizations: agent-manager reads an agent's release for tool approval, agent-manager 4.1.6)
 
 With tool approval on, agent-manager reads the HelmRelease of an agent before it starts a Session, because the release holds the agent's Allow, Ask and Block settings. In an organization namespace a member with `agent-platform:user` only, or an A2A caller, may not read the release, so the start failed (giantswarm/giantswarm#39706). With `agentPlatformOrganizations.enabled`, agent-manager on with tool approval and its range floor at 4.1.6 or later, agent-platform-operator now binds agent-manager's ServiceAccount in every organization namespace to the ClusterRole `agent-manager-helmrelease-reader`, which has only `get` on HelmReleases. People get no new right. The default range of `components.agent-manager` is `>=4.1.6 <5.0.0`: agent-manager 4.1.6 refuses the start when no reader may read the agent's `RemoteMCPServer`, where an earlier release started it without that check.

@@ -11,10 +11,20 @@ then cannot overwrite the platform's policies, add one in kube-system or
 delete the platform's HelmReleases. RoleBindings, ServiceAccounts and
 Kustomizations are agent-platform-organization-operator-objects', namespaces
 agent-platform-organization-operator-namespaces' (admission.yaml).
+
+One exception, by name: in the platform public namespace public-agents
+(agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639) the
+operator writes its copies of the kagent namespace's Harnesses and WorkerPool,
+of the workers' network policies, and the agent chart's OCIRepository, and no
+other kind this policy matches: no Agent, AgentTemplate or RemoteMCPServer
+copy, no ResourceQuota, no HelmRelease. The namespace carries no organization
+label.
 */ -}}
 {{- if include "agent-platform.organizations.enabled" . }}
 {{- $operator := include "agent-platform.organizations.operatorUser" . }}
 {{- $label := include "agent-platform.organizations.label" . }}
+{{- $public := include "agent-platform.platformPublicNamespace" . }}
+{{- $publicKinds := list "harnesses" "workerpools" "networkpolicies" "ciliumnetworkpolicies" "ocirepositories" }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -58,9 +68,11 @@ spec:
     - name: operator
       expression: {{ printf "request.userInfo.username == '%s'" $operator | quote }}
   validations:
-    - expression: {{ printf "has(namespaceObject.metadata.labels) && '%s' in namespaceObject.metadata.labels" $label | quote }}
+    - expression: >-
+        (has(namespaceObject.metadata.labels) && {{ squote $label }} in namespaceObject.metadata.labels) ||
+        (request.namespace == {{ squote $public }} && request.resource.resource in {{ printf "['%s']" (join "', '" $publicKinds) }})
       reason: Forbidden
-      messageExpression: "'the agent-platform-operator writes ' + request.resource.resource + ' only in organization namespaces; refused in ' + request.namespace"
+      messageExpression: {{ printf "'the agent-platform-operator writes ' + request.resource.resource + ' only in organization namespaces, and in %s only %s; refused in ' + request.namespace" $public (join ", " $publicKinds) | quote }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

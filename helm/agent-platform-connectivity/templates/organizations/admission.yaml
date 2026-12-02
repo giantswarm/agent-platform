@@ -63,7 +63,15 @@ these.
     Substrate's credential providers, each with its Secret reader, and
     agent-manager with its release reader) alone to its one reader
     ClusterRole, by a RoleBinding named after that ClusterRole; a reader
-    ClusterRole of the map it binds to its own ServiceAccount only.
+    ClusterRole of the map it binds to its own ServiceAccount only. In the
+    platform public namespace public-agents
+    (agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639),
+    which carries no organization label, it writes exactly one ServiceAccount,
+    the platform WorkerPool's, by the name the kagent chart gives it
+    (agent-platform.kagent.workerServiceAccountName), which it copies there
+    with the pool, and deletes the curated copies it made before (labelled
+    organization-object: curated, as after a rename of the pool or its
+    ServiceAccount); no other ServiceAccount and no RoleBinding.
   * agent-platform-organization-labels: only the operator's ServiceAccount
     sets, changes or removes the two organization labels and the space label
     of a namespace, on CREATE and UPDATE, through namespaces/status and
@@ -221,6 +229,8 @@ controllers) is the same pair of policies as a tenant's
 {{- $helmSA := required "agentPlatformOrganizations.enabled needs kagent.fluxServiceAccountName: an organization's HelmReleases run as it" (include "agent-platform.kagent.fluxServiceAccountName" .) }}
 {{- $chartSource := include "agent-platform.organizations.chartSource" . }}
 {{- $collectors := "['system:serviceaccount:kube-system:namespace-controller', 'system:serviceaccount:kube-system:generic-garbage-collector']" }}
+{{- $public := include "agent-platform.platformPublicNamespace" . }}
+{{- $workerSA := required "agentPlatformOrganizations.enabled needs kagent.substrateWorkerPool.name: the operator copies the platform WorkerPool with its ServiceAccount into the platform public namespace" (include "agent-platform.kagent.workerServiceAccountName" .) }}
 {{- $apiHosts := list }}
 {{- range (include "agent-platform.organizations.apiHostnames" . | fromJsonArray) }}{{ $apiHosts = append $apiHosts (squote .) }}{{ end }}
 ---
@@ -400,6 +410,10 @@ spec:
     # reader ClusterRole the operator binds it to.
     - name: readers
       expression: {{ $readerMap | quote }}
+    # The one ServiceAccount the operator writes in the platform public
+    # namespace: the platform WorkerPool's, which it copies there with the pool.
+    - name: platformPublicServiceAccount
+      expression: {{ printf "{'namespace': '%s', 'name': '%s'}" $public $workerSA | quote }}
     # An organization's object in the Flux namespace: the UID label before and
     # after the write.
     - name: organizationObject
@@ -451,9 +465,17 @@ spec:
       messageExpression: >-
         'the agent-platform-operator binds a reader ClusterRole of its bindings to its own ServiceAccount only; refused: ' +
         request.namespace + '/' + object.metadata.name + ' to ' + object.roleRef.name
-    - expression: "request.resource.resource != 'serviceaccounts' || variables.organizationNamespace || variables.organizationObject"
+    # In the platform public namespace: the WorkerPool's ServiceAccount, by
+    # name, which the operator copies there with the pool; and the delete of
+    # an earlier copy (labelled curated), which the operator prunes once the
+    # pool's ServiceAccount has another name.
+    - expression: >-
+        request.resource.resource != 'serviceaccounts' || variables.organizationNamespace || variables.organizationObject ||
+        (request.namespace == variables.platformPublicServiceAccount.namespace && (request.name == variables.platformPublicServiceAccount.name ||
+        (request.operation == 'DELETE' && has(oldObject.metadata.labels) && {{ squote $objectLabel }} in oldObject.metadata.labels &&
+        oldObject.metadata.labels[{{ squote $objectLabel }}] == 'curated')))
       reason: Forbidden
-      messageExpression: {{ printf "'the agent-platform-operator writes ServiceAccounts only in organization namespaces%s; refused: ' + request.namespace + '/' + request.name" (ternary (printf " and, labelled %s, in %s" $uidLabel $fluxNs) "" (ne $fluxNs "")) | quote }}
+      messageExpression: {{ printf "'the agent-platform-operator writes ServiceAccounts only in organization namespaces%s, and in %s only %s (and deletes its earlier curated copies); refused: ' + request.namespace + '/' + request.name" (ternary (printf ", labelled %s, in %s" $uidLabel $fluxNs) "" (ne $fluxNs "")) $public $workerSA | quote }}
     - expression: "request.resource.resource != 'kustomizations' || variables.organizationObject"
       reason: Forbidden
       messageExpression: {{ printf "'the agent-platform-operator writes %s; refused: ' + request.namespace + '/' + request.name" (ternary (printf "only Kustomizations labelled %s in %s" $uidLabel $fluxNs) "no Kustomization (agentPlatformOrganizations.fluxNamespace is empty)" (ne $fluxNs "")) | quote }}

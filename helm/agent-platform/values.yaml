@@ -1588,7 +1588,12 @@ components:  # @schema additionalProperties: true
     # tenants.platform.users; giantswarm/agent-platform-operator#83,
     # giantswarm/giantswarm#39702). Its chart takes publicNamespace.everyone
     # from 0.7.0-rc.1; this chart forwards it only from that floor, as the
-    # 0.6 chart's closed schema refuses it.
+    # 0.6 chart's closed schema refuses it. 0.7.0-rc.2 (0.7.0) also keeps the
+    # platform public namespace public-agents: copies of the kagent
+    # namespace's Harnesses and WorkerPool there, its workers by the worker
+    # rule, and the agent chart's source (platformPublicNamespace,
+    # giantswarm/agent-platform-operator#84, giantswarm/giantswarm#39700);
+    # this chart forwards it only from that floor.
     versionRange: ">=0.7.0 <0.8.0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
@@ -1978,6 +1983,9 @@ components:  # @schema additionalProperties: true
       # the connectivity chart reads agentPlatformOrganizations, never this
       # block.
       - agent-platform-operator
+      # The platform public namespace's values reach the operator release
+      # derived; the connectivity chart names the namespace itself.
+      - platformPublicNamespace
       # The operator's names reach the connectivity release derived
       # (agent-platform.organizations.operator), never as declared here.
       - agentPlatformOrganizations.operator
@@ -6427,12 +6435,42 @@ agentPlatformOrganizations:
 # (tenants.platform.users, every subject, a ServiceAccount without a namespace
 # in the kagent namespace, each RBAC identity once; forwarded from operator
 # 0.7.0-rc.1 and only when it names one, an own value is held to it all the
-# same); and, with the
+# same); platformPublicNamespace.name (public-agents), .harnesses (the
+# Harnesses the kagent release renders: kagent.harness.name, kagent unless
+# set, while kagent.harness.create, and each kagent.harnesses[].name) and
+# .workers.replicas (platformPublicNamespace.workers.replicas), forwarded from
+# operator 0.7.0-rc.2; and, with the
 # Crossplane AWS snapshot store, serviceAccount.annotations
 # eks.amazonaws.com/role-arn (the role <store role>-operator). Everything
 # else (erasure.snapshotDelay, objectQuota, syncPeriod, resources, image) is
 # yours.
 agent-platform-operator: {}  # @schema skipProperties: true; additionalProperties: true
+
+# === The platform public namespace public-agents (giantswarm/giantswarm#39639) ===
+# With agentPlatformOrganizations.enabled every installation gets the
+# namespace public-agents, a fixed name: the platform's editors
+# (tenants.platform.editors, tenants.platformTeam) write the agents the
+# platform offers to every person there, apart from the kagent namespace,
+# which runs the kagent components and holds the platform's own Secrets. The
+# connectivity chart makes it, binds the editors and the agents' Helm
+# ServiceAccount there, and holds it by the HelmRelease lock, the
+# credential-reference rule and the LLM routing, as the kagent namespace;
+# agent-platform-operator keeps in it copies of the kagent namespace's
+# Harnesses and WorkerPool and the agent chart's source; kagent, agent-manager
+# and Substrate's credential provider serve it beside the kagent namespace.
+# Every person is bound there only from the change-over (changeOver below).
+# Read by this chart alone (components.agent-platform-connectivity.omitKeys).
+platformPublicNamespace:
+  # -- The change-over to public-agents as the platform's shared place:
+  # the default agent, the components' platform namespace and every person's
+  # binding move there. It has no effect in this release: a later release
+  # implements it (giantswarm/giantswarm#39703).
+  changeOver: false
+  workers:
+    # -- Replicas of the WorkerPool copy in public-agents while the namespace
+    # holds a ModelConfig and an Agent or a session; 0 otherwise
+    # (agent-platform-operator's platformPublicNamespace.workers.replicas).
+    replicas: 4  # @schema type: integer; minimum: 0
 
 # === Workspaces (workspaces, workspace-manager) ===
 # The one switch of the platform's workspaces: an Organization's repositories

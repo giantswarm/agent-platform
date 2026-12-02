@@ -1,8 +1,9 @@
 {{- /*
 Takes the listener URL the modelconfig-llm-routing policies wrote back off the
-ModelConfigs of the kagent namespace once the listener no longer serves them,
-after every install and upgrade, routing on or off
-(agent-platform.llmRouting.modelConfigs).
+ModelConfigs of the kagent namespace, and of the platform public namespace
+public-agents while it exists (agent-platform.platformNamespaces), once the
+listener no longer serves them, after every install and upgrade, routing on or
+off (agent-platform.llmRouting.modelConfigs).
 
 The policies (modelconfig-policy.yaml) write the listener URL into a
 ModelConfig without a baseUrl. Helm never owns that field: turning routing off
@@ -34,7 +35,7 @@ again. The log names every ModelConfig it changed.
 {{- $root := .root -}}
 {{- $program := $root.Files.Get "files/llm/modelconfig-routing.jq" -}}
 {{- if contains "'" $program }}{{ fail "files/llm/modelconfig-routing.jq carries a single quote; the hook passes it to jq inside one" }}{{ end -}}
-ns={{ $root.Values.kagent.namespaceOverride | default $root.Release.Namespace | quote }}
+namespaces={{ join " " (include "agent-platform.platformNamespaces" $root | fromJsonArray) | quote }}
 served={{ ternary (include "agent-platform.llmRouting.providers" $root) "[]" (eq .mode "on") | squote }}
 # The kagent release installs the CRD, possibly after this one on a first
 # install: nothing to reconcile then.
@@ -44,16 +45,20 @@ if ! printf '%s\n' "$resources" | grep -qx 'modelconfigs.api.kagent.dev'; then
   echo "no ModelConfig API yet: nothing to reconcile"
   exit 0
 fi
-kubectl -n "$ns" get modelconfigs.api.kagent.dev -o json >modelconfigs
-jq -c --arg mode {{ .mode | quote }} --argjson served "$served" \
-  --arg origin {{ include "agent-platform.llmBaseUrl" $root | quote }} \
-  --arg mark {{ include "agent-platform.llmRouting.baseUrlMark" $root | quote }} '
-{{ $program | indent 6 }}' modelconfigs >patches
-while IFS= read -r line; do
-  name=$(printf '%s' "$line" | jq -r .name)
-  printf '%s' "$line" | jq -c .patch >patch
-  kubectl -n "$ns" patch modelconfigs.api.kagent.dev "$name" --type=merge --patch-file=patch >/dev/null
-  echo "ModelConfig $ns/$name: baseUrl $(jq -r '.metadata.annotations[] // "removed, the provider is called directly"' patch)"
-done <patches
-echo "ModelConfigs reconciled to llmRouting {{ .mode }}: $(wc -l <patches) changed"
+changed=0
+for ns in $namespaces; do
+  kubectl -n "$ns" get modelconfigs.api.kagent.dev -o json >modelconfigs
+  jq -c --arg mode {{ .mode | quote }} --argjson served "$served" \
+    --arg origin {{ include "agent-platform.llmBaseUrl" $root | quote }} \
+    --arg mark {{ include "agent-platform.llmRouting.baseUrlMark" $root | quote }} '
+{{ $program | indent 8 }}' modelconfigs >patches
+  while IFS= read -r line; do
+    name=$(printf '%s' "$line" | jq -r .name)
+    printf '%s' "$line" | jq -c .patch >patch
+    kubectl -n "$ns" patch modelconfigs.api.kagent.dev "$name" --type=merge --patch-file=patch >/dev/null
+    echo "ModelConfig $ns/$name: baseUrl $(jq -r '.metadata.annotations[] // "removed, the provider is called directly"' patch)"
+  done <patches
+  changed=$((changed + $(wc -l <patches)))
+done
+echo "ModelConfigs reconciled to llmRouting {{ .mode }}: $changed changed"
 {{- end -}}

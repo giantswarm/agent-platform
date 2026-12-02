@@ -5,8 +5,9 @@ namespace) writes with the cluster-wide rights it holds during the 2.x -> 3.x
 cut-over (kagent/migrate-rbac.yaml, agent-platform.kagent.migration.v3Writes):
 RBAC cannot select namespaces by label, so this policy holds them to
 
-  * organization namespaces (labelled agent-platform.giantswarm.io/organization)
-    and the kagent namespace, where its Role writes anyway;
+  * organization namespaces (labelled agent-platform.giantswarm.io/organization),
+    the kagent namespace and the platform public namespace public-agents
+    (agent-platform.platformNamespaces), where its Role writes anyway;
   * in an organization namespace, a HelmRelease update that changes
     spec.values only (migrate rewrites muster.requireApproval to
     default: Ask and spells out modelConfig.name; it never changes the chart,
@@ -24,6 +25,7 @@ only: while agentManager.migration.cutover is set
 {{- if include "agent-platform.kagent.migration.v3Writes" . }}
 {{- $label := include "agent-platform.organizations.label" . }}
 {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
+{{- $platform := include "agent-platform.platformNamespaces" . | fromJsonArray }}
 {{- $user := printf "system:serviceaccount:%s:%s" $kagentNs (include "agent-platform.kagent.migration.name" .) }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -58,9 +60,9 @@ spec:
     - name: organizationNamespace
       expression: {{ printf "has(namespaceObject.metadata.labels) && '%s' in namespaceObject.metadata.labels" $label | quote }}
   validations:
-    - expression: {{ printf "request.namespace == '%s' || variables.organizationNamespace" $kagentNs | quote }}
+    - expression: {{ printf "request.namespace in ['%s'] || variables.organizationNamespace" (join "', '" $platform) | quote }}
       reason: Forbidden
-      messageExpression: "'agent-manager migrate writes ' + request.resource.resource + ' only in organization namespaces and its own; refused in ' + request.namespace"
+      messageExpression: {{ printf "'agent-manager migrate writes ' + request.resource.resource + ' only in organization namespaces and in %s; refused in ' + request.namespace" (join ", " $platform) | quote }}
     - expression: "request.resource.resource != 'configmaps' || request.name == 'agent-manager-migrate-report'"
       reason: Forbidden
       messageExpression: "'agent-manager migrate writes no ConfigMap but its report agent-manager-migrate-report; refused: ' + request.name"

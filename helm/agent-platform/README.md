@@ -809,9 +809,10 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[11] | string | `"skill-manager"` |  |
 | components.agent-platform-connectivity.omitKeys[12] | string | `"defaultAgent"` |  |
 | components.agent-platform-connectivity.omitKeys[13] | string | `"agent-platform-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[14] | string | `"agentPlatformOrganizations.operator"` |  |
-| components.agent-platform-connectivity.omitKeys[15] | string | `"agentPlatformOrganizations.approvalReader"` |  |
-| components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[14] | string | `"platformPublicNamespace"` |  |
+| components.agent-platform-connectivity.omitKeys[15] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.approvalReader"` |  |
+| components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1658,6 +1659,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentPlatformOrganizations.approvalReader.clusterRole | string | `""` | Derived: the ClusterRole. |
 | agentPlatformOrganizations.approvalReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
 | agent-platform-operator | object | `{}` |  |
+| platformPublicNamespace.changeOver | bool | `false` | The change-over to public-agents as the platform's shared place: the default agent, the components' platform namespace and every person's binding move there. It has no effect in this release: a later release implements it (giantswarm/giantswarm#39703). |
+| platformPublicNamespace.workers.replicas | int | `4` | Replicas of the WorkerPool copy in public-agents while the namespace holds a ModelConfig and an Agent or a session; 0 otherwise (agent-platform-operator's platformPublicNamespace.workers.replicas). |
 | workspaces.enabled | bool | `false` |  |
 | workspaces.storage.storageClassName | string | `"workspaces-rwx"` |  |
 | workspaces.storage.storageClass.create | bool | `false` |  |

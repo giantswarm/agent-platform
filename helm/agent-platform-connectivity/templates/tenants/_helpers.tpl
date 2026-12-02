@@ -194,6 +194,38 @@ Usage: include "agent-platform.tenants.organizationWorkers" (dict "root" $ "flav
 {{- end -}}
 
 {{/*
+The worker pods of the platform public namespace public-agents
+(agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639), as one
+peer of a policy rule, beside the organizations' workers: agent-platform-operator
+keeps a copy of the platform WorkerPool there. By the namespace's name, never
+by the worker label alone, which would admit every labelled pod of any
+namespace (SR3 of the plan's security review). Empty while the namespace does
+not exist.
+Usage: include "agent-platform.tenants.platformPublicWorkers" (dict "root" $ "flavor" "cilium")
+*/}}
+{{- define "agent-platform.tenants.platformPublicWorkers" -}}
+{{- with include "agent-platform.platformPublicNamespace" .root -}}
+{{- if eq $.flavor "cilium" -}}
+- matchExpressions:
+    - key: ate.dev/worker-pool
+      operator: Exists
+    - key: io.kubernetes.pod.namespace
+      operator: In
+      values:
+        - {{ . }}
+{{- else -}}
+- namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: {{ . }}
+  podSelector:
+    matchExpressions:
+      - key: ate.dev/worker-pool
+        operator: Exists
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The writers of the Substrate workers in the organizations' namespaces
 (agentPlatformOrganizations.enabled), by kind, as JSON {kind: [ServiceAccount
 subject]}: Substrate's controller chain. ate-controller writes the Deployment
