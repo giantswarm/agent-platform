@@ -45,6 +45,12 @@ policy holds:
   public/ for the public namespace (giantswarm/giantswarm#39707); the
   operator binds a Flux-namespace ServiceAccount only in the namespace of its
   name;
+- the operator brings back the organization label of agents-<organization>
+  or public-agents-<organization> whose stored object lost it or has it
+  empty, with space: public on the public one at once, while the namespace
+  keeps the organization's UID label; not a label that does not match the
+  name, not a changed UID, not on a namespace without the UID label, and a
+  cluster-admin still not (giantswarm/giantswarm#39715);
 - agent-platform:organization-flux, bound there, lets the organization's Flux
   ServiceAccount write the organization's kinds (muster MCPServers among
   them) in its namespace only, and
@@ -165,6 +171,12 @@ PUBLIC2 = "public-agents-billing"  # billing's, whose everyone binding is being 
 ORG2 = "agents-billing"
 OLD = "agents-old"  # terminating
 PLAIN = "team-a"
+# The stored namespaces the operator's label repair meets (giantswarm/giantswarm#39715).
+LOST = "agents-lost"  # lost its organization label, kept its UID label
+LOST_PUBLIC = "public-agents-lost"  # an empty organization label, no space label, its UID label kept
+STRAY = "agents-stray"  # an organization's name, neither label: not an organization namespace
+NO_UID = "agents-nouid"  # lost its UID label: not the organization's
+EMPTY_UID = "agents-emptyuid"  # an empty UID label, no organization label: not the organization's
 # The platform public namespace (giantswarm/giantswarm#39639), a fixed name,
 # no organization label; ERIN is a platform editor there and in kagent.
 PLATFORM_PUBLIC = "public-agents"
@@ -563,7 +575,11 @@ def fixtures():
     for n, labels in ((PLAIN, None), (FLUX_NS, None), ("kagent", None), (RELEASE_NS, None),
                       (ORG, LABELS), (PUBLIC, {**LABELS, SPACE: "public"}),
                       (PUBLIC2, {**LABELS, "agent-platform.giantswarm.io/organization": "billing", SPACE: "public"}),
-                      (ORG2, {**LABELS, "agent-platform.giantswarm.io/organization": "billing"}), (OLD, LABELS)):
+                      (ORG2, {**LABELS, "agent-platform.giantswarm.io/organization": "billing"}), (OLD, LABELS),
+                      (LOST, {"agent-platform.giantswarm.io/organization-uid": UID}),
+                      (LOST_PUBLIC, {"agent-platform.giantswarm.io/organization": "", "agent-platform.giantswarm.io/organization-uid": UID}),
+                      (STRAY, None), (NO_UID, {"agent-platform.giantswarm.io/organization": "nouid"}),
+                      (EMPTY_UID, {"agent-platform.giantswarm.io/organization-uid": ""})):
         must(create(ns(n, labels), dry=False), f"create namespace {n}")
     objects = [
         workerpool("kagent", replicas=1),
@@ -902,6 +918,42 @@ def prove_operator():
         case(f"the operator binds {role} to no other subject",
              create(rb(role, ORG, role=role), as_=OP),
              "agent-platform-organization-operator-objects", f"to its own ServiceAccount only; refused: {ORG}/{role}")
+
+
+def prove_label_repair():
+    """agent-platform-operator brings an organization namespace's labels back
+    with one merge patch of the organization and space labels
+    (giantswarm/giantswarm#39715): admitted on a namespace whose stored object
+    lost the organization label or has it empty, while it keeps the
+    organization's UID label and its name follows the label brought back."""
+    namespaces = "agent-platform-organization-operator-namespaces"
+    labelled = "writes only organization namespaces"  # validation 1
+    only_public = f"labels {SPACE}: public the namespace public-agents-<organization> only"  # validation 3
+    organization, uid = "agent-platform.giantswarm.io/organization", "agent-platform.giantswarm.io/organization-uid"
+
+    def repair(name, labels, as_=OP):
+        return patch("namespace", name, None, {"metadata": {"labels": labels}}, as_=as_)
+    case("the operator brings back the organization label of agents-<organization> that lost it",
+         repair(LOST, {organization: "lost", SPACE: None}))
+    case("the operator brings back the empty organization label of public-agents-<organization> and space: public at once",
+         repair(LOST_PUBLIC, {organization: "lost", SPACE: "public"}))
+    case("the operator brings back no organization label that the namespace's name does not follow",
+         repair(LOST, {organization: "other", SPACE: None}), namespaces, labelled)
+    case("the operator changes no UID label in a repair",
+         repair(LOST, {organization: "lost", uid: "0b7e4d1c-5a2f-4e8b-9c3d-1f2a3b4c5d6e", SPACE: None}), namespaces, labelled)
+    case("the operator makes no private namespace public in a repair",
+         repair(LOST, {organization: "lost", SPACE: "public"}), namespaces, only_public)
+    case("the operator brings back no organization label of public-agents-<organization> without space: public",
+         repair(LOST_PUBLIC, {organization: "lost", SPACE: None}), namespaces, only_public)
+    case("the operator labels no namespace that carries neither organization label",
+         repair(STRAY, {organization: "stray", uid: UID, SPACE: None}), namespaces, labelled)
+    case("the operator brings back no UID label (a namespace that lost it is not the organization's)",
+         repair(NO_UID, {uid: UID, SPACE: None}), namespaces, labelled)
+    case("the operator brings back no organization label of a namespace whose UID label is empty",
+         repair(EMPTY_UID, {organization: "emptyuid", SPACE: None}), namespaces, labelled)
+    case("the operator removes no organization label", repair(ORG, {organization: None}), namespaces, labelled)
+    case("a cluster-admin brings back no organization label", repair(LOST, {organization: "lost"}, as_=PERSON),
+         "agent-platform-organization-labels", f"refused for {PERSON}: {organization}")
 
 
 def prove_kustomization_reader(objs):
@@ -1796,7 +1848,7 @@ def main():
             must(kubectl(["wait", "--for=condition=Established", "crd", "--all", "--timeout=60s"]), "wait for the CRDs")
             fixtures()
             install(roles, policies)
-            for prove in (prove_roles, prove_operator, prove_organizations, prove_names, prove_switch_off, prove_flux_role, prove_secret_deletes, prove_labels, prove_admin_bindings, prove_subjects, prove_helmreleases,
+            for prove in (prove_roles, prove_operator, prove_label_repair, prove_organizations, prove_names, prove_switch_off, prove_flux_role, prove_secret_deletes, prove_labels, prove_admin_bindings, prove_subjects, prove_helmreleases,
                           prove_delete_intent, prove_egress_floor, prove_copies, prove_sandbox, prove_platform_public_namespace):
                 prove()
             prove_kustomization_reader(others["kustomization-reader"])
