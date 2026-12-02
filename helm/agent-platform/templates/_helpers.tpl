@@ -298,7 +298,7 @@ that ClusterRole and admits the binding, before the operator's release rolls
   - no remote target (agent-platform.targetSecretName), as
     muster.toolApproval.releaseNamespaces. Every release of components.yaml
     lands on the target then, the operator's and agent-manager's alike, but
-    no installation has run the organizations on a target yet.
+    the organizations are not proven on a target.
 Unlike the credential providers' entries, it does not depend on Substrate's
 namespace: the policies name agent-manager's namespace from this pair.
 Usage: include "agent-platform.operator.approvalReader" . | fromJson
