@@ -2,9 +2,37 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (organizations: the change-over to `public-agents`, off by default)
+
+`platformPublicNamespace.changeOver` (default `false`) makes the platform public namespace `public-agents` the platform's shared place: the namespace of the agents the platform offers to every person, of their models and keys, of the default agent and of every person's binding (giantswarm/giantswarm#39703). While it is `false` nothing changes. A later major release makes it the default and removes the value. With it `true`:
+
+- The default agent installs into `public-agents`. Flux uninstalls its release in the kagent namespace, and kagent deletes that Agent's Sessions within its sweep interval (one minute by default): the conversations with it do not move.
+- agent-manager's default namespace (`kagent.namespace`: where its installation models, the default-model follower and an agent created without a namespace live) is `public-agents`, and so are its managed namespaces (the kagent namespace is no longer one) and its tool approval entries of the default agent (`muster.toolApproval.platformReleases`, `platformAgents`). agent-manager migrate's default namespace (`KAGENT_NAMESPACE`) follows.
+- kagent's `authorization.includeNamespaces` is `public-agents` (an own list stays, with `public-agents` added).
+- klaus-gateway's `a2a.namespace` is `public-agents`: a bare agent name, a bare `klausGateway.a2a.defaultAgent` and a Slack thread's agent resolve there. The derived `a2a.defaultAgent` is `public-agents/default-agent`. A thread continues on the agent of the same name in `public-agents`, without its history; a qualified `kagent/<name>` no longer resolves.
+- The portal's meta agents are `<installation>/public-agents/default-agent`.
+- model-manager's `kagent.namespace` (the ModelConfigs of served models), and workspace-manager's `workspaces.namespace` and `grant.agentNamespace`, are `public-agents`.
+- The workers' PodDisruptionBudget and the RemoteMCPServers of `kagent.remoteMcpServers` render in `public-agents`.
+- Every person (`tenants.platform.users`) is bound in `public-agents` to `agent-platform:platform-user` (RoleBinding `agent-platform:everyone`; a ServiceAccount without a namespace is the kagent namespace's, as before). The kagent namespace keeps no binding for people: neither `agent-platform:platform-user` nor `agent-platform:editor`. The editors keep `agent-platform:editor` in `public-agents`.
+- The kagent namespace's WorkerPool runs 0 workers, whatever `kagent.substrateWorkerPool.replicas` says: after the change-over that count has no effect. The platform's agents run on agent-platform-operator's copy of the pool in `public-agents`, with `platformPublicNamespace.workers.replicas` workers (default 4) while the namespace holds a ModelConfig and an Agent or a session.
+
+The render fails with the value on and the organizations off (there is no `public-agents`), and with an agent-platform-operator range whose floor is below 0.7.0-rc.2 (that operator keeps no Harness and no WorkerPool copy in `public-agents`).
+
+### Operator action
+
+- None while the value stays `false`.
+- Turn it on in the same git change that moves the installation's own objects into `public-agents`:
+  - its agents, at least every agent that `klausGateway.a2a.defaultAgent` and `backstage.metaAgents` name. Check this before the change-over: a name left free in `public-agents` can be taken by an editor there and become Slack's default agent or a portal meta agent for every person;
+  - its models: the ModelConfigs and their key Secrets. The model `defaultAgent.modelConfig` names must exist in `public-agents`;
+  - the Secrets that `kagent.remoteMcpServers[].tokenSecret` names.
+- Delete the Workspaces of the kagent namespace before the change-over: they do not move, and people create them again in `public-agents`.
+- Remove an own `kagent.substrateWorkerPool.replicas` (shared-configs pins 4): it has no effect after the change-over. Set the worker count of the platform's agents with `platformPublicNamespace.workers.replicas`.
+- Leave `agent-manager.kagent.namespace` and `model-manager.kagent.namespace` at their default (`kagent`) or unset, and `klausGateway.a2a.namespace`, `workspace-manager.workspaces.namespace` and `workspace-manager.grant.agentNamespace` unset: the chart sets them, and another own value fails the render.
+- Tell the installation's people that conversations with the default agent and the other moved agents do not move.
+
 ## \<current\> → \<next\> (organizations: the platform public namespace `public-agents`)
 
-With `agentPlatformOrganizations.enabled`, the chart makes the namespace `public-agents`, a fixed name, where the platform's editors (`tenants.platform.editors`, `tenants.platformTeam`) prepare the agents the platform will offer to every person (giantswarm/giantswarm#39702). Nobody else is bound there, so people see no change: every person is bound there only from the change-over, a later release (`platformPublicNamespace.changeOver`, `false`, has no effect yet). The HelmRelease lock, the credential-reference rule and the `llm` listener's routing hold it as they hold the kagent namespace. agent-platform-operator keeps there copies of the kagent namespace's Harnesses and WorkerPool, the workers' network policies and the agent chart's source; its workers run while the namespace holds a ModelConfig and an Agent or a session (`platformPublicNamespace.workers.replicas`, default 4). kagent, agent-manager, agent-manager migrate and Substrate's credential provider serve it beside the kagent namespace; the credential provider's Secret readers are bound there. Nothing changes with the organizations off.
+With `agentPlatformOrganizations.enabled`, the chart makes the namespace `public-agents`, a fixed name, where the platform's editors (`tenants.platform.editors`, `tenants.platformTeam`) prepare the agents the platform will offer to every person (giantswarm/giantswarm#39702). Nobody else is bound there, so people see no change: every person is bound there only from the change-over (`platformPublicNamespace.changeOver`, `false`, the section above). The HelmRelease lock, the credential-reference rule and the `llm` listener's routing hold it as they hold the kagent namespace. agent-platform-operator keeps there copies of the kagent namespace's Harnesses and WorkerPool, the workers' network policies and the agent chart's source; its workers run while the namespace holds a ModelConfig and an Agent or a session (`platformPublicNamespace.workers.replicas`, default 4). kagent, agent-manager, agent-manager migrate and Substrate's credential provider serve it beside the kagent namespace; the credential provider's Secret readers are bound there. Nothing changes with the organizations off.
 
 ### Operator action
 

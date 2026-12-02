@@ -1320,9 +1320,10 @@ components:  # @schema additionalProperties: true
     versionRange: ">=2.6.0 <3.0.0"
     valuesFile: agents/default-agent/values.yaml
     injectGlobal: false
-    # Installs where the agents live: the kagent component's namespace
-    # (kagent.namespaceOverride).
-    inKagentNamespace: true
+    # Installs where the platform's agents live: the kagent component's
+    # namespace (kagent.namespaceOverride), the platform public namespace
+    # public-agents after the change-over (platformPublicNamespace.changeOver).
+    inPlatformNamespace: true
     # The Agent's readiness (its model, its skills) is reported on the Agent,
     # never a reason to hold the platform's install or upgrade.
     disableWait: true
@@ -1984,7 +1985,8 @@ components:  # @schema additionalProperties: true
       # block.
       - agent-platform-operator
       # The platform public namespace's values reach the operator release
-      # derived; the connectivity chart names the namespace itself.
+      # derived; the connectivity chart names the namespace itself and gets
+      # its own platformPublicNamespace.changeOver derived, only while on.
       - platformPublicNamespace
       # The operator's names reach the connectivity release derived
       # (agent-platform.organizations.operator), never as declared here.
@@ -5229,8 +5231,10 @@ credentialApi:
 # manages InferenceServices on the KServe control plane the cluster runs (a
 # prerequisite of that backend; nothing under this key installs it),
 # configured through the chart's kserve.* keys.
-# ModelConfigs are wired into kagent.namespace, which must be the kagent
-# component's namespace (kagent.namespaceOverride); an install without kagent
+# ModelConfigs are wired into kagent.namespace, which must be the platform's
+# namespace: the kagent component's (kagent.namespaceOverride), and
+# public-agents after the change-over, which the chart sets
+# (platformPublicNamespace.changeOver); an install without kagent
 # sets kagent.disableWiring: true. The MCP endpoint is registered with muster
 # through the chart's own MCPServer CR (tools appear as x_model-manager_<tool>).
 #
@@ -5610,6 +5614,8 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
       protocol: auto
       headers: auto
   kagent:
+    # The default namespace: the kagent namespace until the change-over,
+    # after it the chart sets public-agents (platformPublicNamespace.changeOver).
     namespace: kagent
     # Pinned as model-manager's: the one version the 4.x line serves, and the
     # values change that rolls agent-manager on the cut-over.
@@ -6459,12 +6465,25 @@ agent-platform-operator: {}  # @schema skipProperties: true; additionalPropertie
 # Harnesses and WorkerPool and the agent chart's source; kagent, agent-manager
 # and Substrate's credential provider serve it beside the kagent namespace.
 # Every person is bound there only from the change-over (changeOver below).
-# Read by this chart alone (components.agent-platform-connectivity.omitKeys).
+# Held back from the connectivity release
+# (components.agent-platform-connectivity.omitKeys); the change-over reaches
+# it derived (its platformPublicNamespace.changeOver), only while on.
 platformPublicNamespace:
-  # -- The change-over to public-agents as the platform's shared place:
-  # the default agent, the components' platform namespace and every person's
-  # binding move there. It has no effect in this release: a later release
-  # implements it (giantswarm/giantswarm#39703).
+  # -- The change-over to public-agents as the platform's shared place
+  # (giantswarm/giantswarm#39703): the default agent moves there (Flux
+  # uninstalls its release in the kagent namespace, and its conversations go);
+  # agent-manager's default and managed namespace, its tool approval entries
+  # of the default agent, kagent's authorization.includeNamespaces,
+  # klaus-gateway's a2a.namespace and derived a2a.defaultAgent, the portal's
+  # meta agents, model-manager's kagent.namespace, workspace-manager's
+  # workspaces.namespace and grant.agentNamespace, the workers'
+  # PodDisruptionBudget and kagent.remoteMcpServers all name public-agents;
+  # every person (tenants.platform.users) is bound there
+  # (agent-platform:everyone) and nobody in the kagent namespace; the kagent
+  # namespace's pool runs 0 workers, whatever kagent.substrateWorkerPool.replicas
+  # says. Needs agentPlatformOrganizations.enabled and agent-platform-operator
+  # 0.7.0-rc.2 or later. Turn it on in the git change that moves the
+  # installation's agents, models and keys (UPGRADE.md).
   changeOver: false
   workers:
     # -- Replicas of the WorkerPool copy in public-agents while the namespace

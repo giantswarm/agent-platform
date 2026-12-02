@@ -691,7 +691,7 @@
                         "gatedRoster": {
                             "type": "boolean"
                         },
-                        "inKagentNamespace": {
+                        "inPlatformNamespace": {
                             "type": "boolean"
                         },
                         "injectGlobal": {
@@ -3145,7 +3145,7 @@
             "properties": {
                 "changeOver": {
                     "type": "boolean",
-                    "description": "The change-over to public-agents as the platform's shared place: the default agent, the components' platform namespace and every person's binding move there. It has no effect in this release: a later release implements it (giantswarm/giantswarm#39703)."
+                    "description": "The change-over to public-agents as the platform's shared place (giantswarm/giantswarm#39703): the default agent moves there (Flux uninstalls its release in the kagent namespace, and its conversations go); agent-manager's default and managed namespace, its tool approval entries of the default agent, kagent's authorization.includeNamespaces, klaus-gateway's a2a.namespace and derived a2a.defaultAgent, the portal's meta agents, model-manager's kagent.namespace, workspace-manager's workspaces.namespace and grant.agentNamespace, the workers' PodDisruptionBudget and kagent.remoteMcpServers all name public-agents; every person (tenants.platform.users) is bound there (agent-platform:everyone) and nobody in the kagent namespace; the kagent namespace's pool runs 0 workers, whatever kagent.substrateWorkerPool.replicas says. Needs agentPlatformOrganizations.enabled and agent-platform-operator 0.7.0-rc.2 or later. Turn it on in the git change that moves the installation's agents, models and keys (UPGRADE.md)."
                 },
                 "workers": {
                     "type": "object",

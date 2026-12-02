@@ -73,7 +73,10 @@ workspace-manager.oauth.dex.issuerURL, else global.identity.issuerUrl.
 {{- end -}}
 
 {{/*
-The namespace the workspaces and every Session live in: kagent's.
+The kagent namespace, where the kagent controller runs, which the manager
+calls and which calls the manager's key set. The workspaces live in the
+platform's namespace (workspace-manager.workspaces.namespace, which the meta
+chart derives).
 */}}
 {{- define "agent-platform.workspaceManager.kagentNamespace" -}}
 {{- .Values.kagent.namespaceOverride | default .Release.Namespace -}}

@@ -3420,6 +3420,21 @@ agentPlatformOrganizations:
       namespace: ""
       name: ""
 
+# === The platform public namespace public-agents (giantswarm/giantswarm#39639) ===
+# The namespace, its editors' binding and the policies that hold it render
+# with agentPlatformOrganizations.enabled (organizations/platform-public-namespace.yaml).
+platformPublicNamespace:
+  # -- The change-over to public-agents as the platform's shared place
+  # (giantswarm/giantswarm#39703, agent-platform.platformNamespace): every
+  # person (tenants.platform.users) is bound there (agent-platform:everyone)
+  # and the kagent namespace keeps no binding for people; the workers'
+  # PodDisruptionBudget, kagent.remoteMcpServers, the portal's meta agents and
+  # agent-manager migrate's default namespace move there; agent-manager's and
+  # model-manager's kagent.namespace must name it. Needs
+  # agentPlatformOrganizations.enabled. The meta chart sets it from its own
+  # platformPublicNamespace.changeOver, only while that is on.
+  changeOver: false
+
 # === Workspaces (workspaces, workspace-manager) ===
 # The one switch of the platform's workspaces: an Organization's repositories
 # mirrored on one shared read-write-many volume in the kagent namespace, a

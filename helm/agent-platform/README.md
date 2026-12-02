@@ -650,7 +650,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.default-agent.versionRange | string | `">=2.6.0 <3.0.0"` |  |
 | components.default-agent.valuesFile | string | `"agents/default-agent/values.yaml"` |  |
 | components.default-agent.injectGlobal | bool | `false` |  |
-| components.default-agent.inKagentNamespace | bool | `true` |  |
+| components.default-agent.inPlatformNamespace | bool | `true` |  |
 | components.default-agent.disableWait | bool | `true` |  |
 | components.default-agent.labels."agent-platform.giantswarm.io/managed-by" | string | `"agent-platform"` |  |
 | components.default-agent.labels."agent-platform.giantswarm.io/default" | string | `"true"` |  |
@@ -1659,7 +1659,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentPlatformOrganizations.approvalReader.clusterRole | string | `""` | Derived: the ClusterRole. |
 | agentPlatformOrganizations.approvalReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
 | agent-platform-operator | object | `{}` |  |
-| platformPublicNamespace.changeOver | bool | `false` | The change-over to public-agents as the platform's shared place: the default agent, the components' platform namespace and every person's binding move there. It has no effect in this release: a later release implements it (giantswarm/giantswarm#39703). |
+| platformPublicNamespace.changeOver | bool | `false` | The change-over to public-agents as the platform's shared place (giantswarm/giantswarm#39703): the default agent moves there (Flux uninstalls its release in the kagent namespace, and its conversations go); agent-manager's default and managed namespace, its tool approval entries of the default agent, kagent's authorization.includeNamespaces, klaus-gateway's a2a.namespace and derived a2a.defaultAgent, the portal's meta agents, model-manager's kagent.namespace, workspace-manager's workspaces.namespace and grant.agentNamespace, the workers' PodDisruptionBudget and kagent.remoteMcpServers all name public-agents; every person (tenants.platform.users) is bound there (agent-platform:everyone) and nobody in the kagent namespace; the kagent namespace's pool runs 0 workers, whatever kagent.substrateWorkerPool.replicas says. Needs agentPlatformOrganizations.enabled and agent-platform-operator 0.7.0-rc.2 or later. Turn it on in the git change that moves the installation's agents, models and keys (UPGRADE.md). |
 | platformPublicNamespace.workers.replicas | int | `4` | Replicas of the WorkerPool copy in public-agents while the namespace holds a ModelConfig and an Agent or a session; 0 otherwise (agent-platform-operator's platformPublicNamespace.workers.replicas). |
 | workspaces.enabled | bool | `false` |  |
 | workspaces.storage.storageClassName | string | `"workspaces-rwx"` |  |

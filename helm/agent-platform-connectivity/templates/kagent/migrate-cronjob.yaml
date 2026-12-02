@@ -64,10 +64,14 @@ upgrade after ttlSecondsAfterFinished removed the finished run
 something is pending, so no in-Job waiting).
 
 The run takes its inputs the way `agent-manager serve` does, as environment:
-the kagent namespace, the further managed namespaces (agent-manager's
+its default namespace (KAGENT_NAMESPACE), the platform's namespace
+(agent-platform.platformNamespace: the kagent namespace, public-agents after
+the change-over, giantswarm/giantswarm#39703, as agent-manager's
+kagent.namespace), the further managed namespaces (agent-manager's
 kagent.additionalNamespaces, and the platform public namespace public-agents
-while it exists, giantswarm/giantswarm#39639: agent-platform-operator holds its
-chart source at a major until a migrate report there allows the move), the
+while it exists and is not the default one, giantswarm/giantswarm#39639:
+agent-platform-operator holds its chart source at a major until a migrate
+report there allows the move), the
 agent chart's OCI URL
 and range (2.x on the api.kagent.dev line), the GitOps namespaces the GitOps-owned
 releases are read from, and the platform Harness name. It reads no GitHub
@@ -89,12 +93,13 @@ over.
 {{- $image := include "agent-platform.kagent.migration.image" . }}
 {{- $args := list "migrate" }}
 {{- if $m.dryRun }}{{- $args = append $args "--dry-run" }}{{- end }}
+{{- $platformNs := include "agent-platform.platformNamespace" . }}
 {{- $env := list
       (dict "name" "KUBERNETES_IN_CLUSTER" "value" "true")
-      (dict "name" "KAGENT_NAMESPACE" "value" $kagentNs) }}
+      (dict "name" "KAGENT_NAMESPACE" "value" $platformNs) }}
 {{- $managed := dig "kagent" "additionalNamespaces" list $am | default list }}
 {{- with include "agent-platform.platformPublicNamespace" . }}
-{{- if not (has . $managed) }}{{ $managed = append $managed . }}{{ end }}
+{{- if and (not (has . $managed)) (ne . $platformNs) }}{{ $managed = append $managed . }}{{ end }}
 {{- end }}
 {{- with $managed }}
 {{- $env = append $env (dict "name" "AGENT_MANAGER_MANAGED_NAMESPACES" "value" (join "," .)) }}

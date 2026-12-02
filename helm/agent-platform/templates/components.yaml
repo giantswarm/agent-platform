@@ -63,8 +63,14 @@ knowledge:
       gpu-operator, gateway-api-crds): team-stamper then writes the mapped
       team, and the chart's value does not take its place.
   inKagentNamespace — install into the kagent component's namespace
-      (agent-platform.kagent.namespace), where agents live; wins over
-      targetNamespace.
+      (agent-platform.kagent.namespace); wins over targetNamespace.
+  inPlatformNamespace — install into the platform's shared place, where the
+      agents the platform offers to every person live
+      (agent-platform.platformNamespace: the kagent namespace, the platform
+      public namespace public-agents after the change-over,
+      platformPublicNamespace.changeOver); wins over inKagentNamespace and
+      targetNamespace. The default agent's release. When its namespace
+      changes, helm-controller uninstalls the release from the old one.
   valuesKey     — when set, the valuesFrom block is NESTED under this key before
       being forwarded (valuesKey: foo → {foo: {…block…}}). For a chart that
       vendors an upstream chart as a SUBCHART of the same name: Helm only passes
@@ -259,6 +265,7 @@ knowledge:
 {{- include "agent-platform.validateKagentSubcharts" . -}}
 {{- include "agent-platform.validateWorkspaces" . -}}
 {{- include "agent-platform.validateOrganizations" . -}}
+{{- include "agent-platform.validatePlatformChangeOver" . -}}
 {{- include "agent-platform.validateWorkspaceAuth" . -}}
 {{- include "agent-platform.validateKagentLineCrossing" . -}}
 {{- include "agent-platform.validateKagentDatabase" . -}}
@@ -360,7 +367,8 @@ connectivity chart's migrate Job read the same range and filter. */ -}}
 {{- /* An entry without a chart is a feature switch (components.flux, components.modelServing): in the roster, no release. */ -}}
 {{- if and (index $roster $key).enabled (hasKey $c "chart") }}
 {{- $name := $key }}
-{{- if $c.inKagentNamespace }}{{- $c = merge (dict "targetNamespace" (include "agent-platform.kagent.namespace" $root)) (deepCopy $c) }}{{- end }}
+{{- if $c.inPlatformNamespace }}{{- $c = mergeOverwrite (deepCopy $c) (dict "targetNamespace" (include "agent-platform.platformNamespace" $root)) }}
+{{- else if $c.inKagentNamespace }}{{- $c = merge (dict "targetNamespace" (include "agent-platform.kagent.namespace" $root)) (deepCopy $c) }}{{- end }}
 {{- /* agent-platform-operator installs into the connectivity release's
 namespace, where the policies and bindings name its ServiceAccount
 (agent-platform.organizations.operatorServiceAccount). */ -}}
@@ -409,6 +417,14 @@ in. false wins over the chart's map in coalescing and fails its
 `if .Values.providers` gate. */ -}}
 {{- if eq $key "kagent" }}
 {{- $_ := set $vals "providers" false }}
+{{- /* After the change-over (agent-platform.changeOver) the platform's agents
+run on the WorkerPool copy in public-agents (platformPublicNamespace.workers.replicas),
+and the kagent namespace's pool, the source of every copy, runs no worker,
+whatever kagent.substrateWorkerPool.replicas says. Set after the merges, as
+providers above, so no merge rule decides between a 0 and an own 4. */ -}}
+{{- if include "agent-platform.changeOver" $root }}
+{{- $_ := set $vals "substrateWorkerPool" (set (deepCopy (get $vals "substrateWorkerPool" | default dict)) "replicas" 0) }}
+{{- end }}
 {{- if (dig "enabled" false ($root.Values.workspaces | default dict)) }}
 {{- include "agent-platform.kagent.cliEnvironment" (dict "values" $vals "providers" (dig "providers" (list) (index $root.Values "workspace-manager" | default dict))) }}
 {{- end }}

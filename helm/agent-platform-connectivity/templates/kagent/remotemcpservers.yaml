@@ -1,9 +1,11 @@
 {{- if and (include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent")) .Values.kagent.remoteMcpServers }}
-{{- $ns := .Values.kagent.namespaceOverride | default .Release.Namespace }}
+{{- $ns := include "agent-platform.platformNamespace" . }}
 {{/* Operator-owned RemoteMCPServers (kagent.remoteMcpServers[]), kagent API v2
-(api.kagent.dev/v1alpha3), in the kagent namespace: an Agent binds a
-RemoteMCPServer of its own namespace only (tools[].mcp.server is a local
-reference), so every server an agent can use lives where the templates do.
+(api.kagent.dev/v1alpha3), in the platform's namespace
+(agent-platform.platformNamespace: the kagent namespace, public-agents after
+the change-over): an Agent binds a RemoteMCPServer of its own namespace only
+(tools[].mcp.server is a local reference), so every server the platform's
+agents can use lives where they do. A tokenSecret Secret lives there too.
 
 There is NO shared muster server here any more. The Generic agent chart 1.x
 renders one RemoteMCPServer per agent — named after the agent, in the agent's

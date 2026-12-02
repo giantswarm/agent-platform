@@ -15,10 +15,15 @@ callers, a route the API server rejects, or an MCPServer CR without its CRD.
   {{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) }}
     {{- fail "components.agent-manager.enabled is true but components.kagent.enabled is false: agent-manager manages kagent agents and has nothing to manage without the runtime. Turn on kagent, or set components.agent-manager.enabled: false" }}
   {{- end }}
-  {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
+  {{- /* Its default namespace is the platform's shared place
+         (agent-platform.platformNamespace): the kagent component's namespace,
+         public-agents after the change-over, which the meta chart sets. */ -}}
+  {{- $platformNs := include "agent-platform.platformNamespace" . }}
   {{- $amKagentNs := include "agent-platform.agentManager.kagentNamespace" . }}
-  {{- if ne $kagentNs $amKagentNs }}
-    {{- fail (printf "agent-manager.kagent.namespace (%s) must equal the kagent component's namespace (%s, kagent.namespaceOverride): the HelmReleases agent-manager creates must land where the kagent controller and the admin-provisioned ModelConfigs are" $amKagentNs $kagentNs) }}
+  {{- if and (ne $platformNs $amKagentNs) (include "agent-platform.changeOver" .) }}
+    {{- fail (printf "agent-manager.kagent.namespace (%s) must equal the platform public namespace (%s) after platformPublicNamespace.changeOver: the HelmReleases agent-manager creates must land where the platform's agents and models are; the meta chart sets it" $amKagentNs $platformNs) }}
+  {{- else if ne $platformNs $amKagentNs }}
+    {{- fail (printf "agent-manager.kagent.namespace (%s) must equal the kagent component's namespace (%s, kagent.namespaceOverride): the HelmReleases agent-manager creates must land where the kagent controller and the admin-provisioned ModelConfigs are" $amKagentNs $platformNs) }}
   {{- end }}
 
   {{- /* The agents are Flux HelmReleases: helm-controller and
