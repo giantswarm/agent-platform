@@ -404,10 +404,14 @@ spec:
       messageExpression: "'the agent-platform-operator writes RoleBindings only in organization namespaces; refused in ' + request.namespace"
     {{- if $fluxNs }}
     # The organization's Flux ServiceAccount gets agent-platform:organization-flux
-    # and nothing else: every merged file runs with what it is bound to.
+    # and nothing else: every merged file runs with what it is bound to. A
+    # ServiceAccount of the reader map that runs in the Flux namespace
+    # (agent-manager's, where it installs there) is held by the reader rules
+    # below instead: alone, to its one reader ClusterRole.
     - expression: >-
         request.resource.resource != 'rolebindings' || request.operation == 'DELETE' ||
-        !(has(object.subjects) ? object.subjects : []).exists(s, s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace == {{ squote $fluxNs }}) ||
+        !(has(object.subjects) ? object.subjects : []).exists(s, s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace == {{ squote $fluxNs }} &&
+        !((s.namespace + '/' + s.name) in variables.readers)) ||
         (object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'agent-platform:organization-flux')
       reason: Forbidden
       messageExpression: >-

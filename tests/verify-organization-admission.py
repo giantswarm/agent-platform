@@ -280,6 +280,13 @@ def check_render(chart):
                         if d["metadata"]["name"] == "agent-platform-organization-rolebinding-subjects"]
         if sorted(d["kind"] for d in others[what]) != ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"]:
             fail(f"agent-platform-organization-rolebinding-subjects does not render with tenants.platform.users {users}")
+    # The operator's policies of an installation whose agent-manager runs in
+    # the Flux namespace (prove_reader_in_flux_namespace applies them last).
+    shared = json.dumps({"clusterRole": AM_READER, "serviceAccount": {"namespace": FLUX_NS, "name": AGENT_MANAGER}})
+    others["flux-shared"] = [d for d in docs(render(chart, *ON, *SUBSTRATE, "--set-json", f"agentPlatformOrganizations.approvalReader={shared}"))
+                             if d["metadata"]["name"] in ("agent-platform-organization-operator-objects", "agent-platform-organization-rolebinding-subjects")]
+    if len(others["flux-shared"]) != 4:
+        fail("the operator's policies do not render with agent-manager in the Flux namespace")
     return roles, policies, others
 
 
@@ -1305,10 +1312,32 @@ def everyone(namespace, subjects, name="agent-platform:everyone", role="agent-pl
 
 
 def apply_everyone(policy, what):
-    """Replace the subjects policy by the one of another everyone, in force."""
+    """Replace policies by those of another render (another everyone), in force."""
     for d in policy:
         must(kubectl(["apply", "--server-side", "-f", "-"], yaml.safe_dump(d)), f"apply {d['kind']} {d['metadata']['name']} ({what})")
     API.settle(policy)
+
+
+def prove_reader_in_flux_namespace(shared):
+    """agent-manager installed in the Flux namespace: the rule that binds a
+    ServiceAccount of the Flux namespace to agent-platform:organization-flux
+    only leaves a ServiceAccount of the reader map to the reader rules, which
+    hold it alone to its release reader; the organization's Flux
+    ServiceAccount stays held to organization-flux. Applied last: it replaces
+    the operator's policies of the default render."""
+    apply_everyone(shared, "agent-manager in the Flux namespace")
+    am = [{"kind": "ServiceAccount", "name": AGENT_MANAGER, "namespace": FLUX_NS}]
+    objects = "agent-platform-organization-operator-objects"
+    case("agent-manager in the Flux namespace: the operator binds it to its release reader",
+         create(rb(AM_READER, ORG, role=AM_READER, subjects=am), as_=OP))
+    case("agent-manager in the Flux namespace: the operator binds it to nothing but its release reader",
+         create(rb("agent-platform:organization-flux", ORG, role="agent-platform:organization-flux", subjects=am), as_=OP),
+         objects, "alone to its own reader ClusterRole")
+    case("agent-manager in the Flux namespace: the operator binds the organization's Flux ServiceAccount to the release reader not",
+         create(rb(AM_READER, ORG, role=AM_READER, subjects=[{"kind": "ServiceAccount", "name": ORG, "namespace": FLUX_NS}]), as_=OP), objects)
+    case("agent-manager in the Flux namespace: a cluster-admin binds no agent-manager in an organization namespace",
+         create(rb(AM_READER, ORG, role=AM_READER, subjects=am), as_=PERSON),
+         "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {FLUX_NS}/{AGENT_MANAGER}")
 
 
 def prove_everyone_sa(sa):
@@ -1483,6 +1512,7 @@ def main():
                 prove()
             prove_everyone_oidc(others["oidc"])
             prove_everyone_sa(others["sa"])
+            prove_reader_in_flux_namespace(others["flux-shared"])
         finally:
             API.stop()
     failed = [n for ok, n in results if not ok]
