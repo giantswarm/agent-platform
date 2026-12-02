@@ -181,6 +181,28 @@ Fails the render while it is set in part.
 {{- end -}}
 {{- end -}}
 
+{{/*
+agent-manager's ServiceAccount for its Kustomization reader in
+agentPlatformOrganizations.fluxNamespace, as JSON {serviceAccount:
+{namespace, name}}, or {} while unset:
+agentPlatformOrganizations.kustomizationReader, which the meta chart derives
+(agent-platform.agentManager.kustomizationReader there), so this chart holds
+no copy of agent-manager's names. Set, with fluxNamespace, the Role and its
+RoleBinding render (organizations/kustomization-reader.yaml). Fails the
+render while it is set in part.
+*/}}
+{{- define "agent-platform.organizations.kustomizationReader" -}}
+{{- $sa := dig "kustomizationReader" "serviceAccount" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
+{{- if or $sa.namespace $sa.name -}}
+{{- if not (and $sa.namespace $sa.name) -}}
+{{- fail "agentPlatformOrganizations.kustomizationReader needs serviceAccount.namespace and serviceAccount.name together: the meta chart derives them (agent-platform.agentManager.kustomizationReader)" -}}
+{{- end -}}
+{{- dict "serviceAccount" (dict "namespace" $sa.namespace "name" $sa.name) | toJson -}}
+{{- else -}}
+{{- dict | toJson -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The labels of agent-platform-operator's pods (the operator chart's selector labels), as YAML: the ones the meta chart derives. */}}
 {{- define "agent-platform.organizations.operatorPodLabels" -}}
 {{- (include "agent-platform.organizations.operator" . | fromJson).podLabels | toYaml -}}

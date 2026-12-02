@@ -3424,6 +3424,19 @@ agentPlatformOrganizations:
     serviceAccount:
       namespace: ""
       name: ""
+  # -- agent-manager's ServiceAccount, derived by the meta chart while the
+  # organizations and agent-manager are on, fluxNamespace is set and no
+  # remote target is (agent-platform.agentManager.kustomizationReader there,
+  # giantswarm/giantswarm#39600). Set, with fluxNamespace, this chart binds it
+  # in fluxNamespace to the Role agent-manager-kustomization-reader (get on
+  # Kustomizations, nothing else), so agent-manager reads an organization's
+  # own Kustomization (agents-<name>, public-agents-<name>) for a member who
+  # may not. Unset: neither. Never set it yourself.
+  kustomizationReader:
+    # -- agent-manager's ServiceAccount.
+    serviceAccount:
+      namespace: ""
+      name: ""
 
 # === The platform public namespace public-agents (giantswarm/giantswarm#39639) ===
 # The namespace, its editors' binding and the policies that hold it render

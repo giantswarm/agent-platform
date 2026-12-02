@@ -1996,6 +1996,9 @@ components:  # @schema additionalProperties: true
       # And agent-manager's entry of the operator's bindings
       # (agent-platform.operator.approvalReader).
       - agentPlatformOrganizations.approvalReader
+      # And agent-manager's ServiceAccount for the Kustomization reader in
+      # the Flux namespace (agent-platform.agentManager.kustomizationReader).
+      - agentPlatformOrganizations.kustomizationReader
       # The Organization CRD switch is this chart's own
       # (templates/organization-crd.yaml).
       - agentPlatformOrganizations.organizationCRD
@@ -6418,6 +6421,22 @@ agentPlatformOrganizations:
   approvalReader:
     # -- Derived: the ClusterRole.
     clusterRole: ""
+    # -- Derived: agent-manager's ServiceAccount.
+    serviceAccount:
+      namespace: ""
+      name: ""
+  # -- agent-manager's ServiceAccount, which this chart derives onto the
+  # connectivity release while the organizations and agent-manager are on,
+  # fluxNamespace is set and no remote target is
+  # (agent-platform.agentManager.kustomizationReader,
+  # giantswarm/giantswarm#39600): the connectivity chart binds it in
+  # fluxNamespace to a Role with get on Kustomizations only, so agent-manager
+  # reads an organization's own Kustomization (agents-<name>,
+  # public-agents-<name>) for a member who may not. Declared for the
+  # connectivity chart's schema only: never forwarded as set here
+  # (components.agent-platform-connectivity.omitKeys), and an own value fails
+  # the render. Leave it unset.
+  kustomizationReader:
     # -- Derived: agent-manager's ServiceAccount.
     serviceAccount:
       namespace: ""

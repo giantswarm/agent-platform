@@ -214,6 +214,26 @@
                         }
                     }
                 },
+                "kustomizationReader": {
+                    "type": "object",
+                    "description": "agent-manager's ServiceAccount, derived by the meta chart while the organizations and agent-manager are on, fluxNamespace is set and no remote target is (agent-platform.agentManager.kustomizationReader there, giantswarm/giantswarm#39600). Set, with fluxNamespace, this chart binds it in fluxNamespace to the Role agent-manager-kustomization-reader (get on Kustomizations, nothing else), so agent-manager reads an organization's own Kustomization (agents-<name>, public-agents-<name>) for a member who may not. Unset: neither. Never set it yourself.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "serviceAccount": {
+                            "type": "object",
+                            "description": "agent-manager's ServiceAccount.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "namespace": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
                 "operator": {
                     "type": "object",
                     "description": "agent-platform-operator's names, derived by the meta chart while the organizations are on (agent-platform.organizations.operator there): the meta chart installs the operator and tells it the same names, so this chart holds no copy of them (giantswarm/agent-platform#1278). Never set them yourself.",

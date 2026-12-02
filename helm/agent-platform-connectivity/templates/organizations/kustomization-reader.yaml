@@ -1,0 +1,60 @@
+{{- /*
+agent-manager's Kustomization reader (giantswarm/giantswarm#39600): get on
+Kustomizations in agentPlatformOrganizations.fluxNamespace, and nothing else,
+for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader,
+which the meta chart derives while the organizations and agent-manager are on,
+fluxNamespace is set and no remote target is).
+
+In commit mode agent-manager takes the target of a write in an organization
+namespace from the organization's own Kustomization (agents-<name> or
+public-agents-<name>, which agent-platform-operator keeps in fluxNamespace)
+only for a release in its inventory. An organization's members
+(agent-platform:editor) may not read that Kustomization, so agent-manager
+reads it with its own ServiceAccount where the member's read is refused
+(giantswarm/agent-manager#544), and keeps the member's answer while it may
+not. People get no new right.
+
+One verb on one kind: list or watch would read every Kustomization of the
+namespace at once, and the role reads no other kind (no GitRepository, no
+Secret). RBAC cannot narrow a Role to the names agents-* and public-agents-*,
+so the ServiceAccount may read any Kustomization of fluxNamespace by its name,
+the installation's own ones too: their spec and status, no Secret value.
+
+Rendered with fluxNamespace only, the commit mode's namespace, which holds the
+installation's Flux source and so exists. No admission policy of the
+organizations holds this Role or RoleBinding for the release's writer, a
+cluster-admin (make verify-organization-admission).
+*/ -}}
+{{- $fluxNs := .Values.agentPlatformOrganizations.fluxNamespace | default "" }}
+{{- if and (include "agent-platform.organizations.enabled" .) $fluxNs }}
+{{- with (include "agent-platform.organizations.kustomizationReader" . | fromJson).serviceAccount }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agent-manager-kustomization-reader
+  namespace: {{ $fluxNs | quote }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+rules:
+  - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+    resources: ["kustomizations"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-manager-kustomization-reader
+  namespace: {{ $fluxNs | quote }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agent-manager-kustomization-reader
+subjects:
+  - kind: ServiceAccount
+    name: {{ .name | quote }}
+    namespace: {{ .namespace | quote }}
+{{- end }}
+{{- end }}

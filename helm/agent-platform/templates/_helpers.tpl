@@ -488,6 +488,38 @@ Usage: include "agent-platform.operator.approvalReader" . | fromJson
 {{- end -}}
 
 {{/*
+agent-manager's Kustomization reader in the Flux namespace
+(giantswarm/giantswarm#39600), as JSON {serviceAccount: {namespace, name}},
+or {} while off. The reason: in commit mode agent-manager takes the target of
+a write in an organization namespace from the organization's own
+Kustomization (agents-<name> or public-agents-<name> in
+agentPlatformOrganizations.fluxNamespace) only for a release in its
+inventory. An organization's members (agent-platform:editor) may not read
+that Kustomization, so agent-manager reads it with its own ServiceAccount
+(agent-platform.agentManager.serviceAccount) where the member's read is
+refused (giantswarm/agent-manager#544), and keeps the member's answer while
+it may not. The connectivity release gets the same ServiceAccount
+(agentPlatformOrganizations.kustomizationReader) and binds it in the Flux
+namespace to a Role with get on Kustomizations and nothing else
+(organizations/kustomization-reader.yaml there). People get no new right.
+On only while:
+  - the organizations are on (agent-platform.organizations.on);
+  - agent-manager is on;
+  - agentPlatformOrganizations.fluxNamespace is set (commit mode);
+  - no remote target (agent-platform.targetSecretName), as the release reader
+    (agent-platform.operator.approvalReader): the organizations are not
+    proven on a target.
+Usage: include "agent-platform.agentManager.kustomizationReader" . | fromJson
+*/}}
+{{- define "agent-platform.agentManager.kustomizationReader" -}}
+{{- $out := dict -}}
+{{- if and (include "agent-platform.organizations.on" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict)) (not (include "agent-platform.targetSecretName" .)) -}}
+{{- $out = dict "serviceAccount" (include "agent-platform.agentManager.serviceAccount" . | fromJson) -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
 The namespaces the credential providers' Secret readers are bound in by their
 own releases, as JSON {"namespaces": [...]}, or {} to leave them bound
 cluster-wide: every allowedNamespaces entry of the namespacePolicies this
@@ -1028,6 +1060,13 @@ chart renders its ClusterRole and its admission policies admit the operator's
 binding of it, from this pair and no copy of agent-manager's names. */ -}}
 {{- with include "agent-platform.operator.approvalReader" .root | fromJson -}}
 {{- $_ := set $orgs "approvalReader" . -}}
+{{- end -}}
+{{- /* And agent-manager's ServiceAccount for the Kustomization reader in
+the Flux namespace, while it is on
+(agent-platform.agentManager.kustomizationReader): the connectivity chart
+binds it there, from this value and no copy of agent-manager's names. */ -}}
+{{- with include "agent-platform.agentManager.kustomizationReader" .root | fromJson -}}
+{{- $_ := set $orgs "kustomizationReader" . -}}
 {{- end -}}
 {{- $_ := set $derived "agentPlatformOrganizations" $orgs -}}
 {{- /* muster's MCP URL, as every agent's RemoteMCPServer names it
@@ -6117,9 +6156,11 @@ agent-manager.serviceAccount.name, else agent-manager.fullnameOverride (the
 name its chart gives the ServiceAccount it creates), in agent-manager's
 namespace. Every grant this chart makes to agent-manager's ServiceAccount
 names it from here: muster-approval-binder
-(agent-platform.muster.approvalBinderSubjects) and the organizations' release
-reader (agent-platform.operator.approvalReader). A ServiceAccount the chart
-does not create needs its name: the render fails without one, since the pods
+(agent-platform.muster.approvalBinderSubjects), the organizations' release
+reader (agent-platform.operator.approvalReader) and the Kustomization reader
+in the Flux namespace (agent-platform.agentManager.kustomizationReader). A
+ServiceAccount the chart does not create needs its name: the render fails
+without one, since the pods
 would run as the namespace's `default` ServiceAccount, which other pods may
 use, and every grant to agent-manager would be theirs too (security review
 SR17 of giantswarm/giantswarm#39706). Include it only where such a grant is on.
@@ -6130,7 +6171,7 @@ Usage: include "agent-platform.agentManager.serviceAccount" $root | fromJson
 {{- $name := dig "serviceAccount" "name" "" $am -}}
 {{- if not (dig "serviceAccount" "create" true $am) -}}
 {{- if not $name -}}
-{{- fail "agent-manager.serviceAccount.create is false without agent-manager.serviceAccount.name: this chart's grants to agent-manager (muster-approval-binder, which lets it send approval settings, and the organizations' release reader) would bind the namespace's default ServiceAccount, which every pod there may run as; name agent-manager's ServiceAccount" -}}
+{{- fail "agent-manager.serviceAccount.create is false without agent-manager.serviceAccount.name: this chart's grants to agent-manager (muster-approval-binder, which lets it send approval settings, the organizations' release reader and the Kustomization reader in the Flux namespace) would bind the namespace's default ServiceAccount, which every pod there may run as; name agent-manager's ServiceAccount" -}}
 {{- end -}}
 {{- else -}}
 {{- $name = $name | default (required "agent-manager.fullnameOverride must be set" (dig "fullnameOverride" "" $am)) -}}
@@ -7803,9 +7844,11 @@ Fail the render for an organizations setup that cannot work
   - an explicit components.agent-platform-operator.enabled that disagrees
     with the switch, or a targetNamespace other than the connectivity
     release's (the policies there name the operator's ServiceAccount in it);
-  - an own agentPlatformOrganizations.operator or
-    agentPlatformOrganizations.approvalReader value: the chart derives them,
-    and the connectivity chart's admission policies admit what they name;
+  - an own agentPlatformOrganizations.operator,
+    agentPlatformOrganizations.approvalReader or
+    agentPlatformOrganizations.kustomizationReader value: the chart derives
+    them, and the connectivity chart's admission policies admit and its
+    bindings grant what they name;
   - the switch on without kagent or Agent Substrate: the operator copies the
     curated kagent objects and the WorkerPool, and its cleanup process asks ate-api;
     without kagent.fluxServiceAccountName, without the llm listener's routing
@@ -7831,6 +7874,10 @@ Fail the render for an organizations setup that cannot work
 {{- $ownReader := dig "approvalReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownReader.clusterRole (dig "serviceAccount" "namespace" "" $ownReader) (dig "serviceAccount" "name" "" $ownReader) -}}
 {{- fail "agentPlatformOrganizations.approvalReader is set: the chart derives agent-manager's entry of the operator's serviceAccountBindings (agent-platform.operator.approvalReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace — leave agentPlatformOrganizations.approvalReader unset" -}}
+{{- end -}}
+{{- $ownKustomizationReader := dig "kustomizationReader" "serviceAccount" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
+{{- if or $ownKustomizationReader.namespace $ownKustomizationReader.name -}}
+{{- fail "agentPlatformOrganizations.kustomizationReader is set: the chart derives agent-manager's ServiceAccount (agent-platform.agentManager.kustomizationReader), which the connectivity chart binds in agentPlatformOrganizations.fluxNamespace to read Kustomizations — leave agentPlatformOrganizations.kustomizationReader unset" -}}
 {{- end -}}
 {{- if $on -}}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}

@@ -2,6 +2,14 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (organizations: agent-manager reads an organization's Kustomization)
+
+With `agentPlatformOrganizations.enabled`, agent-manager on and `agentPlatformOrganizations.fluxNamespace` set (not with a remote target), the connectivity chart now renders the Role and the RoleBinding `agent-manager-kustomization-reader` in the Flux namespace: `get` on Kustomizations for agent-manager's ServiceAccount, and nothing else (giantswarm/giantswarm#39600). agent-manager reads an organization's own Kustomization with it for a member who may not, so the inventory rule of commit mode holds for the organization's editors too. agent-manager uses it from the release of giantswarm/agent-manager#544; an earlier release does not. People get no new right.
+
+### Operator action
+
+- None, unless `agent-manager.serviceAccount.create` is `false` without `agent-manager.serviceAccount.name`: with the values above the render now fails, as it does with tool approval on. Name agent-manager's ServiceAccount.
+
 ## \<current\> → \<next\> (organizations: the change-over to `public-agents`, off by default)
 
 `platformPublicNamespace.changeOver` (default `false`) makes the platform public namespace `public-agents` the platform's shared place: the namespace of the agents the platform offers to every person, of their models and keys, of the default agent and of every person's binding (giantswarm/giantswarm#39703). While it is `false` nothing changes. A later major release makes it the default and removes the value. With it `true`:
