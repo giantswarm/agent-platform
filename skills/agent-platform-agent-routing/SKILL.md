@@ -2,7 +2,7 @@
 name: agent-platform-agent-routing
 description: Use when a task might suit another agent than the one in this session, when someone asks which agent to use or whether one exists for a task, when a task repeats, or when you write a link that starts a session with an agent.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Routing a task to the right agent
@@ -47,9 +47,11 @@ specialist does better and costs less on the tasks it is built for.
 ## Find an existing agent
 
 Fetch the live list, never from memory: `x_agent-manager_list_agents` through `call_tool` (read its
-schema with `describe_tool` first), once without `organization` for the Platform's agents and once
+schema with `describe_tool` first), once without `organization` for the Platform's agents, once
 with `organization` for each of the person's organizations (`x_agent-manager_list_organizations`),
-or only the one the person names. Judge each agent by:
+or only the one the person names, and, where the schema has `public`, once with `public: true` and
+no `organization` for the agents that every organization shares with everyone, each with its
+`organization` (`agent-platform-organizations`). Judge each agent by:
 
 - **Description** and display name (`ui.giantswarm.io/display-name`): what it is for.
 - **Skills and toolset**: what it can reach. A toolset narrower than the task rules it out.
