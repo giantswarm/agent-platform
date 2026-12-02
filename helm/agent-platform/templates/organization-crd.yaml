@@ -10,10 +10,14 @@ organization-operator and rbac-operator do not run there.
 A value, not detection, as for the Flux CRDs of the bundled engine (the
 glossary's "Bundled Flux"): off by default, so this chart never takes over the
 CRD of a cluster whose KaaS stack installed it. files/crds/ holds
-organization-operator's CRD as released (organization-operator v2.2.0,
+organization-operator's CRD as released (organization-operator v2.3.0,
 config/crd/bases/security.giantswarm.io_organizations.yaml; spec.admins,
 spec.capabilities and the status of each capability from
-giantswarm/organization-operator#673).
+giantswarm/organization-operator#673, and
+status.capabilities.agentPlatform.publicNamespace, which
+agent-platform-operator 0.7 writes, from giantswarm/organization-operator#685:
+without it the API server prunes the field and no reader finds the public
+namespace).
 
 A template, not a crds/ subchart: nothing in this chart is an `Organization`,
 so no ordering needs crds/; Helm upgrades a template with the chart, and on a

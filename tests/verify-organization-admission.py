@@ -58,7 +58,9 @@ policy holds:
   the space label, through namespaces/status and namespaces/finalize too,
   and creates a namespace named agents-* or public-agents-*;
 - on an Organization the operator adds and removes its finalizer and writes
-  the status, and changes nothing else of it;
+  the status, and changes nothing else of it; the status keeps the public
+  namespace it writes (status.capabilities.agentPlatform.publicNamespace, in
+  the Organization CRD from organization-operator v2.3.0);
 - in an organization namespace only the operator writes a RoleBinding to
   agent-platform:admin (an admin binds user and editor, not admin; a
   cluster-admin is held too), and the namespace controller deletes one in a
@@ -1229,6 +1231,26 @@ def prove_secret_deletes():
              delete_secret("tenant-credential-owned", GC, propagationPolicy=propagation, preconditions=pre))
 
 
+def kept_public_namespace(rc_out):
+    """An admitted status write must keep the public namespace the operator
+    wrote: agent-platform-operator (0.7 or later) writes it to
+    status.capabilities.agentPlatform.publicNamespace, and every reader takes
+    it from there. A CRD without the field (organization-operator before
+    v2.3.0) has the API server prune it. The case fails on an answer that
+    lacks it."""
+    rc, out = rc_out
+    if rc != 0:
+        return rc, out
+    try:
+        answer = json.JSONDecoder().raw_decode(out)[0]  # stdout's JSON; a warning on stderr follows it
+    except ValueError:
+        return 1, f"answered with no JSON: {out}"
+    got = answer.get("status", {}).get("capabilities", {}).get("agentPlatform", {}).get("publicNamespace")
+    if got != PUBLIC:
+        return 1, f"the status keeps no public namespace (publicNamespace: {got!r}): the Organization CRD dropped it"
+    return 0, f"status.capabilities.agentPlatform.publicNamespace: {got}"
+
+
 def prove_organizations():
     """The operator's writes of an Organization (the object, not its status):
     its finalizer, nothing else. A finalizer is a write of the whole object,
@@ -1253,10 +1275,11 @@ def prove_organizations():
     case("the operator deletes no Organization", delete("organization", "kaas", None, as_=OP), policy, "creates and deletes no Organization")
     condition = {"type": "AgentPlatformReady", "status": "True", "reason": "Reconciled", "message": "test", "lastTransitionTime": "2026-01-01T00:00:00Z"}
     status = {"namespaces": [{"name": ORG, "capability": "agentPlatform"}],
-              "capabilities": {"agentPlatform": {"snapshotPrefix": f"s3://snapshots/{UID}"}}, "conditions": [condition]}
-    case("the operator writes an Organization's status",
-         kubectl(["patch", "organization", "payments", "--subresource=status", "--type=merge", "--dry-run=server",
-                  "-p", json.dumps({"status": status})], None, OP))
+              "capabilities": {"agentPlatform": {"snapshotPrefix": f"s3://snapshots/{UID}", "publicNamespace": PUBLIC}},
+              "conditions": [condition]}
+    case("the operator writes an Organization's status, and the status keeps its public namespace",
+         kept_public_namespace(kubectl(["patch", "organization", "payments", "--subresource=status", "--type=merge", "--dry-run=server",
+                                        "-o", "json", "-p", json.dumps({"status": status})], None, OP)))
     case("a cluster-admin changes an Organization's spec (not held)",
          patch("organization", "payments", None, {"spec": {"capabilities": {"agentPlatform": {"harnesses": ["default"]}}}}, as_=PERSON))
 
