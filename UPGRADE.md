@@ -12,6 +12,17 @@ With `agentPlatformOrganizations.enabled`, the chart makes the namespace `public
 - An installation with its own `components.agent-platform-operator.versionRange` below 0.7.0-rc.2 gets no `platformPublicNamespace` forwarded (the earlier chart's schema refuses it), and its operator keeps nothing in `public-agents`: the namespace and its bindings still render.
 - Leave `agent-platform-operator.platformPublicNamespace` unset: an own value that differs from what the chart derives fails the render. Set the worker count with `platformPublicNamespace.workers.replicas`.
 
+## \<current\> → \<next\> (organizations: agent-manager reads an agent's release for tool approval, agent-manager 4.1.6)
+
+With tool approval on, agent-manager reads the HelmRelease of an agent before it starts a Session, because the release holds the agent's Allow, Ask and Block settings. In an organization namespace a member with `agent-platform:user` only, or an A2A caller, may not read the release, so the start failed (giantswarm/giantswarm#39706). With `agentPlatformOrganizations.enabled`, agent-manager on with tool approval and its range floor at 4.1.6 or later, agent-platform-operator now binds agent-manager's ServiceAccount in every organization namespace to the ClusterRole `agent-manager-helmrelease-reader`, which has only `get` on HelmReleases. People get no new right. The default range of `components.agent-manager` is `>=4.1.6 <5.0.0`: agent-manager 4.1.6 refuses the start when no reader may read the agent's `RemoteMCPServer`, where an earlier release started it without that check.
+
+### Operator action
+
+- None on the default range. The connectivity release rolls before the operator's, so the policies admit the binding before the operator writes it.
+- An own `components.agent-manager.versionRange` with a floor below 4.1.6 keeps the binding off: such members cannot start a Session on the organization's agents until the floor moves.
+- `agent-manager.serviceAccount.create: false` without `agent-manager.serviceAccount.name` fails the render with the organizations on, also with your own `muster.rbac.approvalBinder.subjects`: name agent-manager's ServiceAccount.
+- With a remote target (`gitops.target.kubeConfig`) the binding stays off.
+
 ## \<current\> → \<next\> (agent-platform-operator 0.7: every organization's public namespace)
 
 `components.agent-platform-operator.versionRange` selects `>=0.7.0 <0.8.0`. With `agentPlatformOrganizations.enabled`, agent-platform-operator 0.7 keeps, for every `Organization` with the Agent Platform enabled, the public namespace `public-agents-<name>` beside `agents-<name>`, with no switch: the admins' binding, the Harness and WorkerPool copies, the RoleBinding `agent-platform:everyone` to `agent-platform:platform-user`, and in commit mode a second Flux Kustomization for `<fluxPathPrefix><name>/public` (giantswarm/agent-platform-operator#83). The chart forwards the operator its "everyone" (`publicNamespace.everyone`): every subject of `tenants.platform.users`, an OIDC group too, so every person on the installation runs a public namespace's agents (giantswarm/giantswarm#39702). An empty `tenants.platform.users` forwards nothing, and nobody but the admins reaches a public namespace.

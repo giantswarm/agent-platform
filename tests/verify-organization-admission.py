@@ -74,10 +74,15 @@ policy holds:
   identity compared as its User name, which no member binding names in its
   own namespace either; the garbage collector removes the finalizer of a foreground
   deletion of the everyone binding, and changes no subject of it;
-- the operator binds each credential provider's ServiceAccount alone to its
-  own Secret reader, by a RoleBinding named after it, in organization
-  namespaces only, and a Secret reader to its provider only; a cluster-admin
-  binds no provider there (giantswarm/agent-platform#1269);
+- the operator binds each ServiceAccount of its bindings (the reader map)
+  alone to its own reader ClusterRole, by a RoleBinding named after it, in
+  organization namespaces only, and a reader ClusterRole to its own
+  ServiceAccount only: each credential provider with its Secret reader
+  (giantswarm/agent-platform#1269), and agent-manager with its release reader
+  (agentPlatformOrganizations.approvalReader, which the meta chart derives
+  with tool approval on, giantswarm/giantswarm#39706); a cluster-admin binds
+  none of them there, nor does an organization admin, whom RBAC lets bind
+  the release reader (the admin holds get on HelmReleases);
 - an organization admin's Secret delete is answered with a Status, never the
   Secret: a delete the API server would answer with it (Orphan, Foreground,
   orphanDependents, a finalizer, also one the admin's own update added) is
@@ -166,7 +171,12 @@ KAGENT_RELEASE = ["--set", "tenants.platform.kagentRelease.name=kagent", "--set"
 SUBSTRATE_NS = "ate-system"
 PROVIDER, READER = "k8s-credential-provider", "k8s-credential-provider-secret-reader"
 PLUGIN, PLUGIN_READER = "google-access-token-credential-provider", "google-access-token-credential-provider-secret-reader"
-UID = "6c1f9a52-0d7e-4b3a-9a51-2f4f0e1a2b3c"
+# agent-manager's ServiceAccount and its release reader, as the meta chart
+# derives the pair with tool approval on (agent-platform.operator.approvalReader).
+AGENT_MANAGER, AM_READER = "agent-manager", "agent-manager-helmrelease-reader"
+APPROVAL_READER = ["--set-json", "agentPlatformOrganizations.approvalReader=" + json.dumps(
+    {"clusterRole": AM_READER, "serviceAccount": {"namespace": RELEASE_NS, "name": AGENT_MANAGER}})]
+UID ="6c1f9a52-0d7e-4b3a-9a51-2f4f0e1a2b3c"
 LABELS = {"agent-platform.giantswarm.io/organization": "payments", "agent-platform.giantswarm.io/organization-uid": UID}
 SPACE = "agent-platform.giantswarm.io/space"  # public on an organization's public namespace, absent on the private one
 # An installation's OIDC everyone groups (tenants.platform.users) in place of
@@ -250,10 +260,12 @@ def check_render(chart):
     if {"agent-platform-organization-workers", "agent-platform-organization-workerpool-copy"} & no_substrate:
         fail("the organization workers' policies render with Substrate off")
     print("ok:  on with Substrate off, no workers policy renders")
-    objs = docs(render(chart, *ON, *SUBSTRATE, *KAGENT_RELEASE))
+    objs = docs(render(chart, *ON, *SUBSTRATE, *APPROVAL_READER, *KAGENT_RELEASE))
     roles = [d for d in objs if d["kind"] == "ClusterRole" and d["metadata"]["name"] in
              ("agent-platform:user", "agent-platform:editor", "agent-platform:admin", "agent-platform:organizations-admin",
-              "agent-platform:organization-flux", "agent-platform-tenant-flux", "agent-platform:organization-everyone")]
+              "agent-platform:organization-flux", "agent-platform-tenant-flux", "agent-platform:organization-everyone", AM_READER)]
+    if AM_READER not in {d["metadata"]["name"] for d in roles}:
+        fail(f"on with agentPlatformOrganizations.approvalReader, {AM_READER} does not render")
     # The operator's `bind` on agent-platform:platform-user, asked of RBAC
     # without the test's system:masters.
     roles += [d for d in objs if d["kind"] == "ClusterRoleBinding" and d["metadata"]["name"] == "agent-platform:organization-everyone"]
@@ -300,10 +312,17 @@ def check_render(chart):
     # is OIDC groups (prove_everyone_oidc applies them last).
     others = {}
     for what, users in (("oidc", OIDC_EVERYONE), ("sa", SA_EVERYONE)):
-        others[what] = [d for d in docs(render(chart, *ON, *SUBSTRATE, "--set-json", f"tenants.platform.users={json.dumps(users)}"))
+        others[what] = [d for d in docs(render(chart, *ON, *SUBSTRATE, *APPROVAL_READER, "--set-json", f"tenants.platform.users={json.dumps(users)}"))
                         if d["metadata"]["name"] == "agent-platform-organization-rolebinding-subjects"]
         if sorted(d["kind"] for d in others[what]) != ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"]:
             fail(f"agent-platform-organization-rolebinding-subjects does not render with tenants.platform.users {users}")
+    # The operator's policies of an installation whose agent-manager runs in
+    # the Flux namespace (prove_reader_in_flux_namespace applies them last).
+    shared = json.dumps({"clusterRole": AM_READER, "serviceAccount": {"namespace": FLUX_NS, "name": AGENT_MANAGER}})
+    others["flux-shared"] = [d for d in docs(render(chart, *ON, *SUBSTRATE, "--set-json", f"agentPlatformOrganizations.approvalReader={shared}"))
+                             if d["metadata"]["name"] in ("agent-platform-organization-operator-objects", "agent-platform-organization-rolebinding-subjects")]
+    if len(others["flux-shared"]) != 4:
+        fail("the operator's policies do not render with agent-manager in the Flux namespace")
     return roles, policies, others
 
 
@@ -551,6 +570,9 @@ def fixtures():
         rb("carol-organizations-admin", PLAIN, role="agent-platform:organizations-admin",
            subjects=[{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": CAROL}]),
         rb("bob-editor", ORG, subjects=[{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": BOB}]),
+        # The operator's binding of a ServiceAccount whose pair has left the
+        # reader map since (a ClusterRole no longer in its list).
+        rb("gone-reader", ORG2, role="gone-reader", subjects=[{"kind": "ServiceAccount", "name": "gone", "namespace": RELEASE_NS}]),
         helmrelease("legacy", ORG, valuesFrom=[{"kind": "Secret", "name": "tenant-credential-x"}]),
         ocirepository(ORG),
         # A curated copy as agent-platform-operator keeps it: the WorkerPool's
@@ -804,35 +826,62 @@ def prove_operator():
         case(f"the operator does not bind {what}",
              create(rb("organization-flux", into, role="agent-platform:organization-flux", subjects=flux_sa[bound]), as_=OP),
              "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {FLUX_NS}/{bound}")
-    # The credential providers' Secret readers (giantswarm/agent-platform#1269):
-    # the operator binds each provider's ServiceAccount of Substrate's
-    # namespace alone to its own reader, named after it; nobody else binds it.
-    for role, provider in ((READER, PROVIDER), (PLUGIN_READER, PLUGIN)):
-        subject = [{"kind": "ServiceAccount", "name": provider, "namespace": SUBSTRATE_NS}]
-        case(f"the operator binds {provider} to {role} in an organization namespace",
+    # The reader map: the credential providers' Secret readers
+    # (giantswarm/agent-platform#1269) and agent-manager's release reader
+    # (giantswarm/giantswarm#39706). The operator binds each ServiceAccount
+    # alone to its own reader, named after it; nobody else binds it.
+    for role, sa_ns, sa_name in ((READER, SUBSTRATE_NS, PROVIDER), (PLUGIN_READER, SUBSTRATE_NS, PLUGIN), (AM_READER, RELEASE_NS, AGENT_MANAGER)):
+        subject = [{"kind": "ServiceAccount", "name": sa_name, "namespace": sa_ns}]
+        case(f"the operator binds {sa_name} to {role} in an organization namespace",
              create(rb(role, ORG, role=role, subjects=subject), as_=OP))
-        case(f"the operator binds {provider} in no namespace but an organization's",
+        case(f"the operator binds {sa_name} to {role} in a public namespace",
+             create(rb(role, PUBLIC, role=role, subjects=subject), as_=OP))
+        case(f"the operator binds {sa_name} in no namespace but an organization's",
              create(rb(role, PLAIN, role=role, subjects=subject), as_=OP),
              "agent-platform-organization-operator-objects", "RoleBindings only in organization namespaces")
-        case(f"a cluster-admin binds no {provider} in an organization namespace",
+        case(f"a cluster-admin binds no {sa_name} in an organization namespace",
              create(rb(role, ORG, role=role, subjects=subject), as_=PERSON),
-             "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {SUBSTRATE_NS}/{provider}")
+             "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {sa_ns}/{sa_name}")
+    # A ClusterRole that left the operator's list (tool approval turned off:
+    # the connectivity release rolls first and drops the pair from the map)
+    # loses its bindings: the operator deletes them, admitted without the pair.
+    case("the operator deletes its binding of a ServiceAccount that left the reader map",
+         delete("rolebinding", "gone-reader", ORG2, as_=OP))
+    # RBAC lets an identity bind a role whose rules it holds without `bind`:
+    # an organization admin holds get on HelmReleases, so only the policy
+    # keeps it from binding agent-manager's ServiceAccount.
+    am = [{"kind": "ServiceAccount", "name": AGENT_MANAGER, "namespace": RELEASE_NS}]
+    case("an organization admin, whom RBAC lets bind the release reader, binds no agent-manager ServiceAccount",
+         create(rb(AM_READER, ORG, role=AM_READER, subjects=am), *ADMIN),
+         "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {RELEASE_NS}/{AGENT_MANAGER}")
+    case("an organization admin binds the release reader to a group (not held: the policy holds the subject, and the admin holds the role's rules)",
+         create(rb("members-releases", ORG, role=AM_READER), *ADMIN))
+    case("the operator binds agent-manager to nothing but its release reader",
+         create(rb(AM_READER, ORG, role="agent-platform:editor", subjects=am), as_=OP),
+         "agent-platform-organization-operator-objects", f"alone to its own reader ClusterRole, by a RoleBinding named after it; refused: {ORG}/{AM_READER} to ClusterRole agent-platform:editor")
+    case("the operator binds agent-manager to no Secret reader",
+         create(rb(READER, ORG, role=READER, subjects=am), as_=OP),
+         "agent-platform-organization-operator-objects", "alone to its own reader ClusterRole")
     subject = [{"kind": "ServiceAccount", "name": PROVIDER, "namespace": SUBSTRATE_NS}]
     case("the operator binds the credential provider to nothing but its Secret reader",
          create(rb(READER, ORG, role="agent-platform:admin", subjects=subject), as_=OP),
-         "agent-platform-organization-operator-objects", f"alone to its own Secret reader, by a RoleBinding named after it; refused: {ORG}/{READER} to ClusterRole agent-platform:admin")
+         "agent-platform-organization-operator-objects", f"alone to its own reader ClusterRole, by a RoleBinding named after it; refused: {ORG}/{READER} to ClusterRole agent-platform:admin")
     case("the operator binds the credential provider to the plugin's Secret reader not",
          create(rb(PLUGIN_READER, ORG, role=PLUGIN_READER, subjects=subject), as_=OP),
-         "agent-platform-organization-operator-objects", "alone to its own Secret reader")
+         "agent-platform-organization-operator-objects", "alone to its own reader ClusterRole")
+    case("the operator binds the credential provider to agent-manager's release reader not",
+         create(rb(AM_READER, ORG, role=AM_READER, subjects=subject), as_=OP),
+         "agent-platform-organization-operator-objects", "alone to its own reader ClusterRole")
     case("the operator binds the credential provider's Secret reader by no other name",
          create(rb("reader", ORG, role=READER, subjects=subject), as_=OP),
          "agent-platform-organization-operator-objects", f"refused: {ORG}/reader to ClusterRole {READER}")
     case("the operator binds the credential provider with no other subject",
          create(rb(READER, ORG, role=READER, subjects=[*subject, {"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "acme-devs"}]), as_=OP),
-         "agent-platform-organization-operator-objects", "alone to its own Secret reader")
-    case("the operator binds a Secret reader to no other subject",
-         create(rb(READER, ORG, role=READER), as_=OP),
-         "agent-platform-organization-operator-objects", f"to the ServiceAccount of its credential provider only; refused: {ORG}/{READER}")
+         "agent-platform-organization-operator-objects", "alone to its own reader ClusterRole")
+    for role in (READER, AM_READER):
+        case(f"the operator binds {role} to no other subject",
+             create(rb(role, ORG, role=role), as_=OP),
+             "agent-platform-organization-operator-objects", f"to its own ServiceAccount only; refused: {ORG}/{role}")
 
 
 def prove_flux_role():
@@ -1380,10 +1429,32 @@ def everyone(namespace, subjects, name="agent-platform:everyone", role="agent-pl
 
 
 def apply_everyone(policy, what):
-    """Replace the subjects policy by the one of another everyone, in force."""
+    """Replace policies by those of another render (another everyone), in force."""
     for d in policy:
         must(kubectl(["apply", "--server-side", "-f", "-"], yaml.safe_dump(d)), f"apply {d['kind']} {d['metadata']['name']} ({what})")
     API.settle(policy)
+
+
+def prove_reader_in_flux_namespace(shared):
+    """agent-manager installed in the Flux namespace: the rule that binds a
+    ServiceAccount of the Flux namespace to agent-platform:organization-flux
+    only leaves a ServiceAccount of the reader map to the reader rules, which
+    hold it alone to its release reader; the organization's Flux
+    ServiceAccount stays held to organization-flux. Applied last: it replaces
+    the operator's policies of the default render."""
+    apply_everyone(shared, "agent-manager in the Flux namespace")
+    am = [{"kind": "ServiceAccount", "name": AGENT_MANAGER, "namespace": FLUX_NS}]
+    objects = "agent-platform-organization-operator-objects"
+    case("agent-manager in the Flux namespace: the operator binds it to its release reader",
+         create(rb(AM_READER, ORG, role=AM_READER, subjects=am), as_=OP))
+    case("agent-manager in the Flux namespace: the operator binds it to nothing but its release reader",
+         create(rb("agent-platform:organization-flux", ORG, role="agent-platform:organization-flux", subjects=am), as_=OP),
+         objects, "alone to its own reader ClusterRole")
+    case("agent-manager in the Flux namespace: the operator binds the organization's Flux ServiceAccount to the release reader not",
+         create(rb(AM_READER, ORG, role=AM_READER, subjects=[{"kind": "ServiceAccount", "name": ORG, "namespace": FLUX_NS}]), as_=OP), objects)
+    case("agent-manager in the Flux namespace: a cluster-admin binds no agent-manager in an organization namespace",
+         create(rb(AM_READER, ORG, role=AM_READER, subjects=am), as_=PERSON),
+         "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {FLUX_NS}/{AGENT_MANAGER}")
 
 
 def prove_everyone_sa(sa):
@@ -1680,6 +1751,7 @@ def main():
                 prove()
             prove_everyone_oidc(others["oidc"])
             prove_everyone_sa(others["sa"])
+            prove_reader_in_flux_namespace(others["flux-shared"])
         finally:
             API.stop()
     failed = [n for ok, n in results if not ok]

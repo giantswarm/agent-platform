@@ -1257,8 +1257,13 @@ components:  # @schema additionalProperties: true
     # agentChartV3Floor; giantswarm/giantswarm#38902), and the trust of the
     # platform's GitOps namespace with the approval settings of the agents
     # rendered there (agent-platform.agentManager.releaseNamespacesFloor).
+    # 4.1.6 is the floor: it reads an agent's RemoteMCPServer with the first
+    # reader that may, and refuses the start when none may, so the operator
+    # binds its ServiceAccount to read the organizations' agent releases
+    # (agent-platform.agentManager.approvalReaderFloor,
+    # giantswarm/agent-manager#526, giantswarm/giantswarm#39706).
     # Stable releases only: production installations follow no candidate.
-    versionRange: ">=4.1.0 <5.0.0"
+    versionRange: ">=4.1.6 <5.0.0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1532,9 +1537,12 @@ components:  # @schema additionalProperties: true
     # carries the CRD, the curated
     # copies, organization cleanup, the ate-api CA projected from ClusterTrustBundles
     # (agent-platform-operator#2, #3, #7, #21) and the serviceAccountBindings
-    # the meta chart derives: the credential providers' Secret readers bound
-    # in every organization namespace (agent-platform-operator#23,
-    # giantswarm/agent-platform#1269).
+    # the meta chart derives (agent-platform.operator.serviceAccountBindings),
+    # ServiceAccounts of other namespaces bound in every organization
+    # namespace, each to its one reader ClusterRole: the credential providers
+    # with their Secret readers (agent-platform-operator#23,
+    # giantswarm/agent-platform#1269) and, with tool approval on,
+    # agent-manager with its HelmRelease reader (giantswarm/giantswarm#39706).
     # Snapshot endpoints, path-style addressing and credential Secret
     # references require 0.1.7 or later. 0.2.0 also mirrors the User and
     # Group subjects of rbac-operator's cluster-admin RoleBindings of a parent
@@ -1980,6 +1988,9 @@ components:  # @schema additionalProperties: true
       # The operator's names reach the connectivity release derived
       # (agent-platform.organizations.operator), never as declared here.
       - agentPlatformOrganizations.operator
+      # And agent-manager's entry of the operator's bindings
+      # (agent-platform.operator.approvalReader).
+      - agentPlatformOrganizations.approvalReader
       # The Organization CRD switch is this chart's own
       # (templates/organization-crd.yaml).
       - agentPlatformOrganizations.organizationCRD
@@ -6382,6 +6393,22 @@ agentPlatformOrganizations:
     snapshotSecret: ""
     # -- Derived, with the Crossplane AWS snapshot store: its IRSA role.
     awsRoleName: ""
+  # -- agent-manager's entry of the operator's serviceAccountBindings, which
+  # this chart derives onto the connectivity release while it is on
+  # (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706):
+  # the operator binds agent-manager's ServiceAccount in every organization
+  # namespace to a ClusterRole with get on HelmReleases only, so agent-manager
+  # reads an agent's tool approval settings for a starter who may not.
+  # Declared for the connectivity chart's schema only: never forwarded as set
+  # here (components.agent-platform-connectivity.omitKeys), and an own value
+  # fails the render. Leave it unset.
+  approvalReader:
+    # -- Derived: the ClusterRole.
+    clusterRole: ""
+    # -- Derived: agent-manager's ServiceAccount.
+    serviceAccount:
+      namespace: ""
+      name: ""
 
 # === agent-platform-operator (components.agent-platform-operator) ===
 # Values forwarded to the agent-platform-operator release (see its chart's

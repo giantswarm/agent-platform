@@ -48,8 +48,10 @@ must agree on:
   (eks.amazonaws.com/role-arn) is the IAM Role the connectivity chart renders;
 - the workers' network policies it copies (networkPolicy.names) are policies
   the connectivity chart renders in the kagent namespace, of its flavor;
-- the Secret readers it binds (serviceAccountBindings) are the pairs the
-  admission policy admits;
+- the ServiceAccounts it binds to their readers (serviceAccountBindings: the
+  credential providers' Secret readers and, with tool approval on in the CI
+  shape, agent-manager's release reader) are the pairs the admission policy
+  admits;
 - the ClusterTrustBundles it trusts (erasure.substrate.caClusterTrustBundle)
   are the signer and label the connectivity chart's bootstrap publishes;
 - the kagent controller's API port and ate-api-server's port it calls
