@@ -92,7 +92,8 @@ An invalid-state or sealing error is a failure, not permission to retry without 
 
 "Connector" names two things. A **Muster connector** is a Muster `MCPServer`, and an agent reaches
 its tools through its `toolset`. An **organization's own connector** is a kagent `RemoteMCPServer`
-in the organization namespace, and an agent of that organization takes it by name with
+in the organization namespace, or in its public namespace for a public agent, and an agent of that
+namespace takes it by name with
 `connectors` (`agent-platform-agent-management`); its calls go from the agent straight to the
 connector with the connector's credential, not through Muster.
 
@@ -139,7 +140,8 @@ offer and use only the entries without `musterBindingOf`, which marks it with th
 from agent-manager 3.3.4 (`musterBindingOf` in the tool's description). When no entry carries
 the field (an older agent-manager, or you may not list the organization's Agents), leave out each
 entry named like an agent of the organization. Every organization tool takes the organization by
-its name, `organization`, and its public namespace with `public: true` as well
+its name, `organization`. Where its schema has `public`, `public: true` reaches the organization's
+public namespace instead, except on the member tools, which refuse it
 (`agent-platform-organizations`).
 
 To replace a model key or an egress credential, read its Secret from the list:

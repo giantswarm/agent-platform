@@ -98,8 +98,9 @@ Every `x_*`, `core_*` and `workflow_*` name is the `name` argument of Muster's `
 function of its own (contract: the `agent-platform-tools` skill). Read each schema with `describe_tool`.
 
 - **The agents**: `x_agent-manager_list_agents` — model, Harness, toolset, readiness and `managed`;
-  without `organization` the Platform's, with it an organization's, with `public: true` alone the
-  agents of every organization's public namespace (`agent-platform-organizations`).
+  without `organization` the Platform's, with it an organization's, and, where its schema has
+  `public`, with `public: true` alone the agents of every organization's public namespace
+  (`agent-platform-organizations`).
 - **One agent's readiness**: `x_agent-manager_get_agent_status`.
 - **The connectors**: `core_mcpserver_list` — every MCP server with its state.
 - **The models**: `x_agent-manager_list_model_configs`; serving: the `agent-platform-tools` skill.

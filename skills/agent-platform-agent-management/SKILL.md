@@ -80,7 +80,8 @@ never assume an argument. The agent tools drop an unknown key without an error: 
    (`x_agent-manager_list_organizations`), or the Platform. Every agent tool takes it the same way:
    `organization: <name>` for an organization's agent, `organization` with `public: true` for an
    agent of its public namespace (every person may start it; only the organization's admins write
-   there), no `organization` for the Platform's, and `organization` with `cluster` for an agent on
+   there; only where `describe_tool` shows `public`, and check that the answer carries
+   `public: true`), no `organization` for the Platform's, and `organization` with `cluster` for an agent on
    that organization's workload cluster; never an organization's namespace (refusals and `public`:
    `agent-platform-organizations`). Then the choices from live lists:
    `x_agent-manager_list_model_configs` with that `organization` and `public` and without them (the

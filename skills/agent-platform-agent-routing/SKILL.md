@@ -67,8 +67,8 @@ the agents the person may see; another person may see more or fewer.
 actual readiness when deciding whether it can start a session; do not infer a missing release from
 `managed: unknown`, or describe the release as healthy from an Agent-only verdict.
 
-One agent fits: recommend it with a start link. Several fit: name at most three, one line each, and
-link each. None fits: say so, and offer to create one.
+One agent fits: recommend it with a start link (none for a public agent, below). Several fit: name
+at most three, one line each, and link each. None fits: say so, and offer to create one.
 
 ## Hand over to creation
 
@@ -97,6 +97,10 @@ the agent and prefills the composer:
 - **Never in the brief**: conversation data — mail or message contents, logs, customer data, secrets,
   tokens. Name the task, not its material.
 - Display name, else technical name, in the link text.
+
+An agent of a public namespace (`public: true` in the list) gets no start link and no pointer to
+**New session**: name it by its display name, else technical name, with its organization. From an
+MCP client, `x_agent-manager_start_session` with its `organization` and `public: true` starts it.
 
 Example, for an agent `release-notes` in namespace `kagent` on the installation `gazelle`:
 
