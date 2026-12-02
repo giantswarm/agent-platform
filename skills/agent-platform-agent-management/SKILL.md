@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.5.0"
+  version: "3.6.0"
 ---
 
 # Managing agents and their building blocks
@@ -54,11 +54,18 @@ Where the reference lives — fetch it, never quote it from memory:
 
 `x_agent-manager_list_agents` reports `managed` per agent:
 
-- **`helmrelease`** — written live through agent-manager, as you.
-- **`gitops`** — applied by Flux from a repository. A live write is refused; with `mode: commit`
+- **`helmrelease`** — written live through agent-manager, as you. This includes a release whose
+  Flux labels name a Kustomization that does not list it: the labels are forged or left over.
+- **`gitops`** — the Flux Kustomization that the release's labels name lists it, so Flux applies it
+  from a repository. A live write is refused; with `mode: commit`
   (where `get_info` `capabilities.commit` is true) agent-manager opens the pull request as you.
   Without your grant of its GitHub App, the commit answers with that App's sign-in link.
   Never `force` a write onto it.
+- **`unconfirmed`** (agent-manager 4.2.0 and later) — the release's Flux labels name a Kustomization
+  that cannot confirm them: it is gone, it has no inventory yet, or nobody may read it.
+  `gitOpsUnconfirmed` says why. Flux may apply the release, so a live write is refused: use
+  `mode: commit`. Where agent-manager finds no target, its answer asks you to name `repository`,
+  `branch` and `path`; ask the person for them. Never `force` a write onto it.
 - **`platform`** — ships with the Agent Platform (the default agent itself). Every update, re-pin and
   delete is refused; it changes only through the platform's configuration and releases. Say so.
   Its model is set once from the installation's default; `defaultAgent.modelConfig` pins or changes it.
