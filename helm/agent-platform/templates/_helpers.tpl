@@ -160,7 +160,12 @@ agentPlatformOrganizations.enabled, the organizations' agents (giantswarm/agent-
 labelled agent-platform.orgNamespaces.label is read by the atespace of its own name only (an
 ownNamespaceSelector entry), and ate-golden, where every template's golden
 actor boots, reads them all (allowedNamespaceSelector on its entry, so that
-entry's secretSelector narrows it there too). Each derived entry once; an
+entry's secretSelector narrows it there too). The platform public namespace
+public-agents (agent-platform.platformPublicNamespace,
+giantswarm/giantswarm#39639), which carries no organization label, is read by
+the atespace of its own name (an entry of its own, unless the installation's
+policies name that atespace) and by ate-golden (in its allowedNamespaces), by
+name, as the kagent namespace. Each derived entry once; an
 ate-golden entry that selects other namespaces fails. Substrate's bundled
 provider and the Google access-token plugin get the same list.
 Usage: (include "agent-platform.credentialProvider.namespacePolicies" $root | fromJson).policies
@@ -171,21 +176,27 @@ Usage: (include "agent-platform.credentialProvider.namespacePolicies" $root | fr
 {{- toJson (dict "policies" $own) -}}
 {{- else -}}
 {{- $sel := dict "matchExpressions" (list (dict "key" (include "agent-platform.orgNamespaces.label" .) "operator" "Exists")) -}}
+{{- $public := include "agent-platform.platformPublicNamespace" . -}}
 {{- $policies := list -}}
 {{- $golden := false -}}
 {{- $ownSel := false -}}
+{{- $ownPublic := false -}}
 {{- range $i, $p := $own -}}
 {{- if eq (toJson ($p.ownNamespaceSelector | default dict)) (toJson $sel) -}}{{- $ownSel = true -}}{{- end -}}
+{{- if eq ($p.atespace | default "") $public -}}{{- $ownPublic = true -}}{{- end -}}
 {{- if eq ($p.atespace | default "") "ate-golden" -}}
 {{- if and $p.allowedNamespaceSelector (ne (toJson $p.allowedNamespaceSelector) (toJson $sel)) -}}
 {{- fail (printf "substrate.credentialProvider.namespacePolicies[%d] (ate-golden) has an allowedNamespaceSelector (%s) other than the organizations' namespaces (%s), which %s sets on it: leave it unset" $i (toJson $p.allowedNamespaceSelector) (toJson $sel) "agentPlatformOrganizations.enabled") -}}
 {{- end -}}
-{{- $p = merge (dict "allowedNamespaceSelector" $sel) $p -}}
+{{- $allowed := $p.allowedNamespaces | default list -}}
+{{- if not (has $public $allowed) -}}{{- $allowed = append $allowed $public -}}{{- end -}}
+{{- $p = merge (dict "allowedNamespaceSelector" $sel "allowedNamespaces" $allowed) (omit $p "allowedNamespaces") -}}
 {{- $golden = true -}}
 {{- end -}}
 {{- $policies = append $policies $p -}}
 {{- end -}}
-{{- if not $golden -}}{{- $policies = append $policies (dict "atespace" "ate-golden" "allowedNamespaceSelector" $sel) -}}{{- end -}}
+{{- if not $golden -}}{{- $policies = append $policies (dict "atespace" "ate-golden" "allowedNamespaces" (list $public) "allowedNamespaceSelector" $sel) -}}{{- end -}}
+{{- if not $ownPublic -}}{{- $policies = append $policies (dict "atespace" $public "allowedNamespaces" (list $public)) -}}{{- end -}}
 {{- if not $ownSel -}}{{- $policies = append $policies (dict "ownNamespaceSelector" $sel) -}}{{- end -}}
 {{- toJson (dict "policies" $policies) -}}
 {{- end -}}
@@ -313,6 +324,56 @@ Usage: include "agent-platform.operator.everyone" . | fromJson
 {{- end -}}
 {{- end -}}
 {{- dict "everyone" $out | toJson -}}
+{{- else -}}
+{{- dict | toJson -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The platform public namespace (giantswarm/giantswarm#39639): public-agents, a
+fixed name, while the organizations are on (agent-platform.organizations.on),
+else empty. The connectivity chart makes it and names it in its policies
+(agent-platform.platformPublicNamespace there, the same name); this chart
+tells agent-platform-operator, kagent, agent-manager and Substrate's
+credential provider.
+*/}}
+{{- define "agent-platform.platformPublicNamespace" -}}
+{{- if include "agent-platform.organizations.on" . }}public-agents{{ end -}}
+{{- end -}}
+
+{{/* The first agent-platform-operator release that takes platformPublicNamespace (giantswarm/agent-platform-operator#84). */}}
+{{- define "agent-platform.operator.platformPublicNamespaceFloor" -}}0.7.0-rc.2{{- end -}}
+
+{{/*
+The platform public namespace as agent-platform-operator keeps it (its
+platformPublicNamespace), as JSON {"platformPublicNamespace": {...}}; {} while
+the organizations are off or the floor of the operator's versionRange
+predates the key (the 0.6 chart's closed schema refuses it):
+  - name: public-agents (agent-platform.platformPublicNamespace);
+  - harnesses: the Harnesses of the kagent namespace, as the kagent release
+    renders them: kagent.harness.name (kagent, the kagent chart's default,
+    unless set) while kagent.harness.create is not false, and each
+    kagent.harnesses[].name, each once;
+  - workers.replicas: platformPublicNamespace.workers.replicas.
+Usage: include "agent-platform.operator.platformPublicNamespace" . | fromJson
+*/}}
+{{- define "agent-platform.operator.platformPublicNamespace" -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
+{{- $name := include "agent-platform.platformPublicNamespace" . -}}
+{{- if and $name $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.platformPublicNamespaceFloor" .)) $floor) -}}
+{{- $kagent := .Values.kagent | default dict -}}
+{{- $harnesses := list -}}
+{{- if ne (toString (dig "harness" "create" true $kagent)) "false" -}}
+{{- $harnesses = append $harnesses (dig "harness" "name" "" $kagent | default "kagent") -}}
+{{- end -}}
+{{- range (dig "harnesses" list $kagent | default list) -}}
+{{- if not .name -}}
+{{- fail "kagent.harnesses: every entry names its Harness (name); agent-platform-operator copies each one into the platform public namespace by its name" -}}
+{{- end -}}
+{{- if not (has .name $harnesses) -}}{{- $harnesses = append $harnesses .name -}}{{- end -}}
+{{- end -}}
+{{- $replicas := dig "workers" "replicas" 4 (.Values.platformPublicNamespace | default dict) -}}
+{{- dict "platformPublicNamespace" (dict "name" $name "harnesses" $harnesses "workers" (dict "replicas" $replicas)) | toJson -}}
 {{- else -}}
 {{- dict | toJson -}}
 {{- end -}}
@@ -751,7 +812,18 @@ floor that takes the key (agent-platform.agentManager.registryConfigFloor). */ -
 {{- if and $ownTarget (ne $ownTarget $target) -}}
 {{- fail (printf "agent-manager.kagent.controllerTarget (%s) differs from the platform's kagent controller target (%q): agent-manager's session tools reach the controller through the agentgateway data plane this chart installs, on kagent.controllerRoute; the target follows gateway.name and gateway.listeners[0].port; leave agent-manager.kagent.controllerTarget unset" $ownTarget $target) -}}
 {{- end -}}
-{{- $_ := set $derived "kagent" (dict "controllerTarget" $target) -}}
+{{- $amKagent := dict "controllerTarget" $target -}}
+{{- /* The platform public namespace, while the organizations are on: a
+namespace agent-manager manages beside the kagent namespace, after the
+block's own kagent.additionalNamespaces (agent-platform.platformPublicNamespace,
+giantswarm/giantswarm#39639). The connectivity chart's migrate run manages it
+too. */ -}}
+{{- with include "agent-platform.platformPublicNamespace" .root -}}
+{{- $additional := dig "kagent" "additionalNamespaces" list (index $.root.Values "agent-manager" | default dict) | default list -}}
+{{- if not (has . $additional) -}}{{- $additional = append $additional . -}}{{- end -}}
+{{- $_ := set $amKagent "additionalNamespaces" $additional -}}
+{{- end -}}
+{{- $_ := set $derived "kagent" $amKagent -}}
 {{- $orgs := include "agent-platform.agentManager.organizations" .root | fromJson -}}
 {{- $_ := set $derived "tenants" $orgs.tenants -}}
 {{- /* Skills: through the skill-manager (skillManager.url) where it pins
@@ -1533,7 +1605,9 @@ receives in the kubernetes authorization mode
 (kagent.controller.authorization.mode; giantswarm/agent-platform#706), as a
 partial controller block:
 - authorization.includeNamespaces: the kagent namespace, the platform tenant,
-  while the block's own list is empty;
+  while the block's own list is empty, else that list; and the platform public
+  namespace public-agents after it while the organizations are on
+  (agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639);
 - authorization.namespaceSelector: the label of the organizations' namespaces
   (agent-platform.orgNamespaces.label); an own value that differs fails;
 - authorization.serviceAccountTokenAudience, with workspaces on: the audience
@@ -1559,8 +1633,13 @@ Usage: include "agent-platform.kagent.authorization" . | fromJson
 {{- $authz := dig "controller" "authorization" dict $kagent -}}
 {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (eq (toString (dig "mode" "" $authz)) "kubernetes") -}}
 {{- $a := dict -}}
-{{- if not (dig "includeNamespaces" list $authz) -}}
-{{- $_ := set $a "includeNamespaces" (list (include "agent-platform.kagent.namespace" .)) -}}
+{{- $ownInclude := dig "includeNamespaces" list $authz | default list -}}
+{{- $include := $ownInclude | default (list (include "agent-platform.kagent.namespace" .)) -}}
+{{- with include "agent-platform.platformPublicNamespace" . -}}
+{{- if not (has . $include) -}}{{- $include = append $include . -}}{{- end -}}
+{{- end -}}
+{{- if ne (toJson $include) (toJson $ownInclude) -}}
+{{- $_ := set $a "includeNamespaces" $include -}}
 {{- end -}}
 {{- $label := include "agent-platform.orgNamespaces.label" . -}}
 {{- $ownSel := toString (dig "namespaceSelector" "" $authz) -}}
@@ -3687,7 +3766,10 @@ Usage: include "agent-platform.kagent.extensions" $root | fromJson
 {{- if lt ((semver $have).Compare (semver $floor)) 0 -}}
 {{- fail (printf "kagent.controller.image.repository %s needs components.kagent.versionRange at %s or later (it is %q): an earlier controller-extensions image migrates the database without the kagent line's own migrations: or run the line's own controller, kagent.controller.image.repository giantswarm/kagent/controller" $repository $floor $range) -}}
 {{- end -}}
-{{- $authz := merge (deepCopy (dig "controller" "authorization" dict $kagent | default dict)) ((include "agent-platform.kagent.authorization" . | fromJson).authorization | default dict) -}}
+{{- /* The derived keys win, as on the kagent release (components.yaml merges
+derived values over the block's own): includeNamespaces is the one that may
+differ from an own value (public-agents added to an own list). */ -}}
+{{- $authz := mergeOverwrite (deepCopy (dig "controller" "authorization" dict $kagent | default dict)) ((include "agent-platform.kagent.authorization" . | fromJson).authorization | default dict) -}}
 {{- $auth := merge (deepCopy (dig "controller" "auth" dict $kagent | default dict)) ((include "agent-platform.kagent.authentication" . | fromJson).auth | default dict) -}}
 {{- if ne (toString (dig "mode" "" $authz)) "kubernetes" -}}
 {{- fail (printf "kagent.controller.image.repository %s needs kagent.controller.authorization.mode kubernetes (it is %q): the kagent chart grants the controller its TokenReviews and SubjectAccessReviews and renders its NetworkPolicy only in that mode: or run the line's own controller, kagent.controller.image.repository giantswarm/kagent/controller" $repository (toString (dig "mode" "" $authz))) -}}
@@ -7699,6 +7781,11 @@ held to the derived list, an empty one included. */ -}}
 {{- $_ := set $derived "publicNamespace" (dict "everyone" $everyone.everyone) -}}
 {{- else if hasKey $everyone "everyone" -}}
 {{- include "agent-platform.operator.checkOwn" (dict "own" $own "derived" (dict "publicNamespace" (dict "everyone" list)) "path" "agent-platform-operator") -}}
+{{- end -}}
+{{- /* The platform public namespace, from the operator floor that takes it
+(agent-platform.operator.platformPublicNamespace). */ -}}
+{{- with (include "agent-platform.operator.platformPublicNamespace" . | fromJson).platformPublicNamespace -}}
+{{- $_ := set $derived "platformPublicNamespace" . -}}
 {{- end -}}
 {{- /* Commit mode follows the Flux values the organizations' admission policy
 holds the operator's Kustomizations to: the source, the path under

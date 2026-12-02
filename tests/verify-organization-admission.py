@@ -98,7 +98,18 @@ policy holds:
   reason DeleteMerged); any other Organization is not held;
 - the EgressPolicy floor;
 - the operator's copies are the operator's;
-- the sandbox shape holds with a Kyverno PolicyException for agents-* in place.
+- the sandbox shape holds with a Kyverno PolicyException for agents-* in place;
+- the platform public namespace public-agents (giantswarm/giantswarm#39639),
+  which carries no organization label: a cluster-admin creates it (no
+  organization namespace rule holds the name); the HelmRelease lock and the
+  credential-reference rule refuse there what they refuse in the kagent
+  namespace, and kagent's own release passes in the kagent namespace only;
+  the operator writes there its four kinds (Harnesses, WorkerPools, network
+  policies, the OCIRepository) and no other kind its scope holds, the
+  WorkerPool's ServiceAccount by its name and no other ServiceAccount and no
+  RoleBinding; a WorkerPool there is a copy of the platform pool but for
+  replicas, for the operator too, only the operator writes one, only
+  Substrate's controllers write a worker, and no one execs into a worker.
 
 Needs helm (gsoci.azurecr.io), openssl, PyYAML and github.com on the first run
 (the envtest binaries, the Flux install manifest, the Kyverno CRD). HELM
@@ -148,6 +159,14 @@ PUBLIC2 = "public-agents-billing"  # billing's, whose everyone binding is being 
 ORG2 = "agents-billing"
 OLD = "agents-old"  # terminating
 PLAIN = "team-a"
+# The platform public namespace (giantswarm/giantswarm#39639), a fixed name,
+# no organization label; ERIN is a platform editor there and in kagent.
+PLATFORM_PUBLIC = "public-agents"
+ERIN = "erin"
+# tenants.platform.kagentRelease: kagent's own HelmRelease in the kagent
+# namespace and the group that deploys it.
+KAGENT_RELEASE = ["--set", "tenants.platform.kagentRelease.name=kagent", "--set", "tenants.platform.kagentRelease.writers[0].kind=Group",
+                  "--set", "tenants.platform.kagentRelease.writers[0].name=fog-deployers"]
 # The credential providers in Substrate's namespace and their Secret readers.
 SUBSTRATE_NS = "ate-system"
 PROVIDER, READER = "k8s-credential-provider", "k8s-credential-provider-secret-reader"
@@ -209,8 +228,14 @@ def docs(r):
 
 
 def organization_objects(objs):
-    return [d for d in objs if d["metadata"]["name"].startswith(("agent-platform-organization", "agent-platform-organizations-admin"))
+    return [d for d in objs if d["metadata"]["name"].startswith(("agent-platform-organization", "agent-platform-organizations-admin",
+                                                                  f"agent-platform-{PLATFORM_PUBLIC}-"))
             or d["metadata"]["name"] in ("agent-platform:organizations-admin", "agent-platform:organization-flux", "agent-platform:organization-everyone")]
+
+
+# The policies of the kagent namespace that hold the platform public namespace
+# by name too (tenants/platform-helmreleases.yaml, platform-tenant-credential-refs.yaml).
+PLATFORM_POLICIES = ("agent-platform-platform-helmreleases", "agent-platform-platform-tenant-credential-refs")
 
 
 def check_render(chart):
@@ -235,7 +260,7 @@ def check_render(chart):
     if {"agent-platform-organization-workers", "agent-platform-organization-workerpool-copy"} & no_substrate:
         fail("the organization workers' policies render with Substrate off")
     print("ok:  on with Substrate off, no workers policy renders")
-    objs = docs(render(chart, *ON, *SUBSTRATE, *APPROVAL_READER))
+    objs = docs(render(chart, *ON, *SUBSTRATE, *APPROVAL_READER, *KAGENT_RELEASE))
     roles = [d for d in objs if d["kind"] == "ClusterRole" and d["metadata"]["name"] in
              ("agent-platform:user", "agent-platform:editor", "agent-platform:admin", "agent-platform:organizations-admin",
               "agent-platform:organization-flux", "agent-platform-tenant-flux", "agent-platform:organization-everyone", AM_READER)]
@@ -267,9 +292,14 @@ def check_render(chart):
     if sorted(d["kind"] for d in secret_deletes) != ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"]:
         fail("agent-platform-secret-deletes and its binding do not render with organizations on")
     policies += secret_deletes
+    platform = [d for d in objs if d["metadata"]["name"] in PLATFORM_POLICIES]
+    if len(platform) != 2 * len(PLATFORM_POLICIES):
+        fail(f"the policies {PLATFORM_POLICIES} and their bindings do not render with organizations on: {[d['metadata']['name'] for d in platform]}")
+    policies += platform
     # The sandbox shape is admission's own object, not Kyverno's: a
     # PolicyException excepts from Kyverno policies only.
-    for name in ("agent-platform-organization-workers", "agent-platform-organization-workerpool-copy"):
+    for name in ("agent-platform-organization-workers", "agent-platform-organization-workerpool-copy",
+                 f"agent-platform-{PLATFORM_PUBLIC}-workers", f"agent-platform-{PLATFORM_PUBLIC}-workerpool-copy"):
         kinds = {(d["apiVersion"], d["kind"]) for d in policies if d["metadata"]["name"] == name}
         if kinds != {("admissionregistration.k8s.io/v1", "ValidatingAdmissionPolicy"), ("admissionregistration.k8s.io/v1", "ValidatingAdmissionPolicyBinding")}:
             fail(f"{name} renders as {sorted(kinds)}, not a ValidatingAdmissionPolicy and its binding")
@@ -324,13 +354,15 @@ def crds(meta, tmp):
     install = [d for d in yaml.safe_load_all(fetch(FLUX_INSTALL.format(v=version))) if d]
     out += [yaml.safe_dump(d) for d in install if d["kind"] == "CustomResourceDefinition" and d["metadata"]["name"] == "kustomizations.kustomize.toolkit.fluxcd.io"]
     values = yaml.safe_load(open(os.path.join(meta, "values.yaml")))
-    for name, keep in (("kagent-crds", "egresspolicies.api.kagent.dev"), ("substrate-crds", "workerpools.ate.dev")):
+    for name, keep in (("kagent-crds", ("egresspolicies.api.kagent.dev", "harnesses.api.kagent.dev", "agents.api.kagent.dev",
+                                        "agenttemplates.api.kagent.dev", "remotemcpservers.api.kagent.dev")),
+                       ("substrate-crds", ("workerpools.ate.dev",))):
         component = values["components"][name]
         floor = re.match(r"^>=\s*(\S+)", component["versionRange"]).group(1)
         r = run([HELM, "template", "t", f"{component['repository']}/{name}", "--version", floor])
         if r.returncode != 0:
             fail(f"helm template {name} {floor}:\n{r.stderr}")
-        out += [yaml.safe_dump(d) for d in yaml.safe_load_all(r.stdout) if d and d.get("metadata", {}).get("name") == keep]
+        out += [yaml.safe_dump(d) for d in yaml.safe_load_all(r.stdout) if d and d.get("metadata", {}).get("name") in keep]
     out.append(fetch(KYVERNO_CRD.format(v=KYVERNO_VERSION)))
     return "\n---\n".join(out)
 
@@ -1580,6 +1612,128 @@ def prove_sandbox():
          "agent-platform-organization-workers")
 
 
+def kagent_object(kind, name, namespace, spec):
+    return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": kind, "metadata": {"name": name, "namespace": namespace}, "spec": spec}
+
+
+def harness(namespace):
+    """A copy of the platform Harness, as the operator writes it."""
+    return kagent_object("Harness", "kagent", namespace, {
+        "substrate": {"snapshotPolicy": {"location": f"s3://snapshots/{namespace}"}, "workerPoolRef": {"name": POOL}},
+        "workload": {"image": "ghcr.io/x/adk@sha256:" + "a" * 64}, "kagent": {}})
+
+
+def remote_mcp_server(namespace, secret=None):
+    spec = {"description": "a tool server", "url": "https://tools.example.com/mcp"}
+    if secret:
+        spec["headersFrom"] = [{"name": "Authorization", "valueFrom": {"type": "Secret", "name": secret, "key": "token"}}]
+    return kagent_object("RemoteMCPServer", "tools", namespace, spec)
+
+
+def prove_platform_public_namespace():
+    """The platform public namespace public-agents (giantswarm/giantswarm#39639):
+    a fixed name with no organization label. The kagent namespace's policies
+    hold it by name; the operator writes its copies there and nothing else;
+    its workers are held as an organization's (SR1)."""
+    lock, refs = PLATFORM_POLICIES
+    scope, objects = "agent-platform-organization-operator-scope", "agent-platform-organization-operator-objects"
+    workers, copy = f"agent-platform-{PLATFORM_PUBLIC}-workers", f"agent-platform-{PLATFORM_PUBLIC}-workerpool-copy"
+    case("a cluster-admin creates the namespace public-agents, as the chart does (no organization namespace rule holds the name)",
+         create(ns(PLATFORM_PUBLIC), as_=PERSON, dry=False))
+    for n in ("kagent", PLATFORM_PUBLIC):
+        must(create(rb("platform-editors", n, subjects=[{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": ERIN}]), dry=False),
+             f"bind {ERIN} as editor of {n}")
+    API.settle()
+
+    # The HelmRelease lock and the credential-reference rule: the same answer
+    # in the kagent namespace and in public-agents, none in another namespace.
+    for n in ("kagent", PLATFORM_PUBLIC):
+        case(f"an editor writes agent-manager's HelmRelease shape in {n}", create(helmrelease("shared", n), as_=ERIN, groups=()))
+        case(f"an editor's HelmRelease in {n} sets no valuesFrom",
+             create(helmrelease("shared", n, valuesFrom=[{"kind": "Secret", "name": "kagent-db"}]), as_=ERIN, groups=()),
+             lock, f"in the namespaces kagent and {PLATFORM_PUBLIC}, a HelmRelease sets none of")
+        case(f"an editor's RemoteMCPServer in {n} names no Secret the editor may not get",
+             create(remote_mcp_server(n, secret="model-key"), as_=ERIN, groups=()), refs, "may name only Secrets its writer may get")
+        case(f"an editor writes a RemoteMCPServer in {n} that names no Secret", create(remote_mcp_server(n), as_=ERIN, groups=()))
+    case("a HelmRelease with valuesFrom outside the platform namespaces is not held by the lock",
+         create(helmrelease("shared", PLAIN, valuesFrom=[{"kind": "Secret", "name": "x"}]), as_=PERSON))
+    kagent_release = helmrelease("kagent", "kagent", chart={"spec": {"chart": "kagent", "sourceRef": {"kind": "HelmRepository", "name": "x"}}}, chartRef=None)
+    case("kagent's release writer writes kagent's own HelmRelease in the kagent namespace",
+         create(kagent_release, as_="fog", groups=("fog-deployers", "system:masters")))
+    case("kagent's release writer writes no HelmRelease of kagent's shape in public-agents",
+         create({**kagent_release, "metadata": {"name": "kagent", "namespace": PLATFORM_PUBLIC}}, as_="fog", groups=("fog-deployers", "system:masters")),
+         lock, "sets none of spec.chart")
+
+    # The operator's scope: its four kinds, nothing else; in an organization
+    # namespace each of the others stays admitted.
+    netpol = {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": {"name": "substrate-workers-ingress", "namespace": PLATFORM_PUBLIC},
+              "spec": {"podSelector": {}, "policyTypes": ["Ingress"]}}
+    for what, obj in (("a Harness copy", harness(PLATFORM_PUBLIC)), ("the WorkerPool copy", workerpool(PLATFORM_PUBLIC, replicas=4)),
+                      ("a network policy copy", netpol), ("the agent chart's OCIRepository", ocirepository(PLATFORM_PUBLIC))):
+        case(f"the operator writes {what} in public-agents", create(obj, as_=OP))
+    quota = {"apiVersion": "v1", "kind": "ResourceQuota", "metadata": {"name": "agent-platform-organization-objects"}, "spec": {"hard": {"pods": "10"}}}
+    others = (("a ResourceQuota", quota), ("a HelmRelease", helmrelease("shared", None)),
+              ("an Agent", kagent_object("Agent", "a", None, {"templateRef": {"name": "t"}, "harnessRef": {"name": "kagent"}})),
+              ("an AgentTemplate", kagent_object("AgentTemplate", "t", None, {})), ("a RemoteMCPServer", remote_mcp_server(None)))
+    for what, obj in others:
+        for n, by in ((PLATFORM_PUBLIC, scope), (ORG, None)):
+            o = {**obj, "metadata": {**obj["metadata"], "namespace": n}}
+            case(f"the operator writes {'no ' + what.split(' ', 1)[1] if by else what} in {n}", create(o, as_=OP), by,
+                 f"in {PLATFORM_PUBLIC} only harnesses, workerpools, networkpolicies, ciliumnetworkpolicies, ocirepositories" if by else None)
+
+    # Its objects: the WorkerPool's ServiceAccount by name, no other, no RoleBinding.
+    case("the operator copies the WorkerPool's ServiceAccount into public-agents", create(sa(POOL, PLATFORM_PUBLIC, uid=False), as_=OP))
+    must(create(sa(POOL, PLATFORM_PUBLIC, uid=False), dry=False), "create the pool's ServiceAccount in public-agents")
+    case("the operator deletes the WorkerPool's ServiceAccount in public-agents", delete("serviceaccount", POOL, PLATFORM_PUBLIC, as_=OP))
+    case("the operator writes no other ServiceAccount in public-agents", create(sa("kagent-flux", PLATFORM_PUBLIC, uid=False), as_=OP),
+         objects, f"and in {PLATFORM_PUBLIC} only {POOL}")
+    # A renamed pool or ServiceAccount: the operator prunes its earlier copy,
+    # labelled curated, and no other ServiceAccount.
+    for name, labels in (("old-workers", {OBJECT_LABEL: "curated"}), ("kagent-flux", {})):
+        must(create({"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": name, "namespace": PLATFORM_PUBLIC, "labels": labels}},
+                    dry=False), f"create the ServiceAccount {name} in public-agents")
+    case("the operator deletes its earlier curated ServiceAccount copy in public-agents", delete("serviceaccount", "old-workers", PLATFORM_PUBLIC, as_=OP))
+    case("the operator deletes no other ServiceAccount in public-agents", delete("serviceaccount", "kagent-flux", PLATFORM_PUBLIC, as_=OP),
+         objects, f"and in {PLATFORM_PUBLIC} only {POOL}")
+    case("the operator creates no other ServiceAccount in public-agents, labelled curated or not",
+         create({"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "new-workers", "namespace": PLATFORM_PUBLIC,
+                                                                          "labels": {OBJECT_LABEL: "curated"}}}, as_=OP),
+         objects, f"and in {PLATFORM_PUBLIC} only {POOL}")
+    case("the operator writes no RoleBinding in public-agents", create(rb("op", PLATFORM_PUBLIC), as_=OP), objects,
+         "writes RoleBindings only in organization namespaces")
+
+    # The workers, held as an organization's (SR1).
+    for what, pool in (("another runtime class", workerpool(PLATFORM_PUBLIC, sandbox_class="microvm")),
+                       ("another worker template", {**workerpool(PLATFORM_PUBLIC), "spec": {**workerpool(PLATFORM_PUBLIC)["spec"],
+                                                                                             "template": {"serviceAccountName": "kagent-controller"}}}),
+                       ("another name", workerpool(PLATFORM_PUBLIC, name="wide"))):
+        case(f"the operator writes no WorkerPool with {what} in public-agents", create(pool, as_=OP), copy,
+             f"a WorkerPool in the platform public namespace {PLATFORM_PUBLIC} is a copy of the WorkerPool kagent/{POOL}")
+    must(create(workerpool(PLATFORM_PUBLIC), as_=OP, dry=False), "the operator copies the platform WorkerPool into public-agents")
+    case("the operator changes the replicas of the WorkerPool copy in public-agents",
+         patch("workerpool", POOL, PLATFORM_PUBLIC, {"spec": {"replicas": 0}}, as_=OP))
+    case("a cluster-admin writes no WorkerPool in public-agents", create(workerpool(PLATFORM_PUBLIC, replicas=4), as_=PERSON), workers,
+         f"in the platform public namespace {PLATFORM_PUBLIC} only agent-platform-operator")
+    deployment = {"apiVersion": "apps/v1", "kind": "Deployment",
+                  "metadata": {"name": f"{POOL}-x", "namespace": PLATFORM_PUBLIC, "labels": {"ate.dev/worker-pool": POOL}},
+                  "spec": {"selector": {"matchLabels": {"app": "w"}}, "template": {"metadata": {"labels": {"app": "w"}},
+                           "spec": {"containers": [{"name": "c", "image": "registry.k8s.io/pause:3.10"}]}}}}
+    case("a cluster-admin writes no worker Deployment in public-agents", create(deployment, as_=PERSON), workers,
+         "only Substrate controllers write deployments labelled ate.dev/worker-pool")
+    case("ate-controller writes the worker Deployment in public-agents",
+         create(deployment, as_=f"system:serviceaccount:{SUBSTRATE_NS}:ate-controller"))
+    # A CONNECT names the pod only: no kubelet runs here, so an admitted exec
+    # fails after admission, for want of a node.
+    for name in (f"{POOL}-6d9f8-abcde", "debug"):
+        must(create({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": name, "namespace": PLATFORM_PUBLIC},
+                     "spec": {"containers": [{"name": "c", "image": "registry.k8s.io/pause:3.10"}]}}, dry=False), f"create the pod {name}")
+    case("no one execs into a worker in public-agents, a cluster-admin neither",
+         kubectl(["exec", "-n", PLATFORM_PUBLIC, f"{POOL}-6d9f8-abcde", "--", "true"], as_=PERSON), workers,
+         f"no one execs into or attaches to a Substrate worker ({POOL}-*)")
+    case("an exec into another pod of public-agents passes admission (the API server then finds no node)",
+         kubectl(["exec", "-n", PLATFORM_PUBLIC, "debug", "--", "true"], as_=PERSON), "API:does not have a host assigned")
+
+
 def main():
     global API
     meta, chart = sys.argv[1:3]
@@ -1593,7 +1747,7 @@ def main():
             fixtures()
             install(roles, policies)
             for prove in (prove_roles, prove_operator, prove_organizations, prove_names, prove_switch_off, prove_flux_role, prove_secret_deletes, prove_labels, prove_admin_bindings, prove_subjects, prove_helmreleases,
-                          prove_delete_intent, prove_egress_floor, prove_copies, prove_sandbox):
+                          prove_delete_intent, prove_egress_floor, prove_copies, prove_sandbox, prove_platform_public_namespace):
                 prove()
             prove_everyone_oidc(others["oidc"])
             prove_everyone_sa(others["sa"])

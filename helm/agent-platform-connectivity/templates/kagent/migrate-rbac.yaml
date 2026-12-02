@@ -10,6 +10,16 @@ credential by name, and create the run's Job from the CronJob. Plain objects of
 the release, rendered while the migration is on and retired with it in a later
 4.x release. On this line the Job moves Generic chart 1.x releases to 2.x.
 
+While the platform public namespace public-agents exists
+(agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639), the run
+manages it too (AGENT_MANAGER_MANAGED_NAMESPACES): the same Role and
+RoleBinding there, without the CronJob and Job rules, which only the kagent
+namespace's start needs. migrate covers a managed namespace only where it may
+create a HelmRelease, and moves the agent chart's OCIRepository of a managed
+namespace itself once every release there is on the target values; until
+then agent-platform-operator, which keeps that source there, holds it at its
+major.
+
 An installation that jumped from the 0.x line (meta chart 3.x) straight to 4.x
 still has the 0.x kagent.dev CRDs, which its contract phase deletes, each only
 while it holds no object. ONE ClusterRole (the name plus -crds), bound by ONE
@@ -61,14 +71,15 @@ metadata:
   namespace: {{ $kagentNs }}
   labels:
     {{- include "agent-platform.kagent.migration.labels" . | nindent 4 }}
+{{- range $roleNs := include "agent-platform.platformNamespaces" . | fromJsonArray }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: {{ $name }}
-  namespace: {{ $kagentNs }}
+  namespace: {{ $roleNs }}
   labels:
-    {{- include "agent-platform.kagent.migration.labels" . | nindent 4 }}
+    {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
 rules:
   # The run covers the namespaces where it may create a HelmRelease (a
   # SelfSubjectAccessReview per namespace); it creates none.
@@ -101,6 +112,7 @@ rules:
     resourceNames: [{{ . | quote }}]
     verbs: ["get"]
   {{- end }}
+  {{- if eq $roleNs $kagentNs }}
   - apiGroups: ["batch"]
     resources: ["cronjobs"]
     resourceNames: [{{ $name | quote }}]
@@ -108,6 +120,8 @@ rules:
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["get", "create"]
+  {{- end }}
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -176,14 +190,15 @@ subjects:
   - kind: ServiceAccount
     name: {{ $sa }}
     namespace: {{ $kagentNs }}
+{{- range $roleNs := include "agent-platform.platformNamespaces" . | fromJsonArray }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: {{ $name }}
-  namespace: {{ $kagentNs }}
+  namespace: {{ $roleNs }}
   labels:
-    {{- include "agent-platform.kagent.migration.labels" . | nindent 4 }}
+    {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -192,6 +207,7 @@ subjects:
   - kind: ServiceAccount
     name: {{ $sa }}
     namespace: {{ $kagentNs }}
+{{- end }}
 {{- range .Values.agentManager.migration.gitopsNamespaces }}
 {{- if not . }}
 {{- fail "agentManager.migration.gitopsNamespaces: every entry is a non-empty namespace name" }}

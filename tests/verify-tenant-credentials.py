@@ -6,15 +6,20 @@ The meta chart derives the substrate release's credentialProvider.namespacePolic
 Organizations' workers (giantswarm/agent-platform#1036):
 - off (the default): the policies are the chart's two static entries, and the
   substrate release's values are those of the render with the switch on but for
-  the policies — the switch changes nothing else;
+  the policies and the namespaces their Secret readers are bound in, which
+  follow the policies (verify-secret-readers) — the switch changes nothing else;
 - on: an ownNamespaceSelector entry on the label agent-platform.giantswarm.io/organization
   (each Organization's namespace is read by the atespace of its own name only)
   and the same selector as allowedNamespaceSelector on the ate-golden entry
-  (every template's golden actor boots there);
+  (every template's golden actor boots there); the platform public namespace
+  public-agents (giantswarm/giantswarm#39639), which carries no organization
+  label, by name: an atespace entry of its own and in ate-golden's
+  allowedNamespaces;
 - an installation's own policies stay: its entries keep their place and fields,
-  an ate-golden entry gains the selector (one is added when none names
-  ate-golden), a derived entry it already carries is not repeated, and an
-  ate-golden entry selecting other namespaces fails the render naming the key;
+  an ate-golden entry gains the selector and public-agents (one is added when
+  none names ate-golden), a derived entry it already carries is not repeated
+  (an own public-agents entry stands as written), and an ate-golden entry
+  selecting other namespaces fails the render naming the key;
 - a Substrate floor below 1.12.0 fails the render with the switch on: the
   older provider refuses the selectors at start;
 - the Google access-token plugin's release carries the same namespacePolicies
@@ -66,9 +71,12 @@ STATIC = [
     {"atespace": "kagent", "allowedNamespaces": ["kagent"]},
     {"atespace": "ate-golden", "allowedNamespaces": ["kagent"]},
 ]
+PUBLIC = "public-agents"
+PUBLIC_ENTRY = {"atespace": PUBLIC, "allowedNamespaces": [PUBLIC]}
 TENANTS = [
     {"atespace": "kagent", "allowedNamespaces": ["kagent"]},
-    {"atespace": "ate-golden", "allowedNamespaces": ["kagent"], "allowedNamespaceSelector": ORGS},
+    {"atespace": "ate-golden", "allowedNamespaces": ["kagent", PUBLIC], "allowedNamespaceSelector": ORGS},
+    PUBLIC_ENTRY,
     {"ownNamespaceSelector": ORGS},
 ]
 
@@ -120,8 +128,10 @@ def expect(what: str, got, want) -> None:
 
 
 def without_policies(values: dict) -> dict:
+    """The values but the policies and the readers' namespaces, which follow them (verify-secret-readers)."""
     out = json.loads(json.dumps(values))
     out.get("credentialProvider", {}).pop("namespacePolicies", None)
+    out.get("credentialProvider", {}).pop("rbac", None)
     return out
 
 
@@ -144,10 +154,16 @@ def main() -> None:
         team = {"atespace": "team-a", "allowedNamespaces": ["team-a"]}
         golden = {"atespace": "ate-golden", "allowedNamespaces": ["kagent", "team-a"], "secretSelector": {"matchLabels": {"agents": "true"}}}
         expect("on, own policies with ate-golden", policies(substrate(meta, [*ON, *own_policies(tmp, "own", [team, golden])])),
-               [team, {**golden, "allowedNamespaceSelector": ORGS}, {"ownNamespaceSelector": ORGS}])
+               [team, {**golden, "allowedNamespaces": ["kagent", "team-a", PUBLIC], "allowedNamespaceSelector": ORGS}, PUBLIC_ENTRY,
+                {"ownNamespaceSelector": ORGS}])
         expect("on, own policies without ate-golden", policies(substrate(meta, [*ON, *own_policies(tmp, "no-golden", [team])])),
-               [team, {"atespace": "ate-golden", "allowedNamespaceSelector": ORGS}, {"ownNamespaceSelector": ORGS}])
+               [team, {"atespace": "ate-golden", "allowedNamespaces": [PUBLIC], "allowedNamespaceSelector": ORGS}, PUBLIC_ENTRY,
+                {"ownNamespaceSelector": ORGS}])
         expect("on, own policies already carrying the derived entries", policies(substrate(meta, [*ON, *own_policies(tmp, "same", TENANTS)])), TENANTS)
+        narrowed = {**PUBLIC_ENTRY, "secretSelector": {"matchLabels": {"agents": "true"}}}
+        expect("on, an own public-agents entry stands as written", policies(substrate(meta, [*ON, *own_policies(tmp, "public", [team, narrowed])])),
+               [team, narrowed, {"atespace": "ate-golden", "allowedNamespaces": [PUBLIC], "allowedNamespaceSelector": ORGS},
+                {"ownNamespaceSelector": ORGS}])
         print("ok: own policies")
 
         print("--> on: an ate-golden entry selecting other namespaces, and a Substrate floor below 1.12.0, are refused")

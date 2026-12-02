@@ -1,0 +1,71 @@
+{{- /*
+The platform public namespace public-agents (giantswarm/giantswarm#39639,
+agent-platform.platformPublicNamespace): where the platform's editors write
+the agents the Agent Platform offers to every person, apart from the kagent
+namespace, which runs the kagent components and holds the platform's own
+Secrets. Rendered exactly while the organizations are on; nothing of it with
+them off.
+
+  * The Namespace, with no organization label: no organization policy
+    selects it, and nobody who writes Organizations can change or delete it.
+    It is KEPT (helm.sh/resource-policy: keep), as the kagent namespace is
+    (namespace.yaml): it holds the shared agents, their models and their
+    keys, and an install remediation or an uninstall of this release never
+    deletes them.
+  * agent-platform:editor for the platform's operators
+    (tenants.platform.editors) and the customer's platform team
+    (tenants.platformTeam), as in the kagent namespace (platform-tenant.yaml),
+    so an installation prepares and tests its shared agents here. A
+    ServiceAccount subject that names no namespace is the kagent namespace's,
+    as it is in the kagent namespace's binding: RBAC reads a missing namespace
+    as the binding's own. Nobody else
+    is bound: the binding of every person (tenants.platform.users) comes with
+    the change-over (giantswarm/giantswarm#39703), so people see no change
+    before it.
+
+The Helm ServiceAccount of the agents' releases (kagent.fluxServiceAccountName)
+is bound here as in the kagent namespace (kagent/flux-service-account.yaml),
+and agent-manager migrate's identity too (kagent/migrate-rbac.yaml). The
+HelmRelease lock, the credential-reference rule and the LLM routing select
+this namespace by name beside the kagent namespace; agent-platform-operator
+writes its copies here (organizations/operator-scope.yaml, admission.yaml), and
+its workers are held as an organization's (substrate/tenant-workers-admission.yaml).
+*/ -}}
+{{- with include "agent-platform.platformPublicNamespace" . }}
+{{- $ns := . }}
+{{- $kagentNs := $.Values.kagent.namespaceOverride | default $.Release.Namespace }}
+{{- $t := $.Values.tenants | default dict }}
+{{- $p := $t.platform | default dict }}
+{{- /* The subjects as the kagent namespace's binding grants them. */ -}}
+{{- $editors := list }}
+{{- range (include "agent-platform.tenants.subjects" (list $p.editors $t.platformTeam) | fromYamlArray) }}
+{{- $s := deepCopy . }}
+{{- if and (eq (toString $s.kind) "ServiceAccount") (not $s.namespace) }}{{ $_ := set $s "namespace" $kagentNs }}{{ end }}
+{{- if not (has $s $editors) }}{{ $editors = append $editors $s }}{{ end }}
+{{- end }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+{{- with $editors }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-platform:editor
+  namespace: {{ $ns }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-platform:editor
+subjects:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}

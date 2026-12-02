@@ -77,6 +77,11 @@ A role bound in the agent's namespace:
 
 - **Platform namespace**: everyone signed in is a user (the installation can narrow it to a group);
   the platform's operators and the customer's platform team are editors.
+- **The platform public namespace** (`public-agents`, on an installation with organizations): the
+  platform's operators and the customer's platform team are editors there too, and prepare the
+  agents the platform will share with everyone. Nobody else has a role there yet: everyone signed
+  in becomes a user there with the change-over, a later release. Until then a person who asks
+  for an agent there is told it is being prepared.
 - **Organization**: its admins add users and editors (portal: **Organizations** → the organization →
   **Members**; `x_agent-manager_add_organization_member` and `x_agent-manager_remove_organization_member`
   with `role` `editor` or `user`, a `group` first). The admins themselves are the organization's

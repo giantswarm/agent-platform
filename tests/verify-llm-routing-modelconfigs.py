@@ -23,7 +23,11 @@ toggle the release says. This test asserts:
       without a baseUrl (the policies do at its next write; the default
       ModelConfig's cutover stays the README's second step);
       a second run on the result changes nothing;
-      without the ModelConfig API (a first install before kagent's) it exits 0.
+      without the ModelConfig API (a first install before kagent's) it exits 0;
+      with agentPlatformOrganizations.enabled it reconciles the ModelConfigs of
+      the kagent namespace and of the platform public namespace public-agents
+      (giantswarm/giantswarm#39639), each in its own namespace; off, the kagent
+      namespace's only.
 
 Usage: verify-llm-routing-modelconfigs.py <connectivity chart dir>
 """
@@ -45,11 +49,14 @@ HOOK = "t-llm-routing-modelconfigs"
 STUB_KUBECTL = """#!/bin/sh
 case " $* " in
   *" api-resources "*) cat "$STUB/api-resources" ;;
-  *" get "*) cat "$STUB/modelconfigs.json" ;;
+  *" get "*)
+    echo "$2" >>"$STUB/read"
+    if [ -f "$STUB/modelconfigs-$2.json" ]; then cat "$STUB/modelconfigs-$2.json"; else cat "$STUB/modelconfigs.json"; fi ;;
   *" patch "*)
     for a in "$@"; do case "$a" in --patch-file=*) f=${a#--patch-file=} ;; esac; done
     name=$5
-    printf '%s %s\\n' "$name" "$(cat "$f")" >>"$STUB/patched" ;;
+    printf '%s %s\\n' "$name" "$(cat "$f")" >>"$STUB/patched"
+    echo "$2/$name" >>"$STUB/patched-in" ;;
   *) echo "stub kubectl: unexpected $*" >&2; exit 2 ;;
 esac
 """
@@ -102,7 +109,7 @@ FIXTURE = [
 ]
 
 
-def run_hook(script, items, api=True):
+def run_hook(script, items, api=True, by_namespace=None):
     with tempfile.TemporaryDirectory() as stub:
         s = pathlib.Path(stub)
         (s / "bin").mkdir()
@@ -111,6 +118,8 @@ def run_hook(script, items, api=True):
         k.chmod(0o755)
         (s / "api-resources").write_text("modelconfigs.api.kagent.dev\nagents.api.kagent.dev\n" if api else "")
         (s / "modelconfigs.json").write_text(json.dumps({"items": items}))
+        for namespace, its in (by_namespace or {}).items():
+            (s / f"modelconfigs-{namespace}.json").write_text(json.dumps({"items": its}))
         env = dict(os.environ, STUB=stub, PATH=f"{s / 'bin'}:{os.environ['PATH']}", TMPDIR=stub)
         out = subprocess.run(["sh", "-eu", "-c", script], capture_output=True, text=True, env=env)
         if out.returncode:
@@ -120,6 +129,10 @@ def run_hook(script, items, api=True):
             for line in (s / "patched").read_text().splitlines():
                 name, patch = line.split(" ", 1)
                 patched[name] = json.loads(patch)
+        if by_namespace is not None:
+            read = (s / "read").read_text().split() if (s / "read").exists() else []
+            where = (s / "patched-in").read_text().split() if (s / "patched-in").exists() else []
+            return read, where, out.stdout
         return patched, out.stdout
 
 
@@ -233,6 +246,19 @@ def main():
         fail(f"on, OpenAI not served: legacy-openai keeps the listener URL: {patched.get('legacy-openai')}")
     if "bare-openai" in patched:
         fail("on, OpenAI not served: bare-openai was routed")
+
+    print("--> organizations on: the kagent namespace's ModelConfigs and public-agents'")
+    orgs = ["-f", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "organizations-operator-values.yaml"),
+            "--set", "agentPlatformOrganizations.enabled=true", "--set", "agentPlatformOrganizations.apiHostnames[0]=api.ci.example.com",
+            "--set", "kagent.fluxServiceAccountName=kagent-flux"]
+    # An unmarked listener URL on an object Helm does not manage: routing on marks it.
+    for docs, label, want in ((render(chart, *MAP, *orgs), "on", (["kagent", "public-agents"], ["kagent/legacy", "public-agents/legacy-public"])),
+                              (on, "off", (["kagent"], ["kagent/legacy"]))):
+        read, where, _ = run_hook(hook_script(docs), [], by_namespace={
+            "kagent": [mc("legacy", "Anthropic", ORIGIN)],
+            "public-agents": [mc("legacy-public", "Anthropic", ORIGIN)]})
+        if (read, where) != want:
+            fail(f"organizations {label}: the hook reads {read} and patches {where}, want {want}")
 
     print("--> without the ModelConfig API the hook has nothing to do")
     patched, log = run_hook(hook_script(off), FIXTURE, api=False)

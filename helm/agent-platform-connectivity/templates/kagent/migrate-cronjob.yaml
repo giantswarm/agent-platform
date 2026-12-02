@@ -64,7 +64,11 @@ upgrade after ttlSecondsAfterFinished removed the finished run
 something is pending, so no in-Job waiting).
 
 The run takes its inputs the way `agent-manager serve` does, as environment:
-the kagent namespace, the further managed namespaces, the agent chart's OCI URL
+the kagent namespace, the further managed namespaces (agent-manager's
+kagent.additionalNamespaces, and the platform public namespace public-agents
+while it exists, giantswarm/giantswarm#39639: agent-platform-operator holds its
+chart source at a major until a migrate report there allows the move), the
+agent chart's OCI URL
 and range (2.x on the api.kagent.dev line), the GitOps namespaces the GitOps-owned
 releases are read from, and the platform Harness name. It reads no GitHub
 token: public skill repositories resolve, private refs are reported as
@@ -88,7 +92,11 @@ over.
 {{- $env := list
       (dict "name" "KUBERNETES_IN_CLUSTER" "value" "true")
       (dict "name" "KAGENT_NAMESPACE" "value" $kagentNs) }}
-{{- with (dig "kagent" "additionalNamespaces" list $am) }}
+{{- $managed := dig "kagent" "additionalNamespaces" list $am | default list }}
+{{- with include "agent-platform.platformPublicNamespace" . }}
+{{- if not (has . $managed) }}{{ $managed = append $managed . }}{{ end }}
+{{- end }}
+{{- with $managed }}
 {{- $env = append $env (dict "name" "AGENT_MANAGER_MANAGED_NAMESPACES" "value" (join "," .)) }}
 {{- end }}
 {{- $env = append $env (dict "name" "AGENT_CHART_OCI_URL" "value" (dig "agentChart" "ociUrl" "oci://gsoci.azurecr.io/charts/giantswarm/agent" $am)) }}

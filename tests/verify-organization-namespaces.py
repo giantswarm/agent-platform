@@ -49,7 +49,14 @@ With llmRouting.models naming Anthropic only and a serving model-manager
 an organization's OpenAI ModelConfig at the listener's /v1 is admitted, one
 without a baseUrl gets the listener's /v1 filled in, one at the provider's own
 URL is still refused, and an OpenAI ModelConfig without a baseUrl in the
-kagent namespace is left as it is.
+kagent namespace and in the platform public namespace is left as it is.
+
+The platform public namespace public-agents (giantswarm/giantswarm#39639),
+which carries no organization label, is routed as the kagent namespace: a
+ModelConfig without a baseUrl gets the listener filled in there (and not in a
+namespace that is neither), one at its provider's own URL is admitted (no
+organization rule holds it); migrate's report is admitted there during the
+cut-over, as in the kagent namespace.
 
 The egress gateway: its Cilium policy has no kube-apiserver rule and reaches
 in-cluster endpoints on 443/10443 only at the pods of muster's public Gateway
@@ -84,6 +91,7 @@ RELEASE_NS = "agent-platform"
 ORG_NS = "agents-payments"
 TENANT_NS = "org-acme"
 PLAIN_NS = "team-a"
+PUBLIC_NS = "public-agents"  # the platform public namespace (giantswarm/giantswarm#39639), no organization label
 POOL = "kagent-default"
 PERSON = "jose"
 LISTENER = "http://agentgateway.agent-platform.svc:8081"
@@ -761,6 +769,21 @@ def workerpool(ns):
                      "template": {"labels": {"team": "x"}, "serviceAccountName": "workers"}}}
 
 
+def base_url(ns):
+    """The baseUrl an OpenAI ModelConfig without one comes out of admission with (a server-side dry run)."""
+    rc, out = kubectl(["create", "-f", "-", "--dry-run=server", "-o", "json"], yaml.safe_dump(mc("filled", ns, None)))
+    return rc, (json.loads(out)["spec"].get("openAI", {}).get("baseUrl") if rc == 0 else out)
+
+
+def prove_platform_public_namespace():
+    """public-agents is routed as the kagent namespace, not as an organization's."""
+    for ns, want in ((PUBLIC_NS, f"{LISTENER}/v1"), ("kagent", f"{LISTENER}/v1"), (PLAIN_NS, None)):
+        got = base_url(ns)
+        case(f"an OpenAI ModelConfig without a baseUrl in {ns} comes out with {want} ({got[1]})", (0 if got == (0, want) else 1, str(got[1])))
+    case(f"an OpenAI ModelConfig at the provider's URL in {PUBLIC_NS} (its escape hatch, as in the kagent namespace)",
+         create(mc("direct", PUBLIC_NS, "https://api.openai.com/v1")))
+
+
 def prove_settle():
     """A policy that never loads fails the wait by name, before anything is
     applied."""
@@ -938,6 +961,7 @@ def prove_migrate_scope(chart):
                                             "annotations": {"agent-platform.giantswarm.io/agent-chart-ready-major": "3"}}}
     case("migrate marks its report in an organization namespace", create(marked, as_=user))
     case("migrate writes its report in the kagent namespace", create(report("kagent"), as_=user))
+    case(f"migrate writes its report in the platform public namespace {PUBLIC_NS}", create(report(PUBLIC_NS), as_=user))
     case("migrate writes its report in kube-system", create(report("kube-system"), as_=user), "agent-platform-organization-migrate-scope")
     case("migrate writes another ConfigMap in an organization namespace", create(report(ORG_NS, "settings"), as_=user), "agent-platform-organization-migrate-scope")
     case("a person's ConfigMap is not the migrate policy's business", create(report(ORG_NS, "settings"), as_=PERSON))
@@ -1015,10 +1039,6 @@ def prove_model_manager(chart):
     for d in objs:
         must(kubectl(["apply", "--server-side", "-f", "-"], yaml.safe_dump(d)), f"apply {d['kind']} {d['metadata']['name']}")
 
-    def base_url(ns):
-        rc, out = kubectl(["create", "-f", "-", "--dry-run=server", "-o", "json"], yaml.safe_dump(mc("filled", ns, None)))
-        return rc, (json.loads(out)["spec"].get("openAI", {}).get("baseUrl") if rc == 0 else out)
-
     # The swapped policies and the deletes, all in force (the previous render
     # fills in OpenAI in both namespaces too: the kagent case below shows it).
     API.settle(objs)
@@ -1028,9 +1048,10 @@ def prove_model_manager(chart):
     got = base_url(ORG_NS)
     case(f"model-manager serving, anthropic-only: an OpenAI ModelConfig without a baseUrl in {ORG_NS} gets the listener's /v1 ({got[1]})",
          (0 if got == (0, f"{LISTENER}/v1") else 1, str(got[1])))
-    got = base_url("kagent")
-    case(f"model-manager serving, anthropic-only: an OpenAI ModelConfig without a baseUrl in the kagent namespace keeps none ({got[1]})",
-         (0 if got == (0, None) else 1, str(got[1])))
+    for ns in ("kagent", PUBLIC_NS):
+        got = base_url(ns)
+        case(f"model-manager serving, anthropic-only: an OpenAI ModelConfig without a baseUrl in {ns} keeps none ({got[1]})",
+             (0 if got == (0, None) else 1, str(got[1])))
 
 
 def main():
@@ -1046,7 +1067,7 @@ def main():
     try:
         must(kubectl(["apply", "--server-side", "-f", "-"], crds(meta_chart)), "install the CRDs")
         must(kubectl(["wait", "--for=condition=Established", "crd", "--all", "--timeout=60s"]), "wait for the CRDs")
-        for n, labels in ((ORG_NS, {NEW: "payments"}), (TENANT_NS, {OLD: "acme"}), (PLAIN_NS, {}), ("kagent", {}),
+        for n, labels in ((ORG_NS, {NEW: "payments"}), (TENANT_NS, {OLD: "acme"}), (PLAIN_NS, {}), ("kagent", {}), (PUBLIC_NS, {}),
                           (RELEASE_NS, {}), ("ate-system", {}), ("envoy-gateway-system", {})):
             must(create({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": n, "labels": labels}}, dry=False), f"create namespace {n}")
         must(create(workerpool("kagent"), dry=False), "create the platform WorkerPool")
@@ -1056,6 +1077,7 @@ def main():
         API.settle(policies)
         prove_settle()
         prove_label(meta_chart, k8s)
+        prove_platform_public_namespace()
         prove_netpol(k8s)
         prove_operator_scope()
         prove_migrate_scope(chart)

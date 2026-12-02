@@ -19,14 +19,15 @@ chart renders:
   creation only, for names outside the tenant-credential- prefix, with the
   authorizer's check; agent-platform-tenant-model-credentials excepts no
   writer. Each modelconfig-llm-routing policy (Ignore) selects no namespace
-  itself and gets a second binding for those namespaces, beside its kagent
-  one;
+  itself and gets a binding for those namespaces, beside its kagent one and
+  one for the platform public namespace public-agents by name
+  (giantswarm/giantswarm#39639), which is routed as the kagent namespace;
 - with a serving model-manager (giantswarm/giantswarm#39175) and
   llmRouting.models naming Anthropic only, the model routing policy also
   serves OpenAI at the listener's /v1, the format model-manager's models are
   called in, and a modelconfig-llm-routing-openai policy fills it in, bound
-  to the Organizations' namespaces only: the kagent namespace keeps today's
-  routing. With llmRouting.models naming OpenAI too, OpenAI is served once and
+  to the Organizations' namespaces only: the kagent namespace and public-agents
+  keep today's routing. With llmRouting.models naming OpenAI too, OpenAI is served once and
   its policy keeps both bindings; with organizations off, model-manager adds
   no policy;
 - on, the render fails, naming the key, with llmRouting off and without the
@@ -77,6 +78,8 @@ NEW = ["agent-platform-tenant-model-routing", "agent-platform-tenant-secret-crea
 ORG_NS = [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"},
           {"key": "kubernetes.io/metadata.name", "operator": "NotIn", "values": ["kagent"]}]
 ROUTING = "agent-platform-connectivity-modelconfig-llm-routing"
+# The kagent namespace and the platform public namespace, each bound by name.
+PLATFORM = [{"matchLabels": {"kubernetes.io/metadata.name": "kagent"}}, {"matchLabels": {"kubernetes.io/metadata.name": "public-agents"}}]
 
 
 def fail(msg: str) -> None:
@@ -178,9 +181,9 @@ def check_on(chart: str) -> None:
         policy = find(docs, "MutatingAdmissionPolicy", name)
         if policy["spec"]["failurePolicy"] != "Ignore":
             fail(f"{name} failurePolicy is {policy['spec']['failurePolicy']}, want Ignore (the validating policy refuses an empty baseUrl)")
-        if selector is not None or sorted(bindings, key=str) != sorted([kagent, {"matchExpressions": ORG_NS}], key=str):
-            fail(f"on, {name} selects {selector} and binds {bindings}, want the kagent namespace and the Organizations' namespaces")
-    ok("on, each modelconfig-llm-routing policy (Ignore) fills in the listener in the kagent and the Organizations' namespaces")
+        if selector is not None or sorted(bindings, key=str) != sorted([*PLATFORM, {"matchExpressions": ORG_NS}], key=str):
+            fail(f"on, {name} selects {selector} and binds {bindings}, want the kagent namespace, public-agents and the Organizations' namespaces")
+    ok("on, each modelconfig-llm-routing policy (Ignore) fills in the listener in the kagent namespace, public-agents and the Organizations' namespaces")
 
 
 def served(docs: list) -> str:
@@ -191,7 +194,7 @@ def served(docs: list) -> str:
 def check_model_manager(chart: str) -> None:
     kagent = {"matchLabels": {"kubernetes.io/metadata.name": "kagent"}}
     org = {"matchExpressions": ORG_NS}
-    both = sorted([kagent, org], key=str)
+    both = sorted([*PLATFORM, org], key=str)
     openai = f"{ROUTING}-openai"
 
     docs = render(chart, ON + ANTHROPIC + MODEL_MANAGER)
@@ -200,7 +203,7 @@ def check_model_manager(chart: str) -> None:
         fail(f"anthropic-only with model-manager serving, {NEW[0]} serves {served(docs)}, want {want}")
     policies = routing_policies(docs)
     if sorted(policies[ROUTING][1], key=str) != both:
-        fail(f"anthropic-only with model-manager serving, {ROUTING} binds {policies[ROUTING][1]}, want the kagent and the Organizations' namespaces")
+        fail(f"anthropic-only with model-manager serving, {ROUTING} binds {policies[ROUTING][1]}, want the kagent namespace, public-agents and the Organizations' namespaces")
     if openai not in policies or policies[openai] != (None, [org]):
         fail(f"anthropic-only with model-manager serving, {openai} is {policies.get(openai)}, want no selector and the Organizations' binding only")
     ok("with model-manager serving, an Organization's OpenAI ModelConfig is held to and filled in with the listener's /v1, in the Organizations' namespaces only")
@@ -218,7 +221,7 @@ def check_model_manager(chart: str) -> None:
         fail(f"OpenAI in llmRouting.models with model-manager serving, {NEW[0]} serves {served(docs)}, want {want}")
     for name, (_, bindings) in routing_policies(docs).items():
         if sorted(bindings, key=str) != both:
-            fail(f"OpenAI in llmRouting.models with model-manager serving, {name} binds {bindings}, want the kagent and the Organizations' namespaces")
+            fail(f"OpenAI in llmRouting.models with model-manager serving, {name} binds {bindings}, want the kagent namespace, public-agents and the Organizations' namespaces")
     ok("with OpenAI in llmRouting.models and model-manager serving, OpenAI is served once and filled in in both")
 
     docs = render(chart, MAP + ANTHROPIC + MODEL_MANAGER)
