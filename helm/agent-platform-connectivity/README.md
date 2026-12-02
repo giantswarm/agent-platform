@@ -1828,7 +1828,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentManager.migration.enabled | bool | `true` |  |
 | agentManager.migration.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentManager.migration.image.repository | string | `"giantswarm/agent-manager"` |  |
-| agentManager.migration.image.tag | string | `"4.1.0"` |  |
+| agentManager.migration.image.tag | string | `"4.1.6"` |  |
 | agentManager.migration.dryRun | bool | `false` | dry-run: the report and the diffs, nothing written — a rehearsal of one installation's cut-over before the real run. |
 | agentManager.migration.preflightSemver | string | `""` |  |
 | agentManager.migration.cutover | bool | `false` |  |
@@ -1870,6 +1870,9 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentPlatformOrganizations.operator.podLabels | object | `{}` | Its pods' selector labels. Required while enabled. |
 | agentPlatformOrganizations.operator.snapshotSecret | string | `""` | The Secret of RustFS's keys rendered for it. Required with substrate.rustfs.enabled. |
 | agentPlatformOrganizations.operator.awsRoleName | string | `""` | Its IRSA role. Required with the Crossplane AWS snapshot store. |
+| agentPlatformOrganizations.approvalReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's entry of the operator's serviceAccountBindings, derived by the meta chart while the organizations, agent-manager and its tool approval are on (agent-platform.operator.approvalReader there, giantswarm/giantswarm#39706): agent-platform-operator binds the ServiceAccount to the ClusterRole in every organization namespace, so agent-manager reads an agent's tool approval settings in its release for a starter who may not. Set, this chart renders the ClusterRole (get on HelmReleases, nothing else) and its admission policies admit that binding by the operator alone. Unset: neither. Never set it yourself. |
+| agentPlatformOrganizations.approvalReader.clusterRole | string | `""` | The ClusterRole. |
+| agentPlatformOrganizations.approvalReader.serviceAccount | object | `{"name":"","namespace":""}` | agent-manager's ServiceAccount. |
 | workspaces.enabled | bool | `false` |  |
 | workspaces.storage.storageClassName | string | `"workspaces-rwx"` |  |
 | workspaces.storage.storageClass.create | bool | `false` |  |

@@ -127,23 +127,58 @@ names it from this one place.
 {{- end -}}
 
 {{/*
-The Secret readers of Substrate's credential providers the operator binds in
+The reader map: the ServiceAccounts of other namespaces the operator binds in
 every organization namespace (its serviceAccountBindings, derived by the meta
-chart; giantswarm/agent-platform#1269), as a JSON map "<namespace>/<name>" of
-the provider's ServiceAccount -> its Secret reader ClusterRole: Substrate's
-bundled provider (release substrate) and the Google access-token plugin
-(release google-access-token-credential-provider), both in Substrate's
-namespace. The operator names each RoleBinding after its ClusterRole. With
-Substrate 1.18 and the plugin 0.3 those releases bind their readers in the
-platform namespace only, so these bindings are what lets a provider read an
-organization's credential Secrets, and nothing else may write them.
+chart), as a JSON map "<namespace>/<name>" of the ServiceAccount -> its one
+reader ClusterRole. The operator names each RoleBinding after its
+ClusterRole, and the admission policies admit these bindings from the
+operator alone. Every entry has a written reason and read rights on one kind
+only, so the map never becomes a general door into organization namespaces:
+  - Substrate's bundled provider (release substrate) and the Google
+    access-token plugin (release google-access-token-credential-provider),
+    both in Substrate's namespace, each with its Secret reader
+    (giantswarm/agent-platform#1269): they read the Secret an actor's
+    credential names. With Substrate 1.18 and the plugin 0.3 those releases
+    bind their readers in the platform namespace only, so these bindings are
+    what lets a provider read an organization's credential Secrets.
+  - agent-manager, while agentPlatformOrganizations.approvalReader is set
+    (agent-platform.organizations.approvalReader), with get on HelmReleases
+    (giantswarm/giantswarm#39706): with tool approval on it reads an agent's
+    tool approval settings in the agent's release before it starts a Session,
+    which the starter may not read.
+Named for its first entries, the Secret readers.
 */}}
 {{- define "agent-platform.organizations.secretReaders" -}}
 {{- $ns := include "agent-platform.substrate.namespace" . -}}
-{{- dict
+{{- $readers := dict
       (printf "%s/k8s-credential-provider" $ns) "k8s-credential-provider-secret-reader"
-      (printf "%s/google-access-token-credential-provider" $ns) "google-access-token-credential-provider-secret-reader"
-    | toJson -}}
+      (printf "%s/google-access-token-credential-provider" $ns) "google-access-token-credential-provider-secret-reader" -}}
+{{- with include "agent-platform.organizations.approvalReader" . | fromJson -}}
+{{- $_ := set $readers (printf "%s/%s" .serviceAccount.namespace .serviceAccount.name) .clusterRole -}}
+{{- end -}}
+{{- $readers | toJson -}}
+{{- end -}}
+
+{{/*
+agent-manager's entry of the operator's serviceAccountBindings, as JSON
+{clusterRole, serviceAccount: {namespace, name}}, or {} while unset:
+agentPlatformOrganizations.approvalReader, which the meta chart derives
+(agent-platform.operator.approvalReader there), so this chart holds no copy of
+agent-manager's names. Set, the ClusterRole renders (organizations/clusterrole.yaml)
+and the reader map admits the pair (agent-platform.organizations.secretReaders).
+Fails the render while it is set in part.
+*/}}
+{{- define "agent-platform.organizations.approvalReader" -}}
+{{- $r := dig "approvalReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
+{{- $sa := $r.serviceAccount | default dict -}}
+{{- if or $r.clusterRole $sa.namespace $sa.name -}}
+{{- if not (and $r.clusterRole $sa.namespace $sa.name) -}}
+{{- fail "agentPlatformOrganizations.approvalReader needs clusterRole, serviceAccount.namespace and serviceAccount.name together: the meta chart derives them (agent-platform.operator.approvalReader)" -}}
+{{- end -}}
+{{- dict "clusterRole" $r.clusterRole "serviceAccount" (dict "namespace" $sa.namespace "name" $sa.name) | toJson -}}
+{{- else -}}
+{{- dict | toJson -}}
+{{- end -}}
 {{- end -}}
 
 {{/* The labels of agent-platform-operator's pods (the operator chart's selector labels), as YAML: the ones the meta chart derives. */}}

@@ -22,7 +22,9 @@ Render checks:
   plugin's schema refuses it, Substrate's older chart ignores it);
 - an operator floor before serviceAccountBindings, or a grant on namespaces
   selected by another label, leaves the readers cluster-wide: no organization
-  loses its credentials, and no labelled namespace is left unbound;
+  loses its credentials, and no labelled namespace is left unbound; so does
+  a list that holds agent-manager's release reader alone (the plugin outside
+  ate-system), which binds no Secret reader;
 - an installation's own rbac.namespaces stays.
 
 A control first: Substrate BEFORE, rendered as release `old` in its own
@@ -174,6 +176,12 @@ def render_checks(meta, tmp):
     moved = releases(meta, *ON, *PINS, "--set", f"components.{PLUGIN}.targetNamespace=substrate")
     check(bound(moved) == (None, None, None),
           f"the plugin outside ate-system: no binding the admission policy would refuse, the readers stay cluster-wide: {bound(moved)}")
+    # agent-manager's entry (its release reader with tool approval on,
+    # giantswarm/giantswarm#39706) binds no Secret reader: alone in the
+    # operator's list, it leaves the providers' readers cluster-wide.
+    moved = releases(meta, *ON, *PINS, "--set", f"components.{PLUGIN}.targetNamespace=substrate", "--set", "components.agent-manager.enabled=true")
+    check(bound(moved)[:2] == (None, None) and [b["clusterRole"] for b in bound(moved)[2] or []] == ["agent-manager-helmrelease-reader"],
+          f"the plugin outside ate-system, agent-manager's entry alone: the readers stay cluster-wide: {bound(moved)}")
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump({"substrate": {"credentialProvider": {"namespacePolicies": [
             {"atespace": "team-a", "allowedNamespaces": ["team-a", KAGENT]}]}}}, f)
