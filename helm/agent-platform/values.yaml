@@ -648,7 +648,7 @@ components:  # @schema additionalProperties: true
     chart: kagent
     # The kagent line the platform runs: giantswarm/kagent-upstream, branch
     # giantswarm — upstream kagent main at a pinned commit plus the carried
-    # patches (kagent API v2, kagent.dev/v1alpha3; FORK.md there is the ledger
+    # patches (kagent API v2, api.kagent.dev/v1alpha3; FORK.md there is the ledger
     # of pin, patches and published digests). Its CircleCI pipeline publishes
     # the charts kagent and kagent-crds to oci://gsoci.azurecr.io/giantswarm/kagent/helm
     # and the multi-arch images gsoci.azurecr.io/giantswarm/kagent/{controller,ui,
@@ -836,16 +836,17 @@ components:  # @schema additionalProperties: true
     enabled: false
   kagent-crds:  # @schema additionalProperties: true
     chart: kagent-crds
-    # The CRDs of the kagent line (kagent.dev/v1alpha3 AgentTemplate, Harness,
-    # ModelConfig, ModelProviderConfig, RemoteMCPServer) as their own chart,
-    # from the same source, range and build as the kagent chart above — the
+    # The CRDs of the kagent line (api.kagent.dev/v1alpha3 Agent, AgentTemplate,
+    # Harness, ModelConfig, ModelProviderConfig, RemoteMCPServer, EgressPolicy,
+    # SandboxTemplate) as their own chart, from the same source, range and
+    # build as the kagent chart above — the
     # kserve-llmisvc-crd shape: the CRDs are templates (upgraded with the release; the
     # chart has no crds/ dir, so Helm's `crds:` policy does not apply) and the
     # CR consumers dependsOn this component (the kagent release, the
     # connectivity release's kagent CRs). The line's CRD templates carry
     # helm.sh/resource-policy: keep (a carried patch of the line), so
-    # uninstalling this release leaves the CRDs and every AgentTemplate and
-    # RemoteMCPServer in place (UPGRADE.md "3.x → 4.0"). It follows
+    # uninstalling this release leaves the CRDs and every object of their
+    # kinds in place (UPGRADE.md "3.x → 4.0"). It follows
     # components.kagent: no `enabled` here means "on whenever kagent is on",
     # so a consumer switches kagent on and gets its CRDs; an explicit
     # `enabled: false` with kagent on fails the render. Its kmcp-crds and
@@ -5278,7 +5279,7 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
     agentHost: ""
   kagent:
     namespace: kagent
-    # The 4.x line serves kagent.dev/v1alpha3 only, so the version is pinned, not
+    # The 4.x line serves api.kagent.dev/v1alpha3 only, so the version is pinned, not
     # discovered (`auto`, once at start-up): the pin rolls the managers on the
     # cut-over, after kagent-crds, instead of leaving them on kagent 0.10's v1alpha2.
     apiVersion: v1alpha3
