@@ -10,7 +10,9 @@ that overlap). The two renders must say:
 - the connectivity chart makes the Namespace public-agents, a fixed name,
   with no organization label and no space label, kept by Helm;
 - in it, agent-platform:editor binds tenants.platform.editors and
-  tenants.platformTeam, each subject once; no binding there reaches
+  tenants.platformTeam, each subject once, as the same RBAC identities as the
+  kagent namespace's binding (a ServiceAccount that names no namespace is the
+  kagent namespace's in both); no binding there reaches
   agent-platform:platform-user or tenants.platform.users (that binding comes
   with the change-over); the only other bindings are the agents' Helm
   ServiceAccount's and agent-manager migrate's;
@@ -58,7 +60,8 @@ ORG_LABEL = "agent-platform.giantswarm.io/organization"
 SPACE_LABEL = "agent-platform.giantswarm.io/space"
 RBAC = "rbac.authorization.k8s.io"
 EDITORS = [{"apiGroup": RBAC, "kind": "Group", "name": "platform-admins"}]
-TEAM = [{"apiGroup": RBAC, "kind": "Group", "name": "customer:platform"}, {"apiGroup": RBAC, "kind": "Group", "name": "platform-admins"}]
+TEAM = [{"apiGroup": RBAC, "kind": "Group", "name": "customer:platform"}, {"apiGroup": RBAC, "kind": "Group", "name": "platform-admins"},
+        {"kind": "ServiceAccount", "name": "builder"}]
 USERS = [{"apiGroup": RBAC, "kind": "Group", "name": "customer:everyone"}]
 SHAPE = ["--set", "components.agent-manager.enabled=true",
          "--set-json", f"tenants.platform.editors={json.dumps(EDITORS)}", "--set-json", f"tenants.platformTeam={json.dumps(TEAM)}",
@@ -93,6 +96,11 @@ def selector_names(sel):
     return None
 
 
+def identities(subjects, namespace):
+    """Subjects of a RoleBinding in namespace as RBAC reads them: a ServiceAccount without one is the binding namespace's."""
+    return {(s["kind"], s["name"], (s.get("namespace") or namespace) if s["kind"] == "ServiceAccount" else "") for s in subjects}
+
+
 def check_connectivity(m, c):
     ns = on_.find(c, "Namespace", PUBLIC)
     labels = (ns or {}).get("metadata", {}).get("labels") or {}
@@ -107,10 +115,13 @@ def check_connectivity(m, c):
     migrate_sa = migrate["spec"]["jobTemplate"]["spec"]["template"]["spec"]["serviceAccountName"]
     bindings = in_ns(c, "RoleBinding", PUBLIC)
     editor = bindings.get("agent-platform:editor")
-    want_editors = EDITORS + [s for s in TEAM if s not in EDITORS]
+    kagent_editor = in_ns(c, "RoleBinding", kagent_ns).get("agent-platform:editor")
+    subjects = (editor or {}).get("subjects") or []
     check(editor is not None and editor["roleRef"] == {"apiGroup": RBAC, "kind": "ClusterRole", "name": "agent-platform:editor"}
-          and editor["subjects"] == want_editors,
-          f"agent-platform:editor in {PUBLIC} binds tenants.platform.editors and tenants.platformTeam, each once ({(editor or {}).get('subjects')})")
+          and len(subjects) == len(EDITORS) + 2 and identities(subjects, PUBLIC) == identities(EDITORS + TEAM, kagent_ns),
+          f"agent-platform:editor in {PUBLIC} binds tenants.platform.editors and tenants.platformTeam, each once ({subjects})")
+    check(kagent_editor is not None and identities(subjects, PUBLIC) == identities(kagent_editor["subjects"], kagent_ns),
+          f"agent-platform:editor in {PUBLIC} binds the RBAC identities of the kagent namespace's, a ServiceAccount without a namespace the kagent namespace's")
     check(set(bindings) == {"agent-platform:editor", f"{helm_sa}-agent-releases", migrate_sa},
           f"the bindings in {PUBLIC} are the editors', the Helm ServiceAccount's and migrate's, nothing else ({sorted(bindings)})")
     everyone = [n for n, b in bindings.items() if b["roleRef"]["name"] == "agent-platform:platform-user"
