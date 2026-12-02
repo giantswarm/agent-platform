@@ -14,7 +14,8 @@ kagent.substrateWorkerPool.replicas 4). The two renders must say:
   namespace);
 - agent-manager's kagent.namespace is public-agents, its managed namespaces
   add neither public-agents nor the kagent namespace, and its tool approval
-  entry of the default agent names public-agents; agent-manager migrate's
+  entry of the default agent names public-agents (platformReleases, and
+  platformAgents with a remote target); agent-manager migrate's
   KAGENT_NAMESPACE is public-agents, its CronJob stays in the kagent
   namespace;
 - kagent's authorization.includeNamespaces and the controller-extensions'
@@ -187,7 +188,7 @@ def values(m, name):
 
 
 def refused(r, needle, what):
-    check(r.returncode != 0 and needle in r.stderr, f"{what} ({(r.stderr.strip().splitlines() or ['rendered'])[-1][:200]})")
+    check(r.returncode != 0 and needle in r.stderr, f"{what} ({(r.stderr.strip().splitlines() or ['rendered'])[0][:200]})")
 
 
 def connectivity_run(conn, m, set_path=None, value=None):
@@ -303,6 +304,16 @@ def check_workspaces(chart, conn, kagent_ns):
             "the meta chart's guard of workspace-manager.workspaces.namespace follows the shared place")
     refused(on_.meta(chart, *on_.ON, *ppn.SHAPE, *OVER, *WORKSPACES, "--set", "workspace-manager.grant.agentNamespace=kagent"),
             "workspace-manager.grant.agentNamespace (kagent) differs", "an own grant.agentNamespace that differs is refused")
+
+
+def check_remote_target(chart):
+    """With a remote target agent-manager gets the default agent's approval values (platformAgents), not its release."""
+    target = ["--set", "components.flux.enabled=false", "--set", "gitops.target.kubeConfig.secretRef.name=wc1-kubeconfig",
+              "--set", "gitops.target.name=wc1", "--set", "gitops.namespace=flux-giantswarm"]
+    m = on_.docs(on_.meta(chart, *on_.ON, *ppn.SHAPE, *OVER, *target), "meta (remote target)")
+    agents = on_.release(m, "wc1-agent-manager")["values"]["muster"]["toolApproval"].get("platformAgents") or []
+    check(agents and all(a["namespace"] == PUBLIC for a in agents),
+          f"with a remote target agent-manager's platformAgents entry of the default agent names {PUBLIC} ({[a['namespace'] for a in agents]})")
 
 
 def check_guards(chart, conn, m):
@@ -446,6 +457,7 @@ def main():
     check_meta(m, m_off, kagent_ns)
     check_connectivity(c, c_off, kagent_ns)
     check_workspaces(chart, conn, kagent_ns)
+    check_remote_target(chart)
     check_guards(chart, conn, m)
     check_classification(chart, conn)
     failed = [w for ok, w in results if not ok]
