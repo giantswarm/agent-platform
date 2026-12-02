@@ -1537,9 +1537,12 @@ components:  # @schema additionalProperties: true
     # carries the CRD, the curated
     # copies, organization cleanup, the ate-api CA projected from ClusterTrustBundles
     # (agent-platform-operator#2, #3, #7, #21) and the serviceAccountBindings
-    # the meta chart derives: the credential providers' Secret readers bound
-    # in every organization namespace (agent-platform-operator#23,
-    # giantswarm/agent-platform#1269).
+    # the meta chart derives (agent-platform.operator.serviceAccountBindings),
+    # ServiceAccounts of other namespaces bound in every organization
+    # namespace, each to its one reader ClusterRole: the credential providers
+    # with their Secret readers (agent-platform-operator#23,
+    # giantswarm/agent-platform#1269) and, with tool approval on,
+    # agent-manager with its HelmRelease reader (giantswarm/giantswarm#39706).
     # Snapshot endpoints, path-style addressing and credential Secret
     # references require 0.1.7 or later. 0.2.0 also mirrors the User and
     # Group subjects of rbac-operator's cluster-admin RoleBindings of a parent
