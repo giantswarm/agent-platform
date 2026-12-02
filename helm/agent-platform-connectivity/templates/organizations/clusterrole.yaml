@@ -73,11 +73,13 @@ rules:
 agent-platform:organization-flux (giantswarm/giantswarm#38989): what an
 organization's Flux ServiceAccount applies from the organization's path in
 git (commit mode). agent-platform-operator keeps one ServiceAccount per
-organization in agentPlatformOrganizations.fluxNamespace and binds it to this
-role by the RoleBinding organization-flux in the organization namespace only;
-the organization's Kustomization names it in spec.serviceAccountName, which
-kustomize-controller impersonates. So a merged file writes the organization's
-kinds in its own namespace and nothing else: its agents' HelmReleases (the
+organization namespace in agentPlatformOrganizations.fluxNamespace, named
+after it (agents-<name> for the organization's path, public-agents-<name>
+for its public/), and binds it to this role by the RoleBinding
+organization-flux in that namespace only; that namespace's Kustomization
+names it in spec.serviceAccountName, which kustomize-controller
+impersonates. So a merged file writes the organization's kinds in its own
+namespace and nothing else: its agents' HelmReleases (the
 HelmRelease field lock holds for this identity too), Agents, AgentTemplates,
 ModelConfigs, RemoteMCPServers, muster MCPServers (its connectors),
 EgressPolicies, Secrets, and its members'

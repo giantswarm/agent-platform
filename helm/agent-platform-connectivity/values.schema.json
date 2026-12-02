@@ -195,11 +195,11 @@
                 },
                 "fluxNamespace": {
                     "type": "string",
-                    "description": "The namespace of the installation's Flux source, where the operator keeps an organization's Kustomization and Flux ServiceAccount (commit mode), both named after the organization namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccount. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces."
+                    "description": "The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces."
                 },
                 "fluxPathPrefix": {
                     "type": "string",
-                    "description": "The start of every organization's path in the installation's source (the fixed part of agent-platform-operator's commitMode.path, which must be <fluxPathPrefix>{name}): an operator Kustomization applies exactly this prefix and its organization's name, from the label the operator writes on it. ./<segments>/ with no empty, . or .. segment; the render fails otherwise."
+                    "description": "The start of every organization's path in the installation's source (the fixed part of agent-platform-operator's commitMode.path, which must be <fluxPathPrefix>{name}): an operator Kustomization applies exactly this prefix and its organization's name, from the label the operator writes on it, for agents-<name>, and that path's public/ for public-agents-<name>. ./<segments>/ with no empty, . or .. segment; the render fails otherwise."
                 },
                 "fluxSource": {
                     "type": "object",

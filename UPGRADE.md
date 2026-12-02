@@ -13,9 +13,20 @@ With tool approval on, agent-manager reads the HelmRelease of an agent before it
 - `agent-manager.serviceAccount.create: false` without `agent-manager.serviceAccount.name` fails the render with the organizations on, also with your own `muster.rbac.approvalBinder.subjects`: name agent-manager's ServiceAccount.
 - With a remote target (`gitops.target.kubeConfig`) the binding stays off.
 
+## \<current\> → \<next\> (agent-platform-operator 0.7: every organization's public namespace)
+
+`components.agent-platform-operator.versionRange` selects `>=0.7.0 <0.8.0`. With `agentPlatformOrganizations.enabled`, agent-platform-operator 0.7 keeps, for every `Organization` with the Agent Platform enabled, the public namespace `public-agents-<name>` beside `agents-<name>`, with no switch: the admins' binding, the Harness and WorkerPool copies, the RoleBinding `agent-platform:everyone` to `agent-platform:platform-user`, and in commit mode a second Flux Kustomization for `<fluxPathPrefix><name>/public` (giantswarm/agent-platform-operator#83). The chart forwards the operator its "everyone" (`publicNamespace.everyone`): every subject of `tenants.platform.users`, an OIDC group too, so every person on the installation runs a public namespace's agents (giantswarm/giantswarm#39702). An empty `tenants.platform.users` forwards nothing, and nobody but the admins reaches a public namespace.
+
+### Operator action
+
+- In commit mode (`agentPlatformOrganizations.fluxNamespace` set): before this release, give every organization's path `<fluxPathPrefix><name>` a subdirectory `public` with a `kustomization.yaml`, and keep `public` out of the path's own `kustomization.yaml`. Without it, the public namespace's Kustomization fails, and with an organization path that has no `kustomization.yaml` of its own the private Kustomization also applies the public files.
+- An installation that pins the BOM: move `agent-platform-operator` to `0.7.0`.
+- An installation with its own `components.agent-platform-operator.versionRange` below 0.7.0 (`>=0.6.0 <0.7.0`) stays on 0.6, which keeps no public namespace, and gets nothing forwarded: the 0.6 chart's schema refuses `publicNamespace`. Remove the pin to take 0.7.
+- Leave `agent-platform-operator.publicNamespace.everyone` unset: an own value that differs from what the chart derives fails the render.
+
 ## \<current\> → \<next\> (organizations: admission for the public namespaces)
 
-With `agentPlatformOrganizations.enabled`, the chart admits each organization's public namespace `public-agents-<name>`, which the agent-platform-operator release of giantswarm/giantswarm#39495 creates (giantswarm/giantswarm#39641); this release forwards that operator nothing new. Only the operator creates a namespace named `public-agents-*` and sets the label `agent-platform.giantswarm.io/space`. An `Organization` whose Agent Platform is turned on has a name of at most 49 characters (56 before). The installation's "everyone" (`tenants.platform.users`, `system:authenticated` by default) keeps its `system:` subjects out of organization namespaces, with one exception: the operator's RoleBinding `agent-platform:everyone` in a public namespace. An OIDC group in `tenants.platform.users` stays an ordinary group: admins, member bindings and an organization's files in git may bind it, as before.
+With `agentPlatformOrganizations.enabled`, the chart admits each organization's public namespace `public-agents-<name>`, which the agent-platform-operator release of giantswarm/giantswarm#39495 creates (giantswarm/giantswarm#39641); the section above forwards that operator its "everyone". Only the operator creates a namespace named `public-agents-*` and sets the label `agent-platform.giantswarm.io/space`. An `Organization` whose Agent Platform is turned on has a name of at most 49 characters (56 before). The installation's "everyone" (`tenants.platform.users`, `system:authenticated` by default) keeps its `system:` subjects out of organization namespaces, with one exception: the operator's RoleBinding `agent-platform:everyone` in a public namespace. An OIDC group in `tenants.platform.users` stays an ordinary group: admins, member bindings and an organization's files in git may bind it, as before.
 
 ### Operator action
 

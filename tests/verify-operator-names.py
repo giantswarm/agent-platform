@@ -62,12 +62,33 @@ must agree on:
   ServiceAccount (helmReleaseServiceAccount) is the one the HelmRelease lock
   names;
 - the organization label kagent's authorizer selects namespaces by is the
-  label the connectivity chart's policies select them by.
+  label the connectivity chart's policies select them by;
+- the installation's "everyone" the operator binds in every public namespace
+  (publicNamespace.everyone, giantswarm/giantswarm#39702) is, as RBAC
+  identities, exactly the everyone of the admission policy its binding
+  agent-platform:everyone must pass (agent-platform-organization-rolebinding-
+  subjects), each identity once, a ServiceAccount resolved as admission
+  resolves it (no namespace: the public namespace's), and in the shape the
+  operator parses (a namespace on every ServiceAccount, on no User or Group).
+  One more shape gives tenants.platform.users an OIDC group, ServiceAccounts
+  with and without a namespace, a Group with a namespace and duplicates, and
+  the operator chart at its floor renders --everyone-subjects with exactly the
+  forwarded list.
 Each check reads the one object that must match (the named policy, rule or
 CEL variable), never a string anywhere in the render. Teeth: on a copy of the
 kubernetes shape's connectivity render, a changed ate-api-server egress port,
 ingress namespace, swapped Secret-reader roles, a renamed workers' policy,
-other operator pod labels and another commit-mode source each fail it.
+other operator pod labels, another commit-mode source and another everyone
+each fail it.
+
+The everyone's gate: nothing is forwarded below the first operator release
+that takes the key (gazelle's own pin `>=0.6.0 <0.7.0`: the 0.6 chart's
+closed schema refuses it) nor with an empty tenants.platform.users (the
+operator's default, no binding); a pin at that release forwards it; an own
+agent-platform-operator.publicNamespace.everyone that differs fails the render,
+an empty list's included, and one equal to the derived list renders. With the
+organizations off no operator release renders at all
+(verify-organization-namespaces).
 
 Needs PyYAML. HELM selects the binary. Network: gsoci.azurecr.io (the operator
 chart).
@@ -76,6 +97,7 @@ Usage: verify-operator-names.py META_CHART CONNECTIVITY_CHART
 """
 
 import copy
+import json
 import os
 import re
 import subprocess
@@ -96,6 +118,22 @@ ON = ["--set", "agentPlatformOrganizations.enabled=true", "--set", "agentPlatfor
       "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config"]
 RUSTFS = ["--set", "substrate.rustfs.enabled=true", "--set", "substrate.rustfs.accessKey=proof-access",
           "--set", "substrate.rustfs.secretKey=proof-secret"]
+RBAC = "rbac.authorization.k8s.io"
+# An installation's "everyone" of every kind the operator binds: an OIDC group
+# (forwarded like system:authenticated, Q68), a ServiceAccount without a
+# namespace (the kagent namespace's) and one with, a Group written with a
+# namespace (RBAC ignores it; the operator refuses one), and duplicates of the
+# same RBAC identities (the Group without its apiGroup, the ServiceAccount as
+# its User name), which appear once.
+USERS = [{"apiGroup": RBAC, "kind": "Group", "name": "customer:everyone"},
+         {"kind": "ServiceAccount", "name": "portal"},
+         {"kind": "ServiceAccount", "name": "bot", "namespace": "automation"},
+         {"apiGroup": RBAC, "kind": "Group", "name": "customer:staff", "namespace": "kagent"},
+         {"kind": "Group", "name": "customer:everyone"},
+         {"apiGroup": RBAC, "kind": "User", "name": "system:serviceaccount:kagent:portal"}]
+EVERYONE = ["--set-json", f"tenants.platform.users={json.dumps(USERS)}"]
+# The release whose chart and binary take publicNamespace.everyone.
+EVERYONE_FLOOR = "0.7.0-rc.1"
 
 
 def fail(msg):
@@ -175,6 +213,28 @@ def operator_chart(meta_chart):
     dep = next(d for d in objs if d.get("kind") == "Deployment")
     sa = next(d for d in objs if d.get("kind") == "ServiceAccount")
     return floor, sa["metadata"]["name"], dep["spec"]["template"]["spec"]["serviceAccountName"], dep["spec"]["selector"]["matchLabels"], dep["spec"]["template"]["metadata"]["labels"]
+
+
+def operator_args(meta_chart, values):
+    """The operator chart at the floor of its range, rendered with the values the meta render forwards: its container's args."""
+    c = yaml.safe_load(open(os.path.join(meta_chart, "values.yaml")))["components"]["agent-platform-operator"]
+    floor = floors.floor("agent-platform-operator", meta_chart)
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+        yaml.safe_dump(values, f)
+    try:
+        objs = docs(run([HELM, "template", "operator", f"{c['repository']}/{c['chart']}", "--version", floor, "-n", RELEASE_NS, "-f", f.name]),
+                    f"the operator chart {floor} with the forwarded values")
+    finally:
+        os.unlink(f.name)
+    dep = next(d for d in objs if d.get("kind") == "Deployment")
+    return floor, dep["spec"]["template"]["spec"]["containers"][0]["args"]
+
+
+def identity(subject, namespace):
+    """A RoleBinding subject in `namespace` as the RBAC identity agent-platform-organization-rolebinding-subjects compares (its `subjects`)."""
+    if subject["kind"] == "ServiceAccount":
+        return f"User/system:serviceaccount:{subject.get('namespace') or namespace}:{subject['name']}"
+    return f"{subject['kind']}/{subject['name']}"
 
 
 def derived(objs):
@@ -365,6 +425,17 @@ def agreement(m, c):
                            (f"object.spec.decryption.secretRef.name == '{cm['decryptionSecret']}'", "SOPS key Secret")):
             out.append((cel in objects, f"the admission policy holds the operator's Kustomizations to its {which} ({cel})"))
 
+    # The installation's "everyone" the operator binds by agent-platform:everyone
+    # in a public namespace, which admission admits with exactly these identities.
+    rbs = vaps.get("agent-platform-organization-rolebinding-subjects", {}).get("spec", {}).get("variables", [])
+    want = next((json.loads(v["expression"]) for v in rbs if v["name"] == "everyone"), None)
+    forwarded = (ov.get("publicNamespace") or {}).get("everyone") or []
+    got = [identity(s, "public-agents-ci") for s in forwarded]
+    out.append((want is not None and len(got) == len(set(got)) and set(got) == set(want),
+                f"the everyone the operator binds in a public namespace ({got}) is, each identity once, the everyone admission admits ({want})"))
+    out.append((all(bool(s.get("namespace")) == (s["kind"] == "ServiceAccount") for s in forwarded),
+                f"every ServiceAccount of the operator's everyone names its namespace, no User or Group one ({forwarded})"))
+
     label = release(m, "kagent")["values"]["controller"]["authorization"]["namespaceSelector"]
     held = vaps.get("agent-platform-organization-copies", {}).get("spec", {}).get("matchConstraints", {}).get("namespaceSelector", {})
     out.append(({"key": label, "operator": "Exists"} in held.get("matchExpressions", []),
@@ -415,11 +486,62 @@ def check_teeth(m, c):
         for v in find(objs, "ValidatingAdmissionPolicy", "agent-platform-organization-operator-objects")["spec"]["validations"]:
             v["expression"] = v["expression"].replace("'giantswarm-config'", "'other'")
 
+    def other_everyone(objs):
+        for v in find(objs, "ValidatingAdmissionPolicy", "agent-platform-organization-rolebinding-subjects")["spec"]["variables"]:
+            if v["name"] == "everyone":
+                v["expression"] = json.dumps(json.loads(v["expression"]) + ["Group/customer:other"])
+
     for what, edit in (("ate-api-server's egress port", ate_egress_port), ("ate-api-server's ingress namespace", ate_ingress_namespace),
                        ("the Secret readers' roles swapped", swapped_readers), ("a worker policy renamed", renamed_worker_policy),
-                       ("the operator egress policy's pod labels", other_pod_labels), ("commit mode's source", other_source)):
+                       ("the operator egress policy's pod labels", other_pod_labels), ("commit mode's source", other_source),
+                       ("the everyone admission admits", other_everyone)):
         failed = mutated(edit)
         expect(failed, f"teeth: {what} changed in the connectivity render fails the cross-check ({failed[:1]})")
+
+
+# ---- the everyone -------------------------------------------------------------
+
+def check_everyone(chart, conn):
+    """tenants.platform.users of every kind, forwarded as the operator's publicNamespace.everyone; and its gate."""
+    m, c = check_shape(chart, conn, "an everyone of every kind", EVERYONE)
+    values = release(m, "agent-platform-operator")["values"]
+    want = [{"apiGroup": RBAC, "kind": "Group", "name": "customer:everyone"},
+            {"kind": "ServiceAccount", "name": "portal", "namespace": "kagent"},
+            {"kind": "ServiceAccount", "name": "bot", "namespace": "automation"},
+            {"apiGroup": RBAC, "kind": "Group", "name": "customer:staff"}]
+    expect(values.get("publicNamespace") == {"everyone": want},
+           f"every subject of tenants.platform.users is forwarded with its kind, name and apiGroup, a ServiceAccount without a namespace in kagent, "
+           f"no namespace on a Group, each RBAC identity once ({values.get('publicNamespace')})")
+    bare = copy.deepcopy(m)
+    del release(bare, "agent-platform-operator")["values"]["publicNamespace"]["everyone"][1]["namespace"]
+    failed = [msg for good, msg in agreement(bare, c) if not good]
+    expect(failed, f"teeth: a ServiceAccount forwarded without its namespace (admission reads the public namespace's) fails the cross-check ({failed[:1]})")
+    floor, args = operator_args(chart, values)
+    flag = [json.loads(a.split("=", 1)[1]) for a in args if a.startswith("--everyone-subjects=")]
+    expect(flag == [want], f"the operator chart {floor} takes the forwarded everyone and runs with --everyone-subjects of exactly it ({flag})")
+
+    def everyone(*extra):
+        return release(docs(meta(chart, *ON, *extra), f"meta {' '.join(extra)}"), "agent-platform-operator")["values"].get("publicNamespace")
+
+    authenticated = [{"apiGroup": RBAC, "kind": "Group", "name": "system:authenticated"}]
+    expect(everyone("--set", "components.agent-platform-operator.versionRange=>=0.6.0 <0.7.0") is None,
+           "gazelle's own pin >=0.6.0 <0.7.0: no publicNamespace forwarded (the 0.6 chart's closed schema refuses it)")
+    expect(everyone("--set", f"components.agent-platform-operator.versionRange={EVERYONE_FLOOR}") == {"everyone": authenticated},
+           f"a pin at {EVERYONE_FLOOR}, the first release that takes it, forwards the everyone")
+    viewers = ["--set-json", 'musterMcpServerViewers=[{"kind":"Group","name":"customer:everyone"}]']
+    expect(everyone("--set-json", "tenants.platform.users=[]", *viewers) is None,
+           "an empty tenants.platform.users forwards nothing (the operator's default: no flag, no binding)")
+    other = json.dumps([{"kind": "Group", "name": "customer:other"}], separators=(",", ":"))  # as the render prints it
+    for what, extra, error in (
+            ("an own everyone that differs", ["--set-json", f"agent-platform-operator.publicNamespace.everyone={other}"],
+             f"agent-platform-operator.publicNamespace.everyone ({other}) differs from what the chart derives"),
+            ("an own everyone beside an empty tenants.platform.users",
+             ["--set-json", "tenants.platform.users=[]", *viewers, "--set-json", f"agent-platform-operator.publicNamespace.everyone={other}"],
+             f"agent-platform-operator.publicNamespace.everyone ({other}) differs from what the chart derives ([])")):
+        r = meta(chart, *ON, *extra)
+        expect(r.returncode != 0 and error in r.stderr, f"{what} fails the render, naming the key ({r.stderr.strip()[-300:]})")
+    r = meta(chart, *ON, "--set-json", f"agent-platform-operator.publicNamespace.everyone={json.dumps(authenticated)}")
+    expect(r.returncode == 0, f"an own everyone equal to tenants.platform.users renders ({r.stderr.strip()[-300:]})")
 
 
 def main():
@@ -434,6 +556,7 @@ def main():
         shape = check_shape(chart, conn, what, extra)
         first = first or shape
     check_teeth(*first)
+    check_everyone(chart, conn)
 
 
 if __name__ == "__main__":
