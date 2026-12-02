@@ -1616,6 +1616,18 @@ def prove_platform_public_namespace():
     case("the operator deletes the WorkerPool's ServiceAccount in public-agents", delete("serviceaccount", POOL, PLATFORM_PUBLIC, as_=OP))
     case("the operator writes no other ServiceAccount in public-agents", create(sa("kagent-flux", PLATFORM_PUBLIC, uid=False), as_=OP),
          objects, f"and in {PLATFORM_PUBLIC} only {POOL}")
+    # A renamed pool or ServiceAccount: the operator prunes its earlier copy,
+    # labelled curated, and no other ServiceAccount.
+    for name, labels in (("old-workers", {OBJECT_LABEL: "curated"}), ("kagent-flux", {})):
+        must(create({"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": name, "namespace": PLATFORM_PUBLIC, "labels": labels}},
+                    dry=False), f"create the ServiceAccount {name} in public-agents")
+    case("the operator deletes its earlier curated ServiceAccount copy in public-agents", delete("serviceaccount", "old-workers", PLATFORM_PUBLIC, as_=OP))
+    case("the operator deletes no other ServiceAccount in public-agents", delete("serviceaccount", "kagent-flux", PLATFORM_PUBLIC, as_=OP),
+         objects, f"and in {PLATFORM_PUBLIC} only {POOL}")
+    case("the operator creates no other ServiceAccount in public-agents, labelled curated or not",
+         create({"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "new-workers", "namespace": PLATFORM_PUBLIC,
+                                                                          "labels": {OBJECT_LABEL: "curated"}}}, as_=OP),
+         objects, f"and in {PLATFORM_PUBLIC} only {POOL}")
     case("the operator writes no RoleBinding in public-agents", create(rb("op", PLATFORM_PUBLIC), as_=OP), objects,
          "writes RoleBindings only in organization namespaces")
 
