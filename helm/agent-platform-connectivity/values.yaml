@@ -3241,13 +3241,15 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
 # The RBAC of agent tenants: with kagent on, the three ClusterRoles
 # agent-platform:user, agent-platform:editor and agent-platform:admin
 # (templates/tenants/clusterroles.yaml) and the platform tenant's
-# RoleBindings in the kagent namespace; muster's MCPServers listed to every
+# RoleBindings in the platform namespace (the kagent namespace; public-agents
+# after platformPublicNamespace.changeOver); muster's MCPServers listed to every
 # signed-in person in muster's namespace. The meta chart's copy of this block
 # documents every key and forwards it.
 tenants:
   platform:
-    # -- Every signed-in person: agent-platform:platform-user in the kagent
-    # namespace, and, while musterMcpServerViewers is unset, list (get, watch)
+    # -- Every signed-in person: agent-platform:platform-user in the platform
+    # namespace (the kagent namespace; public-agents, by the RoleBinding
+    # agent-platform:everyone, after platformPublicNamespace.changeOver), and, while musterMcpServerViewers is unset, list (get, watch)
     # on muster's MCPServers in muster's namespace. The
     # default, system:authenticated, includes every ServiceAccount: every pod
     # with a token can read the platform tenant's Agents, RemoteMCPServer URLs
@@ -3263,8 +3265,9 @@ tenants:
       - apiGroup: rbac.authorization.k8s.io
         kind: Group
         name: system:authenticated
-    # -- The platform's operators: agent-platform:editor in the kagent
-    # namespace.
+    # -- The platform's operators: agent-platform:editor in the platform
+    # namespace (the kagent namespace; public-agents after the change-over)
+    # and in public-agents.
     editors:  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
       - apiGroup: rbac.authorization.k8s.io
         kind: Group
@@ -3284,8 +3287,9 @@ tenants:
       # -- The identities that write it: RBAC-style subjects of kind User,
       # Group or ServiceAccount (with its namespace).
       writers: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"kind": {"type": "string", "enum": ["User", "Group", "ServiceAccount"]}, "name": {"type": "string"}, "namespace": {"type": "string"}}
-  # -- The customer's platform team: agent-platform:editor in the kagent
-  # namespace beside platform.editors (the meta chart also adds it to muster's
+  # -- The customer's platform team: agent-platform:editor in the platform
+  # namespace (the kagent namespace; public-agents after the change-over) and
+  # in public-agents beside platform.editors (the meta chart also adds it to muster's
   # editor bindings).
   platformTeam: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
 

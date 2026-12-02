@@ -6077,8 +6077,9 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
 
 # === Agent tenants (giantswarm/agent-platform#706) ===
 # Who sees, runs and writes agents, by Kubernetes RBAC. A tenant is a
-# namespace: the kagent namespace (the platform tenant, the agents for
-# everyone) and every organization namespace, labelled
+# namespace: the platform namespace (the platform tenant, the agents for
+# everyone: the kagent namespace, public-agents after the change-over,
+# platformPublicNamespace.changeOver) and every organization namespace, labelled
 # agent-platform.giantswarm.io/organization (agentPlatformOrganizations, whose
 # objects agent-platform-operator keeps). With
 # kagent on, the connectivity release renders the three ClusterRoles a tenant's
@@ -6195,7 +6196,8 @@ governanceExempt:  # @schema additionalProperties: {type: string}
 tenants:
   platform:
     # -- Every signed-in person: bound to agent-platform:platform-user in the
-    # kagent namespace, and, while musterMcpServerViewers is unset, to `list`
+    # platform namespace (the kagent namespace; public-agents after the
+    # change-over, platformPublicNamespace.changeOver), and, while musterMcpServerViewers is unset, to `list`
     # (with get and watch) on muster's MCPServers in muster's namespace (the
     # servers for everyone). RBAC subjects. The
     # default, system:authenticated, gives this to every user. It also gives
@@ -6216,7 +6218,8 @@ tenants:
         kind: Group
         name: system:authenticated
     # -- The platform's operators: bound to agent-platform:editor in the
-    # kagent namespace. RBAC subjects. The default names two admin groups kept
+    # platform namespace (the kagent namespace; public-agents after the
+    # change-over) and in public-agents. RBAC subjects. The default names two admin groups kept
     # from before tool approval: replace them with the installation's own.
     editors:  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
       - apiGroup: rbac.authorization.k8s.io
@@ -6244,7 +6247,8 @@ tenants:
       # them (a kubeconfig's user or group, a Flux ServiceAccount).
       writers: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"kind": {"type": "string", "enum": ["User", "Group", "ServiceAccount"]}, "name": {"type": "string"}, "namespace": {"type": "string"}}
   # -- The customer's platform team, per installation: RBAC subjects bound to
-  # agent-platform:editor in the kagent namespace beside `platform.editors`,
+  # agent-platform:editor in the platform namespace (the kagent namespace;
+  # public-agents after the change-over) and in public-agents beside `platform.editors`,
   # and added to muster's mcpserver-editor and workflow-editor subjects beside
   # muster.rbac.*.subjects (the meta chart appends them to the muster
   # release's values). Empty by default. A group is written as the API server

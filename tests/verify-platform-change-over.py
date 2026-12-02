@@ -50,13 +50,20 @@ kagent.substrateWorkerPool.replicas 4). The two renders must say:
 - every place of the two charts' templates that names the kagent namespace
   itself is the shared-place helper (agent-platform.platformNamespace) or a
   listed reference to the kagent components or the curated sources
-  (COMPONENTS); an unlisted one fails, which a copy of the connectivity chart
-  with one more template proves.
+  (COMPONENTS), as often as listed; an unlisted one fails, which a copy of the
+  connectivity chart with one more template proves;
+- rendered with the change-over and the kagent namespace under a name of its
+  own (kagent-runtime), every template whose objects name that namespace
+  reaches a listed place: it is one, or includes a listed define, directly or
+  through other defines. A copy of the connectivity chart with a template
+  that names it by an expression the reference scan does not read fails
+  there.
 
-The places are classified by reference (template and the define it sits in),
-not by object: a render shows a namespace's name, not which template
-expression named it, and the meta chart names every value in one helper
-file. Needs PyYAML. HELM selects the binary.
+The places are listed by reference (template and the define it sits in), as
+a render shows a namespace's name, not which template expression named it,
+and the meta chart names every value in one helper file; the render leg finds
+a template that names the namespace some other way. Needs PyYAML. HELM selects
+the binary.
 
 Usage: verify-platform-change-over.py META_CHART CONNECTIVITY_CHART
 """
@@ -104,7 +111,16 @@ ROLES = ("generalInformation", "agentManagement", "workflowManagement", "platfor
 # chart's helper of it. Comments are not read.
 KAGENT_NS = re.compile(r'Values\.kagent\.namespaceOverride|"namespaceOverride" "" \(\.Values\.kagent|include "agent-platform\.kagent\.namespace"')
 DEFINE = re.compile(r'\{\{-?\s*define\s+"([^"]+)"')
+INCLUDE = re.compile(r'(?:include|template)\s+"([^"]+)"')
 COMMENT = re.compile(r"\{\{-?\s*/\*.*?\*/\s*-?\}\}", re.S)
+# The render leg: the kagent namespace under a name of its own, which no other
+# value of the render carries, and the managers' blocks that must name it
+# before the change-over (their default is kagent).
+RUNTIME = "kagent-runtime"
+RUNTIME_SET = ["--set", f"kagent.namespaceOverride={RUNTIME}", "--set", f"agent-manager.kagent.namespace={RUNTIME}",
+               "--set", f"model-manager.kagent.namespace={RUNTIME}"]
+NAMES_RUNTIME = re.compile(rf"(?<![-\w]){RUNTIME}(?![-\w])")
+SOURCE = re.compile(r"^# Source: ([^/\n]+)/(templates/\S+)", re.M)
 META, CONN = "agent-platform", "agent-platform-connectivity"
 # The shared place: the one helper of each chart, which names the kagent
 # namespace until the change-over.
@@ -116,47 +132,46 @@ SHARED = {(META, "templates/_helpers.tpl", "agent-platform.platformNamespace"),
 # and the policies that hold the namespace itself. (chart, template, define):
 # why.
 COMPONENTS = {
-    (META, "templates/_helpers.tpl", "agent-platform.kagent.namespace"): "the kagent namespace itself",
-    (META, "templates/_helpers.tpl", "agent-platform.kagent.hookNamespace"): "the hook that creates the kagent namespace",
-    (META, "templates/_helpers.tpl", "agent-platform.kagentControllerTarget"): "the kagent controller",
-    (META, "templates/_helpers.tpl", "agent-platform.kagent.controllerAddress"): "the kagent controller",
-    (META, "templates/_helpers.tpl", "agent-platform.validateKagentLineCrossing"): "the kagent controller's Deployment",
-    (META, "templates/_helpers.tpl", "agent-platform.muster.namespace"): "components.muster.inKagentNamespace",
-    (META, "templates/_helpers.tpl", "agent-platform.klausGateway.namespace"): "components.klaus-gateway.inKagentNamespace",
-    (META, "templates/_helpers.tpl", "agent-platform.componentNamespace"): "components.<name>.inKagentNamespace",
-    (META, "templates/_helpers.tpl", "agent-platform.validateOrganizations"): "components.substrate.inKagentNamespace",
-    (META, "templates/components.yaml", ""): "components.<name>.inKagentNamespace",
-    (META, "templates/_helpers.tpl", "agent-platform.operator.derived"): "the operator's curated sources (platformNamespace)",
-    (META, "templates/_helpers.tpl", "agent-platform.operator.everyone"): "the namespace of a ServiceAccount subject that names none",
-    (META, "templates/_helpers.tpl", "agent-platform.skillManager.callerNamespaces"): "agent-manager migrate's pod",
-    (META, "templates/_helpers.tpl", "agent-platform.changeOver.kagentNamespace"): "a manager block's default before the change-over",
-    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"):
-        "workspace-manager's kagent controller, and credential-api's platformNamespace, read only without the organizations",
-    (CONN, "templates/namespace.yaml", ""): "the kagent namespace itself",
-    (CONN, "templates/kagent/controller-route.yaml", ""): "the kagent controller",
-    (CONN, "templates/kagent/controller-vpa.yaml", ""): "the kagent controller",
-    (CONN, "templates/kagent/netpol.yaml", ""): "the kagent controller and UI",
-    (CONN, "templates/kagent/ui-backendtrafficpolicy.yaml", ""): "the kagent UI",
-    (CONN, "templates/kagent/ui-httproute.yaml", ""): "the kagent UI",
-    (CONN, "templates/kagent/validate.yaml", ""): "the kagent controller's database",
-    (CONN, "templates/kagent/migrate-cronjob.yaml", ""): "agent-manager migrate's CronJob and start hook",
-    (CONN, "templates/kagent/migrate-networkpolicy-cilium.yaml", ""): "agent-manager migrate's pod",
-    (CONN, "templates/kagent/migrate-networkpolicy-kubernetes.yaml", ""): "agent-manager migrate's pod",
-    (CONN, "templates/kagent/migrate-rbac.yaml", ""): "agent-manager migrate's ServiceAccount",
-    (CONN, "templates/agent-manager/skill-manager-token.yaml", ""): "agent-manager migrate's pod",
-    (CONN, "templates/organizations/migrate-scope.yaml", ""): "agent-manager migrate's writes",
-    (CONN, "templates/klausgateway/netpol.yaml", ""): "the kagent controller",
-    (CONN, "templates/organization-erasure/netpol.yaml", ""): "the kagent controller",
-    (CONN, "templates/workspace-manager/_helpers.tpl", "agent-platform.workspaceManager.kagentNamespace"): "the kagent controller",
-    (CONN, "templates/substrate/netpol.yaml", ""): "the curated WorkerPool's workers",
-    (CONN, "templates/substrate/policy-exceptions.yaml", ""): "the curated WorkerPool's workers",
-    (CONN, "templates/substrate/tenant-workers-admission.yaml", ""): "the curated WorkerPool's workers",
-    (CONN, "templates/organizations/platform-public-namespace.yaml", ""): "the namespace of a ServiceAccount subject that names none",
-    (CONN, "templates/organizations/_helpers.tpl", "agent-platform.organizations.everyone"): "the namespace of a ServiceAccount subject that names none",
-    (CONN, "templates/organizations/_helpers.tpl", "agent-platform.platformNamespaces"): "the HelmRelease lock and the credential-reference rule hold it",
-    (CONN, "templates/tenants/platform-helmreleases.yaml", ""): "kagent's own release in it",
-    (CONN, "templates/tenants/_helpers.tpl", "agent-platform.orgNamespaces.selector"): "the organizations' policies leave it out",
-    (CONN, "templates/llm/modelconfig-policy.yaml", ""): "the LLM routing holds it",
+    (META, "templates/_helpers.tpl", "agent-platform.kagent.namespace"): (1, "the kagent namespace itself"),
+    (META, "templates/_helpers.tpl", "agent-platform.kagent.hookNamespace"): (1, "the hook that creates the kagent namespace"),
+    (META, "templates/_helpers.tpl", "agent-platform.kagentControllerTarget"): (1, "the kagent controller"),
+    (META, "templates/_helpers.tpl", "agent-platform.kagent.controllerAddress"): (1, "the kagent controller"),
+    (META, "templates/_helpers.tpl", "agent-platform.validateKagentLineCrossing"): (1, "the kagent controller's Deployment"),
+    (META, "templates/_helpers.tpl", "agent-platform.muster.namespace"): (1, "components.muster.inKagentNamespace"),
+    (META, "templates/_helpers.tpl", "agent-platform.klausGateway.namespace"): (1, "components.klaus-gateway.inKagentNamespace"),
+    (META, "templates/_helpers.tpl", "agent-platform.componentNamespace"): (1, "components.<name>.inKagentNamespace"),
+    (META, "templates/_helpers.tpl", "agent-platform.validateOrganizations"): (1, "components.substrate.inKagentNamespace"),
+    (META, "templates/components.yaml", ""): (2, "components.<name>.inKagentNamespace"),
+    (META, "templates/_helpers.tpl", "agent-platform.operator.derived"): (1, "the operator's curated sources (platformNamespace)"),
+    (META, "templates/_helpers.tpl", "agent-platform.operator.everyone"): (1, "the namespace of a ServiceAccount subject that names none"),
+    (META, "templates/_helpers.tpl", "agent-platform.skillManager.callerNamespaces"): (1, "agent-manager migrate's pod"),
+    (META, "templates/_helpers.tpl", "agent-platform.changeOver.kagentNamespace"): (1, "a manager block's default before the change-over"),
+    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (2, "workspace-manager's kagent controller, and credential-api's platformNamespace, read only without the organizations"),
+    (CONN, "templates/namespace.yaml", ""): (2, "the kagent namespace itself"),
+    (CONN, "templates/kagent/controller-route.yaml", ""): (1, "the kagent controller"),
+    (CONN, "templates/kagent/controller-vpa.yaml", ""): (1, "the kagent controller"),
+    (CONN, "templates/kagent/netpol.yaml", ""): (1, "the kagent controller and UI"),
+    (CONN, "templates/kagent/ui-backendtrafficpolicy.yaml", ""): (1, "the kagent UI"),
+    (CONN, "templates/kagent/ui-httproute.yaml", ""): (1, "the kagent UI"),
+    (CONN, "templates/kagent/validate.yaml", ""): (1, "the kagent controller's database"),
+    (CONN, "templates/kagent/migrate-cronjob.yaml", ""): (1, "agent-manager migrate's CronJob and start hook"),
+    (CONN, "templates/kagent/migrate-networkpolicy-cilium.yaml", ""): (1, "agent-manager migrate's pod"),
+    (CONN, "templates/kagent/migrate-networkpolicy-kubernetes.yaml", ""): (1, "agent-manager migrate's pod"),
+    (CONN, "templates/kagent/migrate-rbac.yaml", ""): (1, "agent-manager migrate's ServiceAccount"),
+    (CONN, "templates/agent-manager/skill-manager-token.yaml", ""): (1, "agent-manager migrate's pod"),
+    (CONN, "templates/organizations/migrate-scope.yaml", ""): (1, "agent-manager migrate's writes"),
+    (CONN, "templates/klausgateway/netpol.yaml", ""): (1, "the kagent controller"),
+    (CONN, "templates/organization-erasure/netpol.yaml", ""): (1, "the kagent controller"),
+    (CONN, "templates/workspace-manager/_helpers.tpl", "agent-platform.workspaceManager.kagentNamespace"): (1, "the kagent controller"),
+    (CONN, "templates/substrate/netpol.yaml", ""): (1, "the curated WorkerPool's workers"),
+    (CONN, "templates/substrate/policy-exceptions.yaml", ""): (1, "the curated WorkerPool's workers"),
+    (CONN, "templates/substrate/tenant-workers-admission.yaml", ""): (1, "the curated WorkerPool's workers"),
+    (CONN, "templates/organizations/platform-public-namespace.yaml", ""): (1, "the namespace of a ServiceAccount subject that names none"),
+    (CONN, "templates/organizations/_helpers.tpl", "agent-platform.organizations.everyone"): (1, "the namespace of a ServiceAccount subject that names none"),
+    (CONN, "templates/organizations/_helpers.tpl", "agent-platform.platformNamespaces"): (1, "the HelmRelease lock and the credential-reference rule hold it"),
+    (CONN, "templates/tenants/platform-helmreleases.yaml", ""): (1, "kagent's own release in it"),
+    (CONN, "templates/tenants/_helpers.tpl", "agent-platform.orgNamespaces.selector"): (1, "the organizations' policies leave it out"),
+    (CONN, "templates/llm/modelconfig-policy.yaml", ""): (1, "the LLM routing holds it"),
 }
 
 results = []
@@ -175,14 +190,15 @@ def refused(r, needle, what):
     check(r.returncode != 0 and needle in r.stderr, f"{what} ({(r.stderr.strip().splitlines() or ['rendered'])[-1][:200]})")
 
 
-def connectivity_run(conn, m, set_path, value):
-    """The connectivity render of the values the meta render hands its release, with one value changed."""
+def connectivity_run(conn, m, set_path=None, value=None):
+    """The connectivity render of the values the meta render hands its release, with one value changed when set_path is given."""
     hr = copy.deepcopy(on_.release(m, "agent-platform-connectivity"))
-    node = hr["values"]
-    *parents, leaf = set_path.split(".")
-    for key in parents:
-        node = node.setdefault(key, {})
-    node[leaf] = value
+    if set_path:
+        node = hr["values"]
+        *parents, leaf = set_path.split(".")
+        for key in parents:
+            node = node.setdefault(key, {})
+        node[leaf] = value
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         yaml.safe_dump(hr["values"], f)
     try:
@@ -311,32 +327,93 @@ def check_guards(chart, conn, m):
           f"with an own bare a2a.defaultAgent, a2a.namespace is {PUBLIC} all the same ({kg})")
 
 
-def references(chart_dir):
-    """Every place of a chart's templates that names the kagent namespace itself, as {(chart, template, define)}."""
-    name = os.path.basename(os.path.normpath(chart_dir))
-    out = set()
+def templates(chart_dir):
+    """The chart's name and its template files, comments blanked out: {template path: text}."""
+    out = {}
     for root, _, files in os.walk(os.path.join(chart_dir, "templates")):
         for f in files:
             path = os.path.join(root, f)
-            text = COMMENT.sub(lambda c: "\n" * c.group(0).count("\n"), open(path, encoding="utf-8").read())
-            define = ""
-            for line in text.splitlines():
-                if d := DEFINE.search(line):
-                    define = d.group(1)
-                if KAGENT_NS.search(line):
-                    out.add((name, os.path.relpath(path, chart_dir), define))
+            out[os.path.relpath(path, chart_dir)] = COMMENT.sub(lambda c: "\n" * c.group(0).count("\n"), open(path, encoding="utf-8").read())
+    return yaml.safe_load(open(os.path.join(chart_dir, "Chart.yaml")))["name"], out
+
+
+def references(chart_dir):
+    """How often each place of a chart's templates names the kagent namespace itself: {(chart, template, define): count}."""
+    name, files = templates(chart_dir)
+    out = {}
+    for rel, text in files.items():
+        define = ""
+        for line in text.splitlines():
+            if d := DEFINE.search(line):
+                define = d.group(1)
+            if KAGENT_NS.search(line):
+                out[(name, rel, define)] = out.get((name, rel, define), 0) + 1
     return out
 
 
 def unclassified(chart_dirs):
-    found = set().union(*(references(d) for d in chart_dirs))
-    return sorted(found - SHARED - set(COMPONENTS)), sorted((SHARED | set(COMPONENTS)) - found)
+    """The places that name the kagent namespace and are not listed (or more often than listed), and the listed ones gone."""
+    found = {}
+    for d in chart_dirs:
+        found.update(references(d))
+    listed = {**{k: 1 for k in SHARED}, **{k: n for k, (n, _) in COMPONENTS.items()}}
+    return sorted(k for k, n in found.items() if n != listed.get(k)), sorted(set(listed) - set(found))
+
+
+def reaching(chart_dir):
+    """The templates of a chart that reach a listed place: listed themselves, or including a listed define, directly or through others."""
+    name, files = templates(chart_dir)
+    includes, defines = {}, {}
+    for rel, text in files.items():
+        includes[rel] = set(INCLUDE.findall(text))
+        parts = DEFINE.split(text)
+        for define, body in zip(parts[1::2], parts[2::2]):
+            defines[define] = set(INCLUDE.findall(body))
+    places = SHARED | set(COMPONENTS)
+    listed_defines = {d for c, _, d in places if c == name and d}
+    listed_files = {f for c, f, d in places if c == name and not d}
+
+    def closure(start):
+        seen, todo = set(), list(start)
+        while todo:
+            n = todo.pop()
+            if n not in seen:
+                seen.add(n)
+                todo.extend(defines.get(n, ()))
+        return seen
+
+    return {(name, rel) for rel, inc in includes.items() if rel in listed_files or closure(inc) & listed_defines}
+
+
+def naming(stdout):
+    """The templates whose rendered objects name the kagent namespace RUNTIME: {(chart, template)}."""
+    out = set()
+    for chunk in stdout.split("\n---\n"):
+        if (src := SOURCE.search(chunk)) and NAMES_RUNTIME.search(chunk):
+            out.add((src.group(1), src.group(2)))
+    return out
+
+
+def render_leg(chart, conn):
+    """The change-over render with the kagent namespace under a name of its own: the templates that name it, and those of
+    them that reach no listed place; or the render's error."""
+    r = on_.meta(chart, *on_.ON, *ppn.SHAPE, *SHAPE, *OVER, *RUNTIME_SET)
+    if r.returncode:
+        return set(), None, r.stderr
+    c = connectivity_run(conn, on_.docs(r, "meta (kagent namespace of its own name)"))
+    if c.returncode:
+        return set(), None, c.stderr
+    named = naming(r.stdout) | naming(c.stdout)
+    return named, sorted(named - reaching(chart) - reaching(conn)), ""
 
 
 def check_classification(chart, conn):
     loose, stale = unclassified([chart, conn])
-    check(not loose, f"every place that names the kagent namespace is the shared-place helper or a listed component ({loose})")
+    check(not loose, f"every place that names the kagent namespace is the shared-place helper or a listed component, as often as listed ({loose})")
     check(not stale, f"every listed place still names it ({stale})")
+    named, loose, err = render_leg(chart, conn)
+    check((CONN, "templates/namespace.yaml") in named and loose == [],
+          f"every template whose render names the kagent namespace ({RUNTIME}) reaches a listed place ({loose if loose is not None else err.strip()[-300:]})")
     with tempfile.TemporaryDirectory() as tmp:
         copy_dir = os.path.join(tmp, CONN)
         shutil.copytree(conn, copy_dir)
@@ -346,6 +423,16 @@ def check_classification(chart, conn):
         loose, _ = unclassified([chart, copy_dir])
         check(loose == [(CONN, "templates/zz-unclassified.yaml", "")],
               f"a template that names the kagent namespace and is neither is found ({loose})")
+        os.unlink(os.path.join(copy_dir, "templates", "zz-unclassified.yaml"))
+        # The same namespace by an expression the reference scan does not read:
+        # only the render finds it.
+        with open(os.path.join(copy_dir, "templates", "zz-indirect.yaml"), "w", encoding="utf-8") as f:
+            f.write("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: indirect\n"
+                    "  namespace: {{ index .Values.kagent \"namespaceOverride\" }}\n")
+        scanned, _ = unclassified([chart, copy_dir])
+        _, loose, err = render_leg(chart, copy_dir)
+        check(not scanned and loose == [(CONN, "templates/zz-indirect.yaml")],
+              f"a template that names it by another expression is found by the render ({scanned}, {loose if loose is not None else err.strip()[-300:]})")
 
 
 def main():
