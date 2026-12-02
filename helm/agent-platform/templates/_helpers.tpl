@@ -1050,8 +1050,12 @@ values stay those of a chart without it. */ -}}
 {{- if include "agent-platform.changeOver" .root -}}
 {{- $_ := set $derived "platformPublicNamespace" (dict "changeOver" true) -}}
 {{- range $block := list "agent-manager" "model-manager" -}}
+{{- /* Only a manager that is on: the guard of one that is off does not run,
+and its block keeps its default. */ -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" $.root "name" $block) -}}
 {{- with include "agent-platform.changeOver.kagentNamespace" (dict "root" $.root "block" $block) -}}
 {{- $_ := set $derived $block (dict "kagent" (dict "namespace" .)) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -5923,7 +5927,8 @@ Usage: include "agent-platform.governance" $root
 {{/*
 The namespace a component's release installs its workloads (and its muster
 MCPServer) into, as components.yaml places it: the platform's shared place
-(agent-platform.platformNamespace) with components.<name>.inPlatformNamespace,
+(agent-platform.platformNamespace) with components.<name>.inPlatformNamespace
+(unless the entry sets inKagentNamespace: false),
 the kagent namespace with components.<name>.inKagentNamespace, else
 components.<name>.targetNamespace, else the platform's
 (agent-platform.targetNamespace).
@@ -5931,7 +5936,7 @@ Usage: include "agent-platform.componentNamespace" (dict "root" $ "name" "model-
 */}}
 {{- define "agent-platform.componentNamespace" -}}
 {{- $c := index (.root.Values.components | default dict) .name | default dict -}}
-{{- if $c.inPlatformNamespace -}}
+{{- if and $c.inPlatformNamespace (ne (toString $c.inKagentNamespace) "false") -}}
 {{- include "agent-platform.platformNamespace" .root -}}
 {{- else if $c.inKagentNamespace -}}
 {{- include "agent-platform.kagent.namespace" .root -}}

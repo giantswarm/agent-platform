@@ -3057,8 +3057,9 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
   # create job --from=cronjob/…` by hand, or the next upgrade after its
   # ttlSecondsAfterFinished (UPGRADE.md). Idempotent: a run with nothing left
   # to do changes nothing. Rendered when kagent and agent-manager are on. The
-  # report is the ConfigMap agent-manager-migrate-report in the kagent
-  # namespace. Retires, with its migration-only bindings, in a later 4.x
+  # report is the ConfigMap agent-manager-migrate-report in the platform's
+  # namespace (the kagent namespace; public-agents after
+  # platformPublicNamespace.changeOver) and in each further managed namespace. Retires, with its migration-only bindings, in a later 4.x
   # release once the last installation is cut over.
   migration:
     enabled: true

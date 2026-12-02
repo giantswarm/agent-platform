@@ -16,8 +16,10 @@ path: the command validates every Generic-chart release against the chart
 per-namespace OCIRepository to 2.x once every release on it can move, emits
 the same rewrite as a diff for every GitOps-owned release (read in the
 namespaces of agentManager.migration.gitopsNamespaces, never written), records
-its report in the ConfigMap agent-manager-migrate-report of the kagent
-namespace, and — once every Agent is Ready and no release is left on 1.x —
+its report in the ConfigMap agent-manager-migrate-report of its default
+namespace (KAGENT_NAMESPACE, the platform's namespace: the kagent namespace,
+public-agents after the change-over) and of each further managed namespace,
+and — once every Agent is Ready and no release is left on 1.x —
 deletes the leftover kagent.dev AgentTemplates no release renders. It deletes
 no CRD: the kagent.dev CRDs stay until every component reads api.kagent.dev.
 Every phase is idempotent and gated on the previous one; a run that finds
@@ -228,5 +230,5 @@ spec:
       "hook" "post-install,post-upgrade"
       "about" "starts the agent-manager migrate run from its CronJob once the release's manifests (its network policy among them) are applied; the run's outcome never reaches the release"
       "identity" (dict "namespace" $kagentNs "serviceAccountName" $sa "component" "agent-manager-migrate")
-      "script" (include "agent-platform.kagent.migration.startScript" (dict "namespace" $kagentNs "cronJob" $cronJob "job" $name))) }}
+      "script" (include "agent-platform.kagent.migration.startScript" (dict "namespace" $kagentNs "cronJob" $cronJob "job" $name "reportNamespace" $platformNs))) }}
 {{- end }}

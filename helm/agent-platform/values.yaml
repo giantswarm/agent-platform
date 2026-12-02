@@ -1323,6 +1323,8 @@ components:  # @schema additionalProperties: true
     # Installs where the platform's agents live: the kagent component's
     # namespace (kagent.namespaceOverride), the platform public namespace
     # public-agents after the change-over (platformPublicNamespace.changeOver).
+    # An installation that placed it elsewhere (inKagentNamespace: false and a
+    # targetNamespace) keeps that placement.
     inPlatformNamespace: true
     # The Agent's readiness (its model, its skills) is reported on the Agent,
     # never a reason to hold the platform's install or upgrade.

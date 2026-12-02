@@ -36,6 +36,9 @@ kagent.substrateWorkerPool.replicas 4). The two renders must say:
   the kagent namespace's binding before (a ServiceAccount without a
   namespace the kagent namespace's), each subject once; in the kagent
   namespace no RoleBinding names a subject but a ServiceAccount;
+- an installation that placed the default agent itself (inKagentNamespace:
+  false and its own targetNamespace) keeps that placement, with the
+  change-over and without it;
 - the kagent release's substrateWorkerPool.replicas is 0, with
   kagent.substrateWorkerPool.replicas 4 set (4 without the change-over);
 - the guards follow the shared place: the connectivity chart refuses
@@ -44,7 +47,8 @@ kagent.substrateWorkerPool.replicas 4). The two renders must say:
   other than public-agents, and an own agent-manager.kagent.namespace,
   klausGateway.a2a.namespace and workspace-manager.grant.agentNamespace that
   differ; the change-over is refused with the organizations off and with an
-  agent-platform-operator floor below 0.7.0-rc.2;
+  agent-platform-operator floor below 0.7.0-rc.2; a manager that is off is not
+  checked;
 - platformPublicNamespace.changeOver is false by default in both charts, and
   without it the connectivity release gets no platformPublicNamespace (its
   values stay those of slice 2, verify-platform-public-namespace's);
@@ -306,6 +310,16 @@ def check_workspaces(chart, conn, kagent_ns):
             "workspace-manager.grant.agentNamespace (kagent) differs", "an own grant.agentNamespace that differs is refused")
 
 
+def check_own_placement(chart):
+    """An installation that placed the default agent itself (the earlier key inKagentNamespace: false and a
+    targetNamespace of its own) keeps that placement, with the change-over and without it."""
+    own = ["--set", "components.default-agent.inKagentNamespace=false", "--set", "components.default-agent.targetNamespace=agents-own"]
+    for what, over in (("without the change-over", []), ("with the change-over", OVER)):
+        da = on_.release(on_.docs(on_.meta(chart, *on_.ON, *ppn.SHAPE, *over, *own), f"meta (own placement, {what})"), "default-agent")
+        got = (da["targetNamespace"], da.get("storageNamespace"))
+        check(got == ("agents-own", "agents-own"), f"an own placement of the default agent stays, {what} ({got})")
+
+
 def check_remote_target(chart):
     """With a remote target agent-manager gets the default agent's approval values (platformAgents), not its release."""
     target = ["--set", "components.flux.enabled=false", "--set", "gitops.target.kubeConfig.secretRef.name=wc1-kubeconfig",
@@ -332,6 +346,12 @@ def check_guards(chart, conn, m):
             "agent-manager.kagent.namespace (elsewhere) is neither", "an own agent-manager.kagent.namespace that differs is refused")
     refused(on_.meta(chart, *on_.ON, *ppn.SHAPE, *OVER, "--set", "klausGateway.a2a.namespace=kagent"),
             "klausGateway.a2a.namespace (kagent) differs", "an own klausGateway.a2a.namespace that differs is refused")
+    # A manager that is off is not held to the shared place: its block keeps the
+    # default kagent while the kagent namespace has a name of its own.
+    r = on_.meta(chart, *on_.ON, *ppn.SHAPE, *OVER, "--set", f"kagent.namespaceOverride={RUNTIME}",
+                 "--set", f"model-manager.kagent.namespace={RUNTIME}", "--set", "components.agent-manager.enabled=false")
+    c = connectivity_run(conn, on_.docs(r, "meta (agent-manager off)")) if r.returncode == 0 else r
+    check(c.returncode == 0, f"with agent-manager off its kagent.namespace is not checked ({(c.stderr.strip().splitlines() or ['rendered'])[0][:200]})")
     m_bare, _ = ppn.renders(chart, conn, *OVER, "--set", "klausGateway.a2a.defaultAgent=sre-agent")
     kg = values(m_bare, "klaus-gateway")["a2a"]
     check((kg.get("namespace"), kg.get("defaultAgent")) == (PUBLIC, "sre-agent"),
@@ -457,6 +477,7 @@ def main():
     check_meta(m, m_off, kagent_ns)
     check_connectivity(c, c_off, kagent_ns)
     check_workspaces(chart, conn, kagent_ns)
+    check_own_placement(chart)
     check_remote_target(chart)
     check_guards(chart, conn, m)
     check_classification(chart, conn)
