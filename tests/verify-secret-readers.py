@@ -16,7 +16,9 @@ namespace (agent-platform-operator 0.1.0-rc.13).
 Render checks:
 - with agentPlatformOrganizations.enabled, Substrate NARROWED and the plugin
   NARROWED_PLUGIN: the substrate and plugin releases carry the platform
-  namespace, the operator release both bindings;
+  namespace and the platform public namespace public-agents (its own atespace
+  and ate-golden read it by name, giantswarm/giantswarm#39639; the operator
+  binds nothing there), the operator release both bindings;
 - with the switch off: the platform namespace, no operator;
 - below Substrate 1.18.0 or the plugin 0.3.0, the key is not forwarded (the
   plugin's schema refuses it, Substrate's older chart ignores it);
@@ -37,8 +39,9 @@ namespace as serviceAccountBindings names them, and SubjectAccessReviews
 - ate-controller gets, lists and watches egress-mitm-ca-pool in ate-system and
   is refused any other Secret there, a workload cluster's kubeconfig and a
   list of Secrets across the cluster;
-- each credential provider gets a Secret in the platform namespace and in the
-  organization namespace and is refused one in ate-system, kube-system and a
+- each credential provider gets a Secret in the platform namespace, in the
+  organization namespace and, with the organizations on, in public-agents, and
+  is refused one in ate-system, kube-system and a
   workload cluster's namespace, and a list anywhere.
 
 Needs helm, git, openssl, PyYAML; network: gsoci.azurecr.io, github.com (the
@@ -72,6 +75,7 @@ PLUGIN = "google-access-token-credential-provider"
 PLUGIN_CHART = f"oci://gsoci.azurecr.io/charts/giantswarm/{PLUGIN}"
 ATE = "ate-system"
 KAGENT = "kagent"
+PUBLIC = "public-agents"  # the platform public namespace, with the organizations on
 ORG = "agents-payments-x7k2q"
 WC = "org-acme"  # a workload cluster's namespace on a management cluster
 KUBECONFIG_SECRET = "acme-kubeconfig"
@@ -133,8 +137,8 @@ def bound(rel):
 
 def render_checks(meta, tmp):
     on = releases(meta, *ON, *PINS)
-    check(bound(on) == ({"namespaces": [KAGENT]}, {"namespaces": [KAGENT]}, READERS),
-          f"on: substrate and plugin readers in {KAGENT}, the operator binds both in every organization namespace: {bound(on)}")
+    check(bound(on) == ({"namespaces": [KAGENT, PUBLIC]}, {"namespaces": [KAGENT, PUBLIC]}, READERS),
+          f"on: substrate and plugin readers in {KAGENT} and {PUBLIC}, the operator binds both in every organization namespace: {bound(on)}")
     off = releases(meta, *PINS)
     check(bound(off) == ({"namespaces": [KAGENT]}, {"namespaces": [KAGENT]}, None),
           f"off: substrate and plugin readers in {KAGENT}, no operator: {bound(off)}")
@@ -164,7 +168,7 @@ def render_checks(meta, tmp):
         yaml.safe_dump({"substrate": {"credentialProvider": {"namespacePolicies": [
             {"atespace": "team-a", "allowedNamespaces": [ORG, KAGENT]}]}}}, f)
     org_listed = releases(meta, *ON, *PINS, "-f", path)
-    check(bound(org_listed)[0] == {"namespaces": [KAGENT]}, f"on, an own grant of an organization namespace is left to the operator: {bound(org_listed)[0]}")
+    check(bound(org_listed)[0] == {"namespaces": [KAGENT, PUBLIC]}, f"on, an own grant of an organization namespace is left to the operator: {bound(org_listed)[0]}")
     # Substrate outside ate-system is refused while the organizations are on
     # (agent-platform.validateOrganizations, giantswarm/agent-platform#1388);
     # the plugin outside ate-system still renders.
@@ -178,7 +182,7 @@ def render_checks(meta, tmp):
         yaml.safe_dump({"substrate": {"credentialProvider": {"namespacePolicies": [
             {"atespace": "team-a", "allowedNamespaces": ["team-a", KAGENT]}]}}}, f)
     listed = releases(meta, *ON, *PINS, "-f", path)
-    check(bound(listed)[0] == {"namespaces": ["team-a", KAGENT]}, f"an own grant's namespaces are bound too: {bound(listed)[0]}")
+    check(bound(listed)[0] == {"namespaces": ["team-a", KAGENT, PUBLIC]}, f"an own grant's namespaces are bound too: {bound(listed)[0]}")
     own = releases(meta, *ON, *PINS, "--set", "substrate.credentialProvider.rbac.namespaces={kagent,team-a}")
     check(bound(own)[0] == {"namespaces": [KAGENT, "team-a"]}, f"an own credentialProvider.rbac.namespaces stays: {bound(own)[0]}")
     return on
@@ -263,7 +267,7 @@ def main():
             check(not can(ctl, "list", "secrets", None), f"{ctl} is refused a list of Secrets across the cluster")
             for b in READERS:
                 sa = b["serviceAccount"]["name"]
-                for ns in (KAGENT, ORG):
+                for ns in (KAGENT, ORG, PUBLIC):
                     check(can(sa, "get", "secrets/model-key", ns), f"{sa} may get a Secret in {ns}")
                 for ns, what in ((WC, KUBECONFIG_SECRET), (ATE, POOL), ("kube-system", "model-key")):
                     check(not can(sa, "get", f"secrets/{what}", ns), f"{sa} is refused {ns}/{what}")

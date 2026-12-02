@@ -62,7 +62,7 @@ spec:
   validations:
     - expression: {{ printf "request.namespace in ['%s'] || variables.organizationNamespace" (join "', '" $platform) | quote }}
       reason: Forbidden
-      messageExpression: "'agent-manager migrate writes ' + request.resource.resource + ' only in organization namespaces and its own; refused in ' + request.namespace"
+      messageExpression: {{ printf "'agent-manager migrate writes ' + request.resource.resource + ' only in organization namespaces and in %s; refused in ' + request.namespace" (join ", " $platform) | quote }}
     - expression: "request.resource.resource != 'configmaps' || request.name == 'agent-manager-migrate-report'"
       reason: Forbidden
       messageExpression: "'agent-manager migrate writes no ConfigMap but its report agent-manager-migrate-report; refused: ' + request.name"
