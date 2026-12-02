@@ -3361,8 +3361,13 @@ agentPlatformOrganizations:
   # named after that namespace, the Kustomization running as that
   # ServiceAccount into that namespace, and the operator's
   # erasure.fluxNamespace (derived); set, the ClusterRole
-  # agent-platform:organization-flux renders for the ServiceAccounts. Empty:
-  # the operator writes no Kustomization and no ServiceAccount outside the
+  # agent-platform:organization-flux renders for the ServiceAccounts and,
+  # with agent-manager on and no remote target, the Role
+  # agent-manager-kustomization-reader in this namespace: get on every
+  # Kustomization here for agent-manager's ServiceAccount
+  # (agentPlatformOrganizations.kustomizationReader), which reads an
+  # organization's own Kustomization for a member who may not. Empty: the
+  # operator writes no Kustomization and no ServiceAccount outside the
   # organization namespaces.
   fluxNamespace: ""
   # -- The installation's Flux source in fluxNamespace, which an
