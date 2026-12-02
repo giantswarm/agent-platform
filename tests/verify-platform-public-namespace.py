@@ -27,10 +27,8 @@ that overlap). The two renders must say:
   authorization.includeNamespaces and into the controller-extensions'
   KAGENT_EXTENSIONS_INCLUDE_NAMESPACE alike, after the kagent namespace or
   after an own list; into agent-manager's kagent.additionalNamespaces, after an
-  own list; into Substrate's credential provider and the Google access-token
-  plugin: an atespace entry of its own (not repeated beside an own one),
-  public-agents in ate-golden's allowedNamespaces, and the Secret readers bound
-  there (rbac.namespaces);
+  own list (Substrate's credential grants are verify-tenant-credentials', the
+  Secret readers' namespaces verify-secret-readers');
 - platformPublicNamespace.changeOver is false by default and true changes no
   object of the meta render yet (giantswarm/giantswarm#39703 implements it);
 - with the organizations off, nothing of either render names public-agents.
@@ -173,24 +171,6 @@ def check_derived(chart, conn, m):
     own, _ = renders(chart, conn, "--set-json", 'agent-manager.kagent.additionalNamespaces=["team-a"]')
     got = values(own, "agent-manager")["kagent"].get("additionalNamespaces")
     check(got == ["team-a", PUBLIC], f"an own kagent.additionalNamespaces keeps its list and adds {PUBLIC} ({got})")
-
-    for release, key in (("substrate", ("credentialProvider",)), ("google-access-token-credential-provider", ())):
-        block = values(m, release)
-        for k in key:
-            block = block[k]
-        policies, readers = block["namespacePolicies"], block.get("rbac", {}).get("namespaces") or []
-        own_entry = [p for p in policies if p.get("atespace") == PUBLIC]
-        golden = [p for p in policies if p.get("atespace") == "ate-golden"]
-        check(own_entry == [{"atespace": PUBLIC, "allowedNamespaces": [PUBLIC]}],
-              f"{release}: the atespace {PUBLIC} reads {PUBLIC} alone ({own_entry})")
-        check(len(golden) == 1 and PUBLIC in golden[0].get("allowedNamespaces", []) and kagent_ns in golden[0].get("allowedNamespaces", []),
-              f"{release}: ate-golden reads {PUBLIC} beside {kagent_ns} ({golden})")
-        check(PUBLIC in readers, f"{release}: its Secret reader is bound in {PUBLIC} (rbac.namespaces {readers})")
-    own_policies = [{"atespace": "kagent", "allowedNamespaces": ["kagent"]}, {"atespace": "ate-golden", "allowedNamespaces": ["kagent"]},
-                    {"atespace": PUBLIC, "allowedNamespaces": [PUBLIC], "secretSelector": {"matchLabels": {"x": "y"}}}]
-    own, _ = renders(chart, conn, "--set-json", f"substrate.credentialProvider.namespacePolicies={json.dumps(own_policies)}")
-    got = [p for p in values(own, "substrate")["credentialProvider"]["namespacePolicies"] if p.get("atespace") == PUBLIC]
-    check(got == [own_policies[2]], f"an own atespace {PUBLIC} entry stands, not repeated ({got})")
 
 
 def check_change_over(chart, conn, m):
