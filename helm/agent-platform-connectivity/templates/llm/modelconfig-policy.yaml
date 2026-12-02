@@ -17,7 +17,7 @@ again, which Helm cannot: it never owned them.
 With agentPlatformOrganizations.enabled (agent-platform.tenants.modelConfigs)
 the policies also fill in the listener in every organization namespace
 (agent-platform.orgNamespaces.label: a second binding each; the reconcile hook
-still reads the kagent namespace only): an organization's ModelConfig may omit
+does not read them): an organization's ModelConfig may omit
 baseUrl. There an explicit baseUrl that is
 not the listener is refused by agent-platform-tenant-model-routing
 (templates/tenants/modelconfig-admission.yaml), and so is an empty one when
@@ -26,11 +26,20 @@ model-manager (agent-platform.modelManager.serves) the organizations' list
 (agent-platform.tenants.providers) adds OpenAI, the format its models are
 called in on the listener; a provider only that list has gets the
 organizations' binding alone, so an OpenAI ModelConfig in the kagent namespace
-keeps calling its provider directly. */ -}}
+keeps calling its provider directly.
+
+The platform public namespace public-agents (agent-platform.platformPublicNamespace,
+giantswarm/giantswarm#39639), which exists while the organizations are on, is
+held as the kagent namespace: a binding of its own, by name, for each provider
+the kagent namespace's binding serves, so the installation's models there
+reach the listener and are metered; an explicit baseUrl stays its escape
+hatch there too, and no organization rule holds it (it carries no
+organization label). The reconcile hook reads both namespaces. */ -}}
 {{- if and (include "agent-platform.llmRouting" .) (include "agent-platform.llmRouting.modelConfigs" .) }}
 {{- $mark := include "agent-platform.llmRouting.baseUrlMark" . }}
 {{- $ns := .Values.kagent.namespaceOverride | default .Release.Namespace }}
 {{- $organizations := include "agent-platform.tenants.modelConfigs" . }}
+{{- $public := include "agent-platform.platformPublicNamespace" . }}
 {{- $platform := include "agent-platform.llmRouting.providers" . | fromJsonArray }}
 {{- $providers := $platform }}
 {{- if $organizations }}
@@ -115,6 +124,21 @@ spec:
     namespaceSelector:
       matchLabels:
         kubernetes.io/metadata.name: {{ $ns }}
+{{- if $public }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: {{ $name }}-{{ $public }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  policyName: {{ $name }}
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ $public }}
+{{- end }}
 {{- end }}
 {{- if $organizations }}
 ---

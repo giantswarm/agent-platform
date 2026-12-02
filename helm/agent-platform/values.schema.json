@@ -3115,6 +3115,27 @@
                 }
             }
         },
+        "platformPublicNamespace": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "changeOver": {
+                    "type": "boolean",
+                    "description": "The change-over to public-agents as the platform's shared place: the default agent, the components' platform namespace and every person's binding move there. It has no effect in this release: a later release implements it (giantswarm/giantswarm#39703)."
+                },
+                "workers": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "replicas": {
+                            "type": "integer",
+                            "description": "Replicas of the WorkerPool copy in public-agents while the namespace holds a ModelConfig and an Agent or a session; 0 otherwise (agent-platform-operator's platformPublicNamespace.workers.replicas).",
+                            "minimum": 0
+                        }
+                    }
+                }
+            }
+        },
         "postgres": {
             "type": "object",
             "additionalProperties": false,

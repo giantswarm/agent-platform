@@ -187,6 +187,81 @@ agent-manager both give it.
 {{- end -}}
 
 {{/*
+The platform public namespace (giantswarm/giantswarm#39639): public-agents,
+where the platform's editors write the agents the Agent Platform offers to
+every person, apart from the kagent namespace, which runs the kagent
+components. A fixed name, no value: the policies select it by name, and no
+organization's public namespace public-agents-<name> can take it (an
+organization's name is not empty). It exists exactly while the organizations
+are on (agent-platform.organizations.enabled), and is empty otherwise. It
+carries no organization label, so no organization policy selects it.
+agent-platform-operator keeps in it the copies of the kagent namespace's
+Harnesses, of its WorkerPool with the pool's ServiceAccount and of the
+workers' network policies, and the agent chart's OCIRepository (its
+platformPublicNamespace, which the meta chart derives).
+*/}}
+{{- define "agent-platform.platformPublicNamespace" -}}
+{{- if include "agent-platform.organizations.enabled" . }}public-agents{{ end -}}
+{{- end -}}
+
+{{/*
+The platform namespaces whose objects the platform's editors write, as a
+JSON list: the kagent namespace, and the platform public namespace while it
+exists (agent-platform.platformPublicNamespace). The HelmRelease lock and the
+credential-reference rule hold both by name.
+*/}}
+{{- define "agent-platform.platformNamespaces" -}}
+{{- $out := list (.Values.kagent.namespaceOverride | default .Release.Namespace) -}}
+{{- with include "agent-platform.platformPublicNamespace" . }}{{ $out = append $out . }}{{ end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
+The platform namespaces (agent-platform.platformNamespaces) as the
+namespaceSelector of a policy, in YAML: by name, never by a label. The kagent
+namespace alone (the organizations off) keeps the matchLabels form it always
+had.
+*/}}
+{{- define "agent-platform.platformNamespaces.selector" -}}
+{{- $namespaces := include "agent-platform.platformNamespaces" . | fromJsonArray -}}
+{{- if eq (len $namespaces) 1 -}}
+matchLabels:
+  kubernetes.io/metadata.name: {{ first $namespaces | quote }}
+{{- else -}}
+matchExpressions:
+  - key: kubernetes.io/metadata.name
+    operator: In
+    values: {{ $namespaces | toJson }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The platform namespaces (agent-platform.platformNamespaces) in the words of a
+refusal: "the kagent namespace" alone, else each by its name.
+*/}}
+{{- define "agent-platform.platformNamespaces.where" -}}
+{{- $namespaces := include "agent-platform.platformNamespaces" . | fromJsonArray -}}
+{{- if eq (len $namespaces) 1 -}}
+the kagent namespace
+{{- else -}}
+the namespaces {{ join " and " $namespaces }}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The ServiceAccount of the platform WorkerPool's workers, as the kagent chart
+names it: kagent.substrateWorkerPool.serviceAccount.name, else the pool's
+name (kagent.substrateWorkerPool.name). agent-platform-operator copies it with
+the pool into the platform public namespace, and
+agent-platform-organization-operator-objects admits that one ServiceAccount
+there by this name.
+*/}}
+{{- define "agent-platform.kagent.workerServiceAccountName" -}}
+{{- $pool := .Values.kagent.substrateWorkerPool | default dict -}}
+{{- dig "serviceAccount" "name" "" $pool | default ($pool.name | default "") -}}
+{{- end -}}
+
+{{/*
 The namespace selector of the organization namespaces, as YAML: the label,
 never a list of names.
 */}}

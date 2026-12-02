@@ -38,7 +38,10 @@ renders for a WorkerPool) and holds the lists to them:
 With agentPlatformOrganizations.enabled a second exception,
 substrate-workers-tenants, matches the same workers in every organization
 namespace (labelled agent-platform.giantswarm.io/organization), by a namespaceSelector, and only when Substrate's controller chain writes them
-(agent-platform#1036; the comment at it says why).
+(agent-platform#1036; the comment at it says why). A second set of match.any
+entries of it matches them in the platform public namespace public-agents, by
+its name, the same way (giantswarm/giantswarm#39639): its workers are held as
+an organization's.
 
 Kinds: the Pod and the controller kind of each workload (Kyverno evaluates the
 controller through its autogen rules, then the pod). A selector is matched
@@ -118,7 +121,12 @@ there from any other writer (tenant-workers-admission.yaml). An exception of
 its own, with background false: Kyverno refuses subjects in an exception that
 background scans apply, since a scan has no writer to match. Those scans
 report these workers as violations; substrate-workers keeps its background
-default, so the kagent namespace's workers stay excepted there. */}}
+default, so the kagent namespace's workers stay excepted there.
+The platform public namespace public-agents (agent-platform.platformPublicNamespace)
+holds a copy of the platform WorkerPool too: its workers get the same entries,
+by the namespace's name, and its editors write no pod there either
+(agent-platform-public-agents-workers). Not in substrate-workers, whose
+background scans refuse subjects. */}}
 ---
 apiVersion: kyverno.io/v2
 kind: PolicyException
@@ -148,6 +156,22 @@ spec:
             operator: Exists
       subjects:
       {{- toYaml $writers | nindent 6 }}
+    {{- end }}
+    {{- with include "agent-platform.platformPublicNamespace" . }}
+    {{- $public := . }}
+    {{- range $kind, $writers := include "agent-platform.tenants.workerWriters" $ | fromJson }}
+    - resources:
+        kinds:
+        - {{ $kind }}
+        namespaces:
+        - {{ $public }}
+        selector:
+          matchExpressions:
+          - key: ate.dev/worker-pool
+            operator: Exists
+      subjects:
+      {{- toYaml $writers | nindent 6 }}
+    {{- end }}
     {{- end }}
     {{- end }}
 ---

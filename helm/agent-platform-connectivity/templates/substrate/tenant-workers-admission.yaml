@@ -31,6 +31,16 @@ listed), for every requester, cluster-admin included:
     shape of an organization. Without the platform WorkerPool every WorkerPool
     write there is refused.
 
+The platform public namespace public-agents
+(agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639) holds a
+copy of the platform WorkerPool too, which agent-platform-operator writes, and
+its editors write there: the same two policies render a second time for it,
+agent-platform-public-agents-workers and
+agent-platform-public-agents-workerpool-copy, selecting it by name (a
+namespaceSelector cannot say "the label or this name"). A leaked operator
+token gets no more there than in an organization namespace (SR1 of the plan's
+security review).
+
 Admission runs every validating policy and webhook on a request: Kyverno and
 these policies each refuse on their own. A Kyverno PolicyException lifts only
 Kyverno's own policies, never these.
@@ -53,7 +63,12 @@ without the <pool>- prefix the exec rule matches. */}}
 {{- end }}
 {{- /* The namespaces the two policies hold, with the one writer of their
 WorkerPools. */}}
-{{- $sets := list (dict "prefix" "agent-platform-organization" "where" "an organization namespace" "writerName" (include "agent-platform.organizations.operatorServiceAccount" . | fromJson).name "writer" (include "agent-platform.organizations.operatorUser" .) "namespaces" (include "agent-platform.organizations.namespaces" . | fromYaml)) }}
+{{- $operatorName := (include "agent-platform.organizations.operatorServiceAccount" . | fromJson).name }}
+{{- $operator := include "agent-platform.organizations.operatorUser" . }}
+{{- $sets := list (dict "prefix" "agent-platform-organization" "where" "an organization namespace" "writerName" $operatorName "writer" $operator "namespaces" (include "agent-platform.organizations.namespaces" . | fromYaml)) }}
+{{- with include "agent-platform.platformPublicNamespace" . }}
+{{- $sets = append $sets (dict "prefix" (printf "agent-platform-%s" .) "where" (printf "the platform public namespace %s" .) "writerName" $operatorName "writer" $operator "namespaces" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .))) }}
+{{- end }}
 {{- range $set := $sets }}
 ---
 apiVersion: admissionregistration.k8s.io/v1

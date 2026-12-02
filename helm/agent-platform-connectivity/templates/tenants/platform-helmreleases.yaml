@@ -30,10 +30,19 @@ from any other writer, and any other name from those writers, is held as
 above. The organization namespaces hold the same fields
 (organizations/admission.yaml). Rendered whenever
 kagent.fluxServiceAccountName is.
+
+While the organizations are on, the platform public namespace public-agents
+(agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639) is held
+the same way, by name: its editors write the shared agents there, and it holds
+the model keys and the skills credential those agents use. kagent's own
+release passes in the kagent namespace only: tenants.platform.kagentRelease
+names a release there, and its writers get no exception in public-agents.
 */ -}}
 {{- $helmSA := include "agent-platform.kagent.fluxServiceAccountName" . }}
 {{- if $helmSA }}
 {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
+{{- $public := include "agent-platform.platformPublicNamespace" . }}
+{{- $in := printf "in %s" (include "agent-platform.platformNamespaces.where" .) }}
 {{- $chartSource := include "agent-platform.organizations.chartSource" . }}
 {{- $kagentReleaseWrite := include "agent-platform.tenants.kagentReleaseWrite" . }}
 {{- $installationCredentials := list }}
@@ -56,8 +65,7 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     namespaceSelector:
-      matchLabels:
-        kubernetes.io/metadata.name: {{ $kagentNs | quote }}
+      {{- include "agent-platform.platformNamespaces.selector" . | nindent 6 }}
     resourceRules:
       - apiGroups: ["helm.toolkit.fluxcd.io"]
         apiVersions: ["*"]
@@ -69,10 +77,15 @@ spec:
         request.operation == 'CREATE' ||
         (has(object.spec) ? dyn(object.spec) : dyn({})) != (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
     {{- with $kagentReleaseWrite }}
-    # kagent's own release, written by its deployer (tenants.platform.kagentRelease).
+    # kagent's own release, written by its deployer (tenants.platform.kagentRelease)
+    # in the kagent namespace.
     - name: not-kagent-release
       expression: >-
+        {{- if $public }}
+        !(request.namespace == {{ squote $kagentNs }} && {{ . }})
+        {{- else }}
         !({{ . }})
+        {{- end }}
     {{- end }}
   # Read untyped: the policy admits every served version.
   variables:
@@ -111,22 +124,22 @@ spec:
     - expression: "size(variables.forbidden) == 0"
       reason: Forbidden
       messageExpression: >-
-        'in the kagent namespace, a HelmRelease sets none of spec.chart, valuesFrom, postRenderers, kubeConfig,
+        '{{ $in }}, a HelmRelease sets none of spec.chart, valuesFrom, postRenderers, kubeConfig,
         targetNamespace and storageNamespace; refused for ' + request.userInfo.username + ': ' + variables.forbidden.join(', ')
     - expression: >-
         'kind' in variables.chartRef && variables.chartRef.kind == 'OCIRepository' &&
         'name' in variables.chartRef && variables.chartRef.name == {{ squote $chartSource }} &&
         (!('namespace' in variables.chartRef) || variables.chartRef.namespace == request.namespace)
       reason: Forbidden
-      messageExpression: {{ printf "'in the kagent namespace, a HelmRelease installs the agent chart from the namespace OCIRepository %s (spec.chartRef); refused for ' + request.userInfo.username + ': ' + request.name" $chartSource | quote }}
+      messageExpression: {{ printf "'%s, a HelmRelease installs the agent chart from the namespace OCIRepository %s (spec.chartRef); refused for ' + request.userInfo.username + ': ' + request.name" $in $chartSource | quote }}
     - expression: >-
         'serviceAccountName' in variables.spec && variables.spec.serviceAccountName == {{ squote $helmSA }}
       reason: Forbidden
-      messageExpression: {{ printf "'in the kagent namespace, a HelmRelease runs as the ServiceAccount %s (spec.serviceAccountName); refused for ' + request.userInfo.username + ': ' + request.name" $helmSA | quote }}
+      messageExpression: {{ printf "'%s, a HelmRelease runs as the ServiceAccount %s (spec.serviceAccountName); refused for ' + request.userInfo.username + ': ' + request.name" $in $helmSA | quote }}
     - expression: "size(variables.checked) <= 2"
       reason: Forbidden
       messageExpression: >-
-        'in the kagent namespace, a HelmRelease names as a git credential (values.skillsGitAuthSecretRef.name,
+        '{{ $in }}, a HelmRelease names as a git credential (values.skillsGitAuthSecretRef.name,
         values.extraAgentSpec skills and plugins) at most two distinct Secrets besides the installation skills credential;
         refused for ' + request.userInfo.username + ': ' + variables.checked.map(n, n == '' ? '<no name>' : n).join(', ')
     - expression: >-
@@ -134,7 +147,7 @@ spec:
         authorizer.group('').resource('secrets').namespace(request.namespace).name(n).check('get').allowed())
       reason: Forbidden
       messageExpression: >-
-        'in the kagent namespace, a HelmRelease names as a git credential (values.skillsGitAuthSecretRef.name,
+        '{{ $in }}, a HelmRelease names as a git credential (values.skillsGitAuthSecretRef.name,
         values.extraAgentSpec skills and plugins) the installation skills credential or a Secret its writer may get;
         refused for ' + request.userInfo.username + ', who may not get at least one of: ' +
         variables.credentials.map(n, n == '' ? '<no name>' : n).join(', ')
