@@ -20,9 +20,8 @@ that overlap). The two renders must say:
   there the Role it holds in the kagent namespace but for the CronJob and Job
   rules of its start;
 - the HelmRelease lock and the credential-reference rule select exactly the
-  kagent namespace and public-agents, by name; the LLM routing binds
-  public-agents by name for exactly the policies that bind the kagent
-  namespace (an organizations-only provider is not routed there);
+  kagent namespace and public-agents, by name (the LLM routing's bindings are
+  verify-tenant-modelconfigs');
 - the meta chart derives public-agents into kagent's
   authorization.includeNamespaces and into the controller-extensions'
   KAGENT_EXTENSIONS_INCLUDE_NAMESPACE alike, after the kagent namespace or
@@ -139,13 +138,6 @@ def check_connectivity(m, c):
         vap = on_.find(c, "ValidatingAdmissionPolicy", policy)
         got = selector_names(vap["spec"]["matchConstraints"]["namespaceSelector"]) if vap else None
         check(got is not None and sorted(got) == sorted([kagent_ns, PUBLIC]), f"{policy} selects {kagent_ns} and {PUBLIC} by name ({got})")
-    maps = [d for d in c if d.get("kind") == "MutatingAdmissionPolicyBinding"]
-    by_ns = {}
-    for d in maps:
-        for n in selector_names(d["spec"]["matchResources"]["namespaceSelector"]) or []:
-            by_ns.setdefault(n, set()).add(d["spec"]["policyName"])
-    check(by_ns.get(kagent_ns) and by_ns.get(PUBLIC) == by_ns.get(kagent_ns),
-          f"the LLM routing binds {PUBLIC} by name for exactly the policies of the kagent namespace ({sorted(by_ns.get(PUBLIC, []))})")
 
 
 def values(m, name):
