@@ -241,6 +241,48 @@ test here is defence in depth, the plugin's is live. */ -}}
 {{- $out | toJson -}}
 {{- end -}}
 
+{{/* The first agent-platform-operator release that takes publicNamespace.everyone (giantswarm/agent-platform-operator#83). */}}
+{{- define "agent-platform.operator.everyoneFloor" -}}0.7.0-rc.1{{- end -}}
+
+{{/*
+The installation's "everyone" (tenants.platform.users) as the RBAC subjects
+the operator binds to agent-platform:platform-user in every public namespace
+by the RoleBinding agent-platform:everyone (its publicNamespace.everyone), as
+JSON {"everyone": [...]}; {} while the organizations are off or the
+operator's floor predates the key (the 0.6 chart's closed schema refuses it).
+Every subject is forwarded, an OIDC group too (Q68). Each keeps its kind, name
+and apiGroup; a ServiceAccount keeps its namespace, or gets the kagent
+namespace, where the platform tenant binds it, and a User or Group gets none
+(the operator refuses one). Each RBAC identity once, the first: the set the
+connectivity chart's admission compares the binding's subjects with
+(agent-platform.organizations.everyone there, the same identities).
+Usage: include "agent-platform.operator.everyone" . | fromJson
+*/}}
+{{- define "agent-platform.operator.everyone" -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
+{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.everyoneFloor" .)) $floor) -}}
+{{- $kagentNs := include "agent-platform.kagent.namespace" . -}}
+{{- $keys := list -}}
+{{- $out := list -}}
+{{- range (dig "platform" "users" list (.Values.tenants | default dict) | default list) -}}
+{{- $subject := dict "kind" .kind "name" .name -}}
+{{- with .apiGroup }}{{ $_ := set $subject "apiGroup" . }}{{ end -}}
+{{- $key := printf "%s/%s" .kind .name -}}
+{{- if eq .kind "ServiceAccount" -}}
+{{- $_ := set $subject "namespace" (.namespace | default $kagentNs) -}}
+{{- $key = printf "User/system:serviceaccount:%s:%s" $subject.namespace .name -}}
+{{- end -}}
+{{- if not (has $key $keys) -}}
+{{- $keys = append $keys $key -}}
+{{- $out = append $out $subject -}}
+{{- end -}}
+{{- end -}}
+{{- dict "everyone" $out | toJson -}}
+{{- else -}}
+{{- dict | toJson -}}
+{{- end -}}
+{{- end -}}
+
 {{/*
 The namespaces the credential providers' Secret readers are bound in by their
 own releases, as JSON {"namespaces": [...]}, or {} to leave them bound
@@ -7520,6 +7562,15 @@ agent-platform.organizations.operator, in the store's account. */ -}}
 {{- $_ := set $derived "serviceAccountBindings" . -}}
 {{- end -}}
 {{- $own := index .Values "agent-platform-operator" | default dict -}}
+{{- /* The installation's "everyone", forwarded only when it names a subject
+(empty is the operator's default: no flag, no binding). An own value is
+held to the derived list, an empty one included. */ -}}
+{{- $everyone := include "agent-platform.operator.everyone" . | fromJson -}}
+{{- if $everyone.everyone -}}
+{{- $_ := set $derived "publicNamespace" (dict "everyone" $everyone.everyone) -}}
+{{- else if hasKey $everyone "everyone" -}}
+{{- include "agent-platform.operator.checkOwn" (dict "own" $own "derived" (dict "publicNamespace" (dict "everyone" list)) "path" "agent-platform-operator") -}}
+{{- end -}}
 {{- /* Commit mode follows the Flux values the organizations' admission policy
 holds the operator's Kustomizations to: the source, the path under
 fluxPathPrefix and the SOPS key Secret, so the operator writes exactly what

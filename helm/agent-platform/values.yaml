@@ -1527,8 +1527,8 @@ components:  # @schema additionalProperties: true
     # (agent-platform-operator, its chart's name), and another targetNamespace
     # fails the render.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # A 0.5.x release rolls in without a change here; one that needs wiring
-    # of this chart is a minor release, 0.6.0, outside the range. 0.1.0
+    # A 0.7.x release rolls in without a change here; one that needs wiring
+    # of this chart is a minor release, 0.8.0, outside the range. 0.1.0
     # carries the CRD, the curated
     # copies, organization cleanup, the ate-api CA projected from ClusterTrustBundles
     # (agent-platform-operator#2, #3, #7, #21) and the serviceAccountBindings
@@ -1569,7 +1569,18 @@ components:  # @schema additionalProperties: true
     # 0.6.0 is the floor: it moves an organization's chart source to a
     # higher major only once migrate's ready mark names every release on it
     # (ChartSourceHeld otherwise), which the agent chart 3.x cut-over needs.
-    versionRange: ">=0.6.0 <0.7.0"
+    # 0.7.0 is the floor: for every Organization with the Agent Platform
+    # enabled it also keeps the public namespace public-agents-<name>, with no
+    # switch: the admins' binding, the Harness and WorkerPool copies and, in
+    # commit mode, a second Flux Kustomization for
+    # <fluxPathPrefix><name>/public; and there the RoleBinding
+    # agent-platform:everyone to agent-platform:platform-user with the
+    # "everyone" subjects this chart forwards (publicNamespace.everyone, from
+    # tenants.platform.users; giantswarm/agent-platform-operator#83,
+    # giantswarm/giantswarm#39702). Its chart takes publicNamespace.everyone
+    # from 0.7.0-rc.1; this chart forwards it only from that floor, as the
+    # 0.6 chart's closed schema refuses it.
+    versionRange: ">=0.7.0 <0.8.0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
@@ -6167,11 +6178,13 @@ tenants:
     # specs. To give it to people only, replace the default with an OIDC
     # group that every user belongs to, written as the API server sees it
     # (with the installation's OIDC groups prefix). With
-    # agentPlatformOrganizations.enabled, a system: subject of these is bound
-    # in an organization namespace only by agent-platform-operator's
-    # RoleBinding agent-platform:everyone, to agent-platform:platform-user in
-    # an organization's public namespace; an OIDC group stays an ordinary
-    # group there.
+    # agentPlatformOrganizations.enabled, agent-platform-operator (0.7.0 or
+    # later) binds every subject of these to agent-platform:platform-user in
+    # each organization's public namespace by its RoleBinding
+    # agent-platform:everyone (the chart derives its
+    # publicNamespace.everyone), and a system: subject of these is bound in
+    # an organization namespace by that binding only; an OIDC group stays an
+    # ordinary group there.
     users:  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
       - apiGroup: rbac.authorization.k8s.io
         kind: Group
@@ -6382,7 +6395,11 @@ agentPlatformOrganizations:
 # the controller's machine audience); erasure.substrate.target, .audience and
 # .caClusterTrustBundle (ate-api-server's Service, the audience its
 # authentication config accepts, and the signer and labels of the
-# ClusterTrustBundles with its serving roots); and, with the
+# ClusterTrustBundles with its serving roots); publicNamespace.everyone
+# (tenants.platform.users, every subject, a ServiceAccount without a namespace
+# in the kagent namespace, each RBAC identity once; forwarded from operator
+# 0.7.0-rc.1 and only when it names one, an own value is held to it all the
+# same); and, with the
 # Crossplane AWS snapshot store, serviceAccount.annotations
 # eks.amazonaws.com/role-arn (the role <store role>-operator). Everything
 # else (erasure.snapshotDelay, objectQuota, syncPeriod, resources, image) is
