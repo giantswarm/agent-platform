@@ -2,6 +2,14 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (agent-manager migrate reads the Kustomizations of its releases)
+
+While the migrate run renders, the connectivity chart now binds its ServiceAccount to the Role `<chart>-agent-manager-migrate-flux-reader` in each namespace of `agentManager.migration.gitopsNamespaces` and, while the run reads the organization namespaces (the 3.x preflight or the 3.x cut-over, not with a remote target), in `agentPlatformOrganizations.fluxNamespace`: `get` on Kustomizations and on GitRepositories, and nothing else (giantswarm/giantswarm#39600). From the agent-manager release of giantswarm/agent-manager#546 (4.2.0-rc.16 and later), `agent-manager migrate` holds a release or chart source as GitOps-owned only where the Kustomization that its Flux labels name lists it in its inventory, and leaves labels it may not confirm unwritten. Without this right every labelled release and source would stay unwritten. The run's image is the floor of `components.agent-manager.versionRange` (`4.1.6` in this release), which counts the labels alone and does not use the right: the right takes effect from the chart release that raises that floor, or `agentManager.migration.image.tag`, to a release with #546. That image change starts a new run; this right alone starts none.
+
+### Operator action
+
+- None where the Flux Kustomizations that apply the GitOps-owned agents live in a namespace of `agentManager.migration.gitopsNamespaces`, with their GitRepository (the fleet: `flux-giantswarm`). Where they live elsewhere, the run may not read them and leaves those releases unwritten, with the cause in its report.
+
 ## \<current\> → \<next\> (organizations: agent-manager reads an organization's Kustomization)
 
 With `agentPlatformOrganizations.enabled`, agent-manager on and `agentPlatformOrganizations.fluxNamespace` set (not with a remote target), the connectivity chart now renders the Role and the RoleBinding `agent-manager-kustomization-reader` in the Flux namespace: `get` on Kustomizations for agent-manager's ServiceAccount, and nothing else (giantswarm/giantswarm#39600). agent-manager reads an organization's own Kustomization with it for a member who may not, so the inventory rule of commit mode holds for the organization's editors too. agent-manager uses it from the release of giantswarm/agent-manager#544; an earlier release does not. People get no new right.
