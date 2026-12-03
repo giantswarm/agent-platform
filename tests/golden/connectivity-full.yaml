@@ -15463,6 +15463,116 @@ spec:
           matchLabels:
             app: k8s-credential-provider
 ---
+# Source: agent-platform-connectivity/templates/tenants/credential-destinations-admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-credential-destinations
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: Secret
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["muster.giantswarm.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["mcpservers"]
+      - apiGroups: ["api.kagent.dev"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["egresspolicies", "modelconfigs"]
+  variables:
+    - name: spec
+      expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+    - name: resource
+      expression: "request.resource.group + '/' + request.resource.resource"
+    - name: url
+      expression: "'url' in variables.spec ? string(variables.spec.url) : ''"
+    - name: auth
+      expression: "'auth' in variables.spec ? dyn(variables.spec.auth) : dyn({})"
+    # The authorization server block whose client Secret is of this namespace.
+    - name: authServer
+      expression: >-
+        'authorizationServer' in variables.auth && 'clientCredentialsSecretRef' in variables.auth.authorizationServer &&
+        (!('namespace' in variables.auth.authorizationServer.clientCredentialsSecretRef) ||
+         string(variables.auth.authorizationServer.clientCredentialsSecretRef.namespace) in ['', request.namespace]) ?
+        dyn(variables.auth.authorizationServer) : dyn({})
+    - name: tokenExchange
+      expression: >-
+        'tokenExchange' in variables.auth && 'clientCredentialsSecretRef' in variables.auth.tokenExchange &&
+        (!('namespace' in variables.auth.tokenExchange.clientCredentialsSecretRef) ||
+         string(variables.auth.tokenExchange.clientCredentialsSecretRef.namespace) in ['', request.namespace]) ?
+        dyn(variables.auth.tokenExchange) : dyn({})
+    # Each reference sent to a URL, as {secret, url}.
+    - name: urlRefs
+      expression: >-
+        variables.resource == 'muster.giantswarm.io/mcpservers' ?
+        ('headersFrom' in variables.spec ?
+          dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && has(h.valueFrom.name) &&
+            (!has(h.valueFrom.type) || h.valueFrom.type == 'Secret'))
+          .map(h, {'secret': string(h.valueFrom.name), 'url': variables.url}) : dyn([])) +
+        ('clientCredentialsSecretRef' in variables.authServer ?
+          (['issuer', 'tokenEndpoint', 'revocationEndpoint'].filter(f, f in variables.authServer)
+          .map(f, {'secret': string(variables.authServer.clientCredentialsSecretRef.name), 'url': string(variables.authServer[f])})) : dyn([])) +
+        ('clientCredentialsSecretRef' in variables.tokenExchange ?
+          [{'secret': string(variables.tokenExchange.clientCredentialsSecretRef.name),
+            'url': 'dexTokenEndpoint' in variables.tokenExchange ? string(variables.tokenExchange.dexTokenEndpoint) : variables.url}] : dyn([])) :
+        variables.resource == 'api.kagent.dev/egresspolicies' && 'destinations' in variables.spec ?
+        dyn(variables.spec.destinations).filter(d, has(d.authentication) && has(d.authentication.secretKeyRef) &&
+          has(d.authentication.secretKeyRef.name))
+        .map(d, {'secret': string(d.authentication.secretKeyRef.name), 'url': has(d.origin) ? string(d.origin) : ''}) :
+        dyn([])
+    # The ModelConfig's key, as {secret, dest}.
+    - name: modelRefs
+      expression: >-
+        variables.resource == 'api.kagent.dev/modelconfigs' && 'apiKeySecret' in variables.spec &&
+        string(variables.spec.apiKeySecret) != '' ?
+        [{'secret': string(variables.spec.apiKeySecret),
+          'dest': 'model' in variables.spec && string(variables.spec.model).contains('/') ?
+            'endpoint:' + string(variables.spec.model).split('/')[0] :
+            'provider:' + ('provider' in variables.spec ? string(variables.spec.provider) : '')}] : dyn([])
+    - name: uses
+      expression: >-
+        variables.urlRefs.map(r, {'secret': string(r.secret), 'dest':
+          isURL(r.url) && url(r.url).getHostname() != '' ?
+          url(r.url).getScheme().lowerAscii() + '://' +
+          (url(r.url).getHostname().contains(':') ? '[' + url(r.url).getHostname().lowerAscii() + ']' : url(r.url).getHostname().lowerAscii()) +
+          (url(r.url).getPort() == '' || (url(r.url).getScheme().lowerAscii() == 'https' && url(r.url).getPort() == '443') ? '' : ':' + url(r.url).getPort()) :
+          ''}) + variables.modelRefs
+    - name: allowed
+      expression: >-
+        has(params.metadata.annotations) && 'credential.giantswarm.io/allowed-destinations' in params.metadata.annotations ?
+        params.metadata.annotations['credential.giantswarm.io/allowed-destinations'].split(',').map(e, e.trim()).filter(e, e != '') : []
+    - name: refused
+      expression: >-
+        variables.uses.filter(u, u.secret == params.metadata.name && !(u.dest in variables.allowed))
+        .map(u, u.dest == '' ? '<no origin>' : u.dest)
+    # A finalizer the writer sets holds an object in deletion indefinitely,
+    # so only a write that leaves the spec as it is passes there.
+    - name: releasing
+      expression: >-
+        has(object.metadata.deletionTimestamp) && request.operation == 'UPDATE' &&
+        variables.spec == (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
+  validations:
+    - expression: "variables.releasing || size(variables.refused) == 0"
+      reason: Forbidden
+      messageExpression: >-
+        request.kind.kind + ' ' + request.name + ' sends the credential ' + params.metadata.name + ' to ' +
+        variables.refused.join(', ') + ', which is not among the destinations allowed for it (' +
+        (size(variables.allowed) == 0 ? 'none' : variables.allowed.join(', ')) +
+        '). Allow the destination for this credential on credential-api\'s page, or name another credential. Written by ' +
+        request.userInfo.username
+---
 # Source: agent-platform-connectivity/templates/tenants/egress-policy-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -15875,6 +15985,28 @@ spec:
       messageExpression: >-
         'a delete answered with the Secret (Orphan or Foreground propagation, a finalizer on it, or a DeleteCollection) is made only by a requester that may read it (get, list, watch or patch); refused: ' +
         request.namespace + '/' + oldObject.metadata.name
+---
+# Source: agent-platform-connectivity/templates/tenants/credential-destinations-admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-credential-destinations
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  policyName: agent-platform-credential-destinations
+  validationActions: ["Warn","Audit"]
+  paramRef:
+    selector:
+      matchLabels:
+        credential.giantswarm.io/credential: "true"
+    parameterNotFoundAction: Allow
 ---
 # Source: agent-platform-connectivity/templates/tenants/egress-policy-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1
