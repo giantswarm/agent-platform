@@ -36,8 +36,8 @@ kagent.substrateWorkerPool.replicas 4). The two renders must say:
   the kagent namespace's binding before (a ServiceAccount without a
   namespace the kagent namespace's), each subject once; in the kagent
   namespace no RoleBinding names a subject but a ServiceAccount;
-- the default agent installs into the shared place whatever its entry says:
-  with inKagentNamespace: false (the earlier way to place it elsewhere), with
+- the default agent installs into the shared place whatever its entry's
+  inKagentNamespace and targetNamespace say: with inKagentNamespace: false (the earlier way to place it elsewhere), with
   and without a targetNamespace of its own, its release (target and storage
   namespace), klaus-gateway's derived a2a.defaultAgent, agent-manager's tool
   approval entry of it and the portal's meta agents all name the kagent

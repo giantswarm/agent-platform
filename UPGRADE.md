@@ -4,11 +4,11 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 
 ## \<current\> → \<next\> (the default agent installs where the platform's agents live)
 
-The default agent (`components.default-agent`) installs into the kagent namespace, and into `public-agents` after the change-over (`platformPublicNamespace.changeOver`, below), whatever its entry says: `inKagentNamespace: false`, with or without a `targetNamespace`, no longer places it elsewhere (giantswarm/agent-platform#1574). The values that name it, klaus-gateway's derived `a2a.defaultAgent`, its tool approval entry and the portal's meta agents, name the same namespace.
+The default agent (`components.default-agent`) installs into the kagent namespace, and into `public-agents` after the change-over (`platformPublicNamespace.changeOver`, below), whatever its entry's `inKagentNamespace` and `targetNamespace` say: `inKagentNamespace: false`, with or without a `targetNamespace`, no longer places it elsewhere (giantswarm/agent-platform#1574). The values that name it, klaus-gateway's derived `a2a.defaultAgent`, its tool approval entry and the portal's meta agents, name the same namespace.
 
 ### Operator action
 
-- None, unless the installation sets `components.default-agent.inKagentNamespace: false`. Flux then uninstalls the default agent's release in that namespace and installs it in the kagent namespace; the conversations with it do not move. Remove `inKagentNamespace` and `targetNamespace` from the entry.
+- None, unless the installation sets `components.default-agent.inKagentNamespace: false`. Flux then uninstalls the default agent's release in its earlier namespace (the entry's `targetNamespace`, else the platform's namespace) and installs it in the kagent namespace, or in `public-agents` after the change-over; the conversations with it do not move. Remove `inKagentNamespace` and `targetNamespace` from the entry.
 
 ## \<current\> → \<next\> (agent-manager migrate reads the Kustomizations of its releases)
 
