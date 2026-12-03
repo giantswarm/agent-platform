@@ -239,7 +239,7 @@ def check_authentication() -> None:
     expect(controller([*literal_ui, "--set", "kagent.controllerRoute.jwtAuthentication.audiences={ui,platform}"])["auth"]["audiences"],
            ["ui", "platform"], "the explicit route trust set supports an enabled UI")
     docs = connectivity(["--set", "kagent.controllerRoute.enabled=true", "--set", "gateway.jwksEgress.enabled=true"])
-    for name in ("kagent-controller-jwt", "kagent-a2a-jwt", "kagent-mcp-jwt"):
+    for name in ("kagent-controller-jwt", "kagent-mcp-jwt"):
         policy = find(docs, "AgentgatewayPolicy", name)
         expect(policy["spec"]["traffic"]["jwtAuthentication"]["providers"][0]["audiences"],
                ["platform"], f"{name}: the edge checks the controller's inferred trust set")

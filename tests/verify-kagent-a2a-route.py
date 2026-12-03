@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Assert the kagent controller's A2A HTTP routes in a connectivity render.
+"""Assert that no route reaches the kagent controller's A2A HTTP paths.
 
 The controller serves A2A JSON-RPC at POST /agents/<namespace>/<name> and the
 agent card at GET /agents/<namespace>/<name>/.well-known/agent-card.json on its
-API port. The data plane carries them on the HTTPRoute kagent-a2a (hostname-less,
-the kagent AgentgatewayBackend, behind kagent-a2a-jwt, the twin of
-kagent-controller-jwt) and the public Gateway on kagent-a2a-public (the public
-GRPCRoute's hostname and parents, forwarded to the agentgateway Service, under
-the public BackendTrafficPolicy).
+API port. Outside A2A clients reach agents through klaus-gateway's A2A server
+instead, so the connectivity release renders no HTTPRoute on /agents/, no
+policy for one and no BackendTrafficPolicy target naming one, whatever the
+data plane, the edge or the JWT policy.
 
 Usage:
-  verify-kagent-a2a-route.py <render>          the default shape (BackendTrafficPolicy on)
-  verify-kagent-a2a-route.py --edge <render>   the edge as data plane: no public route
-  verify-kagent-a2a-route.py --no-jwt <render> the JWT policy off: the route stays, no policy
+  verify-kagent-a2a-route.py [--edge|--no-jwt] <render>
 """
 
 import sys
 
 import yaml
+
+RETIRED = {"kagent-a2a", "kagent-a2a-public", "kagent-a2a-jwt"}
 
 
 def fail(msg: str) -> None:
@@ -33,96 +32,32 @@ def load(path: str) -> list:
         return [d for d in yaml.safe_load_all(f) if d]
 
 
-def find(docs: list, kind: str, name: str):
-    hits = [d for d in docs if d.get("kind") == kind and d["metadata"]["name"] == name]
-    return hits[0] if len(hits) == 1 else None
-
-
-def need(docs: list, kind: str, name: str) -> dict:
-    d = find(docs, kind, name)
-    if d is None:
-        fail(f"{kind} {name} missing from the render (or rendered more than once)")
-    return d
-
-
-RULE_MATCHES = [{"path": {"type": "PathPrefix", "value": "/agents/"}}]
-INNER_BACKEND = [{"name": "kagent", "kind": "AgentgatewayBackend", "group": "agentgateway.dev"}]
-
-
-def check_inner(docs: list) -> None:
-    route = need(docs, "HTTPRoute", "kagent-a2a")
-    spec = route["spec"]
-    if "hostnames" in spec:
-        fail("the kagent-a2a HTTPRoute is hostname-scoped (the edge listener and the forwarded public hop need it hostname-less, like the GRPCRoute)")
-    grpc = need(docs, "GRPCRoute", "kagent-controller")
-    if spec["parentRefs"] != grpc["spec"]["parentRefs"]:
-        fail(f"kagent-a2a attaches to {spec['parentRefs']}, not the inner GRPCRoute's parents {grpc['spec']['parentRefs']}")
-    if [r["matches"] for r in spec["rules"]] != [RULE_MATCHES]:
-        fail(f"kagent-a2a does not carry exactly one rule matching PathPrefix /agents/: {spec['rules']}")
-    if spec["rules"][0]["backendRefs"] != INNER_BACKEND:
-        fail(f"kagent-a2a does not forward to the kagent AgentgatewayBackend: {spec['rules'][0]['backendRefs']}")
-    ok("kagent-a2a: hostname-less, PathPrefix /agents/ only, the inner GRPCRoute's parents, the kagent AgentgatewayBackend")
-
-    others = [d["metadata"]["name"] for d in docs if d.get("kind") == "HTTPRoute" and d["metadata"]["name"] not in ("kagent-a2a", "kagent-a2a-public")
-              and any(m.get("path", {}).get("value", "").startswith("/agents") for r in d["spec"].get("rules", []) for m in r.get("matches", []))]
-    if others:
-        fail(f"another HTTPRoute also matches /agents: {others}")
-    ok("no other HTTPRoute matches /agents")
-
-
-def check_policy(docs: list) -> None:
-    policy = need(docs, "AgentgatewayPolicy", "kagent-a2a-jwt")
-    twin = need(docs, "AgentgatewayPolicy", "kagent-controller-jwt")
-    want = [{"group": "gateway.networking.k8s.io", "kind": "HTTPRoute", "name": "kagent-a2a"}]
-    if policy["spec"]["targetRefs"] != want:
-        fail(f"kagent-a2a-jwt targets {policy['spec']['targetRefs']}, want {want}")
-    if policy["spec"]["traffic"] != twin["spec"]["traffic"]:
-        fail("kagent-a2a-jwt's traffic block differs from kagent-controller-jwt's")
-    if policy["spec"]["traffic"]["jwtAuthentication"]["mode"] != "Strict":
-        fail("kagent-a2a-jwt is not Strict")
-    if twin["spec"]["targetRefs"] != [{"group": "gateway.networking.k8s.io", "kind": "GRPCRoute", "name": "kagent-controller"}]:
-        fail(f"kagent-controller-jwt's targets changed: {twin['spec']['targetRefs']}")
-    ok("kagent-a2a-jwt: on kagent-a2a, Strict, the same JWT, claim requirement and x-user-id transformation as kagent-controller-jwt")
-
-
-def check_public(docs: list) -> None:
-    route = need(docs, "HTTPRoute", "kagent-a2a-public")
-    grpc = need(docs, "GRPCRoute", "kagent-controller-public")
-    spec = route["spec"]
-    if spec.get("hostnames") != grpc["spec"]["hostnames"]:
-        fail(f"kagent-a2a-public serves {spec.get('hostnames')}, not the public GRPCRoute's {grpc['spec']['hostnames']}")
-    if spec["parentRefs"] != grpc["spec"]["parentRefs"]:
-        fail(f"kagent-a2a-public attaches to {spec['parentRefs']}, not the public GRPCRoute's parents {grpc['spec']['parentRefs']}")
-    if [r["matches"] for r in spec["rules"]] != [RULE_MATCHES]:
-        fail(f"kagent-a2a-public does not carry exactly one rule matching PathPrefix /agents/: {spec['rules']}")
-    refs = spec["rules"][0]["backendRefs"]
-    if refs != grpc["spec"]["rules"][0]["backendRefs"]:
-        fail(f"kagent-a2a-public forwards to {refs}, not where the public GRPCRoute forwards")
-    ok(f"kagent-a2a-public: {spec['hostnames']}, the public GRPCRoute's parents and backend {refs}")
-
-    btp = need(docs, "BackendTrafficPolicy", "kagent-controller-public")
-    want = {"group": "gateway.networking.k8s.io", "kind": "HTTPRoute", "name": "kagent-a2a-public"}
-    if want not in btp["spec"]["targetRefs"]:
-        fail(f"the public BackendTrafficPolicy does not target kagent-a2a-public: {btp['spec']['targetRefs']}")
-    ok("the public BackendTrafficPolicy targets kagent-a2a-public beside the public GRPCRoute")
+def serves_agents(route: dict) -> bool:
+    for rule in route.get("spec", {}).get("rules", []):
+        for match in rule.get("matches", []):
+            if match.get("path", {}).get("value", "").startswith("/agents"):
+                return True
+    return False
 
 
 def main() -> None:
-    mode, path = (sys.argv[1], sys.argv[2]) if len(sys.argv) == 3 else ("", sys.argv[1])
-    docs = load(path)
-    check_inner(docs)
-    if mode == "--no-jwt":
-        if find(docs, "AgentgatewayPolicy", "kagent-a2a-jwt") is not None:
-            fail("kagent-a2a-jwt renders with jwtAuthentication.enabled=false")
-        ok("the JWT policy off: kagent-a2a stays, no kagent-a2a-jwt")
-        return
-    check_policy(docs)
-    if mode == "--edge":
-        if find(docs, "HTTPRoute", "kagent-a2a-public") is not None:
-            fail("kagent-a2a-public renders with the edge as data plane")
-        ok("the edge as data plane: no kagent-a2a-public")
-        return
-    check_public(docs)
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if len(args) != 1:
+        fail("usage: verify-kagent-a2a-route.py [--edge|--no-jwt] <render>")
+    docs = load(args[0])
+    named = sorted(d["metadata"]["name"] for d in docs if d.get("metadata", {}).get("name") in RETIRED)
+    if named:
+        fail(f"retired kagent A2A HTTP objects render: {named}")
+    routes = sorted(d["metadata"]["name"] for d in docs if d.get("kind") == "HTTPRoute" and serves_agents(d))
+    if routes:
+        fail(f"HTTPRoutes serve the controller's /agents/ paths: {routes}")
+    for d in docs:
+        if d.get("kind") != "BackendTrafficPolicy":
+            continue
+        targets = [t.get("name") for t in d.get("spec", {}).get("targetRefs", []) if t.get("name") in RETIRED]
+        if targets:
+            fail(f"BackendTrafficPolicy {d['metadata']['name']} targets retired routes {targets}")
+    ok("no route, policy or BackendTrafficPolicy target reaches the controller's /agents/ paths")
 
 
 if __name__ == "__main__":
