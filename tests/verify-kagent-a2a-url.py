@@ -6,8 +6,8 @@ JSON-RPC at <url>/agents/<namespace>/<name>, then gRPC at <url>. The kagent
 chart defaults it to the controller's in-cluster plaintext Service, which no
 caller outside the cluster reaches. While the controller route is on, the meta
 chart derives https://<controller hostname> onto the kagent release, the
-hostname the connectivity release's public kagent-a2a-public HTTPRoute and
-kagent-controller-public GRPCRoute serve; an own value stands.
+hostname the connectivity release's public kagent-controller-public GRPCRoute
+serves; an own value stands.
 
 Usage: verify-kagent-a2a-url.py <meta chart> <connectivity chart>
 Needs PyYAML. Network: gsoci.azurecr.io (the kagent chart at the range's floor).
@@ -76,14 +76,14 @@ def expect(got, want, what: str) -> None:
 
 
 def public_hostnames(flags: list) -> list:
-    """The hostnames of the connectivity release's public A2A HTTPRoute, rendered from the values the meta chart forwards."""
+    """The hostnames of the connectivity release's public kagent GRPCRoute, rendered from the values the meta chart forwards."""
     with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
         yaml.safe_dump(release_values(flags, "agent-platform-connectivity"), f)
         f.flush()
         docs = [d for d in yaml.safe_load_all(helm(CONNECTIVITY, ["-n", NAMESPACE, "-f", f.name])) if d]
-    route = find(docs, "HTTPRoute", "kagent-a2a-public")
+    route = find(docs, "GRPCRoute", "kagent-controller-public")
     if route is None:
-        fail(f"no HTTPRoute kagent-a2a-public in the connectivity release: {' '.join(flags)}")
+        fail(f"no GRPCRoute kagent-controller-public in the connectivity release: {' '.join(flags)}")
     return route["spec"]["hostnames"]
 
 

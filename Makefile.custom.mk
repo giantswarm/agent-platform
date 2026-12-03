@@ -2178,7 +2178,7 @@ define kagent_route_doc
 endef
 
 .PHONY: verify-kagent-route
-verify-kagent-route: ## Assert the kagent controller route (4.0): a GRPCRoute matched by the kagent API v2 + A2A v1 services (one service-only match per service by default, one exact service/method match per listed RPC as the fallback) on both hops, the A2A HTTP paths (PathPrefix /agents/ on the hostname-less kagent-a2a HTTPRoute behind kagent-a2a-jwt, the GRPCRoute policy's twin, and on kagent-a2a-public with the public GRPCRoute's hostname, parents and backend, under its timeout policy, absent in edge mode; no other HTTPRoute on /agents), the bearer passthrough without a protocol pin, the JWT policy on by default in Strict mode with the identity transformation (x-user-id from the verified claim, x-agent-name and x-user-groups removed) and the claim requirement, the UI route's identity-header strip, the controller's network policy admission (data plane + UI only), the off switch, the Envoy timeout policy on the public hop, kagent's MCP server (the in-cluster /kagent/mcp HTTPRoute under a twin of the JWT policy, MCPServer kagent in the agent-platform tool group, named Kagent by its ui.giantswarm.io/display-name annotation, none with an empty kagent.controllerRoute.mcp.displayName, and described by spec.description, none with an empty kagent.controllerRoute.mcp.description, one over the CRD's 500 characters failing the render), and the guards.
+verify-kagent-route: ## Assert the kagent controller route (4.0): a GRPCRoute matched by the kagent API v2 + A2A v1 services (one service-only match per service by default, one exact service/method match per listed RPC as the fallback) on both hops, no route on the controller's A2A HTTP paths (/agents/: outside A2A clients use klaus-gateway's A2A server), the bearer passthrough without a protocol pin, the JWT policy on by default in Strict mode with the identity transformation (x-user-id from the verified claim, x-agent-name and x-user-groups removed) and the claim requirement, the UI route's identity-header strip, the controller's network policy admission (data plane + UI only), the off switch, the Envoy timeout policy on the public hop, kagent's MCP server (the in-cluster /kagent/mcp HTTPRoute under a twin of the JWT policy, MCPServer kagent in the agent-platform tool group, named Kagent by its ui.giantswarm.io/display-name annotation, none with an empty kagent.controllerRoute.mcp.displayName, and described by spec.description, none with an empty kagent.controllerRoute.mcp.description, one over the CRD's 500 characters failing the render), and the guards.
 	@echo "====> $@ ($(CONNECTIVITY_DIR))"
 	@echo "--> the default shape: GRPCRoutes on both hops, no REST route, no path prefix"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_ROUTE) --set ingress.backendTrafficPolicy.enabled=true >$(VERIFY_TMP)/vkr.out 2>&1 || { cat $(VERIFY_TMP)/vkr.out; exit 1; }
@@ -2203,11 +2203,11 @@ verify-kagent-route: ## Assert the kagent controller route (4.0): a GRPCRoute ma
 	@grep -A2 'backendRefs:' $(VERIFY_TMP)/vkr-public.out | grep -q 'name: agentgateway' || { echo "FAIL: the public GRPCRoute does not forward to the agentgateway Service"; exit 1; }
 	@grep -A2 'backendRefs:' $(VERIFY_TMP)/vkr-public.out | grep -q 'port: 8080' || { echo "FAIL: the public GRPCRoute does not forward to port 8080"; exit 1; }
 	@echo "ok: GRPCRoutes"
-	@echo "--> the A2A HTTP paths (/agents/): kagent-a2a on the data plane behind kagent-a2a-jwt, kagent-a2a-public on the public GRPCRoute's hostname and parents"
+	@echo "--> no route on the controller's A2A HTTP paths (/agents/)"
 	@python3 tests/verify-kagent-a2a-route.py $(VERIFY_TMP)/vkr.out
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_ROUTE) --set components.muster.enabled=true --set ingress.backendTrafficPolicy.enabled=true >$(VERIFY_TMP)/vkr-a2a-muster.out 2>&1 || { cat $(VERIFY_TMP)/vkr-a2a-muster.out; exit 1; }
 	@python3 tests/verify-kagent-a2a-route.py $(VERIFY_TMP)/vkr-a2a-muster.out
-	@echo "ok: A2A HTTP routes"
+	@echo "ok: no A2A HTTP routes"
 	@echo "--> the controller backend: passthrough of the bearer, no protocol pin (h2c inferred for gRPC, HTTP/1.1 kept for gRPC-Web)"
 	$(call kagent_route_doc,AgentgatewayBackend,kagent,$(VERIFY_TMP)/vkr.out,$(VERIFY_TMP)/vkr-backend.out)
 	@grep -q 'passthrough: {}' $(VERIFY_TMP)/vkr-backend.out || { echo "FAIL: the kagent backend no longer passes the bearer through"; exit 1; }
