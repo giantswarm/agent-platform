@@ -2,7 +2,7 @@
 name: agent-platform-organizations
 description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.5.0"
+  version: "1.6.0"
 ---
 
 # Organizations: who owns an agent, who may use it
@@ -28,6 +28,8 @@ Every agent lives in one namespace, and that namespace is its owner (agent-manag
   (`spec.capabilities.agentPlatform.enabled`); agent-platform-operator creates its organization
   namespace, whose agents are for its members only, and, from agent-platform-operator 0.7, its
   public namespace `public-agents-<name>`, whose agents everyone signed in may see and start (below).
+  The portal shows such an agent as "Owner: <organization>" with the **Public** badge
+  (`agent-platform-portal`).
 
 Organizations are an installation's opt-in. Without them every agent is the platform's. An
 `Organization` without the Agent Platform is not listed; its `org-<name>` namespace holds its
@@ -106,7 +108,8 @@ cannot find is a missing role, not a bug: name the owner, and who grants the rol
 Two owners reach every person signed in:
 
 - **An organization's public namespace**: its admins create the agent with
-  `x_agent-manager_create_agent`, `organization: <name>` and `public: true`.
+  `x_agent-manager_create_agent`, `organization: <name>` and `public: true`, or with **New public
+  agent** on the organization's page (below).
 - **The Platform**: the editor role in the platform namespace, usually the platform team. In the
   **New agent** form, set **Owner** to **Platform**.
 
@@ -129,14 +132,27 @@ team's organization.
   MCP server. An empty public namespace is named nowhere, and `x_agent-manager_list_organizations`
   lists only the organizations the person manages or belongs to: a person finds an organization by
   what it shares, or by its name.
+- **On the organization's page** (portal: **Organizations** → the organization → **Agents**):
+  **Organization agents** lists the organization namespace's agents for every member. Where the
+  person's access reviews in the public namespace allow it (today the organization's admins),
+  **Public agents** lists the public namespace's agents apart from them, with the **Public** badge,
+  and **New public agent** opens the **New agent** form for the public namespace: its
+  **Organization** field reads "<organization>, shared with everyone on <environment>" with the
+  badge, and **Choose another owner** goes back to the person's organizations. **New public agent**
+  is off until the public namespace has a model. Anybody else sees no public section.
 - **Its models**: `x_agent-manager_set_organization_model` with `public: true` sets the public
   namespace's own model and key; `x_agent-manager_list_model_configs` with `public: true` lists them.
+  Public agents run on them. In the portal the organization's admins see them as **Public models**
+  on the organization's **Models** tab, apart from the organization's, with **Add model** ("Add a
+  public model") and **Replace key**; the key is entered on the credential form, as for every model.
+  A public model's name opens its page, where it is edited, set as default or deleted.
 - **Mode commit**: a public write goes under `public/` of the organization's content path (its
   directory in git), which the Kustomization `public-agents-<name>` applies; the content path's
   `kustomization.yaml` never lists `public`. A public write is refused (`conflict`) while the content
   path has no kustomization file: a person adds a `kustomization.yaml` there that lists its files and
-  directories and not `public/`. Without the organizations commit mode, mode commit refuses a public
-  write (`unsupported`).
+  directories and not `public/`. The portal says this refusal in plain words, with the folder and the
+  repository, on **New public agent**, the public model dialogs and the move dialog. Without the
+  organizations commit mode, mode commit refuses a public write (`unsupported`).
 
 ## Moving an agent between the two namespaces
 
@@ -163,6 +179,14 @@ hold (model, egress policies, connectors, Harness): change the agent, or add wha
 target, first. In mode commit the move is one pull request that adds the target's file and removes
 the source's, by the public path's rules above.
 
+In the portal, on the organization's **Agents** tab: **Move to public** on an organization agent,
+**Move to <organization>** on a public one. The dialog shows the dry run first: the person's own
+sessions that end, by name and state, that every other person's end too, the connectors outside the
+public namespaces, and the notes. **Move agent** moves it; **Cancel** moves nothing; a refused dry
+run offers no **Move agent**. An agent applied from git moves by pull request. The buttons show for
+the people who may write both namespaces, and not on an agent whose ownership agent-manager cannot
+confirm (`managed: unconfirmed`).
+
 ## Who manages models and egress policies
 
 The optional credential-api component provides person-bound browser submission on `credentials.<installation domain>`. Managers pass metadata and exact destinations only. Its own OAuth session must match the operation's issuer and subject; another person or another identity cannot save, including an admin using someone else's link. On “Ask an admin”, the admin starts setup with their own sign-in. Check the installation, initiating actor, every consumer and destination before entering a value. Never send credentials through a tool or chat. See [credential-api configuration](../../docs/credential-api.md). Existing consumers keep their current flow until their migration slices; model-manager owns model credentials in that migration.
@@ -178,7 +202,10 @@ The optional credential-api component provides person-bound browser submission o
   through a tool or chat.
   When the key already exists, Add model completes at once: a live save closes its dialog, a save
   by pull request keeps it open with the pull request. Replace key is offered on every model, one
-  from Git too, to a person who may change credentials. Each model's name opens its page, where it
+  from Git too, to a person who may change credentials. The **Status** column, in **Models** and
+  **Public models**, uses the words of **Customize** → **Models**: Configured, Not accepted,
+  Incomplete (the key is missing: agents on the model do not run until the key is entered with
+  **Replace key** on its row) or Pending. Each model's name opens its page, where it
   is edited, set as default or deleted; a model from Git only where saves open a pull request
   (below), and a model of another manager not there. On the credential form, Check again refreshes
   the request and clears entered values; Save and Cancel wait until the refresh finishes.
