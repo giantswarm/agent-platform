@@ -3,12 +3,15 @@ The identity of the cut-over (migrate-cronjob.yaml): the ServiceAccount of the
 migration's name in the kagent namespace, which the run and its start hook run
 as, and nothing else does. Its Role there holds what the run and the hook call:
 read and update the Generic-chart HelmReleases and their OCIRepositories, read
-the Agents and AgentTemplates of both kagent groups and delete the leftover
-kagent.dev AgentTemplates, list Events for an Agent's status, write the report
-ConfigMap agent-manager-migrate-report, read the installation's skills
-credential by name, and create the run's Job from the CronJob. Plain objects of
-the release, rendered while the migration is on and retired with it in a later
-4.x release. On this line the Job moves Generic chart 1.x releases to 2.x.
+the api.kagent.dev Agents, list the AgentTemplates of both kagent groups and
+delete the leftover kagent.dev AgentTemplates, list Events for an Agent's
+status, write the report ConfigMap agent-manager-migrate-report, read the
+installation's skills credential by name, and create the run's Job from the
+CronJob. Plain objects of the release, rendered while the migration is on and
+retired with it in a later 4.x release. On this line the Job moves Generic
+chart 1.x releases to 2.x, or 2.x releases to 3.x; the meta chart refuses any
+other agent chart line. No get on an AgentTemplate: only the 0.x -> 1.x path
+reads one (its wait phase), and the meta chart refuses that path's 1.x line.
 
 While the platform public namespace public-agents exists
 (agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639), the run
@@ -52,8 +55,10 @@ spec.values of a HelmRelease and to the report's name.
 Per namespace in agentManager.migration.gitopsNamespaces (the fleet:
 flux-giantswarm, where the GitOps-owned agents' HelmReleases and
 OCIRepositories live with targetNamespace: kagent), a Role + RoleBinding with
-get and list on those two kinds, so the Job can emit their rewrite as a diff.
-Never write.
+get and list on the HelmReleases (the run lists them for the ones that render
+into its namespaces) and get on the OCIRepositories (it gets the chart source
+such a release names), so the Job can emit their rewrite as a diff. Never
+write.
 
 Per namespace of agent-platform.kagent.migration.fluxReaderNamespaces (the
 GitOps namespaces, and agentPlatformOrganizations.fluxNamespace while the run
@@ -105,11 +110,18 @@ rules:
     resources: ["ocirepositories"]
     verbs: ["get", "list", "update"]
   - apiGroups: ["api.kagent.dev"]
-    resources: ["agents", "agenttemplates"]
+    resources: ["agents"]
     verbs: ["get", "list"]
+  # The 1.x -> 2.x path lists the namespace's AgentTemplates: the
+  # api.kagent.dev ones, to check that the templateRef of each sub-agent
+  # resolves, and the kagent.dev leftovers of the 1.x line, which its
+  # contract phase deletes.
+  - apiGroups: ["api.kagent.dev"]
+    resources: ["agenttemplates"]
+    verbs: ["list"]
   - apiGroups: ["kagent.dev"]
     resources: ["agenttemplates"]
-    verbs: ["get", "list", "delete"]
+    verbs: ["list", "delete"]
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["list"]
@@ -161,6 +173,10 @@ rules:
   # sources and Agents, rewrites the releases agent-manager owns and marks
   # each namespace in its report once every release there is on 3.x values;
   # the agent-platform-operator moves an organization's source only then.
+  # No get on Secrets there, on purpose: the run reads the installation's
+  # skills credential in an organization namespace only to move a release
+  # that names an earlier name of it. A refused read is not waited on: the
+  # release keeps the earlier name and the report says so in a warning.
   {{- if include "agent-platform.kagent.migration.v3Line" . }}
   - apiGroups: [""]
     resources: ["namespaces"]
@@ -241,7 +257,7 @@ rules:
     verbs: ["get", "list"]
   - apiGroups: ["source.toolkit.fluxcd.io"]
     resources: ["ocirepositories"]
-    verbs: ["get", "list"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
