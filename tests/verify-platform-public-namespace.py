@@ -30,9 +30,11 @@ that overlap). The two renders must say:
   after an own list; into agent-manager's kagent.additionalNamespaces, after an
   own list (Substrate's credential grants are verify-tenant-credentials', the
   Secret readers' namespaces verify-secret-readers');
-- platformPublicNamespace.changeOver is false by default and true changes no
-  object of the meta render yet (giantswarm/giantswarm#39703 implements it);
 - with the organizations off, nothing of either render names public-agents.
+
+The change-over (platformPublicNamespace.changeOver,
+giantswarm/giantswarm#39703) is verify-platform-change-over's; these renders
+are without it, its default.
 
 What the policies decide is proven on a local API server by
 verify-organization-admission and verify-organization-namespaces; the workers'
@@ -176,13 +178,6 @@ def check_derived(chart, conn, m):
     check(got == ["team-a", PUBLIC], f"an own kagent.additionalNamespaces keeps its list and adds {PUBLIC} ({got})")
 
 
-def check_change_over(chart, conn, m):
-    check(yaml.safe_load(open(os.path.join(chart, "values.yaml")))["platformPublicNamespace"]["changeOver"] is False,
-          "platformPublicNamespace.changeOver is false by default")
-    over, _ = renders(chart, conn, "--set", "platformPublicNamespace.changeOver=true")
-    check(over == m, "platformPublicNamespace.changeOver: true changes no object of the meta render yet")
-
-
 def check_off(chart, conn):
     m, c = renders(chart, conn, on=False)
     named = sorted({f"{d['kind']}/{d['metadata']['name']}" for d in m + c if NAMED.search(yaml.safe_dump(d))})
@@ -194,7 +189,6 @@ def main():
     m, c = renders(chart, conn)
     check_connectivity(m, c)
     check_derived(chart, conn, m)
-    check_change_over(chart, conn, m)
     check_off(chart, conn)
     failed = [w for ok, w in results if not ok]
     print(f"{len(results) - len(failed)}/{len(results)} checks as expected")

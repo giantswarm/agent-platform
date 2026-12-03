@@ -4,3 +4,4 @@
 {{- include "agent-platform.validateGlobal" . -}}
 {{- include "agent-platform.validateLlmRouting" . -}}
 {{- include "agent-platform.validatePostgres" . -}}
+{{- include "agent-platform.validatePlatformChangeOver" . -}}

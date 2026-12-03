@@ -4,7 +4,6 @@
 {{- $ns := include "agent-platform.modelServing.namespace" . }}
 {{- $name := include "name" . }}
 {{- $kagentOn := include "agent-platform.componentEnabled" (dict "root" . "name" "kagent") }}
-{{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
 {{- $shape := include "agent-platform.modelServing.podShape" . | fromJson }}
 {{- $port := int $shape.port }}
 {{- $otlpEndpoint := include "agent-platform.modelServing.otlpEndpoint" . }}

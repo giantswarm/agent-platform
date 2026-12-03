@@ -16,7 +16,13 @@ these.
     ServiceAccount creates only the namespaces named agents-<organization>
     (the private namespace) and public-agents-<organization> (the public
     namespace, giantswarm/giantswarm#39641) that carry the two organization
-    labels, and updates or deletes only a namespace that carries them. A
+    labels, and updates or deletes only a namespace that carries them. One
+    update more: it brings the organization label back on a namespace whose
+    stored object lost it or has it empty, when the namespace keeps the
+    organization-uid label, the update keeps its value, and the name is
+    agents-<organization> or public-agents-<organization> for the label it
+    gets (its label repair, giantswarm/giantswarm#39715). A namespace without
+    the organization-uid label is not the organization's. A
     namespace it writes carries agent-platform.giantswarm.io/space: public
     when it is named public-agents-<organization>, and no space label
     otherwise: a namespace is public only with that label.
@@ -255,12 +261,27 @@ spec:
     # The namespace before and after the write (a DELETE carries no object).
     - name: namespaces
       expression: "[dyn(object), dyn(oldObject)].filter(o, o != null)"
+    # The operator's repair of a namespace whose stored object lost the
+    # organization label or has it empty (giantswarm/giantswarm#39715): an
+    # update that keeps the organization's UID label of the stored object and
+    # brings the organization label back with the value the name follows. A
+    # namespace without the UID label is not the organization's.
+    - name: labelRepair
+      expression: >-
+        request.operation == 'UPDATE' &&
+        has(oldObject.metadata.labels) && {{ squote $uidLabel }} in oldObject.metadata.labels && oldObject.metadata.labels[{{ squote $uidLabel }}] != '' &&
+        has(object.metadata.labels) && {{ squote $uidLabel }} in object.metadata.labels &&
+        object.metadata.labels[{{ squote $uidLabel }}] == oldObject.metadata.labels[{{ squote $uidLabel }}] &&
+        {{ squote $label }} in object.metadata.labels && object.metadata.labels[{{ squote $label }}] != '' &&
+        object.metadata.name in ['agents-' + object.metadata.labels[{{ squote $label }}], 'public-agents-' + object.metadata.labels[{{ squote $label }}]]
   validations:
+    # The new object of a repair carries both labels, non-empty; the space
+    # rule below holds it too.
     - expression: >-
-        variables.namespaces.all(o, {{ $labelList }}.all(k,
+        variables.labelRepair || variables.namespaces.all(o, {{ $labelList }}.all(k,
         has(o.metadata.labels) && k in o.metadata.labels && o.metadata.labels[k] != ''))
       reason: Forbidden
-      messageExpression: {{ printf "'the agent-platform-operator writes only organization namespaces, labelled %s; refused: ' + request.operation + ' ' + request.name" (join ", " $labels) | quote }}
+      messageExpression: {{ printf "'the agent-platform-operator writes only organization namespaces, labelled %s, and brings %s back only on agents-<organization> or public-agents-<organization> that keeps its %s; refused: ' + request.operation + ' ' + request.name" (join ", " $labels) $label $uidLabel | quote }}
     - expression: >-
         request.operation != 'CREATE' || (has(object.metadata.labels) && {{ squote $label }} in object.metadata.labels &&
         object.metadata.name in ['agents-' + object.metadata.labels[{{ squote $label }}], 'public-agents-' + object.metadata.labels[{{ squote $label }}]])

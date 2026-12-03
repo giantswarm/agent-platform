@@ -181,6 +181,28 @@ Fails the render while it is set in part.
 {{- end -}}
 {{- end -}}
 
+{{/*
+agent-manager's ServiceAccount for its Kustomization reader in
+agentPlatformOrganizations.fluxNamespace, as JSON {serviceAccount:
+{namespace, name}}, or {} while unset:
+agentPlatformOrganizations.kustomizationReader, which the meta chart derives
+(agent-platform.agentManager.kustomizationReader there), so this chart holds
+no copy of agent-manager's names. Set, with fluxNamespace, the Role and its
+RoleBinding render (organizations/kustomization-reader.yaml). Fails the
+render while it is set in part.
+*/}}
+{{- define "agent-platform.organizations.kustomizationReader" -}}
+{{- $sa := dig "kustomizationReader" "serviceAccount" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
+{{- if or $sa.namespace $sa.name -}}
+{{- if not (and $sa.namespace $sa.name) -}}
+{{- fail "agentPlatformOrganizations.kustomizationReader needs serviceAccount.namespace and serviceAccount.name together: the meta chart derives them (agent-platform.agentManager.kustomizationReader)" -}}
+{{- end -}}
+{{- dict "serviceAccount" (dict "namespace" $sa.namespace "name" $sa.name) | toJson -}}
+{{- else -}}
+{{- dict | toJson -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The labels of agent-platform-operator's pods (the operator chart's selector labels), as YAML: the ones the meta chart derives. */}}
 {{- define "agent-platform.organizations.operatorPodLabels" -}}
 {{- (include "agent-platform.organizations.operator" . | fromJson).podLabels | toYaml -}}
@@ -237,6 +259,48 @@ platformPublicNamespace, which the meta chart derives).
 */}}
 {{- define "agent-platform.platformPublicNamespace" -}}
 {{- if include "agent-platform.organizations.enabled" . }}public-agents{{ end -}}
+{{- end -}}
+
+{{/*
+"true" while the change-over to the platform public namespace is on
+(platformPublicNamespace.changeOver, giantswarm/giantswarm#39703, which the
+meta chart derives onto this release only while on) and the namespace exists
+(agent-platform.platformPublicNamespace), else empty.
+agent-platform.validatePlatformChangeOver refuses the value without the
+namespace.
+*/}}
+{{- define "agent-platform.changeOver" -}}
+{{- if and (dig "changeOver" false (.Values.platformPublicNamespace | default dict)) (include "agent-platform.platformPublicNamespace" .) }}true{{ end -}}
+{{- end -}}
+
+{{/*
+The platform's shared place (giantswarm/giantswarm#39703): the namespace of
+the agents the platform offers to every person, its models and keys, the
+default agent and every person's binding. The kagent namespace
+(kagent.namespaceOverride) until the change-over, the platform public
+namespace public-agents after it (agent-platform.changeOver). Every template
+of this chart that names the shared place takes it from here; one that names
+the kagent namespace for the kagent components or the curated sources keeps
+kagent.namespaceOverride (make verify-platform-change-over lists them). The
+meta chart has the same helper, from the same value.
+Usage: include "agent-platform.platformNamespace" .
+*/}}
+{{- define "agent-platform.platformNamespace" -}}
+{{- if include "agent-platform.changeOver" . -}}
+{{- include "agent-platform.platformPublicNamespace" . -}}
+{{- else -}}
+{{- .Values.kagent.namespaceOverride | default .Release.Namespace -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Fail the render for platformPublicNamespace.changeOver without the
+organizations: there is no platform public namespace to move to.
+*/}}
+{{- define "agent-platform.validatePlatformChangeOver" -}}
+{{- if and (dig "changeOver" false (.Values.platformPublicNamespace | default dict)) (not (include "agent-platform.platformPublicNamespace" .)) -}}
+{{- fail "platformPublicNamespace.changeOver needs agentPlatformOrganizations.enabled: the platform public namespace public-agents, where the change-over moves the platform's shared agents, exists only with the organizations" -}}
+{{- end -}}
 {{- end -}}
 
 {{/*

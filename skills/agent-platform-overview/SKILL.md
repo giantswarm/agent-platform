@@ -2,7 +2,7 @@
 name: agent-platform-overview
 description: Use when someone asks what the Agent Platform is, how it is built or works — components, connectors, how people reach agents (Dev Portal, Slack, IDE), identity, how an agent runs, what the default agent is, or how to look at the live platform or yourself.
 metadata:
-  version: "3.2.0"
+  version: "3.3.0"
 ---
 
 # The Agent Platform
@@ -60,8 +60,10 @@ a person. Groups, states and sign-in: the `agent-platform-tools` skill; the live
 
 ## The default agent
 
-The platform ships one agent of its own, `default-agent`, in the runtime's namespace
-whenever kagent, Muster and agent-manager run, labelled `agent-platform.giantswarm.io/default: "true"`.
+The platform ships one agent of its own, `default-agent`, in the platform namespace (`kagent`, or
+`public-agents` on an installation that made the change-over to it; `x_agent-manager_get_info`
+`namespaces.default` names it) whenever kagent, Muster and agent-manager run, labelled
+`agent-platform.giantswarm.io/default: "true"`.
 Its display name is set per installation ("General Assistant" by default); read it from
 `x_agent-manager_list_agents`, never from memory.
 It is where people start: it does one-off tasks with their connectors (`preset:full`, as the person),

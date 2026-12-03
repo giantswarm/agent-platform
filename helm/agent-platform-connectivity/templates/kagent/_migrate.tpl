@@ -138,7 +138,8 @@ components.agent-manager.versionRange; empty fails the render).
 The start hook's script (migrate-cronjob.yaml): create the run <job> from the
 CronJob <cronJob> in <namespace> unless a Job of that name exists — finished,
 running or failed, the run of this pod template has been started. Takes a
-dict: namespace, cronJob, job.
+dict: namespace, cronJob, job, and reportNamespace, where the run writes its
+report (its default namespace), named in the message when it is not namespace.
 */}}
 {{- define "agent-platform.kagent.migration.startScript" -}}
 existing=$(kubectl -n {{ .namespace }} get job {{ .job }} --ignore-not-found -o name)
@@ -147,7 +148,7 @@ if [ -n "$existing" ]; then
   exit 0
 fi
 kubectl -n {{ .namespace }} create job {{ .job }} --from=cronjob/{{ .cronJob }}
-echo "{{ .job }} started; its outcome: kubectl -n {{ .namespace }} get job {{ .job }}, the ConfigMap agent-manager-migrate-report"
+echo "{{ .job }} started; its outcome: kubectl -n {{ .namespace }} get job {{ .job }}, the ConfigMap agent-manager-migrate-report{{ if and .reportNamespace (ne .reportNamespace .namespace) }} in {{ .reportNamespace }}{{ end }}"
 {{- end -}}
 
 {{/*

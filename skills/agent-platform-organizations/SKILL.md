@@ -2,7 +2,7 @@
 name: agent-platform-organizations
 description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # Organizations: who owns an agent, who may use it
@@ -18,8 +18,11 @@ Access set-up: https://docs.giantswarm.io/tutorials/agent-platform/access-contro
 Every agent lives in one namespace, and that namespace is its owner (agent-manager and Kubernetes say
 **tenant**; the portal says **Owner** and never "tenant"):
 
-- **Platform**: the installation's `kagent` namespace. Its agents are available to everyone signed in;
-  the portal shows "Owner: Platform", "Available to all organizations". The default agent (`default-agent`) is one.
+- **Platform**: the installation's platform namespace, where the platform's shared agents live:
+  `public-agents` on an installation that made the change-over to it, else `kagent`. Its agents
+  are available to everyone signed in; the portal shows "Owner: Platform", "Available to all
+  organizations". The default agent (`default-agent`) is one. `x_agent-manager_get_info`
+  `namespaces.default` names the platform namespace; never assume `kagent`.
 - **An organization**: a team or customer with its own members, models, connectors and egress
   policies. It is a Giant Swarm `Organization` with the Agent Platform enabled
   (`spec.capabilities.agentPlatform.enabled`); agent-platform-operator creates its organization
@@ -41,7 +44,7 @@ an argument.
 | An organization's agents, members, models, connectors, egress policies, credentials | `organization: <name>` |
 | Its public namespace: the agents, models, connectors, egress policies and credentials it shares | `organization: <name>` with `public: true` |
 | The agents of every public namespace (`x_agent-manager_list_agents` only) | `public: true`, no `organization` |
-| The Platform: the installation's own agents (`kagent`) and models (cluster admins) | no `organization` |
+| The Platform: the installation's own agents (the platform namespace) and models (cluster admins) | no `organization` |
 | An organization's agent on one of its workload clusters | `organization: <name>` with `cluster` |
 | The organization itself (`get_organization`, `create_organization`, `update_organization`, `delete_organization`) | `name: <name>`; `public` changes nothing |
 
@@ -78,10 +81,11 @@ A role bound in the agent's namespace:
 - **Platform namespace**: everyone signed in is a user (the installation can narrow it to a group);
   the platform's operators and the customer's platform team are editors.
 - **The platform public namespace** (`public-agents`, on an installation with organizations): the
-  platform's operators and the customer's platform team are editors there too, and prepare the
-  agents the platform will share with everyone. Nobody else has a role there yet: everyone signed
-  in becomes a user there with the change-over, a later release. Until then a person who asks
-  for an agent there is told it is being prepared.
+  platform's operators and the customer's platform team are editors there. Before the
+  installation's change-over nobody else has a role there: the editors prepare the agents the
+  platform will share, and a person who asks for an agent there is told it is being prepared.
+  With the change-over it becomes the platform namespace (everyone signed in is a user), and in
+  `kagent`, which then runs only the platform's own components, no person has a role.
 - **Organization**: its admins add users and editors (portal: **Organizations** → the organization →
   **Members**; `x_agent-manager_add_organization_member` and `x_agent-manager_remove_organization_member`
   with `role` `editor` or `user`, a `group` first). The admins themselves are the organization's

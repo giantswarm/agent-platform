@@ -189,11 +189,13 @@ data:
     backend has no model-manager client to configure. */}}
     {{- /* The agent behind each of the portal's platform roles: the default
     agent the meta chart installs (components.default-agent) for
-    every role while it is on; backstage.metaAgents.<role> points a role
+    every role while it is on, in the platform's namespace
+    (agent-platform.platformNamespace: public-agents after the change-over);
+    backstage.metaAgents.<role> points a role
     elsewhere. backstage >= 3.0.0; an earlier portal ignores the key. */}}
     {{- $metaAgents := dict }}
     {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "default-agent")) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) }}
-    {{- $assistant := printf "%s/%s/default-agent" $installation (.Values.kagent.namespaceOverride | default .Release.Namespace) }}
+    {{- $assistant := printf "%s/%s/default-agent" $installation (include "agent-platform.platformNamespace" .) }}
     {{- range list "generalInformation" "agentManagement" "workflowManagement" "platformOperations" "skillEvaluation" "skillCreation" }}
     {{- $_ := set $metaAgents . $assistant }}
     {{- end }}

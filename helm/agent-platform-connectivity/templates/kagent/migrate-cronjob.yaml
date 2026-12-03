@@ -16,8 +16,10 @@ path: the command validates every Generic-chart release against the chart
 per-namespace OCIRepository to 2.x once every release on it can move, emits
 the same rewrite as a diff for every GitOps-owned release (read in the
 namespaces of agentManager.migration.gitopsNamespaces, never written), records
-its report in the ConfigMap agent-manager-migrate-report of the kagent
-namespace, and — once every Agent is Ready and no release is left on 1.x —
+its report in the ConfigMap agent-manager-migrate-report of its default
+namespace (KAGENT_NAMESPACE, the platform's namespace: the kagent namespace,
+public-agents after the change-over) and of each further managed namespace,
+and — once every Agent is Ready and no release is left on 1.x —
 deletes the leftover kagent.dev AgentTemplates no release renders. It deletes
 no CRD: the kagent.dev CRDs stay until every component reads api.kagent.dev.
 Every phase is idempotent and gated on the previous one; a run that finds
@@ -64,10 +66,14 @@ upgrade after ttlSecondsAfterFinished removed the finished run
 something is pending, so no in-Job waiting).
 
 The run takes its inputs the way `agent-manager serve` does, as environment:
-the kagent namespace, the further managed namespaces (agent-manager's
+its default namespace (KAGENT_NAMESPACE), the platform's namespace
+(agent-platform.platformNamespace: the kagent namespace, public-agents after
+the change-over, giantswarm/giantswarm#39703, as agent-manager's
+kagent.namespace), the further managed namespaces (agent-manager's
 kagent.additionalNamespaces, and the platform public namespace public-agents
-while it exists, giantswarm/giantswarm#39639: agent-platform-operator holds its
-chart source at a major until a migrate report there allows the move), the
+while it exists and is not the default one, giantswarm/giantswarm#39639:
+agent-platform-operator holds its chart source at a major until a migrate
+report there allows the move), the
 agent chart's OCI URL
 and range (2.x on the api.kagent.dev line), the GitOps namespaces the GitOps-owned
 releases are read from, and the platform Harness name. It reads no GitHub
@@ -89,12 +95,13 @@ over.
 {{- $image := include "agent-platform.kagent.migration.image" . }}
 {{- $args := list "migrate" }}
 {{- if $m.dryRun }}{{- $args = append $args "--dry-run" }}{{- end }}
+{{- $platformNs := include "agent-platform.platformNamespace" . }}
 {{- $env := list
       (dict "name" "KUBERNETES_IN_CLUSTER" "value" "true")
-      (dict "name" "KAGENT_NAMESPACE" "value" $kagentNs) }}
+      (dict "name" "KAGENT_NAMESPACE" "value" $platformNs) }}
 {{- $managed := dig "kagent" "additionalNamespaces" list $am | default list }}
 {{- with include "agent-platform.platformPublicNamespace" . }}
-{{- if not (has . $managed) }}{{ $managed = append $managed . }}{{ end }}
+{{- if and (not (has . $managed)) (ne . $platformNs) }}{{ $managed = append $managed . }}{{ end }}
 {{- end }}
 {{- with $managed }}
 {{- $env = append $env (dict "name" "AGENT_MANAGER_MANAGED_NAMESPACES" "value" (join "," .)) }}
@@ -223,5 +230,5 @@ spec:
       "hook" "post-install,post-upgrade"
       "about" "starts the agent-manager migrate run from its CronJob once the release's manifests (its network policy among them) are applied; the run's outcome never reaches the release"
       "identity" (dict "namespace" $kagentNs "serviceAccountName" $sa "component" "agent-manager-migrate")
-      "script" (include "agent-platform.kagent.migration.startScript" (dict "namespace" $kagentNs "cronJob" $cronJob "job" $name))) }}
+      "script" (include "agent-platform.kagent.migration.startScript" (dict "namespace" $kagentNs "cronJob" $cronJob "job" $name "reportNamespace" $platformNs))) }}
 {{- end }}

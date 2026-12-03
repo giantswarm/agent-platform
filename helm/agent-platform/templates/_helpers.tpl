@@ -380,6 +380,79 @@ Usage: include "agent-platform.operator.platformPublicNamespace" . | fromJson
 {{- end -}}
 
 {{/*
+"true" while the change-over to the platform public namespace is on
+(platformPublicNamespace.changeOver, giantswarm/giantswarm#39703) and the
+namespace exists (agent-platform.platformPublicNamespace), else empty.
+agent-platform.validatePlatformChangeOver refuses the value without the
+namespace.
+*/}}
+{{- define "agent-platform.changeOver" -}}
+{{- if and (dig "changeOver" false (.Values.platformPublicNamespace | default dict)) (include "agent-platform.platformPublicNamespace" .) }}true{{ end -}}
+{{- end -}}
+
+{{/*
+The platform's shared place (giantswarm/giantswarm#39703): the namespace of
+the agents the platform offers to every person, its models and keys, the
+default agent and every person's binding. The kagent namespace
+(agent-platform.kagent.namespace) until the change-over, the platform public
+namespace public-agents after it (agent-platform.changeOver). Every place of
+this chart that names the shared place takes it from here; one that names the
+kagent namespace for the kagent components or the curated sources keeps
+agent-platform.kagent.namespace (make verify-platform-change-over lists them).
+The connectivity chart has the same helper, from the same value.
+Usage: include "agent-platform.platformNamespace" .
+*/}}
+{{- define "agent-platform.platformNamespace" -}}
+{{- if include "agent-platform.changeOver" . -}}
+{{- include "agent-platform.platformPublicNamespace" . -}}
+{{- else -}}
+{{- include "agent-platform.kagent.namespace" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The kagent.namespace of a manager's block (agent-manager, model-manager) after
+the change-over: the namespace the manager writes the platform's agents and
+models into, the platform's shared place (agent-platform.platformNamespace),
+public-agents. Empty before the change-over: the block's own value, the kagent
+namespace by default, stays. The block's own kagent.namespace is the kagent
+namespace unless the installation set it; another value than that and the
+shared place fails the render. The manager's release and the connectivity
+release, whose guard compares it with the shared place, both get it.
+Usage: include "agent-platform.changeOver.kagentNamespace" (dict "root" $ "block" "agent-manager")
+*/}}
+{{- define "agent-platform.changeOver.kagentNamespace" -}}
+{{- if include "agent-platform.changeOver" .root -}}
+{{- $platformNs := include "agent-platform.platformNamespace" .root -}}
+{{- $own := toString (dig "kagent" "namespace" "" (index .root.Values .block | default dict)) -}}
+{{- if and $own (ne $own (include "agent-platform.kagent.namespace" .root)) (ne $own $platformNs) -}}
+{{- fail (printf "%s.kagent.namespace (%s) is neither the kagent namespace nor %s: with platformPublicNamespace.changeOver the chart sets it to the platform's shared place %s; leave %s.kagent.namespace unset" .block $own $platformNs $platformNs .block) -}}
+{{- end -}}
+{{- $platformNs -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Fail the render for a change-over that cannot work
+(platformPublicNamespace.changeOver): without the organizations there is no
+platform public namespace to move to; with an agent-platform-operator range
+whose floor predates platformPublicNamespace (agent-platform.operator.platformPublicNamespaceFloor)
+the operator keeps no Harness and no WorkerPool copy there, while the
+change-over sets the kagent namespace's pool to 0, so no shared agent would
+run.
+*/}}
+{{- define "agent-platform.validatePlatformChangeOver" -}}
+{{- if dig "changeOver" false (.Values.platformPublicNamespace | default dict) -}}
+{{- if not (include "agent-platform.platformPublicNamespace" .) -}}
+{{- fail "platformPublicNamespace.changeOver needs agentPlatformOrganizations.enabled: the platform public namespace public-agents, where the change-over moves the platform's shared agents, exists only with the organizations" -}}
+{{- end -}}
+{{- if not (include "agent-platform.operator.platformPublicNamespace" . | fromJson).platformPublicNamespace -}}
+{{- fail (printf "platformPublicNamespace.changeOver needs agent-platform-operator %s or later (components.agent-platform-operator.versionRange %q): an earlier operator keeps no Harness and no WorkerPool copy in public-agents, and the change-over sets the kagent namespace's pool to 0, so no shared agent would run" (include "agent-platform.operator.platformPublicNamespaceFloor" .) (dig "agent-platform-operator" "versionRange" "" .Values.components)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 agent-manager's entry of the operator's serviceAccountBindings
 (giantswarm/giantswarm#39706), as JSON {clusterRole, serviceAccount:
 {namespace, name}}, or {} while off. The reason: with tool approval on,
@@ -410,6 +483,38 @@ Usage: include "agent-platform.operator.approvalReader" . | fromJson
 {{- $out := dict -}}
 {{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.agentManager.toolApproval" .) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.approvalReaderFloor" .))) (not (include "agent-platform.targetSecretName" .)) -}}
 {{- $out = dict "clusterRole" "agent-manager-helmrelease-reader" "serviceAccount" (include "agent-platform.agentManager.serviceAccount" . | fromJson) -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
+agent-manager's Kustomization reader in the Flux namespace
+(giantswarm/giantswarm#39600), as JSON {serviceAccount: {namespace, name}},
+or {} while off. The reason: in commit mode agent-manager takes the target of
+a write in an organization namespace from the organization's own
+Kustomization (agents-<name> or public-agents-<name> in
+agentPlatformOrganizations.fluxNamespace) only for a release in its
+inventory. An organization's members (agent-platform:editor) may not read
+that Kustomization, so agent-manager reads it with its own ServiceAccount
+(agent-platform.agentManager.serviceAccount) where the member's read is
+refused (giantswarm/agent-manager#544), and keeps the member's answer while
+it may not. The connectivity release gets the same ServiceAccount
+(agentPlatformOrganizations.kustomizationReader) and binds it in the Flux
+namespace to a Role with get on Kustomizations and nothing else
+(organizations/kustomization-reader.yaml there). People get no new right.
+On only while:
+  - the organizations are on (agent-platform.organizations.on);
+  - agent-manager is on;
+  - agentPlatformOrganizations.fluxNamespace is set (commit mode);
+  - no remote target (agent-platform.targetSecretName), as the release reader
+    (agent-platform.operator.approvalReader): the organizations are not
+    proven on a target.
+Usage: include "agent-platform.agentManager.kustomizationReader" . | fromJson
+*/}}
+{{- define "agent-platform.agentManager.kustomizationReader" -}}
+{{- $out := dict -}}
+{{- if and (include "agent-platform.organizations.on" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict)) (not (include "agent-platform.targetSecretName" .)) -}}
+{{- $out = dict "serviceAccount" (include "agent-platform.agentManager.serviceAccount" . | fromJson) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -744,7 +849,7 @@ stands. */ -}}
 {{- $_ := set $musterValues "toolApproval" (dict "enabled" (eq (include "agent-platform.agentManager.toolApproval" .root) "true")) -}}
 {{- end -}}
 {{- /* The default agent's settings live in its release, which this chart
-renders in its own Flux namespace, not in the kagent namespace agent-manager
+renders in its own Flux namespace, not in the platform namespace agent-manager
 manages: agent-manager reads it by the Agent's Flux labels and gets get on
 it by name (muster.toolApproval.platformReleases, with the Agent it renders:
 an agent-manager that reads the release only for the listed agent, and refuses
@@ -813,15 +918,24 @@ floor that takes the key (agent-platform.agentManager.registryConfigFloor). */ -
 {{- fail (printf "agent-manager.kagent.controllerTarget (%s) differs from the platform's kagent controller target (%q): agent-manager's session tools reach the controller through the agentgateway data plane this chart installs, on kagent.controllerRoute; the target follows gateway.name and gateway.listeners[0].port; leave agent-manager.kagent.controllerTarget unset" $ownTarget $target) -}}
 {{- end -}}
 {{- $amKagent := dict "controllerTarget" $target -}}
+{{- /* After the change-over agent-manager's default namespace, where its
+installation models, the default-model follower and every agent created
+without a namespace live, is the platform's shared place
+(agent-platform.changeOver.kagentNamespace). */ -}}
+{{- $platformNs := include "agent-platform.platformNamespace" .root -}}
+{{- with include "agent-platform.changeOver.kagentNamespace" (dict "root" .root "block" "agent-manager") -}}
+{{- $_ := set $amKagent "namespace" . -}}
+{{- end -}}
 {{- /* The platform public namespace, while the organizations are on: a
-namespace agent-manager manages beside the kagent namespace, after the
+namespace agent-manager manages beside its default namespace, after the
 block's own kagent.additionalNamespaces (agent-platform.platformPublicNamespace,
-giantswarm/giantswarm#39639). The connectivity chart's migrate run manages it
-too. */ -}}
+giantswarm/giantswarm#39639). After the change-over it is the default
+namespace, so it is not added. The connectivity chart's migrate run manages
+the same. */ -}}
 {{- with include "agent-platform.platformPublicNamespace" .root -}}
 {{- $additional := dig "kagent" "additionalNamespaces" list (index $.root.Values "agent-manager" | default dict) | default list -}}
-{{- if not (has . $additional) -}}{{- $additional = append $additional . -}}{{- end -}}
-{{- $_ := set $amKagent "additionalNamespaces" $additional -}}
+{{- if and (not (has . $additional)) (ne . $platformNs) -}}{{- $additional = append $additional . -}}{{- end -}}
+{{- with $additional -}}{{- $_ := set $amKagent "additionalNamespaces" . -}}{{- end -}}
 {{- end -}}
 {{- $_ := set $derived "kagent" $amKagent -}}
 {{- $orgs := include "agent-platform.agentManager.organizations" .root | fromJson -}}
@@ -947,6 +1061,13 @@ binding of it, from this pair and no copy of agent-manager's names. */ -}}
 {{- with include "agent-platform.operator.approvalReader" .root | fromJson -}}
 {{- $_ := set $orgs "approvalReader" . -}}
 {{- end -}}
+{{- /* And agent-manager's ServiceAccount for the Kustomization reader in
+the Flux namespace, while it is on
+(agent-platform.agentManager.kustomizationReader): the connectivity chart
+binds it there, from this value and no copy of agent-manager's names. */ -}}
+{{- with include "agent-platform.agentManager.kustomizationReader" .root | fromJson -}}
+{{- $_ := set $orgs "kustomizationReader" . -}}
+{{- end -}}
 {{- $_ := set $derived "agentPlatformOrganizations" $orgs -}}
 {{- /* muster's MCP URL, as every agent's RemoteMCPServer names it
 (agent-platform.musterMcpUrl): the connectivity chart's
@@ -956,6 +1077,25 @@ components.muster.inKagentNamespace or the platform's namespace when the
 connectivity release installs elsewhere. */ -}}
 {{- with include "agent-platform.musterMcpUrl" .root -}}
 {{- $_ := set $derived "muster" (dict "mcpUrl" .) -}}
+{{- end -}}
+{{- end -}}
+{{- /* The change-over (agent-platform.changeOver, giantswarm/giantswarm#39703):
+the connectivity chart's own platformPublicNamespace.changeOver, so its
+shared-place templates take public-agents (agent-platform.platformNamespace
+there), and the managers' kagent.namespace as their releases get it
+(agent-platform.changeOver.kagentNamespace), which its guards compare with the
+shared place. Nothing before the change-over: the connectivity release's
+values stay those of a chart without it. */ -}}
+{{- if include "agent-platform.changeOver" .root -}}
+{{- $_ := set $derived "platformPublicNamespace" (dict "changeOver" true) -}}
+{{- range $block := list "agent-manager" "model-manager" -}}
+{{- /* Only a manager that is on: the guard of one that is off does not run,
+and its block keeps its default. */ -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" $.root "name" $block) -}}
+{{- with include "agent-platform.changeOver.kagentNamespace" (dict "root" $.root "block" $block) -}}
+{{- $_ := set $derived $block (dict "kagent" (dict "namespace" .)) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -1042,15 +1182,32 @@ runtime-registration contract there. */ -}}
 {{- $_ := set $derived "modelManager" (dict "namespace" $ns) -}}
 {{- end -}}
 {{- if eq .name "workspace-manager" -}}
-{{- /* The workspaces' namespace: kagent's, where every Session runs and its
-Harness mounts the workspace volume, so each workspace object, its volume and
-its sync and cleanup Jobs live there too. */ -}}
-{{- $ns := include "agent-platform.kagent.namespace" .root -}}
+{{- /* The workspaces' namespace: the platform's shared place
+(agent-platform.platformNamespace; the kagent namespace until the change-over,
+public-agents after it), where the platform's agents run their Sessions and
+their Harness mounts the workspace volume, so each workspace object, its
+volume and its sync and cleanup Jobs live there too. */ -}}
+{{- $platformNs := include "agent-platform.platformNamespace" .root -}}
 {{- $own := dig "workspaces" "namespace" "" (index .root.Values "workspace-manager" | default dict) -}}
-{{- if and $own (ne $own $ns) -}}
-{{- fail (printf "workspace-manager.workspaces.namespace (%s) differs from the kagent namespace (%s), where every Session runs and mounts its workspace: leave workspace-manager.workspaces.namespace unset" $own $ns) -}}
+{{- if and $own (ne $own $platformNs) -}}
+{{- fail (printf "workspace-manager.workspaces.namespace (%s) differs from the platform's namespace (%s), where the platform's agents run their Sessions and mount their workspace: leave workspace-manager.workspaces.namespace unset" $own $platformNs) -}}
 {{- end -}}
-{{- $_ := set $derived "workspaces" (dict "namespace" $ns) -}}
+{{- $_ := set $derived "workspaces" (dict "namespace" $platformNs) -}}
+{{- /* After the change-over the namespace whose Agents may start a Session
+with a grant (grant.agentNamespace, the chart's default kagent before it) is
+the shared place too: kagent's Session admission refuses a grant for an Agent
+elsewhere. An own value that differs fails the render. */ -}}
+{{- $grant := dict -}}
+{{- if include "agent-platform.changeOver" .root -}}
+{{- $ownAgentNs := toString (dig "grant" "agentNamespace" "" (index .root.Values "workspace-manager" | default dict)) -}}
+{{- if and $ownAgentNs (ne $ownAgentNs $platformNs) -}}
+{{- fail (printf "workspace-manager.grant.agentNamespace (%s) differs from the platform's shared place (%s): with platformPublicNamespace.changeOver the platform's agents start their Sessions there; leave workspace-manager.grant.agentNamespace unset" $ownAgentNs $platformNs) -}}
+{{- end -}}
+{{- $_ := set $grant "agentNamespace" $platformNs -}}
+{{- end -}}
+{{- /* The kagent controller's namespace: the kagent components stay in the
+kagent namespace. */ -}}
+{{- $ns := include "agent-platform.kagent.namespace" .root -}}
 {{- /* The kagent controller the manager lists every Session's last turn from
 for the session directories' cleanup, and the namespace its NetworkPolicy
 opens the egress to: a default, so an installation that reaches kagent
@@ -1114,9 +1271,10 @@ the connectivity release creates with providers and oauth.enabled
 (workspaceManager.grantKey) — none without them, which the manager refuses. */ -}}
 {{- with (include "agent-platform.workspaceManager.grantSigningKey" .root | fromJson) -}}
 {{- if .name -}}
-{{- $_ := set $derived "grant" (dict "signingKey" (dict "name" .name "key" .key)) -}}
+{{- $_ := set $grant "signingKey" (dict "name" .name "key" .key) -}}
 {{- end -}}
 {{- end -}}
+{{- with $grant -}}{{- $_ := set $derived "grant" . -}}{{- end -}}
 {{- /* muster's pin of the registration to one provider instance's App, only
 while the block names its own (auth.provider) and no provider Apps
 (agent-platform.workspaceManager.musterPin). */ -}}
@@ -1139,10 +1297,23 @@ instance's App (agent-platform.workspaceManager.providerApps). */ -}}
 {{- if eq .name "klaus-gateway" -}}
 {{- $kg := .root.Values.klausGateway | default dict -}}
 {{- /* Slack's agent picker preselects the default agent, the portal's starting
-point too, while it is on (components.default-agent): <kagent namespace>/default-agent.
+point too, while it is on (components.default-agent): <platform namespace>/default-agent,
+where the default agent's release installs it (agent-platform.platformNamespace).
 An own klausGateway.a2a.defaultAgent wins. */ -}}
+{{- $platformNs := include "agent-platform.platformNamespace" .root -}}
 {{- if and (include "agent-platform.componentEnabled" (dict "root" .root "name" "default-agent")) (not (dig "a2a" "defaultAgent" "" $kg)) -}}
-{{- $_ := set $derived "a2a" (dict "defaultAgent" (printf "%s/default-agent" (include "agent-platform.kagent.namespace" .root))) -}}
+{{- $_ := set $derived "a2a" (dict "defaultAgent" (printf "%s/default-agent" $platformNs)) -}}
+{{- end -}}
+{{- /* After the change-over (agent-platform.changeOver) the platform tenant,
+where a bare agent name and a bare defaultAgent resolve, is the platform's
+shared place: a2a.namespace, the chart's default kagent before it. An own
+value that differs fails the render. */ -}}
+{{- if include "agent-platform.changeOver" .root -}}
+{{- $ownNs := toString (dig "a2a" "namespace" "" $kg) -}}
+{{- if and $ownNs (ne $ownNs $platformNs) -}}
+{{- fail (printf "klausGateway.a2a.namespace (%s) differs from the platform's shared place (%s): with platformPublicNamespace.changeOver the chart sets it, so Slack's bare agent names resolve where the platform's agents are; leave klausGateway.a2a.namespace unset" $ownNs $platformNs) -}}
+{{- end -}}
+{{- $_ := set $derived "a2a" (mergeOverwrite (get $derived "a2a" | default dict) (dict "namespace" $platformNs)) -}}
 {{- end -}}
 {{- if and (eq (dig "routing" "store" "" $kg) "valkey") (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) -}}
 {{- $own := dig "routing" "valkey" dict $kg -}}
@@ -1491,6 +1662,14 @@ bound to muster-approval-decider by the muster chart in muster's namespace. */ -
 {{- if and (eq .name "model-manager") (not (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent"))) -}}
 {{- $_ := set $derived "kagent" (dict "disableWiring" true) -}}
 {{- end -}}
+{{- /* After the change-over model-manager wires the ModelConfigs of served
+models into the platform's shared place (agent-platform.changeOver.kagentNamespace),
+where the installation's models are. */ -}}
+{{- if and (eq .name "model-manager") (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent")) -}}
+{{- with include "agent-platform.changeOver.kagentNamespace" (dict "root" .root "block" "model-manager") -}}
+{{- $_ := set $derived "kagent" (dict "namespace" .) -}}
+{{- end -}}
+{{- end -}}
 {{- if and (eq .name "model-manager") (not (include "agent-platform.componentEnabled" (dict "root" .root "name" "muster"))) -}}
 {{- $_ := set $derived "muster" (dict "mcpServer" (dict "enabled" false)) -}}
 {{- end -}}
@@ -1604,10 +1783,12 @@ The kagent controller's authorizer keys and NetworkPolicy the kagent release
 receives in the kubernetes authorization mode
 (kagent.controller.authorization.mode; giantswarm/agent-platform#706), as a
 partial controller block:
-- authorization.includeNamespaces: the kagent namespace, the platform tenant,
-  while the block's own list is empty, else that list; and the platform public
-  namespace public-agents after it while the organizations are on
-  (agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639);
+- authorization.includeNamespaces: the platform tenant, the platform's shared
+  place (agent-platform.platformNamespace: the kagent namespace, public-agents
+  after the change-over), while the block's own list is empty, else that list;
+  and the platform public namespace public-agents after it while the
+  organizations are on (agent-platform.platformPublicNamespace,
+  giantswarm/giantswarm#39639), once;
 - authorization.namespaceSelector: the label of the organizations' namespaces
   (agent-platform.orgNamespaces.label); an own value that differs fails;
 - authorization.serviceAccountTokenAudience, with workspaces on: the audience
@@ -1634,7 +1815,7 @@ Usage: include "agent-platform.kagent.authorization" . | fromJson
 {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (eq (toString (dig "mode" "" $authz)) "kubernetes") -}}
 {{- $a := dict -}}
 {{- $ownInclude := dig "includeNamespaces" list $authz | default list -}}
-{{- $include := $ownInclude | default (list (include "agent-platform.kagent.namespace" .)) -}}
+{{- $include := $ownInclude | default (list (include "agent-platform.platformNamespace" .)) -}}
 {{- with include "agent-platform.platformPublicNamespace" . -}}
 {{- if not (has . $include) -}}{{- $include = append $include . -}}{{- end -}}
 {{- end -}}
@@ -5784,14 +5965,19 @@ Usage: include "agent-platform.governance" $root
 
 {{/*
 The namespace a component's release installs its workloads (and its muster
-MCPServer) into, as components.yaml places it: the kagent namespace with
-components.<name>.inKagentNamespace, else components.<name>.targetNamespace,
-else the platform's (agent-platform.targetNamespace).
+MCPServer) into, as components.yaml places it: the platform's shared place
+(agent-platform.platformNamespace) with components.<name>.inPlatformNamespace
+(unless the entry sets inKagentNamespace: false),
+the kagent namespace with components.<name>.inKagentNamespace, else
+components.<name>.targetNamespace, else the platform's
+(agent-platform.targetNamespace).
 Usage: include "agent-platform.componentNamespace" (dict "root" $ "name" "model-manager")
 */}}
 {{- define "agent-platform.componentNamespace" -}}
 {{- $c := index (.root.Values.components | default dict) .name | default dict -}}
-{{- if $c.inKagentNamespace -}}
+{{- if and $c.inPlatformNamespace (ne (toString $c.inKagentNamespace) "false") -}}
+{{- include "agent-platform.platformNamespace" .root -}}
+{{- else if $c.inKagentNamespace -}}
 {{- include "agent-platform.kagent.namespace" .root -}}
 {{- else -}}
 {{- $c.targetNamespace | default (include "agent-platform.targetNamespace" .root) -}}
@@ -5970,9 +6156,11 @@ agent-manager.serviceAccount.name, else agent-manager.fullnameOverride (the
 name its chart gives the ServiceAccount it creates), in agent-manager's
 namespace. Every grant this chart makes to agent-manager's ServiceAccount
 names it from here: muster-approval-binder
-(agent-platform.muster.approvalBinderSubjects) and the organizations' release
-reader (agent-platform.operator.approvalReader). A ServiceAccount the chart
-does not create needs its name: the render fails without one, since the pods
+(agent-platform.muster.approvalBinderSubjects), the organizations' release
+reader (agent-platform.operator.approvalReader) and the Kustomization reader
+in the Flux namespace (agent-platform.agentManager.kustomizationReader). A
+ServiceAccount the chart does not create needs its name: the render fails
+without one, since the pods
 would run as the namespace's `default` ServiceAccount, which other pods may
 use, and every grant to agent-manager would be theirs too (security review
 SR17 of giantswarm/giantswarm#39706). Include it only where such a grant is on.
@@ -5983,7 +6171,7 @@ Usage: include "agent-platform.agentManager.serviceAccount" $root | fromJson
 {{- $name := dig "serviceAccount" "name" "" $am -}}
 {{- if not (dig "serviceAccount" "create" true $am) -}}
 {{- if not $name -}}
-{{- fail "agent-manager.serviceAccount.create is false without agent-manager.serviceAccount.name: this chart's grants to agent-manager (muster-approval-binder, which lets it send approval settings, and the organizations' release reader) would bind the namespace's default ServiceAccount, which every pod there may run as; name agent-manager's ServiceAccount" -}}
+{{- fail "agent-manager.serviceAccount.create is false without agent-manager.serviceAccount.name: this chart's grants to agent-manager (muster-approval-binder, which lets it send approval settings, the organizations' release reader and the Kustomization reader in the Flux namespace) would bind the namespace's default ServiceAccount, which every pod there may run as; name agent-manager's ServiceAccount" -}}
 {{- end -}}
 {{- else -}}
 {{- $name = $name | default (required "agent-manager.fullnameOverride must be set" (dig "fullnameOverride" "" $am)) -}}
@@ -6762,8 +6950,9 @@ Usage: include "agent-platform.defaultAgent.derived" $ | fromJson
 {{/*
 The default agent as agent-manager's muster.toolApproval.platformAgents entry,
 for a remote target (gitops.target.kubeConfig), where agent-manager runs on
-the target and cannot read the release on this cluster: the Agent (kagent
-namespace, values agent.name else the release name default-agent), the
+the target and cannot read the release on this cluster: the Agent (the
+platform's namespace, agent-platform.platformNamespace, where the release
+installs it; values agent.name else the release name default-agent), the
 release its Flux labels name (.release: {namespace, name}) and the approval
 values of the release's spec.values — tools, toolset, default and
 muster.requireApproval / muster.enabled — taken from the values the release
@@ -6784,7 +6973,7 @@ Usage: include "agent-platform.defaultAgent.approval" (dict "root" $ "release" $
 {{- if hasKey ($vals.muster | default dict) $key -}}{{- $_ := set $muster $key (get $vals.muster $key) -}}{{- end -}}
 {{- end -}}
 {{- with $muster -}}{{- $_ := set $approval "muster" . -}}{{- end -}}
-{{- $out := dict "namespace" (include "agent-platform.kagent.namespace" .root) "name" (dig "agent" "name" "default-agent" $vals) "release" .release -}}
+{{- $out := dict "namespace" (include "agent-platform.platformNamespace" .root) "name" (dig "agent" "name" "default-agent" $vals) "release" .release -}}
 {{- with $approval -}}{{- $_ := set $out "values" . -}}{{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -7655,9 +7844,11 @@ Fail the render for an organizations setup that cannot work
   - an explicit components.agent-platform-operator.enabled that disagrees
     with the switch, or a targetNamespace other than the connectivity
     release's (the policies there name the operator's ServiceAccount in it);
-  - an own agentPlatformOrganizations.operator or
-    agentPlatformOrganizations.approvalReader value: the chart derives them,
-    and the connectivity chart's admission policies admit what they name;
+  - an own agentPlatformOrganizations.operator,
+    agentPlatformOrganizations.approvalReader or
+    agentPlatformOrganizations.kustomizationReader value: the chart derives
+    them, and the connectivity chart's admission policies admit and its
+    bindings grant what they name;
   - the switch on without kagent or Agent Substrate: the operator copies the
     curated kagent objects and the WorkerPool, and its cleanup process asks ate-api;
     without kagent.fluxServiceAccountName, without the llm listener's routing
@@ -7683,6 +7874,10 @@ Fail the render for an organizations setup that cannot work
 {{- $ownReader := dig "approvalReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownReader.clusterRole (dig "serviceAccount" "namespace" "" $ownReader) (dig "serviceAccount" "name" "" $ownReader) -}}
 {{- fail "agentPlatformOrganizations.approvalReader is set: the chart derives agent-manager's entry of the operator's serviceAccountBindings (agent-platform.operator.approvalReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace — leave agentPlatformOrganizations.approvalReader unset" -}}
+{{- end -}}
+{{- $ownKustomizationReader := dig "kustomizationReader" "serviceAccount" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
+{{- if or $ownKustomizationReader.namespace $ownKustomizationReader.name -}}
+{{- fail "agentPlatformOrganizations.kustomizationReader is set: the chart derives agent-manager's ServiceAccount (agent-platform.agentManager.kustomizationReader), which the connectivity chart binds in agentPlatformOrganizations.fluxNamespace to read Kustomizations — leave agentPlatformOrganizations.kustomizationReader unset" -}}
 {{- end -}}
 {{- if $on -}}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}
