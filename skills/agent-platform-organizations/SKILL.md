@@ -150,9 +150,9 @@ team's organization.
   directory in git), which the Kustomization `public-agents-<name>` applies; the content path's
   `kustomization.yaml` never lists `public`. A public write is refused (`conflict`) while the content
   path has no kustomization file: a person adds a `kustomization.yaml` there that lists its files and
-  directories and not `public/`. Without the organizations commit mode, mode commit refuses a public
-  write (`unsupported`). The portal says this refusal in plain words, with the folder and the
-  repository, on **New public agent**, the public model dialogs and the move dialog.
+  directories and not `public/`. The portal says this refusal in plain words, with the folder and the
+  repository, on **New public agent**, the public model dialogs and the move dialog. Without the
+  organizations commit mode, mode commit refuses a public write (`unsupported`).
 
 ## Moving an agent between the two namespaces
 
