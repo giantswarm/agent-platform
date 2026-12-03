@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.7.1"
+  version: "3.8.0"
 ---
 
 # Managing agents and their building blocks
@@ -97,8 +97,18 @@ them with `filter_tools` (`pattern`) and read each schema with `describe_tool` b
 never assume an argument. The agent tools drop an unknown key without an error: the prompt is
 `systemMessage`, a skill is `{name, path, git: {url, ref}}`, never a bare name. The order:
 
-1. `x_agent-manager_get_info` and the owner: an organization by its name
-   (`x_agent-manager_list_organizations`), or the Platform. Every agent tool takes it the same way:
+1. `x_agent-manager_get_info` and the owner, before any other setup question: where may the person
+   create an agent? `x_agent-manager_list_organizations` answers each organization's `permissions`,
+   asked as the person: `createAgents: true` is one they may create agents in, `manage` adds its
+   public namespace; a missing `createAgents` is not known, so offer that one last and say the
+   save may be refused. The Platform's editors are the platform team: offer it only to a person who
+   says they are one. Offer only these owners, each in plain words: who can start the agent and who
+   can change it (an organization's members, and its editors change it; everyone signed in, and the
+   organization's admins change it; everyone, and the platform team changes it). There is no
+   personal owner: never accept one the platform does not have ("my own space", "just me"); offer
+   the real ones again. Where the person may create an agent nowhere, say so first, with who can
+   add them (the answer's `none`, and the portal's **Organizations** page), and run no setup.
+   Every agent tool takes the owner the same way:
    `organization: <name>` for an organization's agent, `organization` with `public: true` for an
    agent of its public namespace (every person may start it; only the organization's admins write
    there; only where `describe_tool` shows `public`, and check that the answer carries
@@ -113,7 +123,9 @@ never assume an argument. The agent tools drop an unknown key without an error: 
    that listing, or read it with `x_skill-manager_get_skill`; `load_skill` knows only your own skills),
    `x_agent-manager_list_egress_policies` for the owner, presets from `filter_tools {"include_presets": true}`. A
    skill whose name or description matches the agent's purpose settles what the purpose means:
-   propose pinning it.
+   propose pinning it. Ask the person one setup question per turn (purpose, owner, name, model,
+   tools), each with your proposed answer and how many questions are left; never list them all at
+   once.
 2. `x_agent-manager_validate_agent` → the plan written out and confirmed (below) →
    `x_agent-manager_create_agent` →
    `x_agent-manager_get_agent_status` until `ready` (about a minute; the golden snapshot is the long
@@ -154,6 +166,11 @@ stored credentials; do not replace it to repair a retry. See
   `GITLAB_HOST` on every Harness. Never put a real provider token
   there: the Session grant and gateway binding control access independently.
 
+- **What starts an agent**: today only a person, in a session: in the Dev Portal (**New session**
+  or the agent's start link), in a Slack thread where the installation runs klaus-gateway, or
+  through `x_agent-manager_start_session`. No webhook, event, schedule or other system starts one:
+  never offer such a trigger. For a job that should follow an event (a booked meeting, a new
+  ticket), say that a person starts the agent when it happens.
 - **Technical name**: DNS-1123, at most 63 characters, chosen by the person, never derived from the
   display name in silence. It names the release and the Agent; the display name and description are
   what the portal and Slack show.

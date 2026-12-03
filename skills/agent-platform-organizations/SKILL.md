@@ -100,6 +100,11 @@ A role bound in the agent's namespace:
   write nothing. The operator binds nobody else there but the organization's admins, so only they
   write it; its editors and users are like everyone else.
 
+Before anyone sets up a new agent, check where they may create one:
+`x_agent-manager_list_organizations` answers `permissions.createAgents` per organization, asked as
+the person. A person who may create one nowhere learns that first, with who can add them
+(`agent-platform-agent-management`).
+
 Each list holds only what the person may see, so two people get different lists. An agent someone
 cannot find is a missing role, not a bug: name the owner, and who grants the role there.
 
