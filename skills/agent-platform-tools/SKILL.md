@@ -117,6 +117,13 @@ MCPServer's namespace. A permission on a same-named Secret elsewhere does not ap
 do not grant Secret read access to bypass the restriction on credentials that are write-only
 for the person. The refusal is Kubernetes authorization, so another OAuth sign-in will not fix it.
 
+A warning or refusal from `agent-platform-credential-destinations` ("sends the credential ... to
+..., which is not among the destinations allowed for it") means the `MCPServer`, `EgressPolicy` or
+`ModelConfig` sends a labelled credential Secret to a destination missing from the Secret's
+`credential.giantswarm.io/allowed-destinations` list. Do not edit that annotation: the person who
+owns the credential allows the destination on credential-api's page, or the object names another
+credential.
+
 An organization's connector with a credential (`x_agent-manager_set_organization_connector`,
 organization admin): create it with a credential field — `credentialHeader` (default
 `Authorization`; Secret `tenant-credential-<name>`, key `token`). Without one it has no credential:

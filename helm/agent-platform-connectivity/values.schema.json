@@ -503,6 +503,30 @@
                 }
             }
         },
+        "credentialDestinations": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Render the policy and its binding (with muster or kagent on)."
+                },
+                "validationActions": {
+                    "type": "array",
+                    "description": "The binding's validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused). The Kubernetes API refuses Deny together with Warn. The default refuses nothing.",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "Deny",
+                            "Warn",
+                            "Audit"
+                        ]
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                }
+            }
+        },
         "dashboards": {
             "type": "object",
             "additionalProperties": false,

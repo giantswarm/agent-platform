@@ -210,8 +210,12 @@ TENANT_EGRESS_ADMISSION := agent-platform-tenant-egress-credentials agent-platfo
 # (giantswarm/agent-platform#1365), an intended change of the default render with kagent on (verify-secret-deletes
 # asserts it); dropped from the golden until GOLDEN_REF carries it.
 TENANT_SECRET_DELETES := agent-platform-secret-deletes
+# Where a credential may be sent (giantswarm/giantswarm#39475), an intended change of the default render with muster or
+# kagent on (verify-credential-destinations asserts it); dropped from the golden until GOLDEN_REF carries it.
+CREDENTIAL_DESTINATIONS := agent-platform-credential-destinations
 # New beside GOLDEN_REF: left out of both sides of the postgres golden too.
 WIRING_PG_GOLDEN_DROP += $(TENANT_RBAC_ALL)
+WIRING_PG_GOLDEN_DROP += $(CREDENTIAL_DESTINATIONS)
 # Objects the 4.0 line changes on purpose, dropped from BOTH renders before the
 # golden diff (by metadata.name): the v1alpha2 agent Deployments' seccomp
 # PolicyException is gone with them, the kagent controller's ingress policy
@@ -225,7 +229,7 @@ WIRING_PG_GOLDEN_DROP += $(TENANT_RBAC_ALL)
 # agent-platform-tenant-flux (giantswarm/agent-platform#1268) is new with kagent on: the
 # connectivity chart renders it now that agent-manager's tenant reconciler is gone;
 # verify-organization-namespaces asserts it. Drop it once GOLDEN_REF carries it.
-GOLDEN_EXCLUDE := kagent-declarative-seccomp agent-platform-connectivity-kagent-controller-ingress kagent $(DASHBOARDS_GOLDEN_DROP) $(TENANT_RBAC_ALL) $(TENANT_EGRESS_ADMISSION) $(TENANT_SECRET_DELETES) agent-platform-tenant-flux
+GOLDEN_EXCLUDE := kagent-declarative-seccomp agent-platform-connectivity-kagent-controller-ingress kagent $(DASHBOARDS_GOLDEN_DROP) $(TENANT_RBAC_ALL) $(TENANT_EGRESS_ADMISSION) $(TENANT_SECRET_DELETES) $(CREDENTIAL_DESTINATIONS) agent-platform-tenant-flux
 # Any reference is enough: the assertions read the rendered exception, not the image.
 PGVECTOR_IMG := gsoci.azurecr.io/giantswarm/pgvector:0.8.2-18-bookworm
 
@@ -4679,6 +4683,13 @@ verify-platform-tenant-credential-refs: ## Assert agent-platform-platform-tenant
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
 	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
 	@HELM="$(HELM)" python3 tests/verify-platform-tenant-credential-refs.py $(CHART_DIR) $(CONNECTIVITY_DIR)
+	@echo "ok: $@"
+
+.PHONY: verify-credential-destinations
+verify-credential-destinations: ## Assert agent-platform-credential-destinations (giantswarm/giantswarm#39475), with server-side dry runs on a local API server (tests/apiserver.py: envtest's etcd and kube-apiserver, muster's MCPServer CRD at the floor of components.muster.versionRange, kagent's EgressPolicy and ModelConfig CRDs at the floor of components.kagent-crds.versionRange): the policy and its binding render with credentialDestinations.enabled and muster (MCPServers) or kagent (EgressPolicies, ModelConfigs), none with both off or the switch off; the binding takes the Secrets labelled credential.giantswarm.io/credential of the object's namespace as params (Allow without one) and carries credentialDestinations.validationActions, [Warn, Audit] by default, Deny with Warn failing the render. With [Deny, Audit]: a reference to a labelled Secret is admitted when its destination (an MCPServer header: spec.url's origin; an authorization server's client: its issuer, token and revocation endpoints; a token exchange's client: dexTokenEndpoint; an EgressPolicy destination: its origin; a ModelConfig key: provider:<provider> or endpoint:<org>) is on the Secret's credential.giantswarm.io/allowed-destinations list after origin normalization, and refused with the policy's own message otherwise; an unlabelled Secret, a namespace without labelled Secrets and a client Secret of another namespace pass; a same-named Secret of another namespace is not a param; a deleting object loses its finalizer, a spec change of it is refused; at [Warn, Audit] an off-list reference is admitted with the policy's warning. Needs PyYAML and openssl. HELM selects the binary. Network: gsoci.azurecr.io (muster, kagent-crds), github.com (the envtest binaries, cached in .bin/).
+	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
+	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
+	@HELM="$(HELM)" python3 tests/verify-credential-destinations.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 	@echo "ok: $@"
 
 .PHONY: verify-remotemcpserver-target

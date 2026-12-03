@@ -866,6 +866,23 @@ API — not `forbidden`, which would be the Role — or hangs every binding writ
 and the readiness probe on the Valkey connect. `make verify-klausgateway-netpol`
 asserts every gate and both flavours.
 
+## Where a credential may be sent
+
+`agent-platform-credential-destinations`
+(`templates/tenants/credential-destinations-admission.yaml`) holds every
+write of a muster `MCPServer` (with muster on) and of a kagent `EgressPolicy`
+or `ModelConfig` (with kagent on), in every namespace, to the credential
+Secrets of the object's namespace: a Secret labelled
+`credential.giantswarm.io/credential: "true"` may be sent only to the
+destinations of its `credential.giantswarm.io/allowed-destinations`
+annotation. The binding takes those Secrets as params, so the API server reads
+them itself and no RBAC is granted; a namespace without one passes.
+`credentialDestinations.validationActions` is `[Warn, Audit]` by default and
+`[Deny, Audit]` to refuse; the Kubernetes API refuses `Deny` with `Warn`.
+[docs/reference.md](../../docs/reference.md) lists the destination of each
+reference. `make verify-credential-destinations` asserts the render and the
+cases on a local API server.
+
 ## Who may call an MCP backend
 
 `networkPolicy.mcpBackends` admits muster (always), the namespace's own pods
@@ -1853,6 +1870,8 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | clusterManager.networkPolicy.workloadClusters.ports[1] | int | `6443` |  |
 | clusterManager.networkPolicy.egress.fqdns | list | `[]` |  |
 | clusterManager.networkPolicy.egress.cidrs | list | `[]` |  |
+| credentialDestinations.enabled | bool | `true` | Render the policy and its binding (with muster or kagent on). |
+| credentialDestinations.validationActions | list | `["Warn","Audit"]` | The binding's validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused). The Kubernetes API refuses Deny together with Warn. The default refuses nothing. |
 | tenants.platform.users | list | `[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"system:authenticated"}]` | Every signed-in person: agent-platform:platform-user in the platform namespace (the kagent namespace; public-agents, by the RoleBinding agent-platform:everyone, after platformPublicNamespace.changeOver), and, while musterMcpServerViewers is unset, list (get, watch) on muster's MCPServers in muster's namespace. The default, system:authenticated, includes every ServiceAccount: every pod with a token can read the platform tenant's Agents, RemoteMCPServer URLs and muster's MCPServer specs. An installation can set its OIDC "everyone" group instead. With agentPlatformOrganizations.enabled, agent-platform-organization-rolebinding-subjects admits a system: subject of these in an organization namespace only in agent-platform-operator's RoleBinding agent-platform:everyone to agent-platform:platform-user in a public namespace (labelled agent-platform.giantswarm.io/space: public); an OIDC group stays an ordinary group there. |
 | tenants.platform.editors | list | `[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"giantswarm-ad:giantswarm-admins"},{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"giantswarm-github:giantswarm:giantswarm-admins"}]` | The platform's operators: agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents. |
 | tenants.platform.kagentRelease.name | string | `""` | The name of kagent's HelmRelease in the kagent namespace. Empty, the default, admits none. |
