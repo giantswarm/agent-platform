@@ -2,7 +2,7 @@
 name: agent-platform-organizations
 description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # Organizations: who owns an agent, who may use it
@@ -158,10 +158,18 @@ team's organization.
 
 `x_agent-manager_move_agent` takes `organization`, `name` and `to`, all required: `to: public`
 shares the agent with every person, `to: private` takes it back; it takes no `public`. As the
-person, it writes the agent's release in the target with the same values, then deletes the source,
-so only the organization's admins may move (they alone write both namespaces). Call it with
-`dryRun: true` first, show the person what goes, and move only on their yes:
+person, it writes the agent's release in the target with the same values but for the model (below),
+then deletes the source, so only the organization's admins may move (they alone write both
+namespaces). Call it with `dryRun: true` first, show the person what goes and what changes, and
+move only on their yes:
 
+- **The model** (`modelChange`): each namespace has its own models, often with other names. From
+  agent-manager 4.2.0-rc.28, when the target has no model of the name in the agent's values, the
+  move switches the agent to the target's default model (the one `create_agent` takes when given
+  none); an older agent-manager refuses the move. `modelChange` names that switch: `from` the
+  agent's model, `to` the target's default, and `reason`, which `notes` repeats. Tell the person
+  both models before you ask for the yes. Without `modelChange` the model stays. An agent whose
+  values name no model moves as it is.
 - **Sessions**: kagent deletes the agent's Sessions in the source, the person's and every other
   person's. `sessions.yours` names the person's own; `sessions.others` counts the others, or, where
   kagent refuses the count (it does for an organization's admin), `sessions.othersUnavailable`
@@ -174,10 +182,18 @@ so only the organization's admins may move (they alone write both namespaces). C
   Allow over a connector's Ask again with `set_agent_approval`), nor does the agent's own skills
   credential Secret.
 
-It refuses, writing nothing, a name the target holds and values that name what the target does not
-hold (model, egress policies, connectors, Harness): change the agent, or add what is missing to the
-target, first. In mode commit the move is one pull request that adds the target's file and removes
-the source's, by the public path's rules above.
+It refuses, writing nothing:
+
+- a name the target holds (`conflict`);
+- a target that lacks the agent's model and has no default model (none or several marked as the
+  default; `invalid_request`): an admin first sets one model there as default on its page, or adds
+  one where the target has none, or changes the agent's model;
+- values that name what the target does not hold (egress policies, connectors, Harness), or, on a
+  coding Harness, a target model of another protocol: change the agent, or add what is missing to
+  the target, first.
+
+In mode commit the move is one pull request that adds the target's file and removes the source's,
+by the public path's rules above.
 
 In the portal, on the organization's **Agents** tab: **Move to public** on an organization agent,
 **Move to <organization>** on a public one. The dialog shows the dry run first: the person's own
