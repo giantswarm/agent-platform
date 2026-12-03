@@ -44,7 +44,7 @@ kagent.substrateWorkerPool.replicas 4). The two renders must say:
   namespace without the change-over and public-agents with it; its
   inPlatformNamespace false, or removed with null, with and without a
   targetNamespace, fails the render naming the key, with and without the
-  change-over;
+  change-over, also with the default agent off;
 - the kagent release's substrateWorkerPool.replicas is 0, with
   kagent.substrateWorkerPool.replicas 4 set (4 without the change-over);
 - the guards follow the shared place: the connectivity chart refuses
@@ -319,7 +319,8 @@ def check_workspaces(chart, conn, kagent_ns):
 def check_no_own_placement(chart, conn, kagent_ns):
     """The default agent's entry cannot place it elsewhere: inKagentNamespace: false (the earlier way), with and
     without a targetNamespace of its own, moves neither its release nor what names it; inPlatformNamespace other
-    than true (false, or removed with null), with and without a targetNamespace, fails the render naming the key."""
+    than true (false, or removed with null), with and without a targetNamespace, also with the default agent off, fails
+    the render naming the key."""
     no_kagent = ["--set", "components.default-agent.inKagentNamespace=false"]
     own_ns = ["--set", "components.default-agent.targetNamespace=agents-own"]
     for what, over, want in (("without the change-over", [], kagent_ns), ("with the change-over", OVER, PUBLIC)):
@@ -334,7 +335,9 @@ def check_no_own_placement(chart, conn, kagent_ns):
             check(all(v == {want} for v in got.values()), f"with {entry}, {what}, the default agent and every reference to it are in {want} ({got})")
         for entry, own in (("inPlatformNamespace: false", ["--set", "components.default-agent.inPlatformNamespace=false"]),
                            ("inPlatformNamespace: false and a targetNamespace", ["--set", "components.default-agent.inPlatformNamespace=false", *own_ns]),
-                           ("inPlatformNamespace: null and a targetNamespace", ["--set", "components.default-agent.inPlatformNamespace=null", *own_ns])):
+                           ("inPlatformNamespace: null and a targetNamespace", ["--set", "components.default-agent.inPlatformNamespace=null", *own_ns]),
+                           ("inPlatformNamespace: null and the default agent off", ["--set", "components.default-agent.inPlatformNamespace=null",
+                                                                                     "--set", "components.default-agent.enabled=false"])):
             refused(on_.meta(chart, *on_.ON, *ppn.SHAPE, *SHAPE, *over, *own),
                     "components.default-agent.inPlatformNamespace must be true: the default agent always lives in the platform namespace",
                     f"with {entry}, {what}, the render fails naming components.default-agent.inPlatformNamespace")
