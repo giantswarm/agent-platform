@@ -255,9 +255,11 @@ The optional credential-api component provides person-bound browser submission o
   is gone, has no inventory yet, nobody may read it, or the read failed), `gitOpsUnconfirmed` says
   why, and `gitops` / `fromGit` is absent. Tell the person that it is not certain whether Git
   applies it, so the write mode is not certain either. For the organization's content, pass
-  `mode: commit` as for `gitops`; the credential form chooses mode commit by itself. A live change
-  of the object itself is refused; `mode: commit` opens the pull request or names the cause: use
-  mode commit or apply as the answer says, or call again once Flux applied the Kustomization.
+  `mode: commit` as for `gitops`. The portal's credential form chooses mode commit by itself where
+  `capabilities.commit` is true; its other saves are live until it reads `gitOpsUnconfirmed`
+  (giantswarm/backstage#3724). A live change of the object itself is refused; `mode: commit` opens
+  the pull request or names the cause: use mode commit or apply as the answer says, or call again
+  once Flux applied the Kustomization.
 - **An organization model's settings**, in the portal (**Token limit**, **Prompt caching** and
   **Cache time** on Add a model with an organization as owner, Add model and Edit model; the
   Models tab shows them) or through `x_agent-manager_set_organization_model`: its
