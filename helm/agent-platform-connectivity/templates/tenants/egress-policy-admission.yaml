@@ -36,8 +36,11 @@ Secret of their namespace to a URL their writer chooses the same way: an
 Agent's or AgentTemplate's skill or plugin git source names only a
 tenant-credential-* Secret as credentialRef (the credential goes to the
 source's host), and a RemoteMCPServer's headersFrom names only such a Secret
-(the header goes to the server's URL). This holds for every requester, in the
-same namespaces. The installation's skills credential (agent-manager's
+(the header goes to the server's URL). With muster on, a muster MCPServer
+names only such Secrets of its own namespace as a headersFrom Secret and as
+the clientCredentialsSecretRef of auth.authorizationServer and
+auth.tokenExchange (giantswarm/giantswarm#39475): a client Secret of another
+namespace is refused. This holds for every requester, in the same namespaces. The installation's skills credential (agent-manager's
 skills.gitAuthSecretName, or the Secret it mints, and their earlier names) is
 the installation's, never a tenant's: it is refused there under each of its
 names, prefixed or not; the platform's own agents name it in the kagent
@@ -45,7 +48,7 @@ namespace. A write to an object already
 being deleted that leaves its spec as it is is admitted, so its controllers
 can release their finalizers; any other change of an object that still names
 another Secret, a spec change of a deleting one included, is refused until
-the reference is renamed. It reads the three kinds untyped (apiVersions "*").
+the reference is renamed. It reads the kinds untyped (apiVersions "*").
 
 The EgressPolicy policy reads the object untyped (apiVersions "*"): it admits
 every version of egresspolicies.api.kagent.dev, and matches nothing on a
@@ -56,6 +59,7 @@ on the Secret instead (platform-tenant-credential-refs.yaml).
 */ -}}
 {{- if (include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent")) }}
 {{- $prefix := include "agent-platform.tenants.credentialPrefix" . }}
+{{- $muster := include "agent-platform.componentEnabled" (dict "root" $ "name" "muster") }}
 {{- /* The installation's skills credential, current and earlier names: never
 a tenant's credential, whatever its name. */}}
 {{- $installationCredentials := list }}
@@ -200,8 +204,13 @@ spec:
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
         resources: ["agents", "agenttemplates", "remotemcpservers"]
-  # The objects read untyped: the policy matches three kinds of every served
-  # version.
+      {{- if $muster }}
+      - apiGroups: ["muster.giantswarm.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["mcpservers"]
+      {{- end }}
+  # The objects read untyped: the policy matches every served version.
   variables:
     - name: spec
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
@@ -214,13 +223,30 @@ spec:
       expression: >-
         ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +
         ('plugins' in variables.template ? dyn(variables.template.plugins) : dyn([]))
+    # A muster MCPServer's Secrets: its headersFrom Secrets (valueFrom.type
+    # Secret, or none) and the clientCredentialsSecretRef of its authorization
+    # server and of its token exchange. A client Secret of another namespace
+    # is spelled <namespace>/<name>, which no prefix matches.
+    - name: musterRefs
+      expression: >-
+        request.resource.resource != 'mcpservers' ? dyn([]) :
+        ('headersFrom' in variables.spec ?
+          dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && (!has(h.valueFrom.type) || h.valueFrom.type == 'Secret'))
+          .map(h, has(h.valueFrom.name) ? string(h.valueFrom.name) : '') : dyn([])) +
+        ('auth' in variables.spec ?
+          ['authorizationServer', 'tokenExchange'].filter(k, k in variables.spec.auth &&
+            'clientCredentialsSecretRef' in variables.spec.auth[k])
+          .map(k, dyn(variables.spec.auth[k].clientCredentialsSecretRef))
+          .map(r, ('namespace' in r && string(r.namespace) != '' && string(r.namespace) != request.namespace ?
+            string(r.namespace) + '/' : '') + ('name' in r ? string(r.name) : '')) : dyn([]))
     - name: refs
       expression: >-
         variables.sources.filter(s, has(s.source) && has(s.source.git) && has(s.source.git.credentialRef))
         .map(s, has(s.source.git.credentialRef.name) ? string(s.source.git.credentialRef.name) : '') +
         (request.resource.resource == 'remotemcpservers' && 'headersFrom' in variables.spec ?
         dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && has(h.valueFrom.type) && h.valueFrom.type == 'Secret')
-        .map(h, has(h.valueFrom.name) ? string(h.valueFrom.name) : '') : dyn([]))
+        .map(h, has(h.valueFrom.name) ? string(h.valueFrom.name) : '') : dyn([])) +
+        (request.resource.resource == 'mcpservers' ? variables.musterRefs : dyn([]))
     - name: foreign
       expression: {{ printf "variables.refs.filter(n, !n.startsWith('%s')%s)" $prefix (ternary (printf " || n in [%s]" (join ", " $installationCredentials)) "" (gt (len $installationCredentials) 0)) | quote }}
     # A finalizer the writer sets holds an object in deletion indefinitely,
@@ -233,7 +259,7 @@ spec:
     - expression: "variables.releasing || size(variables.foreign) == 0"
       reason: Forbidden
       messageExpression: >-
-        {{ printf "'in an Organization namespace, ' + request.kind.kind + ' ' + request.name + ' may name only tenant credentials, Secrets named %s*%s, as a git credentialRef or a headersFrom Secret. Refused for ' + request.userInfo.username + ': ' + variables.foreign.map(n, n == '' ? '<no name>' : n).join(', ') + '. Fix: rename each to a %s* Secret of this namespace or remove it (UPGRADE.md: the migrate run removes the installation skills credential from the platform agents)'" $prefix (ternary " other than the skills credential of the installation" "" (gt (len $installationCredentials) 0)) $prefix }}
+        {{ printf "'in an Organization namespace, ' + request.kind.kind + ' ' + request.name + ' may name only tenant credentials, Secrets named %s*%s, as a git credentialRef, a headersFrom Secret or a clientCredentialsSecretRef of its own namespace. Refused for ' + request.userInfo.username + ': ' + variables.foreign.map(n, n == '' ? '<no name>' : n).join(', ') + '. Fix: rename each to a %s* Secret of this namespace or remove it (UPGRADE.md: the migrate run removes the installation skills credential from the platform agents)'" $prefix (ternary " other than the skills credential of the installation" "" (gt (len $installationCredentials) 0)) $prefix }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
