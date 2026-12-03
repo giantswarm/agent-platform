@@ -2,7 +2,7 @@
 name: agent-platform-organizations
 description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # Organizations: who owns an agent, who may use it
@@ -99,6 +99,11 @@ A role bound in the agent's namespace:
   operator's `agent-platform:everyone`: they see its agents and MCP servers and start sessions, and
   write nothing. The operator binds nobody else there but the organization's admins, so only they
   write it; its editors and users are like everyone else.
+
+Before anyone sets up a new agent, check where they may create one:
+`x_agent-manager_list_organizations` answers `permissions.createAgents` per organization, asked as
+the person. A person who may create one nowhere learns that first, with who can add them
+(`agent-platform-agent-management`).
 
 Each list holds only what the person may see, so two people get different lists. An agent someone
 cannot find is a missing role, not a bug: name the owner, and who grants the role there.
