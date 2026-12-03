@@ -265,7 +265,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: {{ $name }}-flux-reader
-  namespace: {{ . }}
+  namespace: {{ . | quote }}
   labels:
     {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
 rules:
@@ -280,7 +280,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: {{ $name }}-flux-reader
-  namespace: {{ . }}
+  namespace: {{ . | quote }}
   labels:
     {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
 roleRef:

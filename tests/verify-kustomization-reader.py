@@ -49,6 +49,7 @@ the run's ServiceAccount alone, one pair per namespace, and nowhere else:
   2.x line without a preflight, not on the 3.x line after the cut-over, not
   with a remote target;
 - one pair where fluxNamespace is one of the GitOps namespaces;
+- a Flux namespace named null (YAML's null, unquoted) keeps the pair in it;
 - none with neither value, with the migration off or with agent-manager off.
 
 Needs PyYAML. HELM selects the binary.
@@ -250,6 +251,10 @@ def migrate_reader(chart, conn):
          [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [], ["flux-giantswarm"]),
         ("fluxNamespace among the GitOps namespaces", [*ORGS, *COMMIT, *PREFLIGHT, *gitops(FLUX_NS, "flux-team")], [],
          [FLUX_NS, "flux-team"]),
+        # A namespace name that YAML reads as null unquoted: the pair stays in it, not in the release namespace.
+        ("a Flux namespace named null", [*ORGS, "--set-string", "agentPlatformOrganizations.fluxNamespace=null",
+                                         "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config", *PREFLIGHT],
+         [], ["null"]),
         ("neither value", [], [], []),
         ("the migration off", [*ORGS, *ORG_COMMIT, *PREFLIGHT, *gitops("flux-giantswarm"),
                                "--set", "agentManager.migration.enabled=false"], [], []),
