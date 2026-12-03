@@ -1165,8 +1165,9 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The values below are proven against the 0.4 line; 0.5 adds commit mode.
-    versionRange: ">=0.2.2 <0.5.0-0"
+    # The values below are proven against the 0.5 line, which adds commit mode
+    # (credential-api.commit.recipients; empty refuses it).
+    versionRange: ">=0.2.2 <0.6.0-0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false
