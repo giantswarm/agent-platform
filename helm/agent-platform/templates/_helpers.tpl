@@ -571,7 +571,10 @@ overwrite would hide a values file that still spells the old key.
     the shipped presets left without one (agent-platform.muster.presetIcons),
     from the muster floor that takes the key.
   agent-manager: flux.helmReleaseServiceAccount from kagent.fluxServiceAccountName;
-                 tenants.enabled from agentPlatformOrganizations.enabled
+                 tenants.enabled from agentPlatformOrganizations.enabled and,
+                 from agent-manager 4.2.0-rc.20 while it reads the
+                 organizations' Kustomizations, tenants.fluxNamespace from
+                 agentPlatformOrganizations.fluxNamespace
                  (agent-platform.agentManager.organizations);
                  muster.url from the muster Service (agent-platform.musterMcpUrl);
                  kagent.controllerTarget, the kagent controller its session
@@ -5761,6 +5764,21 @@ only owner of agent-platform-tenant-flux. Credential UI URLs are explicit
 client configuration; this chart does not derive them from Backstage. One
 form serves organization and installation models, with or without the
 organization switch.
+tenants.fluxNamespace is agentPlatformOrganizations.fluxNamespace while
+agent-manager reads the organizations' Kustomizations there
+(agent-platform.agentManager.kustomizationReader: the organizations and
+agent-manager on, fluxNamespace set, no remote target) and the floor of
+components.agent-manager.versionRange as Flux reads it (after
+gitops.prereleases widens it), its prerelease included, is
+agent-platform.agentManager.fluxNamespaceFloor or later. agent-manager then
+takes an organization's own Kustomization only where the release's namespace
+label names that namespace, and its ServiceAccount reads nowhere else
+(--organizations-flux-namespace, giantswarm/agent-manager#556). Below the
+floor nothing is derived and the render does not fail: every earlier chart's
+values schema refuses an unknown tenants key, and that agent-manager keeps its
+fallback where the name label alone names the organization's Kustomization
+(the namespace label is trusted). An own tenants.fluxNamespace is refused,
+as every own tenants key but enabled and commit.
 Usage: include "agent-platform.agentManager.organizations" $root | fromJson
 */}}
 {{- define "agent-platform.agentManager.organizations" -}}
@@ -5814,7 +5832,7 @@ Usage: include "agent-platform.agentManager.organizations" $root | fromJson
 {{- $own := dig "tenants" dict $am | default dict -}}
 {{- range $k, $_ := $own -}}
 {{- if not (has $k (list "enabled" "commit")) -}}
-{{- fail (printf "agent-manager.tenants.%s is unsupported: configure tenants.commit for organization GitOps writes; tenants.enabled follows agentPlatformOrganizations.enabled" $k) -}}
+{{- fail (printf "agent-manager.tenants.%s is unsupported: configure tenants.commit for organization GitOps writes; the chart derives tenants.enabled from agentPlatformOrganizations.enabled and tenants.fluxNamespace from agentPlatformOrganizations.fluxNamespace (agent-manager %s and later), so leave both unset" $k (include "agent-platform.agentManager.fluxNamespaceFloor" $)) -}}
 {{- end -}}
 {{- end -}}
 {{- if and (hasKey $own "commit") (not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" "2.20.0"))) -}}
@@ -5834,6 +5852,21 @@ Usage: include "agent-platform.agentManager.organizations" $root | fromJson
 {{- end -}}
 {{- if not (and (dig "oauth" "enabled" false $am) (dig "oauth" "downstream" "enabled" false $am)) -}}
 {{- fail "agentPlatformOrganizations.enabled needs agent-manager.oauth.enabled and agent-manager.oauth.downstream.enabled: the organization tools run as the caller, whose RoleBindings in the organization namespace grant the writes" -}}
+{{- end -}}
+{{- /* The floor of the range as Flux reads it: gitops.prereleases widens it
+as components.yaml does, so >=4.2.0 is >=4.2.0-0 there and admits the release
+candidates before the floor. A branch build's floor
+(X.Y.Z-r<branch-hash>t<time>h<sha>) says nothing about the values its chart
+takes, and its prerelease sorts by the hash: nothing is derived for it, as for
+a floor below the release. */ -}}
+{{- $amEntry := index .Values.components "agent-manager" | default dict -}}
+{{- $amRange := toString ($amEntry.versionRange | default "") -}}
+{{- if and $amRange (dig "prereleases" false (.Values.gitops | default dict)) (not $amEntry.semverFilter) (ne (toString $amEntry.prereleases) "false") -}}
+{{- $amRange = (include "agent-platform.admitPrereleases" (dict "range" $amRange "key" "components.agent-manager.versionRange") | fromJson).range -}}
+{{- end -}}
+{{- $amFloor := include "agent-platform.semverRangeFloor" $amRange -}}
+{{- if and $amFloor (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $amFloor).Prerelease))) (ge ((semver $amFloor).Compare (semver (include "agent-platform.agentManager.fluxNamespaceFloor" .))) 0) (include "agent-platform.agentManager.kustomizationReader" . | fromJson) -}}
+{{- $_ := set $out.tenants "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict)) -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -7023,6 +7056,16 @@ agent-platform-tenant-flux to the connectivity chart
 needs (agent-platform.agentManager.organizations).
 */}}
 {{- define "agent-platform.agentManager.organizationsFloor" -}}2.20.0{{- end -}}
+
+{{/*
+The first agent-manager release whose chart takes tenants.fluxNamespace (the
+flag --organizations-flux-namespace, giantswarm/agent-manager#556), from which
+the chart derives it (agent-platform.agentManager.organizations). The compare
+includes the prerelease, unlike componentFloorAtLeast: the earlier 4.2.0
+release candidates' schemas refuse the key. One line, no comment inside the
+define.
+*/}}
+{{- define "agent-platform.agentManager.fluxNamespaceFloor" -}}4.2.0-rc.20{{- end -}}
 
 {{/*
 The first release of the Substrate line (giantswarm/substrate) whose chart

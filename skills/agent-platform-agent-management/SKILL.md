@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.6.0"
+  version: "3.7.0"
 ---
 
 # Managing agents and their building blocks
@@ -55,8 +55,11 @@ Where the reference lives — fetch it, never quote it from memory:
 `x_agent-manager_list_agents` reports `managed` per agent:
 
 - **`helmrelease`** — written live through agent-manager, as you. This includes a release whose
-  Flux labels name a Kustomization that does not list it: the labels are forged or left over.
-- **`gitops`** — the Flux Kustomization that the release's labels name lists it, so Flux applies it.
+  Flux labels name a Kustomization that does not list it (the labels are forged or left over), or
+  one that has a `spec.kubeConfig` (a `secretRef` or a `configMapRef`; a `configMapRef` alone from
+  agent-manager 4.2.0-rc.22 and later): it applies to another cluster, whatever its inventory lists.
+- **`gitops`** — the Flux Kustomization that the release's labels name lists it and has no
+  `spec.kubeConfig`, so Flux applies it.
   A live write is refused; with `mode: commit`
   (where `get_info` `capabilities.commit` is true) agent-manager opens the pull request as you.
   Without your grant of its GitHub App, the commit answers with that App's sign-in link.
@@ -68,7 +71,10 @@ Where the reference lives — fetch it, never quote it from memory:
   write is refused. Never `force` a write onto it. What to do depends on the reason:
   - The Kustomization is gone, or has no inventory yet: use `mode: commit`. Where agent-manager
     finds no target, its answer asks you to name `repository`, `branch` and `path`: ask the person
-    for them. Without them, call again once Flux applied the Kustomization.
+    for them. Without them, call again once Flux applied the Kustomization. In an organization's
+    namespace (agent-manager 4.2.0-rc.20 and later), the answer names the organization's content
+    path instead (in its public namespace, the public path): a target that you name there must be
+    that path, else the answer is `invalid_request`.
   - You may not read the Kustomization: for the organization's own Kustomization, which
     agent-manager may not read either, `mode: commit` uses the organization's content path. For
     any other Kustomization, `mode: commit` is refused too, also with a named target: tell the

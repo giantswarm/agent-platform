@@ -1264,6 +1264,11 @@ components:  # @schema additionalProperties: true
     # binds its ServiceAccount to read the organizations' agent releases
     # (agent-platform.agentManager.approvalReaderFloor,
     # giantswarm/agent-manager#526, giantswarm/giantswarm#39706).
+    # 4.2.0-rc.20 takes tenants.fluxNamespace, which this chart derives from
+    # agentPlatformOrganizations.fluxNamespace from that floor on, its
+    # prerelease included (agent-platform.agentManager.fluxNamespaceFloor,
+    # giantswarm/agent-manager#556); below it, and for a branch build's
+    # floor, nothing is derived.
     # Stable releases only: production installations follow no candidate.
     versionRange: ">=4.1.6 <5.0.0"
     valuesFrom: agent-manager
@@ -6381,8 +6386,17 @@ agentPlatformOrganizations:
   # the migrate run reads the organization namespaces (the 3.x preflight or
   # cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get
   # on every Kustomization and GitRepository here for the run's
-  # ServiceAccount. Empty: the operator writes no Kustomization and no
-  # ServiceAccount outside the organization namespaces.
+  # ServiceAccount. While that Role agent-manager-kustomization-reader
+  # renders and the floor of components.agent-manager.versionRange (after
+  # gitops.prereleases widens it) is 4.2.0-rc.20 or later,
+  # agent-manager.tenants.fluxNamespace is this
+  # namespace (derived): agent-manager then takes an organization's own
+  # Kustomization only here. Below that floor, and for a branch build's
+  # floor (X.Y.Z-r<hash>t<time>h<sha>), nothing is derived and an own
+  # agent-manager.tenants.fluxNamespace is refused: agent-manager takes it
+  # in the namespace that the release's namespace label names. Empty: the
+  # operator writes no Kustomization and no ServiceAccount outside the
+  # organization namespaces.
   fluxNamespace: ""
   # -- The installation's Flux source in fluxNamespace, which an
   # organization's Kustomization applies from (agent-platform-operator's
