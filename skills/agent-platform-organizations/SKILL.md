@@ -2,7 +2,7 @@
 name: agent-platform-organizations
 description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
 ---
 
 # Organizations: who owns an agent, who may use it
@@ -248,6 +248,18 @@ The optional credential-api component provides person-bound browser submission o
   default (`mode: apply`), which puts new content of an organization from Git outside Git: for
   such an organization (`x_agent-manager_list_organizations` marks it `gitops`, or gives it an
   `orphaned` condition) pass `mode: commit`, as the portal does.
+- **Whether Git applies an object** (agent-manager 4.3.0-rc.1 and later; before, the labels alone):
+  `gitops` of an organization, and `fromGit` of a credential's consumer in the credential form's
+  references, are set only where the Flux Kustomization that the object's labels name lists it in
+  its inventory; forged labels set neither. Where the labels cannot be confirmed (the Kustomization
+  is gone, has no inventory yet, nobody may read it, or the read failed), `gitOpsUnconfirmed` says
+  why, and `gitops` / `fromGit` is absent. Tell the person that it is not certain whether Git
+  applies it, so the write mode is not certain either. For the organization's content, pass
+  `mode: commit` as for `gitops`. The portal's credential form chooses mode commit by itself where
+  the organizations commit mode is on; its other saves may be live until it reads
+  `gitOpsUnconfirmed` (giantswarm/backstage#3724). A live change of the object itself is refused; `mode: commit` opens
+  the pull request or names the cause: use mode commit or apply as the answer says, or call again
+  once Flux applied the Kustomization.
 - **An organization model's settings**, in the portal (**Token limit**, **Prompt caching** and
   **Cache time** on Add a model with an organization as owner, Add model and Edit model; the
   Models tab shows them) or through `x_agent-manager_set_organization_model`: its
