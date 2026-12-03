@@ -868,17 +868,23 @@ asserts every gate and both flavours.
 
 ## Where a credential may be sent
 
-`agent-platform-credential-destinations`
-(`templates/tenants/credential-destinations-admission.yaml`) holds every
-write of a muster `MCPServer` (with muster on) and of a kagent `EgressPolicy`
-or `ModelConfig` (with kagent on), in every namespace, to the credential
-Secrets of the object's namespace: a Secret labelled
-`credential.giantswarm.io/credential: "true"` may be sent only to the
-destinations of its `credential.giantswarm.io/allowed-destinations`
-annotation. The binding takes those Secrets as params, so the API server reads
-them itself and no RBAC is granted; a namespace without one passes.
-`credentialDestinations.validationActions` is `[Warn, Audit]` by default and
-`[Deny, Audit]` to refuse; the Kubernetes API refuses `Deny` with `Warn`.
+Each organization namespace holds the ConfigMap `credential-destinations`: one
+key per credential Secret of the namespace, its value the destinations the
+Secret may be sent to, comma-separated (`https://host[:port]` origins,
+`provider:<Name>`, `endpoint:<org>`). It holds no value, so nothing reads or
+patches a Secret to change it. `agent-platform-credential-destinations`
+(`templates/tenants/credential-destinations-admission.yaml`) takes that list as
+its param and holds every write of a muster `MCPServer` (with muster on) and of
+a kagent `EgressPolicy` or `ModelConfig` (with kagent on) in an organization
+namespace that names a Secret: a Secret missing from the list, or a
+destination missing from its entry, fails.
+`agent-platform-credential-destinations-writers` lets only credential-api
+(`credentialApi.serviceAccountName`) and the organization's Flux
+(`agentPlatformOrganizations.fluxNamespace`) write the list.
+`credentialDestinations.validationActions` acts on both bindings: `[Warn, Audit]`
+by default and `[Deny, Audit]` to refuse, which also refuses every write of
+the three kinds in a namespace without the list; turn it on only where
+credential-api keeps them. The Kubernetes API refuses `Deny` with `Warn`.
 [docs/reference.md](../../docs/reference.md) lists the destination of each
 reference. `make verify-credential-destinations` asserts the render and the
 cases on a local API server.
@@ -1157,6 +1163,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | credentialApi.namespace | string | `"agent-platform-credential-api"` |  |
+| credentialApi.serviceAccountName | string | `"credential-api"` | credential-api's ServiceAccount: the one writer, with an organization's Flux, of an organization namespace's credential-destinations list. |
 | global.registry | string | `"gsoci.azurecr.io"` |  |
 | global.imagePullSecrets | list | `[]` |  |
 | global.domain | string | `""` |  |
@@ -1870,8 +1877,8 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | clusterManager.networkPolicy.workloadClusters.ports[1] | int | `6443` |  |
 | clusterManager.networkPolicy.egress.fqdns | list | `[]` |  |
 | clusterManager.networkPolicy.egress.cidrs | list | `[]` |  |
-| credentialDestinations.enabled | bool | `true` | Render the policy and its binding (with muster or kagent on). |
-| credentialDestinations.validationActions | list | `["Warn","Audit"]` | The binding's validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused). The Kubernetes API refuses Deny together with Warn. The default refuses nothing. |
+| credentialDestinations.enabled | bool | `true` | Render both policies and their bindings (with muster or kagent on). |
+| credentialDestinations.validationActions | list | `["Warn","Audit"]` | Both bindings' validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused; then a namespace without the list refuses every write of the three kinds, so turn it on only where credential-api keeps the lists). The Kubernetes API refuses Deny together with Warn. The default refuses nothing. |
 | tenants.platform.users | list | `[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"system:authenticated"}]` | Every signed-in person: agent-platform:platform-user in the platform namespace (the kagent namespace; public-agents, by the RoleBinding agent-platform:everyone, after platformPublicNamespace.changeOver), and, while musterMcpServerViewers is unset, list (get, watch) on muster's MCPServers in muster's namespace. The default, system:authenticated, includes every ServiceAccount: every pod with a token can read the platform tenant's Agents, RemoteMCPServer URLs and muster's MCPServer specs. An installation can set its OIDC "everyone" group instead. With agentPlatformOrganizations.enabled, agent-platform-organization-rolebinding-subjects admits a system: subject of these in an organization namespace only in agent-platform-operator's RoleBinding agent-platform:everyone to agent-platform:platform-user in a public namespace (labelled agent-platform.giantswarm.io/space: public); an OIDC group stays an ordinary group there. |
 | tenants.platform.editors | list | `[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"giantswarm-ad:giantswarm-admins"},{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"giantswarm-github:giantswarm:giantswarm-admins"}]` | The platform's operators: agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents. |
 | tenants.platform.kagentRelease.name | string | `""` | The name of kagent's HelmRelease in the kagent namespace. Empty, the default, admits none. |

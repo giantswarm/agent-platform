@@ -311,7 +311,10 @@ def check_admission(docs, pool="kagent-default", prefix="agent-platform-organiza
 # selects the label with kagent on, whatever agentPlatformOrganizations says
 # (verify-tenant-rbac asserts it).
 EGRESS_POLICIES = ("agent-platform-tenant-egress-credentials", "agent-platform-tenant-model-credentials",
-                   "agent-platform-tenant-credentials", "agent-platform-tenant-credential-refs")
+                   "agent-platform-tenant-credentials", "agent-platform-tenant-credential-refs",
+                   # Where a credential may be sent (giantswarm/giantswarm#39475), with muster or
+                   # kagent on; verify-credential-destinations asserts it.
+                   "agent-platform-credential-destinations", "agent-platform-credential-destinations-writers")
 # A tenant's own ModelConfig (giantswarm/agent-platform#759) selects the label
 # with kagent and agentPlatformOrganizations on; verify-tenant-modelconfigs asserts it.
 # So does the RemoteMCPServer audit (giantswarm/giantswarm#39598); verify-remotemcpserver-target asserts it.

@@ -13111,6 +13111,10 @@ rules:
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["rolebindings"]
     verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["credential-destinations"]
+    verbs: ["get"]
 ---
 # Source: agent-platform-connectivity/templates/tenants/clusterroles.yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -13165,6 +13169,10 @@ rules:
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["rolebindings"]
     verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["credential-destinations"]
+    verbs: ["get"]
   - apiGroups: ["helm.toolkit.fluxcd.io"]
     resources: ["helmreleases"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -13207,6 +13215,10 @@ rules:
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["rolebindings"]
     verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["credential-destinations"]
+    verbs: ["get"]
   - apiGroups: ["helm.toolkit.fluxcd.io"]
     resources: ["helmreleases"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -15480,8 +15492,15 @@ spec:
   failurePolicy: Fail
   paramKind:
     apiVersion: v1
-    kind: Secret
+    kind: ConfigMap
   matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: agent-platform.giantswarm.io/organization
+          operator: Exists
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kagent"]
     resourceRules:
       - apiGroups: ["muster.giantswarm.io"]
         apiVersions: ["*"]
@@ -15491,27 +15510,42 @@ spec:
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
         resources: ["egresspolicies", "modelconfigs"]
+  matchConditions:
+    - name: spec-written
+      expression: >-
+        request.operation == 'CREATE' ||
+        (has(object.spec) ? dyn(object.spec) : dyn({})) != (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
+    # Only an object that names a Secret: one that names none needs no list.
+    - name: names-a-secret
+      expression: >-
+        has(object.spec) && (
+        (request.resource.resource == 'mcpservers' && (
+          ('headersFrom' in dyn(object.spec) && dyn(object.spec).headersFrom.exists(h,
+            has(h.valueFrom) && (!has(h.valueFrom.type) || h.valueFrom.type == 'Secret'))) ||
+          ('auth' in dyn(object.spec) && ['authorizationServer', 'tokenExchange'].exists(k,
+            k in dyn(object.spec).auth && 'clientCredentialsSecretRef' in dyn(object.spec).auth[k])))) ||
+        (request.resource.resource == 'egresspolicies' && 'destinations' in dyn(object.spec) &&
+          dyn(object.spec).destinations.exists(d, has(d.authentication) && has(d.authentication.secretKeyRef))) ||
+        (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in dyn(object.spec) &&
+          string(dyn(object.spec).apiKeySecret) != ''))
   variables:
     - name: spec
-      expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+      expression: "dyn(object.spec)"
     - name: resource
       expression: "request.resource.group + '/' + request.resource.resource"
     - name: url
       expression: "'url' in variables.spec ? string(variables.spec.url) : ''"
     - name: auth
       expression: "'auth' in variables.spec ? dyn(variables.spec.auth) : dyn({})"
-    # The authorization server block whose client Secret is of this namespace.
     - name: authServer
       expression: >-
-        'authorizationServer' in variables.auth && 'clientCredentialsSecretRef' in variables.auth.authorizationServer &&
-        (!('namespace' in variables.auth.authorizationServer.clientCredentialsSecretRef) ||
-         string(variables.auth.authorizationServer.clientCredentialsSecretRef.namespace) in ['', request.namespace]) ?
+        'authorizationServer' in variables.auth && 'clientCredentialsSecretRef' in variables.auth.authorizationServer ?
         dyn(variables.auth.authorizationServer) : dyn({})
+    # A disabled token exchange sends nothing; enabling it is a spec change.
     - name: tokenExchange
       expression: >-
         'tokenExchange' in variables.auth && 'clientCredentialsSecretRef' in variables.auth.tokenExchange &&
-        (!('namespace' in variables.auth.tokenExchange.clientCredentialsSecretRef) ||
-         string(variables.auth.tokenExchange.clientCredentialsSecretRef.namespace) in ['', request.namespace]) ?
+        (!('enabled' in variables.auth.tokenExchange) || variables.auth.tokenExchange.enabled == true) ?
         dyn(variables.auth.tokenExchange) : dyn({})
     # Each reference sent to a URL, as {secret, url}.
     - name: urlRefs
@@ -15549,29 +15583,58 @@ spec:
           (url(r.url).getHostname().contains(':') ? '[' + url(r.url).getHostname().lowerAscii() + ']' : url(r.url).getHostname().lowerAscii()) +
           (url(r.url).getPort() == '' || (url(r.url).getScheme().lowerAscii() == 'https' && url(r.url).getPort() == '443') ? '' : ':' + url(r.url).getPort()) :
           ''}) + variables.modelRefs
-    - name: allowed
-      expression: >-
-        has(params.metadata.annotations) && 'credential.giantswarm.io/allowed-destinations' in params.metadata.annotations ?
-        params.metadata.annotations['credential.giantswarm.io/allowed-destinations'].split(',').map(e, e.trim()).filter(e, e != '') : []
+    - name: lists
+      expression: "has(params.data) ? dyn(params.data) : dyn({})"
     - name: refused
       expression: >-
-        variables.uses.filter(u, u.secret == params.metadata.name && !(u.dest in variables.allowed))
-        .map(u, u.dest == '' ? '<no origin>' : u.dest)
-    # A finalizer the writer sets holds an object in deletion indefinitely,
-    # so only a write that leaves the spec as it is passes there.
-    - name: releasing
-      expression: >-
-        has(object.metadata.deletionTimestamp) && request.operation == 'UPDATE' &&
-        variables.spec == (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
+        variables.uses.filter(u, !(u.secret in variables.lists) ||
+          !(u.dest in string(variables.lists[u.secret]).split(',').map(e, e.trim())))
+        .map(u, u.secret + ' to ' + (u.dest == '' ? '<no origin>' : u.dest))
   validations:
-    - expression: "variables.releasing || size(variables.refused) == 0"
+    - expression: "size(variables.refused) == 0"
       reason: Forbidden
       messageExpression: >-
-        request.kind.kind + ' ' + request.name + ' sends the credential ' + params.metadata.name + ' to ' +
-        variables.refused.join(', ') + ', which is not among the destinations allowed for it (' +
-        (size(variables.allowed) == 0 ? 'none' : variables.allowed.join(', ')) +
-        '). Allow the destination for this credential on credential-api\'s page, or name another credential. Written by ' +
-        request.userInfo.username
+        request.kind.kind + ' ' + request.name + ' sends ' + variables.refused.join(', ') +
+        ', which the namespace\'s credential-destinations list does not allow. Allow the destination for the credential on ' +
+        'credential-api\'s page, or name another credential. Written by ' + request.userInfo.username
+---
+# Source: agent-platform-connectivity/templates/tenants/credential-destinations-admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-credential-destinations-writers
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: agent-platform.giantswarm.io/organization
+          operator: Exists
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kagent"]
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["configmaps"]
+  matchConditions:
+    - name: the-list
+      expression: "request.name == 'credential-destinations'"
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:agent-platform-credential-api:credential-api'
+      reason: Forbidden
+      messageExpression: >-
+        'the credential-destinations list of ' + request.namespace + ' is written by credential-api after the person confirms on its page. Refused for ' + request.userInfo.username
 ---
 # Source: agent-platform-connectivity/templates/tenants/egress-policy-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1
@@ -15723,8 +15786,11 @@ spec:
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
         resources: ["agents", "agenttemplates", "remotemcpservers"]
-  # The objects read untyped: the policy matches three kinds of every served
-  # version.
+      - apiGroups: ["muster.giantswarm.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["mcpservers"]
+  # The objects read untyped: the policy matches every served version.
   variables:
     - name: spec
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
@@ -15737,13 +15803,30 @@ spec:
       expression: >-
         ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +
         ('plugins' in variables.template ? dyn(variables.template.plugins) : dyn([]))
+    # A muster MCPServer's Secrets: its headersFrom Secrets (valueFrom.type
+    # Secret, or none) and the clientCredentialsSecretRef of its authorization
+    # server and of its token exchange. A client Secret of another namespace
+    # is spelled <namespace>/<name>, which no prefix matches.
+    - name: musterRefs
+      expression: >-
+        request.resource.resource != 'mcpservers' ? dyn([]) :
+        ('headersFrom' in variables.spec ?
+          dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && (!has(h.valueFrom.type) || h.valueFrom.type == 'Secret'))
+          .map(h, has(h.valueFrom.name) ? string(h.valueFrom.name) : '') : dyn([])) +
+        ('auth' in variables.spec ?
+          ['authorizationServer', 'tokenExchange'].filter(k, k in variables.spec.auth &&
+            'clientCredentialsSecretRef' in variables.spec.auth[k])
+          .map(k, dyn(variables.spec.auth[k].clientCredentialsSecretRef))
+          .map(r, ('namespace' in r && string(r.namespace) != '' && string(r.namespace) != request.namespace ?
+            string(r.namespace) + '/' : '') + ('name' in r ? string(r.name) : '')) : dyn([]))
     - name: refs
       expression: >-
         variables.sources.filter(s, has(s.source) && has(s.source.git) && has(s.source.git.credentialRef))
         .map(s, has(s.source.git.credentialRef.name) ? string(s.source.git.credentialRef.name) : '') +
         (request.resource.resource == 'remotemcpservers' && 'headersFrom' in variables.spec ?
         dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && has(h.valueFrom.type) && h.valueFrom.type == 'Secret')
-        .map(h, has(h.valueFrom.name) ? string(h.valueFrom.name) : '') : dyn([]))
+        .map(h, has(h.valueFrom.name) ? string(h.valueFrom.name) : '') : dyn([])) +
+        (request.resource.resource == 'mcpservers' ? variables.musterRefs : dyn([]))
     - name: foreign
       expression: "variables.refs.filter(n, !n.startsWith('tenant-credential-'))"
     # A finalizer the writer sets holds an object in deletion indefinitely,
@@ -15756,7 +15839,7 @@ spec:
     - expression: "variables.releasing || size(variables.foreign) == 0"
       reason: Forbidden
       messageExpression: >-
-        'in an Organization namespace, ' + request.kind.kind + ' ' + request.name + ' may name only tenant credentials, Secrets named tenant-credential-*, as a git credentialRef or a headersFrom Secret. Refused for ' + request.userInfo.username + ': ' + variables.foreign.map(n, n == '' ? '<no name>' : n).join(', ') + '. Fix: rename each to a tenant-credential-* Secret of this namespace or remove it (UPGRADE.md: the migrate run removes the installation skills credential from the platform agents)'
+        'in an Organization namespace, ' + request.kind.kind + ' ' + request.name + ' may name only tenant credentials, Secrets named tenant-credential-*, as a git credentialRef, a headersFrom Secret or a clientCredentialsSecretRef of its own namespace. Refused for ' + request.userInfo.username + ': ' + variables.foreign.map(n, n == '' ? '<no name>' : n).join(', ') + '. Fix: rename each to a tenant-credential-* Secret of this namespace or remove it (UPGRADE.md: the migrate run removes the installation skills credential from the platform agents)'
 ---
 # Source: agent-platform-connectivity/templates/tenants/platform-helmreleases.yaml
 apiVersion: admissionregistration.k8s.io/v1
@@ -16003,10 +16086,25 @@ spec:
   policyName: agent-platform-credential-destinations
   validationActions: ["Warn","Audit"]
   paramRef:
-    selector:
-      matchLabels:
-        credential.giantswarm.io/credential: "true"
+    name: credential-destinations
     parameterNotFoundAction: Allow
+---
+# Source: agent-platform-connectivity/templates/tenants/credential-destinations-admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-credential-destinations-writers
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  policyName: agent-platform-credential-destinations-writers
+  validationActions: ["Warn","Audit"]
 ---
 # Source: agent-platform-connectivity/templates/tenants/egress-policy-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1
