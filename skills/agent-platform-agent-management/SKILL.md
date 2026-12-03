@@ -280,6 +280,7 @@ its prompt, skills or toolset. agent-manager reads sessions as the person:
 `x_agent-manager_list_sessions` (the agent's `organization` and `public`, none for a Platform agent; your own
 sessions, every person's with `allCreators` where you are authorized), then
 `x_agent-manager_get_session` and `x_agent-manager_get_session_turn` — read their schemas first.
+`x_agent-manager_rename_session` renames one of your sessions.
 
 - **In your own context**: `get_session` in the default `summary` to find the turns that matter, then
   `get_session_turn` for one turn, or with `toolCall` for one call's arguments and full response.
