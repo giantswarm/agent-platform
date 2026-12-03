@@ -3093,7 +3093,13 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     # Namespaces the GitOps-owned agents' HelmReleases and OCIRepositories live
     # in (a HelmRelease with targetNamespace: kagent applied from elsewhere —
     # the fleet's flux-giantswarm): the Job reads them there (get, list; a Role
-    # per namespace) and emits their rewrite as a diff, never writes them.
+    # per namespace) and emits their rewrite as a diff, never writes them. The
+    # Flux Kustomizations that apply them, and their GitRepository, must live
+    # here too: the Job may get Kustomizations and GitRepositories in these
+    # namespaces (the Role <chart>-agent-manager-migrate-flux-reader, nothing
+    # else), and counts a release's or source's Flux labels only where the
+    # Kustomization they name lists it in its inventory; labels it cannot
+    # confirm leave the object unwritten (giantswarm/agent-manager#546).
     gitopsNamespaces: []
 
 # === Cluster manager (cluster-manager) ===
@@ -3366,9 +3372,12 @@ agentPlatformOrganizations:
   # agent-manager-kustomization-reader in this namespace: get on every
   # Kustomization here for agent-manager's ServiceAccount
   # (agentPlatformOrganizations.kustomizationReader), which reads an
-  # organization's own Kustomization for a member who may not. Empty: the
-  # operator writes no Kustomization and no ServiceAccount outside the
-  # organization namespaces.
+  # organization's own Kustomization for a member who may not, and, while
+  # the migrate run reads the organization namespaces (the 3.x preflight or
+  # cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get
+  # on every Kustomization and GitRepository here for the run's
+  # ServiceAccount. Empty: the operator writes no Kustomization and no
+  # ServiceAccount outside the organization namespaces.
   fluxNamespace: ""
   # -- The installation's Flux source in fluxNamespace, which an
   # organization's Kustomization applies from (agent-platform-operator's
@@ -3436,7 +3445,9 @@ agentPlatformOrganizations:
   # in fluxNamespace to the Role agent-manager-kustomization-reader (get on
   # Kustomizations, nothing else), so agent-manager reads an organization's
   # own Kustomization (agents-<name>, public-agents-<name>) for a member who
-  # may not. Unset: neither. Never set it yourself.
+  # may not; the migrate run reads the organizations' Kustomizations in
+  # fluxNamespace only while it is set (not on a remote target). Unset:
+  # neither. Never set it yourself.
   kustomizationReader:
     # -- agent-manager's ServiceAccount.
     serviceAccount:

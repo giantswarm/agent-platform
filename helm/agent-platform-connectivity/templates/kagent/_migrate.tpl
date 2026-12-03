@@ -206,3 +206,41 @@ afterwards, the identity keeps its reads on the 3.x line and no write there.
 {{- end -}}
 {{- if and (eq (toString $cutover) "true") (include "agent-platform.organizations.enabled" .) (include "agent-platform.kagent.migration" .) (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am)) -}}true{{- end -}}
 {{- end -}}
+
+{{/*
+The namespaces where the run reads the Flux Kustomizations that the Flux
+labels (kustomize.toolkit.fluxcd.io/name, /namespace) of its releases and
+chart sources name, and their GitRepositories, as a JSON list without
+duplicates (migrate-rbac.yaml binds get on those two kinds there, nothing
+else). agent-manager's migrate counts the labels only where that
+Kustomization lists the object in its inventory, and names the repository of
+its file from the GitRepository; labels it cannot confirm leave the object
+unwritten (giantswarm/agent-manager#546). Empty while the migration is off.
+- Every namespace of agentManager.migration.gitopsNamespaces: the GitOps-owned
+  agents are applied from there, and the Kustomizations that apply them and
+  their GitRepository live there too (the fleet: flux-giantswarm).
+- agentPlatformOrganizations.fluxNamespace, where agent-platform-operator
+  keeps the organizations' Kustomizations (agents-<name>, public-agents-<name>)
+  and their source is the installation's (fluxSource), only while the run
+  reads the organization namespaces: the cut-over on the 3.x line
+  (agent-platform.kagent.migration.v3Writes) or the 3.x preflight on an
+  earlier line; the 3.x line without the cut-over leaves them alone
+  (AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES none, migrate-cronjob.yaml).
+  And only while the meta chart derives agent-manager's Kustomization reader
+  (agentPlatformOrganizations.kustomizationReader: no remote target, where the
+  organizations, and so the Flux namespace there, are not proven).
+*/}}
+{{- define "agent-platform.kagent.migration.fluxReaderNamespaces" -}}
+{{- $out := list -}}
+{{- if include "agent-platform.kagent.migration" . -}}
+{{- $out = .Values.agentManager.migration.gitopsNamespaces | default list -}}
+{{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) -}}
+{{- $am := include "agent-platform.agentManager.chartValues" . | fromJson -}}
+{{- $preflight := and (include "agent-platform.kagent.migration.v3Line" .) (not (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am))) -}}
+{{- $readsOrganizations := or (include "agent-platform.kagent.migration.v3Writes" .) (and (include "agent-platform.organizations.enabled" .) $preflight) -}}
+{{- if and $fluxNs $readsOrganizations (include "agent-platform.organizations.kustomizationReader" . | fromJson).serviceAccount -}}
+{{- $out = append $out $fluxNs -}}
+{{- end -}}
+{{- end -}}
+{{- $out | uniq | toJson -}}
+{{- end -}}

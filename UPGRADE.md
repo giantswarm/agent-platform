@@ -2,6 +2,14 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (agent-manager migrate reads the Kustomizations of its releases)
+
+While the migrate run renders, the connectivity chart now binds its ServiceAccount to the Role `<chart>-agent-manager-migrate-flux-reader` in each namespace of `agentManager.migration.gitopsNamespaces` and, while the run reads the organization namespaces (the 3.x preflight or the 3.x cut-over, not with a remote target), in `agentPlatformOrganizations.fluxNamespace`: `get` on Kustomizations and on GitRepositories, and nothing else (giantswarm/giantswarm#39600). From the agent-manager release of giantswarm/agent-manager#546, `agent-manager migrate` holds a release or chart source as GitOps-owned only where the Kustomization that its Flux labels name lists it in its inventory, and leaves labels it may not confirm unwritten. Without this right every labelled release and source stays unwritten, as before. The run's pod template does not change, so no new run starts for this right; the next run uses it.
+
+### Operator action
+
+- None where the Flux Kustomizations that apply the GitOps-owned agents live in a namespace of `agentManager.migration.gitopsNamespaces`, with their GitRepository (the fleet: `flux-giantswarm`). Where they live elsewhere, the run may not read them and leaves those releases unwritten, with the cause in its report.
+
 ## \<current\> → \<next\> (organizations: agent-manager reads an organization's Kustomization)
 
 With `agentPlatformOrganizations.enabled`, agent-manager on and `agentPlatformOrganizations.fluxNamespace` set (not with a remote target), the connectivity chart now renders the Role and the RoleBinding `agent-manager-kustomization-reader` in the Flux namespace: `get` on Kustomizations for agent-manager's ServiceAccount, and nothing else (giantswarm/giantswarm#39600). agent-manager reads an organization's own Kustomization with it for a member who may not, so the inventory rule of commit mode holds for the organization's editors too. agent-manager uses it from the release of giantswarm/agent-manager#544; an earlier release does not. People get no new right.

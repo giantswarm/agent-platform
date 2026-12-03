@@ -55,6 +55,21 @@ OCIRepositories live with targetNamespace: kagent), a Role + RoleBinding with
 get and list on those two kinds, so the Job can emit their rewrite as a diff.
 Never write.
 
+Per namespace of agent-platform.kagent.migration.fluxReaderNamespaces (the
+GitOps namespaces, and agentPlatformOrganizations.fluxNamespace while the run
+reads the organization namespaces), a Role + RoleBinding <name>-flux-reader
+with get on Kustomizations and on GitRepositories, and nothing else
+(giantswarm/giantswarm#39600): the run counts a release's or chart source's
+Flux labels only where the Kustomization they name lists it in its
+inventory, and names the repository of its file from the GitRepository
+(giantswarm/agent-manager#546). Without it every labelled release and source
+stays unwritten. No list or watch, no other kind, nothing cluster-wide: RBAC
+cannot narrow the Role to the Kustomizations the labels name, so the identity
+may read any Kustomization and GitRepository of those namespaces by name,
+their spec and status, never a Secret. A name of its own keeps it apart from
+the GitOps namespaces' Role, also where fluxNamespace is one of them; a
+namespace named twice gets one pair.
+
 */ -}}
 {{- if (include "agent-platform.kagent.migration" .) }}
 {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
@@ -239,6 +254,39 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $kagentNs }}
+{{- end }}
+{{- range include "agent-platform.kagent.migration.fluxReaderNamespaces" . | fromJsonArray }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-flux-reader
+  namespace: {{ . }}
+  labels:
+    {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+    resources: ["kustomizations"]
+    verbs: ["get"]
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: ["gitrepositories"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-flux-reader
+  namespace: {{ . }}
+  labels:
+    {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-flux-reader
 subjects:
   - kind: ServiceAccount
     name: {{ $sa }}

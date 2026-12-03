@@ -36,6 +36,21 @@ the connectivity chart with the values the meta render hands its release:
   chart's render naming the key, and the connectivity chart with it set in
   part fails naming it.
 
+The migrate run's reader (giantswarm/agent-manager#546): agent-manager
+migrate counts a release's or chart source's Flux labels only where the
+Kustomization they name lists it in its inventory, and names its repository
+from the GitRepository. Over every binding of its ServiceAccount, the run may
+get Kustomizations and GitRepositories in exactly these namespaces, by the
+Role <run>-flux-reader with exactly those two rules and its RoleBinding to
+the run's ServiceAccount alone, one pair per namespace, and nowhere else:
+- the GitOps namespaces (agentManager.migration.gitopsNamespaces);
+- agentPlatformOrganizations.fluxNamespace while the run reads the
+  organization namespaces: the 3.x preflight, the 3.x cut-over; not on the
+  2.x line without a preflight, not on the 3.x line after the cut-over, not
+  with a remote target;
+- one pair where fluxNamespace is one of the GitOps namespaces;
+- none with neither value, with the migration off or with agent-manager off.
+
 Needs PyYAML. HELM selects the binary.
 
 Usage: verify-kustomization-reader.py META_CHART CONNECTIVITY_CHART
@@ -70,6 +85,19 @@ NO_OTHER_GRANT = ["--set", "agent-manager.muster.toolApproval.enabled=false",
                   "--set", "muster.rbac.approvalBinder.subjects[0].kind=ServiceAccount",
                   "--set", "muster.rbac.approvalBinder.subjects[0].name=binder",
                   "--set", "muster.rbac.approvalBinder.subjects[0].namespace=muster"]
+# The migrate run's reader.
+MIGRATE_RULES = [{"apiGroups": ["kustomize.toolkit.fluxcd.io"], "resources": ["kustomizations"], "verbs": ["get"]},
+                 {"apiGroups": ["source.toolkit.fluxcd.io"], "resources": ["gitrepositories"], "verbs": ["get"]}]
+FLUX_KINDS = (("kustomize.toolkit.fluxcd.io", "kustomizations"), ("source.toolkit.fluxcd.io", "gitrepositories"))
+V3 = ">=3.0.0 <4.0.0"
+PREFLIGHT = ["--set", f"agentManager.migration.preflightSemver={V3}"]
+# The 3.x line, set on the connectivity render: the meta chart's own 3.x line
+# needs the floors verify-agent-chart-line covers.
+LINE_V3 = ["--set", f"agent-manager.agentChart.semver={V3}"]
+CUTOVER = ["--set", "agentManager.migration.cutover=true"]
+ORG_FLUX_NS = "flux-organizations"
+ORG_COMMIT = ["--set", f"agentPlatformOrganizations.fluxNamespace={ORG_FLUX_NS}",
+              "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config"]
 
 failures = []
 
@@ -142,6 +170,100 @@ def check_pair(objs, subject, what):
           f"({[(x['metadata'].get('namespace'), x.get('roleRef'), x.get('subjects')) for x in bindings]})")
 
 
+def gitops(*namespaces):
+    return [a for i, ns in enumerate(namespaces) for a in ("--set", f"agentManager.migration.gitopsNamespaces[{i}]={ns}")]
+
+
+def connectivity_docs(conn, values, what, *extra):
+    r = connectivity(conn, values, *extra)
+    if r.returncode != 0:
+        sys.exit(f"FAIL: {what}: the connectivity render with the derived values failed:\n{r.stderr}")
+    return [d for d in yaml.safe_load_all(r.stdout) if isinstance(d, dict)]
+
+
+def migrate_identity(docs):
+    """The migrate run's ServiceAccount (namespace, name), from its CronJob; None while the migration is off."""
+    for d in docs:
+        if d.get("kind") == "CronJob" and d["metadata"]["name"].endswith("agent-manager-migrate"):
+            return d["metadata"]["namespace"], d["spec"]["jobTemplate"]["spec"]["template"]["spec"]["serviceAccountName"]
+    return None
+
+
+def flux_reads(docs, sa):
+    """Where sa may act on each Flux kind through any binding of the render:
+    {resource: {binding namespace, or * cluster-wide: verbs}}."""
+    roles = {(d["metadata"].get("namespace"), d["kind"], d["metadata"]["name"]): d
+             for d in docs if d.get("kind") in ("Role", "ClusterRole")}
+    subject = {"kind": "ServiceAccount", "namespace": sa[0], "name": sa[1]}
+    out = {}
+    for b in docs:
+        if b.get("kind") not in ("RoleBinding", "ClusterRoleBinding"):
+            continue
+        if not any({k: s.get(k) for k in subject} == subject for s in b.get("subjects") or []):
+            continue
+        ref, ns = b["roleRef"], b["metadata"].get("namespace")
+        role = roles.get((ns if ref["kind"] == "Role" else None, ref["kind"], ref["name"])) or {}
+        for rule in role.get("rules") or []:
+            for group, resource in FLUX_KINDS:
+                if {group, "*"} & set(rule.get("apiGroups") or []) and {resource, "*"} & set(rule.get("resources") or []):
+                    out.setdefault(resource, {}).setdefault(ns if b["kind"] == "RoleBinding" else "*", set()).update(rule.get("verbs") or [])
+    return out
+
+
+def check_migrate_reader(docs, namespaces, what):
+    """The migrate run may get Kustomizations and GitRepositories in exactly namespaces, through one
+    <run>-flux-reader pair each: the Role with exactly MIGRATE_RULES, the RoleBinding to the run alone."""
+    readers = [d for d in docs if d.get("kind") in ("Role", "RoleBinding") and d["metadata"]["name"].endswith("-flux-reader")]
+    sa = migrate_identity(docs)
+    if sa is None:
+        check(not namespaces and not readers,
+              f"{what}: no migrate run renders and no reader ({[(d['kind'], d['metadata'].get('namespace')) for d in readers]})")
+        return
+    got = flux_reads(docs, sa)
+    want = {resource: {ns: {"get"} for ns in namespaces} for _, resource in FLUX_KINDS} if namespaces else {}
+    check(got == want, f"{what}: over every binding, the migrate run may only get Kustomizations and GitRepositories, "
+                       f"in exactly {sorted(namespaces)} ({got})")
+    name = f"{sa[1]}-flux-reader"
+    roles = [d for d in readers if d["kind"] == "Role"]
+    bindings = [d for d in readers if d["kind"] == "RoleBinding"]
+    check(sorted(d["metadata"].get("namespace") for d in roles) == sorted(namespaces)
+          and all(d["metadata"]["name"] == name and d["rules"] == MIGRATE_RULES for d in roles),
+          f"{what}: one Role {name} in each of {sorted(namespaces)}, with exactly get on kustomizations and on gitrepositories "
+          f"({[(d['metadata'].get('namespace'), d['metadata']['name'], d.get('rules')) for d in roles]})")
+    subjects = [{"kind": "ServiceAccount", "name": sa[1], "namespace": sa[0]}]
+    check(sorted(d["metadata"].get("namespace") for d in bindings) == sorted(namespaces)
+          and all(d["metadata"]["name"] == name and d["roleRef"] == {**ROLE_REF, "name": name} and d["subjects"] == subjects
+                  for d in bindings),
+          f"{what}: one RoleBinding {name} in each of {sorted(namespaces)}, of that Role to {sa[0]}/{sa[1]} alone "
+          f"({[(d['metadata'].get('namespace'), d.get('roleRef'), d.get('subjects')) for d in bindings]})")
+
+
+def migrate_reader(chart, conn):
+    # what, the meta chart's extra values, the connectivity render's, the namespaces of the reader
+    cases = (
+        ("the GitOps namespaces", gitops("flux-giantswarm", "flux-team"), [], ["flux-giantswarm", "flux-team"]),
+        ("the organizations in commit mode, the 3.x preflight", [*ORGS, *ORG_COMMIT, *PREFLIGHT], [], [ORG_FLUX_NS]),
+        ("the organizations in commit mode, the 3.x cut-over", [*ORGS, *ORG_COMMIT], [*LINE_V3, *CUTOVER], [ORG_FLUX_NS]),
+        ("the organizations in commit mode, the 3.x line after the cut-over (the run leaves them alone)",
+         [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], LINE_V3, ["flux-giantswarm"]),
+        ("the organizations in commit mode, the 2.x line without a preflight (the run reads no organization namespace)",
+         [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [], ["flux-giantswarm"]),
+        ("fluxNamespace among the GitOps namespaces", [*ORGS, *COMMIT, *PREFLIGHT, *gitops(FLUX_NS, "flux-team")], [],
+         [FLUX_NS, "flux-team"]),
+        ("neither value", [], [], []),
+        ("the migration off", [*ORGS, *ORG_COMMIT, *PREFLIGHT, *gitops("flux-giantswarm"),
+                               "--set", "agentManager.migration.enabled=false"], [], []),
+        ("agent-manager off", [*ORGS, *ORG_COMMIT, *PREFLIGHT, *gitops("flux-giantswarm"),
+                               "--set", "components.agent-manager.enabled=false"], [], []),
+    )
+    for what, meta_extra, conn_extra, namespaces in cases:
+        values = connectivity_values(meta(chart, *meta_extra), what)
+        check_migrate_reader(connectivity_docs(conn, values, what, *conn_extra), namespaces, what)
+    what = "a remote target, the organizations in commit mode, the 3.x preflight"
+    values = connectivity_values(meta(chart, *ORGS, *ORG_COMMIT, *PREFLIGHT, *gitops("flux-giantswarm"), *REMOTE_TARGET), what, "wc-")
+    check_migrate_reader(connectivity_docs(conn, values, what), ["flux-giantswarm"], what)
+
+
 def main():
     chart, conn = sys.argv[1:3]
 
@@ -179,6 +301,8 @@ def main():
     r = connectivity(conn, on, "--set", "agentPlatformOrganizations.kustomizationReader.serviceAccount.namespace=")
     check(r.returncode != 0 and "agentPlatformOrganizations.kustomizationReader needs serviceAccount.namespace and serviceAccount.name together" in r.stderr,
           "the connectivity chart with the ServiceAccount set in part fails, naming the key")
+
+    migrate_reader(chart, conn)
 
     if failures:
         sys.exit(f"FAIL: {len(failures)} check(s) failed: {'; '.join(failures)}")

@@ -6355,9 +6355,12 @@ agentPlatformOrganizations:
   # agent-manager-kustomization-reader in this namespace: get on every
   # Kustomization here for agent-manager's ServiceAccount
   # (agentPlatformOrganizations.kustomizationReader), which reads an
-  # organization's own Kustomization for a member who may not. Empty: the
-  # operator writes no Kustomization and no ServiceAccount outside the
-  # organization namespaces.
+  # organization's own Kustomization for a member who may not, and, while
+  # the migrate run reads the organization namespaces (the 3.x preflight or
+  # cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get
+  # on every Kustomization and GitRepository here for the run's
+  # ServiceAccount. Empty: the operator writes no Kustomization and no
+  # ServiceAccount outside the organization namespaces.
   fluxNamespace: ""
   # -- The installation's Flux source in fluxNamespace, which an
   # organization's Kustomization applies from (agent-platform-operator's
@@ -6437,10 +6440,11 @@ agentPlatformOrganizations:
   # giantswarm/giantswarm#39600): the connectivity chart binds it in
   # fluxNamespace to a Role with get on Kustomizations only, so agent-manager
   # reads an organization's own Kustomization (agents-<name>,
-  # public-agents-<name>) for a member who may not. Declared for the
-  # connectivity chart's schema only: never forwarded as set here
-  # (components.agent-platform-connectivity.omitKeys), and an own value fails
-  # the render. Leave it unset.
+  # public-agents-<name>) for a member who may not; the migrate run reads the
+  # organizations' Kustomizations in fluxNamespace only while it is derived.
+  # Declared for the connectivity chart's schema only: never forwarded as set
+  # here (components.agent-platform-connectivity.omitKeys), and an own value
+  # fails the render. Leave it unset.
   kustomizationReader:
     # -- Derived: agent-manager's ServiceAccount.
     serviceAccount:
