@@ -36,6 +36,16 @@ the connectivity chart with the values the meta render hands its release:
   chart's render naming the key, and the connectivity chart with it set in
   part fails naming it.
 
+agent-manager's tenants.fluxNamespace (giantswarm/agent-manager#543,
+agent-platform.agentManager.organizations): with the reader on and the floor
+of components.agent-manager.versionRange at 4.2.0-rc.20, the agent-manager
+release carries the Flux namespace; nothing with the organizations off, no
+fluxNamespace or a remote target at that floor, and nothing at 4.2.0-rc.19
+or at a branch build's floor that sorts above rc.20, each of which renders
+(the compare includes the prerelease: the earlier candidates' schemas refuse
+the key); an own agent-manager.tenants.fluxNamespace fails the render, saying
+that the chart derives it.
+
 The migrate run's reader (giantswarm/agent-manager#546): agent-manager
 migrate counts a release's or chart source's Flux labels only where the
 Kustomization they name lists it in its inventory, and names its repository
@@ -96,6 +106,13 @@ PREFLIGHT = ["--set", f"agentManager.migration.preflightSemver={V3}"]
 # needs the floors verify-agent-chart-line covers.
 LINE_V3 = ["--set", f"agent-manager.agentChart.semver={V3}"]
 CUTOVER = ["--set", "agentManager.migration.cutover=true"]
+# agent-manager at the first release that takes tenants.fluxNamespace
+# (agent-platform.agentManager.fluxNamespaceFloor), and at the candidate before it.
+AM_FLOOR = ["--set", "components.agent-manager.versionRange=>=4.2.0-rc.20 <5.0.0-0"]
+AM_BELOW = ["--set", "components.agent-manager.versionRange=>=4.2.0-rc.19 <5.0.0-0"]
+# A branch build's floor: its prerelease sorts by the hash ("rd…" above "rc"), and says
+# nothing about the values its chart takes.
+AM_BRANCH = ["--set", "components.agent-manager.versionRange=>=4.2.0-rd0123456t20261203120000h0123456 <5.0.0-0"]
 ORG_FLUX_NS = "flux-organizations"
 ORG_COMMIT = ["--set", f"agentPlatformOrganizations.fluxNamespace={ORG_FLUX_NS}",
               "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config"]
@@ -119,14 +136,23 @@ def meta(chart, *extra):
                 "--set", "global.domain=ci.example.com", *MAP_API, *extra])
 
 
-def connectivity_values(r, what, prefix=""):
-    """The values the meta render hands the connectivity release (a remote target prefixes the child names)."""
+def release_values(r, release, what, prefix=""):
+    """The values the meta render hands a release (a remote target prefixes the child names)."""
     if r.returncode != 0:
         sys.exit(f"FAIL: {what}: the meta render failed:\n{r.stderr}")
     for d in yaml.safe_load_all(r.stdout):
-        if isinstance(d, dict) and d.get("kind") == "HelmRelease" and d["metadata"]["name"] == f"{prefix}agent-platform-connectivity":
+        if isinstance(d, dict) and d.get("kind") == "HelmRelease" and d["metadata"]["name"] == f"{prefix}{release}":
             return d["spec"].get("values") or {}
-    sys.exit(f"FAIL: {what}: the meta render has no agent-platform-connectivity HelmRelease")
+    sys.exit(f"FAIL: {what}: the meta render has no {prefix}{release} HelmRelease")
+
+
+def connectivity_values(r, what, prefix=""):
+    return release_values(r, "agent-platform-connectivity", what, prefix)
+
+
+def am_flux_namespace(r, what, prefix=""):
+    """agent-manager's tenants.fluxNamespace as the meta render hands its release; None while not derived."""
+    return (release_values(r, "agent-manager", what, prefix).get("tenants") or {}).get("fluxNamespace")
 
 
 def derived(values):
@@ -272,10 +298,21 @@ def migrate_reader(chart, conn):
 def main():
     chart, conn = sys.argv[1:3]
 
-    on = connectivity_values(meta(chart, *ORGS, *COMMIT), "on")
+    r = meta(chart, *ORGS, *COMMIT, *AM_FLOOR)
+    on = connectivity_values(r, "on")
     check(derived(on) == {"serviceAccount": AGENT_MANAGER},
           f"the organizations on and fluxNamespace set: the connectivity release carries agent-manager's ServiceAccount ({derived(on)})")
     check_pair(reader_objects(conn, on, "on"), AGENT_MANAGER, "on")
+    check(am_flux_namespace(r, "on") == FLUX_NS,
+          f"the reader on, agent-manager at 4.2.0-rc.20: its release carries tenants.fluxNamespace {FLUX_NS} ({am_flux_namespace(r, 'on')})")
+    for what, floor in (("4.2.0-rc.19", AM_BELOW), ("a branch build of 4.2.0 that sorts above rc.20", AM_BRANCH)):
+        below = am_flux_namespace(meta(chart, *ORGS, *COMMIT, *floor), f"agent-manager at {what}")
+        check(below is None,
+              f"the reader on, agent-manager at {what}: the render passes and its release carries no tenants.fluxNamespace ({below})")
+    r = meta(chart, *ORGS, *COMMIT, *AM_FLOOR, "--set", f"agent-manager.tenants.fluxNamespace={FLUX_NS}")
+    check(r.returncode != 0 and "agent-manager.tenants.fluxNamespace is unsupported" in r.stderr
+          and "the chart derives" in r.stderr and "tenants.fluxNamespace from agentPlatformOrganizations.fluxNamespace" in r.stderr,
+          f"an own agent-manager.tenants.fluxNamespace fails the render, saying that the chart derives it ({r.stderr.strip()[-200:]})")
 
     own = {"namespace": "am-system", "name": "am"}
     named = connectivity_values(meta(chart, *ORGS, *COMMIT, "--set", f"agent-manager.serviceAccount.name={own['name']}",
@@ -284,14 +321,19 @@ def main():
           f"agent-manager's own ServiceAccount name and namespace: the connectivity release carries them ({derived(named)})")
     check_pair(reader_objects(conn, named, "named"), own, "agent-manager's own ServiceAccount")
 
-    for what, extra, prefix in (("the organizations off", COMMIT, ""),
-                                ("agent-manager off", [*ORGS, *COMMIT, "--set", "components.agent-manager.enabled=false"], ""),
-                                ("no fluxNamespace", ORGS, ""),
-                                ("a remote target", [*ORGS, *COMMIT, *REMOTE_TARGET], "wc-")):
-        values = connectivity_values(meta(chart, *extra), what, prefix)
+    # Each at agent-manager's 4.2.0-rc.20, so only the named condition keeps tenants.fluxNamespace off.
+    for what, extra, prefix, am in (("the organizations off", COMMIT, "", True),
+                                    ("agent-manager off", [*ORGS, *COMMIT, "--set", "components.agent-manager.enabled=false"], "", False),
+                                    ("no fluxNamespace", ORGS, "", True),
+                                    ("a remote target", [*ORGS, *COMMIT, *REMOTE_TARGET], "wc-", True)):
+        r = meta(chart, *AM_FLOOR, *extra)
+        values = connectivity_values(r, what, prefix)
         objs = reader_objects(conn, values, what)
         check(derived(values) is None and not objs,
               f"{what}: the connectivity release carries no ServiceAccount and renders neither {NAME} object ({derived(values)}, {sorted(objs)})")
+        if am:
+            got = am_flux_namespace(r, what, prefix)
+            check(got is None, f"{what}: agent-manager's release carries no tenants.fluxNamespace ({got})")
 
     r = meta(chart, *ORGS, *COMMIT, *NO_OTHER_GRANT, "--set", "agent-manager.serviceAccount.create=false")
     check(r.returncode != 0 and CREATE_FALSE in r.stderr,
