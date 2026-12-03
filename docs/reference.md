@@ -448,14 +448,19 @@ The store refuses writes at its memory bound rather than evicting live OAuth tra
 Its Cilium policy admits only the Kubernetes MCP; the Kubernetes policy provides the same
 store ingress boundary on clusters without Cilium.
 
-Pre-create `mcp-kubernetes-oauth` in the component namespace with `dex-client-secret`,
-`registration-token`, `oauth-encryption-key` (a base64-encoded 32-byte key) and
-`valkey-password`. The upstream Dex client secret must match the registered client;
-generate separate registration, encryption and storage credentials for this component.
-Do not point it at muster's Secret. Secrets are referenced by name and never embedded
+Pre-create two Secrets in the component namespace:
+
+- `mcp-kubernetes-oauth-credentials` with `dex-client-secret`, `registration-token` and
+  `oauth-encryption-key` (a base64-encoded 32-byte key), read by the MCP only;
+- `mcp-kubernetes-valkey-auth` with one key per Valkey user, named after the user
+  (`default`), read by Valkey and the MCP.
+
+Valkey never mounts the OAuth encryption key or the Dex client secret. The upstream Dex
+client secret must match the registered client; generate separate registration, encryption
+and storage credentials for this component. Do not point either at muster's Secret. Secrets are referenced by name and never embedded
 in HelmRelease values.
 
-For password or OAuth credential rotation, update the Secret and change both
+For password or OAuth credential rotation, update the Secrets and change both
 `mcp-kubernetes-valkey.valkey.auth.usersExistingSecretChecksum` and
 `mcp-kubernetes.mcpKubernetes.oauth.existingSecretChecksum` to a new revision string.
 The storage revision also reaches the MCP's `storage.valkey.existingSecretChecksum`,
@@ -588,7 +593,7 @@ You need:
 | Toggle | What the connectivity chart renders | Inputs |
 |---|---|---|
 | `components.backstage.enabled` | The app-config ConfigMap `agent-platform-backstage-app-config`, the `HTTPRoute` `backstage.<domain>`, and a config-reload hook that rolls the Deployment when the config changes. | `backstage.{hostname, parentRefs, installationName, extraScopes, startUrlSearchParams, enabledExtensions, disabledExtensions, skillsRepositories, skillPullRequests, metaAgents, configReload}`, dropped before the backstage chart (`components.backstage.omitKeys`). |
-| `components.mcp-kubernetes.enabled` | The `MCPServer` registering the server with muster using per-server OAuth consent and an access token issued by mcp-kubernetes. OAuth uses an isolated `mcp-kubernetes-valkey` release and the `mcp-kubernetes-oauth` Secret, separate from muster's provider grants. Needs muster. `mcp-kubernetes.mcpServer.managementCluster: <name>` makes it a member of muster's `kubernetes` family; `enabled: false` renders no CR. | `mcp-kubernetes.kubernetesAudience` (default `dex-k8s-authenticator`, `""` for Google), `mcp-kubernetes.mcpServer`. |
+| `components.mcp-kubernetes.enabled` | The `MCPServer` registering the server with muster using per-server OAuth consent and an access token issued by mcp-kubernetes. OAuth uses an isolated `mcp-kubernetes-valkey` release and the `mcp-kubernetes-oauth-credentials` and `mcp-kubernetes-valkey-auth` Secrets, separate from muster's provider grants. Needs muster. `mcp-kubernetes.mcpServer.managementCluster: <name>` makes it a member of muster's `kubernetes` family; `enabled: false` renders no CR. | `mcp-kubernetes.kubernetesAudience` (default `dex-k8s-authenticator`, `""` for Google), `mcp-kubernetes.mcpServer`. |
 | `components.modelServing.enabled` (with the three kserve components) | The serving presets and the discovery ConfigMap `agent-platform-model-serving`, the serving `Namespace`, the cache claim, the Kyverno cache policies (`modelServing.policies.enabled: auto`) and the serving namespace's network policies. Fails without the kserve components or the `serving.kserve.io` API (`modelServing.kserve.requireApi`). | `modelServing.*` |
 | `components.kserve-llmisvc-resources.enabled` | The llm-d controller's network policy, and guards: `kserve.controller.deploymentMode: Standard`, `kserve.createSharedResources: true`. The removed `components.kserve-crd` / `components.kserve-resources` are refused. | the component's own block |
 

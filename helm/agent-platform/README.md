@@ -731,7 +731,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.backstage.dependsOn[0] | string | `"cloudnative-pg"` |  |
 | components.backstage.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
 | components.mcp-kubernetes-valkey.chart | string | `"valkey"` |  |
-| components.mcp-kubernetes-valkey.releaseName | string | `"mcp-kubernetes-valkey"` |  |
 | components.mcp-kubernetes-valkey.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
 | components.mcp-kubernetes-valkey.versionRange | string | `"0.4.x"` |  |
 | components.mcp-kubernetes-valkey.valuesFrom | string | `"mcp-kubernetes-valkey"` |  |
@@ -1023,10 +1022,10 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | mcp-kubernetes-valkey.valkey.replicaCount | int | `1` |  |
 | mcp-kubernetes-valkey.valkey.deploymentStrategy | string | `"Recreate"` |  |
 | mcp-kubernetes-valkey.valkey.auth.enabled | bool | `true` |  |
-| mcp-kubernetes-valkey.valkey.auth.usersExistingSecret | string | `"mcp-kubernetes-oauth"` |  |
+| mcp-kubernetes-valkey.valkey.auth.usersExistingSecret | string | `"mcp-kubernetes-valkey-auth"` |  |
 | mcp-kubernetes-valkey.valkey.auth.usersExistingSecretChecksum | string | `""` |  |
 | mcp-kubernetes-valkey.valkey.auth.aclUsers.default.permissions | string | `"~* &* +@all"` |  |
-| mcp-kubernetes-valkey.valkey.auth.aclUsers.default.passwordKey | string | `"valkey-password"` |  |
+| mcp-kubernetes-valkey.valkey.auth.aclUsers.default.passwordKey | string | `"default"` |  |
 | mcp-kubernetes-valkey.valkey.dataStorage.enabled | bool | `true` |  |
 | mcp-kubernetes-valkey.valkey.dataStorage.requestedSize | string | `"1Gi"` |  |
 | mcp-kubernetes-valkey.valkey.valkeyConfig | string | `"maxmemory 64mb\nmaxmemory-policy noeviction\n"` |  |

@@ -148,9 +148,10 @@ def main() -> None:
         fail("a missing shared store must fail the render")
     store = releases["mcp-kubernetes-valkey"]["spec"]
     assert store["releaseName"] == "mcp-kubernetes-valkey"
-    assert store["values"]["valkey"]["auth"]["usersExistingSecret"] == "mcp-kubernetes-oauth"
-    assert oauth["existingSecret"] == "mcp-kubernetes-oauth"
-    assert oauth["storage"]["valkey"]["existingSecret"] == "mcp-kubernetes-oauth"
+    assert store["values"]["valkey"]["auth"]["usersExistingSecret"] == "mcp-kubernetes-valkey-auth"
+    assert oauth["existingSecret"] == "mcp-kubernetes-oauth-credentials"
+    assert oauth["storage"]["valkey"]["existingSecret"] == "mcp-kubernetes-valkey-auth"
+    assert oauth["storage"]["valkey"]["secretKeyPassword"] == "default"
     readers = store["values"]["ciliumNetworkPolicy"]["ingress"]["clients"]
     assert readers == [{"namespace": "", "matchLabels": {"app.kubernetes.io/name": "mcp-kubernetes"}}]
     assert all(reader.get("matchLabels", {}).get("app.kubernetes.io/name") != "mcp-kubernetes"

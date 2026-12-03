@@ -766,14 +766,14 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- $auth := dig "valkey" "auth" dict $store -}}
 {{- $address := printf "%s:%v" (dig "valkey" "fullnameOverride" "mcp-kubernetes-valkey" $store) (dig "valkey" "service" "port" 6379 $store) -}}
 {{- $valkey := dict "keyPrefix" (printf "%s:mcp-kubernetes:" .root.Release.Namespace) -}}
-{{- range $key, $value := dict "url" $address "existingSecret" ($auth.usersExistingSecret | default "mcp-kubernetes-oauth") "secretKeyPassword" (dig "aclUsers" "default" "passwordKey" "valkey-password" $auth) -}}
+{{- range $key, $value := dict "url" $address "existingSecret" ($auth.usersExistingSecret | default "mcp-kubernetes-valkey-auth") "secretKeyPassword" (dig "aclUsers" "default" "passwordKey" "default" $auth) -}}
 {{- if not (get $own $key) -}}{{- $_ := set $valkey $key $value -}}{{- end -}}
 {{- end -}}
 {{- if $own.keyPrefix -}}{{- $_ := set $valkey "keyPrefix" $own.keyPrefix -}}{{- end -}}
 {{- if and (not $own.url) (ne (include "agent-platform.componentEnabled" (dict "root" .root "name" "mcp-kubernetes-valkey")) "true") -}}
 {{- fail "mcp-kubernetes OAuth needs shared storage: enable components.mcp-kubernetes-valkey or set mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.url" -}}
 {{- end -}}
-{{- if not $oauth.existingSecret -}}{{- $_ := set $oauthDerived "existingSecret" "mcp-kubernetes-oauth" -}}{{- end -}}
+{{- if not $oauth.existingSecret -}}{{- $_ := set $oauthDerived "existingSecret" "mcp-kubernetes-oauth-credentials" -}}{{- end -}}
 {{- if and (not $own.existingSecretChecksum) (not $own.existingSecret) -}}
 {{- $_ := set $valkey "existingSecretChecksum" ($auth.usersExistingSecretChecksum | default "") -}}
 {{- end -}}

@@ -3120,10 +3120,11 @@ muster:  # @schema skipProperties: true; additionalProperties: true
           organization: "Shared Org"
 
 # Isolated shared state for the bundled Kubernetes MCP, never muster's grants.
-# Pre-create mcp-kubernetes-oauth with dex-client-secret, registration-token,
-# oauth-encryption-key and valkey-password. Rotate it with both revision marks:
-# mcp-kubernetes.mcpKubernetes.oauth.existingSecretChecksum and
-# mcp-kubernetes-valkey.valkey.auth.usersExistingSecretChecksum.
+# Pre-create mcp-kubernetes-oauth-credentials with dex-client-secret,
+# registration-token and oauth-encryption-key, and mcp-kubernetes-valkey-auth
+# with one key per Valkey user (default). Valkey reads only the second. Rotate
+# with both revision marks: mcp-kubernetes.mcpKubernetes.oauth.existingSecretChecksum
+# and mcp-kubernetes-valkey.valkey.auth.usersExistingSecretChecksum.
 mcp-kubernetes-valkey:  # @schema skipProperties: true; additionalProperties: true
   ciliumNetworkPolicy:
     enabled: auto
@@ -3140,12 +3141,12 @@ mcp-kubernetes-valkey:  # @schema skipProperties: true; additionalProperties: tr
     deploymentStrategy: Recreate
     auth:
       enabled: true
-      usersExistingSecret: mcp-kubernetes-oauth
+      usersExistingSecret: mcp-kubernetes-valkey-auth
       usersExistingSecretChecksum: ""
       aclUsers:
         default:
           permissions: "~* &* +@all"
-          passwordKey: valkey-password
+          passwordKey: default
     dataStorage:
       enabled: true
       requestedSize: 1Gi
