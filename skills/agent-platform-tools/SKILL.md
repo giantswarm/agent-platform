@@ -2,7 +2,7 @@
 name: agent-platform-tools
 description: Use when a question is about tools on the Agent Platform — Muster's meta-tools and call_tool, finding or running a tool, what a toolset or preset resolves to, why a tool is missing, refused or asks for approval, a connector's Allow/Ask/Block settings and presets, connectors and signing in to one, workflows, or model-manager.
 metadata:
-  version: "3.5.2"
+  version: "3.6.0"
 ---
 
 # Tools on the Agent Platform
@@ -71,6 +71,13 @@ person's access*, and two people driving the same agent can see different tools.
    language), `description_filter`, `labels`; `limit`/`offset` page; `include_schema: true` only for
    the final candidates.
 3. `describe_tool {"name": …}` for the authoritative description and schema, then `call_tool`.
+
+**Servers still connecting.** From Muster 6.0.0 a listing waits a few seconds for the session's
+servers, then answers with those that are ready. `list_tools` and `filter_tools` name the others in
+`connecting`; their tools are missing from that answer. While `connecting` is not empty, list again
+after a few seconds before you conclude a tool does not exist; `tools/list_changed` is only a hint.
+A `call_tool` to such a server answers "server <name> is still connecting for this session: retry
+the call in a few seconds": retry the same call, it is not a missing tool.
 
 What a preset or toolset resolves to **for this caller**:
 `filter_tools {"include_presets": true, "toolset": ["preset:<name>"]}` — `presets` lists every preset
@@ -309,6 +316,8 @@ clients. Procedure and version prerequisites:
   Do not send an authenticated person through sign-in again or blame them for this platform limit.
 - `approval_required`, or an approval link instead of a result: the tool's setting is Ask (above). A
   tool that `filter_tools` no longer lists may be blocked for you: its connector's admins decide.
+- A tool missing while its server is in `connecting`, or a "still connecting" call error, is not
+  absent: list or call again after a few seconds (above).
 - "tool `x_…` not found" from the runtime: a backend tool was emitted as a function — go through
   `call_tool`.
 - An issuer discovery or TLS error is installation connectivity, not a request for the person to
