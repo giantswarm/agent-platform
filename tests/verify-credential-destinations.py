@@ -304,6 +304,10 @@ def fixtures():
         "tenant-credential-port": "https://mcp.example.com:8443",
         "tenant-credential-shared": "https://mcp.example.com",
         "tenant-credential-empty": "",
+        # Listed, so only the reference rule refuses them.
+        "platform-token": "https://api.github.com",
+        "github-oauth-client": "https://github.com",
+        "exchange-client": "https://github.com",
     }))
     apply(destinations(OTHER, {"tenant-credential-shared": "https://evil.example.com"}))
 
