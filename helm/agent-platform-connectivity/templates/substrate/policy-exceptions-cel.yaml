@@ -70,6 +70,18 @@ kyverno.io/v2 sibling's background: false, the scans do not apply it. */}}
 {{- end }}
 {{- $blocks = append $blocks (printf "(request.kind.kind == '%s' && %s && %s && request.userInfo.username in [%s])" $kind (include "agent-platform.kyverno.celLabels" (dict "object" "namespaceObject" "selector" $orgNamespaces)) (include "agent-platform.kyverno.celLabels" (dict "object" "object" "selector" $workerPool)) (join ", " $users)) }}
 {{- end }}
+{{- /* The platform public namespace's workers, as the sibling's entries: by the
+namespace's name, with the same writers. */}}
+{{- with include "agent-platform.platformPublicNamespace" . }}
+{{- $public := . }}
+{{- range $kind, $writers := include "agent-platform.tenants.workerWriters" $ | fromJson }}
+{{- $users := list }}
+{{- range $writers }}
+{{- $users = append $users (printf "'system:serviceaccount:%s:%s'" .namespace .name) }}
+{{- end }}
+{{- $blocks = append $blocks (printf "(request.kind.kind == '%s' && request.namespace == '%s' && %s && request.userInfo.username in [%s])" $kind $public (include "agent-platform.kyverno.celLabels" (dict "object" "object" "selector" $workerPool)) (join ", " $users)) }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: policies.kyverno.io/v1
 kind: PolicyException

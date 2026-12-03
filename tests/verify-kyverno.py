@@ -49,9 +49,9 @@ exceptions are hand-written; this check computes them.
     fixture's labels and a *-kserve name in the serving namespace, at every
     kind, and not another namespace's copy, a renamed unlabelled one or
     model-manager's download-Job pod; substrate-workers-tenants with
-    organizations on, at a worker in an organization namespace written by
-    each of its writers, and not by another writer, in an unlabelled
-    namespace or without the worker label.
+    organizations on, at a worker in an organization namespace and in the
+    platform public namespace written by each of its writers, and not by
+    another writer, in an unlabelled namespace or without the worker label.
   * No exception may select app: kagent (the v1alpha2 agent Deployments' label;
     nothing carries it on kagent API v2).
   * The workspaces' CSI companion (the connectivity chart's
@@ -493,8 +493,9 @@ def serving(connectivity: str) -> None:
 
 def organizations(connectivity: str) -> None:
     """substrate-workers-tenants, rendered with organizations on: a worker (ate.dev/worker-pool) in an organization
-    namespace is excepted at each kind when written by each of its writers, and not when written by another writer,
-    in a namespace without the organization label, or without the worker label."""
+    namespace, and in the platform public namespace (its entries name it), is excepted at each kind when written by
+    each of its writers, and not when written by another writer, in a namespace without the organization label, or
+    without the worker label."""
     docs = render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS, *ORGANIZATIONS_ON])
     pes, cel = split([d for d in docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith("substrate-workers")])
     tenants = next((pe for pe in pes if pe["metadata"]["name"] == TENANT_EXCEPTION), None)
@@ -508,6 +509,10 @@ def organizations(connectivity: str) -> None:
     if set(writers) != {"Deployment", "ReplicaSet", "Pod"} or not all(writers.values()):
         fail(f"{TENANT_EXCEPTION} names writers {writers}, expected some for each of Deployment, ReplicaSet and Pod")
     everyone = set().union(*writers.values())
+    public = sorted({ns for entry in tenants["spec"]["match"]["any"] for ns in entry["resources"].get("namespaces") or []})
+    if len(public) != 1:
+        fail(f"{TENANT_EXCEPTION} names the namespaces {public}, expected the platform public namespace alone")
+    public = public[0]
     org = {ORGANIZATION_LABEL: "acme"}
     worker = {"ate.dev/worker-pool": "kagent-default"}
     cases, expect = [], {}
@@ -517,9 +522,13 @@ def organizations(connectivity: str) -> None:
             if username in allowed:
                 expect[len(cases)] = TENANT_EXCEPTION
             cases.append((kind, "org-acme", name, worker, username, org))
+            if username in allowed:
+                expect[len(cases)] = TENANT_EXCEPTION
+            cases.append((kind, public, name, worker, username, {}))
         for username in sorted(allowed):
             cases.append((kind, "zz-other", name, worker, username, {}))
             cases.append((kind, "org-acme", name, {}, username, org))
+            cases.append((kind, public, name, {}, username, {}))
     hold_cel_cases(TENANT_EXCEPTION, pes, cel, cases, expect)
     for i, case in enumerate(cases):
         if i not in expect and legacy_matches(tenants, *case):
