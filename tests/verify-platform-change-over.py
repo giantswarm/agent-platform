@@ -36,9 +36,12 @@ kagent.substrateWorkerPool.replicas 4). The two renders must say:
   the kagent namespace's binding before (a ServiceAccount without a
   namespace the kagent namespace's), each subject once; in the kagent
   namespace no RoleBinding names a subject but a ServiceAccount;
-- an installation that placed the default agent itself (inKagentNamespace:
-  false and its own targetNamespace) keeps that placement, with the
-  change-over and without it;
+- the default agent installs into the shared place whatever its entry says:
+  with inKagentNamespace: false (the earlier way to place it elsewhere), with
+  and without a targetNamespace of its own, its release (target and storage
+  namespace), klaus-gateway's derived a2a.defaultAgent, agent-manager's tool
+  approval entry of it and the portal's meta agents all name the kagent
+  namespace without the change-over and public-agents with it;
 - the kagent release's substrateWorkerPool.replicas is 0, with
   kagent.substrateWorkerPool.replicas 4 set (4 without the change-over);
 - the guards follow the shared place: the connectivity chart refuses
@@ -310,14 +313,20 @@ def check_workspaces(chart, conn, kagent_ns):
             "workspace-manager.grant.agentNamespace (kagent) differs", "an own grant.agentNamespace that differs is refused")
 
 
-def check_own_placement(chart):
-    """An installation that placed the default agent itself (the earlier key inKagentNamespace: false and a
-    targetNamespace of its own) keeps that placement, with the change-over and without it."""
-    own = ["--set", "components.default-agent.inKagentNamespace=false", "--set", "components.default-agent.targetNamespace=agents-own"]
-    for what, over in (("without the change-over", []), ("with the change-over", OVER)):
-        da = on_.release(on_.docs(on_.meta(chart, *on_.ON, *ppn.SHAPE, *over, *own), f"meta (own placement, {what})"), "default-agent")
-        got = (da["targetNamespace"], da.get("storageNamespace"))
-        check(got == ("agents-own", "agents-own"), f"an own placement of the default agent stays, {what} ({got})")
+def check_no_own_placement(chart, conn, kagent_ns):
+    """The default agent's entry cannot place it elsewhere: inKagentNamespace: false (the earlier way), with and
+    without a targetNamespace of its own, moves neither its release nor what names it."""
+    no_kagent = ["--set", "components.default-agent.inKagentNamespace=false"]
+    for what, over, want in (("without the change-over", [], kagent_ns), ("with the change-over", OVER, PUBLIC)):
+        for entry, own in (("inKagentNamespace: false", no_kagent),
+                           ("inKagentNamespace: false and a targetNamespace", [*no_kagent, "--set", "components.default-agent.targetNamespace=agents-own"])):
+            m, c = ppn.renders(chart, conn, *over, *SHAPE, *own)
+            da = on_.release(m, "default-agent")
+            got = {"release": {da["targetNamespace"]}, "storage": {da.get("storageNamespace")},
+                   "a2a.defaultAgent": {values(m, "klaus-gateway")["a2a"]["defaultAgent"].split("/")[0]},
+                   "tool approval": {r["agent"]["namespace"] for r in values(m, "agent-manager")["muster"]["toolApproval"]["platformReleases"]},
+                   "meta agents": {a.split("/")[1] for a in (meta_agents(c) or {}).values()}}
+            check(all(v == {want} for v in got.values()), f"with {entry}, {what}, the default agent and every reference to it are in {want} ({got})")
 
 
 def check_remote_target(chart):
@@ -477,7 +486,7 @@ def main():
     check_meta(m, m_off, kagent_ns)
     check_connectivity(c, c_off, kagent_ns)
     check_workspaces(chart, conn, kagent_ns)
-    check_own_placement(chart)
+    check_no_own_placement(chart, conn, kagent_ns)
     check_remote_target(chart)
     check_guards(chart, conn, m)
     check_classification(chart, conn)

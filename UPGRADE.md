@@ -2,6 +2,14 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (the default agent installs where the platform's agents live)
+
+The default agent (`components.default-agent`) installs into the kagent namespace, and into `public-agents` after the change-over (`platformPublicNamespace.changeOver`, below), whatever its entry says: `inKagentNamespace: false`, with or without a `targetNamespace`, no longer places it elsewhere (giantswarm/agent-platform#1574). The values that name it, klaus-gateway's derived `a2a.defaultAgent`, its tool approval entry and the portal's meta agents, name the same namespace.
+
+### Operator action
+
+- None, unless the installation sets `components.default-agent.inKagentNamespace: false`. Flux then uninstalls the default agent's release in that namespace and installs it in the kagent namespace; the conversations with it do not move. Remove `inKagentNamespace` and `targetNamespace` from the entry.
+
 ## \<current\> → \<next\> (agent-manager migrate reads the Kustomizations of its releases)
 
 While the migrate run renders, the connectivity chart now binds its ServiceAccount to the Role `<chart>-agent-manager-migrate-flux-reader` in each namespace of `agentManager.migration.gitopsNamespaces` and, while the run reads the organization namespaces (the 3.x preflight or the 3.x cut-over, not with a remote target), in `agentPlatformOrganizations.fluxNamespace`: `get` on Kustomizations and on GitRepositories, and nothing else (giantswarm/giantswarm#39600). From the agent-manager release of giantswarm/agent-manager#546 (4.2.0-rc.16 and later), `agent-manager migrate` holds a release or chart source as GitOps-owned only where the Kustomization that its Flux labels name lists it in its inventory, and leaves labels it may not confirm unwritten. Without this right every labelled release and source would stay unwritten. The run's image is the floor of `components.agent-manager.versionRange` (`4.1.6` in this release), which counts the labels alone and does not use the right: the right takes effect from the chart release that raises that floor, or `agentManager.migration.image.tag`, to a release with #546. That image change starts a new run; this right alone starts none.

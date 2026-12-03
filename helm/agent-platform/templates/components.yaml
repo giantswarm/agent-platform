@@ -68,11 +68,9 @@ knowledge:
       agents the platform offers to every person live
       (agent-platform.platformNamespace: the kagent namespace, the platform
       public namespace public-agents after the change-over,
-      platformPublicNamespace.changeOver); wins over targetNamespace. The
-      default agent's release. When its namespace changes, helm-controller
-      uninstalls the release from the old one. An entry that sets
-      inKagentNamespace: false, the earlier way to place the release
-      elsewhere, keeps its own targetNamespace, with the change-over too.
+      platformPublicNamespace.changeOver); wins over targetNamespace and
+      inKagentNamespace. The default agent's release. When its namespace
+      changes, helm-controller uninstalls the release from the old one.
   valuesKey     — when set, the valuesFrom block is NESTED under this key before
       being forwarded (valuesKey: foo → {foo: {…block…}}). For a chart that
       vendors an upstream chart as a SUBCHART of the same name: Helm only passes
@@ -369,7 +367,7 @@ connectivity chart's migrate Job read the same range and filter. */ -}}
 {{- /* An entry without a chart is a feature switch (components.flux, components.modelServing): in the roster, no release. */ -}}
 {{- if and (index $roster $key).enabled (hasKey $c "chart") }}
 {{- $name := $key }}
-{{- if and $c.inPlatformNamespace (ne (toString $c.inKagentNamespace) "false") }}{{- $c = mergeOverwrite (deepCopy $c) (dict "targetNamespace" (include "agent-platform.platformNamespace" $root)) }}
+{{- if $c.inPlatformNamespace }}{{- $c = mergeOverwrite (deepCopy $c) (dict "targetNamespace" (include "agent-platform.platformNamespace" $root)) }}
 {{- else if $c.inKagentNamespace }}{{- $c = merge (dict "targetNamespace" (include "agent-platform.kagent.namespace" $root)) (deepCopy $c) }}{{- end }}
 {{- /* agent-platform-operator installs into the connectivity release's
 namespace, where the policies and bindings name its ServiceAccount

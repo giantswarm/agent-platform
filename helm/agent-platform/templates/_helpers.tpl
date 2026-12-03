@@ -5999,16 +5999,15 @@ Usage: include "agent-platform.governance" $root
 {{/*
 The namespace a component's release installs its workloads (and its muster
 MCPServer) into, as components.yaml places it: the platform's shared place
-(agent-platform.platformNamespace) with components.<name>.inPlatformNamespace
-(unless the entry sets inKagentNamespace: false),
-the kagent namespace with components.<name>.inKagentNamespace, else
+(agent-platform.platformNamespace) with components.<name>.inPlatformNamespace,
+else the kagent namespace with components.<name>.inKagentNamespace, else
 components.<name>.targetNamespace, else the platform's
 (agent-platform.targetNamespace).
 Usage: include "agent-platform.componentNamespace" (dict "root" $ "name" "model-manager")
 */}}
 {{- define "agent-platform.componentNamespace" -}}
 {{- $c := index (.root.Values.components | default dict) .name | default dict -}}
-{{- if and $c.inPlatformNamespace (ne (toString $c.inKagentNamespace) "false") -}}
+{{- if $c.inPlatformNamespace -}}
 {{- include "agent-platform.platformNamespace" .root -}}
 {{- else if $c.inKagentNamespace -}}
 {{- include "agent-platform.kagent.namespace" .root -}}
