@@ -56,10 +56,10 @@ Where the reference lives — fetch it, never quote it from memory:
 
 - **`helmrelease`** — written live through agent-manager, as you. This includes a release whose
   Flux labels name a Kustomization that does not list it (the labels are forged or left over), or
-  one that lists it but applies to another cluster (`spec.kubeConfig`, a `secretRef` or a
-  `configMapRef`; a `configMapRef` alone from agent-manager with gitops-commit v0.13.0 and later).
-- **`gitops`** — the Flux Kustomization that the release's labels name lists it and applies to this
-  cluster (it has no `spec.kubeConfig`), so Flux applies it.
+  one that has a `spec.kubeConfig` (a `secretRef` or a `configMapRef`; a `configMapRef` alone from
+  agent-manager 4.2.0-rc.22 and later): it applies to another cluster, whatever its inventory lists.
+- **`gitops`** — the Flux Kustomization that the release's labels name lists it and has no
+  `spec.kubeConfig`, so Flux applies it.
   A live write is refused; with `mode: commit`
   (where `get_info` `capabilities.commit` is true) agent-manager opens the pull request as you.
   Without your grant of its GitHub App, the commit answers with that App's sign-in link.

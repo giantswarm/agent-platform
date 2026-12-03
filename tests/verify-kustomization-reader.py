@@ -40,8 +40,9 @@ agent-manager's tenants.fluxNamespace (giantswarm/agent-manager#543,
 agent-platform.agentManager.organizations): with the reader on and the floor
 of components.agent-manager.versionRange at 4.2.0-rc.20, the agent-manager
 release carries the Flux namespace; nothing with the organizations off, no
-fluxNamespace or a remote target at that floor, and nothing at 4.2.0-rc.19
-or at a branch build's floor that sorts above rc.20, each of which renders
+fluxNamespace or a remote target at that floor, and nothing at 4.2.0-rc.19,
+at a branch build's floor that sorts above rc.20, or at 4.2.0 widened by
+gitops.prereleases to 4.2.0-0 (an rc.20 floor keeps it there), each of which renders
 (the compare includes the prerelease: the earlier candidates' schemas refuse
 the key); an own agent-manager.tenants.fluxNamespace fails the render, saying
 that the chart derives it.
@@ -113,6 +114,10 @@ AM_BELOW = ["--set", "components.agent-manager.versionRange=>=4.2.0-rc.19 <5.0.0
 # A branch build's floor: its prerelease sorts by the hash ("rd…" above "rc"), and says
 # nothing about the values its chart takes.
 AM_BRANCH = ["--set", "components.agent-manager.versionRange=>=4.2.0-rd0123456t20261203120000h0123456 <5.0.0-0"]
+# gitops.prereleases widens a range for Flux as components.yaml does: >=4.2.0 becomes
+# >=4.2.0-0, which admits 4.2.0-rc.19; a floor that names rc.20 stays rc.20.
+PRERELEASES = ["--set", "gitops.prereleases=true"]
+AM_WIDENED = ["--set", "components.agent-manager.versionRange=>=4.2.0 <5.0.0", *PRERELEASES]
 ORG_FLUX_NS = "flux-organizations"
 ORG_COMMIT = ["--set", f"agentPlatformOrganizations.fluxNamespace={ORG_FLUX_NS}",
               "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config"]
@@ -305,7 +310,11 @@ def main():
     check_pair(reader_objects(conn, on, "on"), AGENT_MANAGER, "on")
     check(am_flux_namespace(r, "on") == FLUX_NS,
           f"the reader on, agent-manager at 4.2.0-rc.20: its release carries tenants.fluxNamespace {FLUX_NS} ({am_flux_namespace(r, 'on')})")
-    for what, floor in (("4.2.0-rc.19", AM_BELOW), ("a branch build of 4.2.0 that sorts above rc.20", AM_BRANCH)):
+    got = am_flux_namespace(meta(chart, *ORGS, *COMMIT, *AM_FLOOR, *PRERELEASES), "agent-manager at 4.2.0-rc.20, prereleases")
+    check(got == FLUX_NS,
+          f"the reader on, agent-manager at 4.2.0-rc.20 with gitops.prereleases: its release carries tenants.fluxNamespace {FLUX_NS} ({got})")
+    for what, floor in (("4.2.0-rc.19", AM_BELOW), ("a branch build of 4.2.0 that sorts above rc.20", AM_BRANCH),
+                        ("4.2.0 widened by gitops.prereleases to 4.2.0-0, which admits rc.19", AM_WIDENED)):
         below = am_flux_namespace(meta(chart, *ORGS, *COMMIT, *floor), f"agent-manager at {what}")
         check(below is None,
               f"the reader on, agent-manager at {what}: the render passes and its release carries no tenants.fluxNamespace ({below})")
