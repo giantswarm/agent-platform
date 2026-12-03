@@ -3244,6 +3244,27 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
       # networkPolicy.kubernetes.worldExcludedCIDRs) goes.
       cidrs: []
 
+# === Where a credential may be sent (giantswarm/giantswarm#39475) ===
+# The ValidatingAdmissionPolicy agent-platform-credential-destinations
+# (templates/tenants/credential-destinations-admission.yaml in the
+# connectivity chart) checks every write of a muster MCPServer (with muster
+# on) and of a kagent EgressPolicy or ModelConfig (with kagent on) against the
+# credential Secrets of its namespace: a Secret labelled
+# credential.giantswarm.io/credential: "true" may be sent only to the
+# destinations listed in its credential.giantswarm.io/allowed-destinations
+# annotation (https origins, provider:<Name>, endpoint:<org>). An unlabelled
+# Secret is not checked.
+credentialDestinations:
+  # -- Render the policy and its binding (with muster or kagent on).
+  enabled: true
+  # -- The binding's validationActions: Warn (the writer gets a warning),
+  # Audit (the API server's audit log records the failure) and Deny (the write
+  # is refused). The Kubernetes API refuses Deny together with Warn. The
+  # default refuses nothing.
+  validationActions:  # @schema item: string; itemEnum: [Deny, Warn, Audit]; minItems: 1; uniqueItems: true
+    - Warn
+    - Audit
+
 # === Agent tenants (giantswarm/agent-platform#706) ===
 # The RBAC of agent tenants: with kagent on, the three ClusterRoles
 # agent-platform:user, agent-platform:editor and agent-platform:admin

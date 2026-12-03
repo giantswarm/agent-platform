@@ -857,6 +857,23 @@ API — not `forbidden`, which would be the Role — or hangs every binding writ
 and the readiness probe on the Valkey connect. `make verify-klausgateway-netpol`
 asserts every gate and both flavours.
 
+## Where a credential may be sent
+
+`agent-platform-credential-destinations`
+(`templates/tenants/credential-destinations-admission.yaml`) holds every
+write of a muster `MCPServer` (with muster on) and of a kagent `EgressPolicy`
+or `ModelConfig` (with kagent on), in every namespace, to the credential
+Secrets of the object's namespace: a Secret labelled
+`credential.giantswarm.io/credential: "true"` may be sent only to the
+destinations of its `credential.giantswarm.io/allowed-destinations`
+annotation. The binding takes those Secrets as params, so the API server reads
+them itself and no RBAC is granted; a namespace without one passes.
+`credentialDestinations.validationActions` is `[Warn, Audit]` by default and
+`[Deny, Audit]` to refuse; the Kubernetes API refuses `Deny` with `Warn`.
+[docs/reference.md](../../docs/reference.md) lists the destination of each
+reference. `make verify-credential-destinations` asserts the render and the
+cases on a local API server.
+
 ## Who may call an MCP backend
 
 `networkPolicy.mcpBackends` admits muster (always), the namespace's own pods
