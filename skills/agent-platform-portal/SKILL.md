@@ -1,8 +1,8 @@
 ---
 name: agent-platform-portal
-description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains), Usage, Organizations, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
+description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains), Usage, Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # The Dev Portal
@@ -55,8 +55,28 @@ tools.
 
 An environment selector appears when the portal serves more than one installation.
 
-**Organizations** (Profile menu): the person's organizations, each with **Members**, **Models**,
-**Connectors** and **Egress** tabs (`agent-platform-organizations`).
+**Organizations** (Profile menu): the person's organizations, each with **Members**, **Agents**,
+**Models**, **Connectors** and **Egress** tabs (`agent-platform-organizations`).
+
+## Public agents
+
+An organization shares agents and connectors with everyone on the installation through its public
+namespace (`agent-platform-organizations`). The portal shows each one with "Owner: <organization>"
+and the **Public** badge, whose tooltip or info icon says that the organization shares it with
+everyone and that it may use the organization's credentials.
+
+- **Agent lists**: the public agents of every organization are in them, with the owner and the
+  badge. The agent's page shows the same.
+- **The first session**: before a person's first session on a public agent of an organization they
+  are not a member of, a dialog shows the organization, the agent's tools as they resolve for the
+  person (**Tools it can use as you**), and that the agent acts as the person: every tool it calls
+  runs with the person's rights, and some may use the organization's own credentials. **Start
+  session** starts it; **Cancel** starts nothing and keeps the prompt. A member of the organization,
+  or a person who already has a session with that agent on the installation, gets no dialog.
+- **The Tools step** of **New agent** also offers the connectors that every organization shares in
+  its public namespace, the agent's own organization included, each with the owner and the badge,
+  never as "The organization's own connector". The toolset saves one as
+  `server:<public namespace>/<name>`, and the agent's **Toolset** shows its owner and the badge.
 
 ## Approvals
 
