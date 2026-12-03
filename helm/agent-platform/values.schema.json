@@ -1493,6 +1493,9 @@
             "properties": {
                 "namespace": {
                     "type": "string"
+                },
+                "serviceAccountName": {
+                    "type": "string"
                 }
             }
         },
@@ -1502,11 +1505,11 @@
             "properties": {
                 "enabled": {
                     "type": "boolean",
-                    "description": "Render the policy and its binding (with muster or kagent on)."
+                    "description": "Render both policies and their bindings (with muster or kagent on)."
                 },
                 "validationActions": {
                     "type": "array",
-                    "description": "The binding's validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused). The Kubernetes API refuses Deny together with Warn. The default refuses nothing.",
+                    "description": "Both bindings' validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused; then a namespace without the list refuses every write of the three kinds, so turn it on only where credential-api keeps the lists). The Kubernetes API refuses Deny together with Warn. The default refuses nothing.",
                     "items": {
                         "type": "string",
                         "enum": [
