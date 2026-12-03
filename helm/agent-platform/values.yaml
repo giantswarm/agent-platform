@@ -1331,7 +1331,8 @@ components:  # @schema additionalProperties: true
     # public-agents after the change-over (platformPublicNamespace.changeOver),
     # whatever inKagentNamespace and targetNamespace say: the values that name
     # the default agent (klausGateway.a2a.defaultAgent, its tool approval
-    # entry, the portal's meta agents) name that namespace too.
+    # entry, the portal's meta agents) name that namespace too. Anything but
+    # true (false, or null) fails the render.
     inPlatformNamespace: true
     # The Agent's readiness (its model, its skills) is reported on the Agent,
     # never a reason to hold the platform's install or upgrade.

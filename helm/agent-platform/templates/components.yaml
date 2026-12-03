@@ -69,8 +69,10 @@ knowledge:
       (agent-platform.platformNamespace: the kagent namespace, the platform
       public namespace public-agents after the change-over,
       platformPublicNamespace.changeOver); wins over targetNamespace and
-      inKagentNamespace. The default agent's release. When its namespace
-      changes, helm-controller uninstalls the release from the old one.
+      inKagentNamespace. The default agent's release, whose entry must keep
+      it true (agent-platform.validateDefaultAgentPlacement). When its
+      namespace changes, helm-controller uninstalls the release from the old
+      one.
   valuesKey     — when set, the valuesFrom block is NESTED under this key before
       being forwarded (valuesKey: foo → {foo: {…block…}}). For a chart that
       vendors an upstream chart as a SUBCHART of the same name: Helm only passes
@@ -266,6 +268,7 @@ knowledge:
 {{- include "agent-platform.validateWorkspaces" . -}}
 {{- include "agent-platform.validateOrganizations" . -}}
 {{- include "agent-platform.validatePlatformChangeOver" . -}}
+{{- include "agent-platform.validateDefaultAgentPlacement" . -}}
 {{- include "agent-platform.validateWorkspaceAuth" . -}}
 {{- include "agent-platform.validateKagentLineCrossing" . -}}
 {{- include "agent-platform.validateKagentDatabase" . -}}
