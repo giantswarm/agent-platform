@@ -2,7 +2,7 @@
 name: agent-platform-organizations
 description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
 ---
 
 # Organizations: who owns an agent, who may use it
@@ -93,7 +93,14 @@ A role bound in the agent's namespace:
   with `role` `editor` or `user`, a `group` first). The admins themselves are the organization's
   `spec.admins`, which the platform team sets with `x_agent-manager_update_organization` (below);
   `x_agent-manager_list_organization_members` marks such an admin with `from`. A person in no
-  organization sees who can add them on the **Organizations** page.
+  organization sees who can add them on the **Organizations** page. The portal offers **Add member**
+  only to a person who may create and update the organization namespace's RoleBindings, and
+  **Remove** only to one who may update and delete them, as the two tools write them: in practice
+  the organization's admins. An editor or a user sees the members listed and the line "Only the
+  organization’s admins add and remove members." The organization's page offers **Delete
+  organization** (and **Erase now** on Pending erase) only to a person who may `delete` that
+  `Organization`, and the **Organizations** page offers **Create organization** only where the
+  person may `create` one (agent-platform:organizations-admin).
 - **An organization's public namespace** (`public-agents-<name>`): everyone signed in (the
   installation's `tenants.platform.users`) holds `agent-platform:platform-user` there, bound by the
   operator's `agent-platform:everyone`: they see its agents and MCP servers and start sessions, and
