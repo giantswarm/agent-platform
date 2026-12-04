@@ -113,8 +113,8 @@ cannot find is a missing role, not a bug: name the owner, and who grants the rol
 Two owners reach every person signed in:
 
 - **An organization's public namespace**: its admins create the agent with
-  `x_agent-manager_create_agent`, `organization: <name>` and `public: true`, or with **New public
-  agent** on the organization's page (below).
+  `x_agent-manager_create_agent`, `organization: <name>` and `public: true`, or in the portal's
+  **New agent** form with **Owner** set to **Public** (below).
 - **The Platform**: the editor role in the platform namespace, usually the platform team. In the
   **New agent** form, set **Owner** to **Platform**.
 
@@ -137,14 +137,13 @@ team's organization.
   MCP server. An empty public namespace is named nowhere, and `x_agent-manager_list_organizations`
   lists only the organizations the person manages or belongs to: a person finds an organization by
   what it shares, or by its name.
-- **On the organization's page** (portal: **Organizations** → the organization → **Agents**):
-  **Organization agents** lists the organization namespace's agents for every member. Where the
-  person's access reviews in the public namespace allow it (today the organization's admins),
-  **Public agents** lists the public namespace's agents apart from them, with the **Public** badge,
-  and **New public agent** opens the **New agent** form for the public namespace: its
-  **Organization** field reads "<organization>, shared with everyone on <environment>" with the
-  badge, and **Choose another owner** goes back to the person's organizations. **New public agent**
-  is off until the public namespace has a model. Anybody else sees no public section.
+- **In the portal**: an organization's agents, public ones included, are on **Customize** →
+  **Agents**, with the **Owner** filter; public ones carry the **Public** badge. The organization's
+  page has no **Agents** tab. In the **New agent** form, a person who may create agents in an
+  organization's public namespace (today its admins) chooses **Organization** or **Public** as
+  the **Owner**; **Public** lists those organizations by name. One whose public namespace has no
+  model yet is shown but cannot be picked, with a link to add a public model first. Anybody else
+  sees the **Owner** field as before.
 - **Its models**: `x_agent-manager_set_organization_model` with `public: true` sets the public
   namespace's own model and key; `x_agent-manager_list_model_configs` with `public: true` lists them.
   Public agents run on them. In the portal the organization's admins see them as **Public models**
@@ -156,7 +155,8 @@ team's organization.
   `kustomization.yaml` never lists `public`. A public write is refused (`conflict`) while the content
   path has no kustomization file: a person adds a `kustomization.yaml` there that lists its files and
   directories and not `public/`. The portal says this refusal in plain words, with the folder and the
-  repository, on **New public agent**, the public model dialogs and the move dialog. Without the
+  repository, on a **New agent** with the **Public** owner, the public model dialogs and the move
+  dialog. Without the
   organizations commit mode, mode commit refuses a public write (`unsupported`).
 
 ## Moving an agent between the two namespaces
@@ -200,13 +200,14 @@ It refuses, writing nothing:
 In mode commit the move is one pull request that adds the target's file and removes the source's,
 by the public path's rules above.
 
-In the portal, on the organization's **Agents** tab: **Move to public** on an organization agent,
-**Move to <organization>** on a public one. The dialog shows the dry run first: the person's own
-sessions that end, by name and state, that every other person's end too, the connectors outside the
-public namespaces, and the notes. **Move agent** moves it; **Cancel** moves nothing; a refused dry
-run offers no **Move agent**. An agent applied from git moves by pull request. The buttons show for
-the people who may write both namespaces, and not on an agent whose ownership agent-manager cannot
-confirm (`managed: unconfirmed`).
+In the portal, in the actions menu (⋮) of the agent's page: **Move to public…** on an organization
+agent, **Move to <organization>…** on a public one. The dialog shows the dry run first: the person's
+own sessions that end, by name and state, that every other person's end too, the connectors outside
+the public namespaces, and the notes. **Move agent** moves it and opens the agent's page at its new
+address; **Cancel** moves nothing; a refused dry run offers no **Move agent**. An agent applied from
+git moves by pull request. The menu offers the move to the people who may write both namespaces,
+and not on an agent being removed, nor on one whose ownership agent-manager cannot confirm
+(`managed: unconfirmed`) or has not answered.
 
 ## Who manages models and egress policies
 
