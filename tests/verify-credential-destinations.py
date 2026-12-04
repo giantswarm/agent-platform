@@ -1,64 +1,8 @@
 #!/usr/bin/env python3
-"""Assert agent-platform-credential-destinations and
-agent-platform-credential-destinations-writers (giantswarm/giantswarm#39475)
-on a local API server.
+"""Verify credential destination admission and writer authorization on a real API server.
 
-The connectivity chart renders both policies and their bindings with
-credentialDestinations.enabled and muster or kagent: muster's MCPServers with
-muster on, kagent's EgressPolicies and ModelConfigs with kagent on, in the
-organization namespaces only; none with both off or the switch off. The
-consumer binding takes the ConfigMap credential-destinations of the admitted
-object's namespace as its param and carries
-credentialDestinations.validationActions, [Warn, Audit] by default
-(parameterNotFoundAction Allow), [Deny, Audit] refusing a namespace without
-the list too (Deny); Deny together with Warn, an empty list or another action
-fails the render. The writers policy names credential-api's ServiceAccount
-and, with agentPlatformOrganizations.fluxNamespace, the organization's Flux
-ServiceAccount.
-
-On a local API server (tests/apiserver.py, muster's MCPServer CRD at the floor
-of components.muster.versionRange, kagent's EgressPolicy and ModelConfig CRDs
-at the floor of components.kagent-crds.versionRange), with both bindings at
-[Deny, Audit] and no Secret at all (the policy reads none):
-
-- a reference is admitted when its Secret is a key of the namespace's list and
-  its destination is on the key's value, after the origin is normalized
-  (case, :443), and refused with the policy's own message otherwise: another
-  host, http, another provider or endpoint, a Secret missing from the list,
-  an empty entry, a namespace without the list;
-- an MCPServer's headersFrom goes to spec.url; an authorization server's
-  client Secret to its issuer, tokenEndpoint and revocationEndpoint; an
-  enabled token exchange's client Secret to dexTokenEndpoint, a disabled one
-  sends nothing;
-- an EgressPolicy's secretKeyRef goes to its destination's origin; a
-  ModelConfig's apiKeySecret to provider:<provider>, or endpoint:<org> for an
-  <org>/ model;
-- an object naming no Secret passes; at [Deny, Audit] a namespace without the
-  list refuses every write of the three kinds, since the API server resolves
-  the param before the match conditions (credential-api keeps a list in every
-  organization namespace); a namespace without the organization label is not
-  held;
-- another namespace's list does not count;
-- for all three kinds, removing the reference, changing the destination and
-  adding the reference back is refused at the last step, by kubectl and by
-  the organization's Flux alike;
-- a write that leaves the spec as it is (a finalizer released) passes, a spec
-  change of an object being deleted is refused;
-- a destination removed from the list is refused at once;
-- the list is written only by credential-api and the organization's own Flux:
-  an admin's kubectl and another organization's Flux are refused, another
-  ConfigMap and a namespace without the organization label are not held;
-- agent-platform-tenant-credential-refs holds an MCPServer in an organization
-  namespace to tenant-credential-* Secrets of its own namespace (headersFrom
-  and both clientCredentialsSecretRefs).
-
-Then, at the default [Warn, Audit], an off-list reference and a namespace
-without a list are admitted, the first with the policy's warning.
-
-Needs helm (gsoci.azurecr.io), openssl, PyYAML and github.com on the first
-run (the envtest binaries). HELM selects the binary.
-
-Usage: verify-credential-destinations.py META_CHART CONNECTIVITY_CHART
+CRDs come from the component chart floors. No credential Secret is read.
+Run through make verify-credential-destinations, or pass both chart directories.
 """
 import json
 import os
@@ -101,9 +45,15 @@ KAGENT = ["--set", "components.kagent.enabled=true"]
 NO_MUSTER = ["--set", "components.muster.enabled=false", "--set", "components.agent-platform-mcps.enabled=false"]
 FLUX = ["--set", f"agentPlatformOrganizations.fluxNamespace={FLUX_NS}", "--set", "agentPlatformOrganizations.fluxSource.name=fleet"]
 DENY = ["--set", "credentialDestinations.validationActions={Deny,Audit}"]
+ORGS = ["-f", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "organizations-operator-values.yaml"),
+        "--set", "agentPlatformOrganizations.enabled=true", "--set", "llmRouting.enabled=true",
+        "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
 MUSTER_RULE = {"apiGroups": ["muster.giantswarm.io"], "apiVersions": ["*"], "operations": ["CREATE", "UPDATE"], "resources": ["mcpservers"]}
 KAGENT_RULE = {"apiGroups": ["api.kagent.dev"], "apiVersions": ["*"], "operations": ["CREATE", "UPDATE"],
                "resources": ["egresspolicies", "modelconfigs"]}
+EGRESS_RULE = {**KAGENT_RULE, "resources": ["egresspolicies"]}
+MODEL_ROUTING = "agent-platform-tenant-model-routing"
+MODEL_DESTINATION_MESSAGE = "model name matches a listener route outside"
 MUSTER_CRD = "mcpservers.muster.giantswarm.io"
 KAGENT_CRDS = ("egresspolicies.api.kagent.dev", "modelconfigs.api.kagent.dev")
 
@@ -123,7 +73,7 @@ def render(chart, *extra):
     r = helm(chart, *extra)
     if r.returncode != 0:
         fail(f"helm template {' '.join(extra)}:\n{r.stderr}")
-    return [d for d in yaml.safe_load_all(r.stdout) if d and d["metadata"]["name"] in (POLICY, WRITERS, REFS)]
+    return [d for d in yaml.safe_load_all(r.stdout) if d and d["metadata"]["name"] in (POLICY, WRITERS, REFS, MODEL_ROUTING)]
 
 
 def split(objs, name=POLICY):
@@ -134,9 +84,14 @@ def split(objs, name=POLICY):
 
 def check_render(chart):
     for what, extra, rules in (("muster on, kagent off (the default)", (), [MUSTER_RULE]),
-                               ("muster and kagent on", KAGENT, [MUSTER_RULE, KAGENT_RULE]),
-                               ("muster off, kagent on", (*KAGENT, *NO_MUSTER), [KAGENT_RULE])):
+                               ("muster and kagent on", KAGENT, [MUSTER_RULE, EGRESS_RULE]),
+                               ("muster off, kagent on", (*KAGENT, *NO_MUSTER), [EGRESS_RULE]),
+                               ("muster, kagent and the organizations on", (*KAGENT, *ORGS), [MUSTER_RULE, KAGENT_RULE])):
         objs = render(chart, *extra)
+        routing = split(objs, MODEL_ROUTING)[0] is not None
+        if routing != (KAGENT_RULE in rules):
+            fail(f"with {what}, {POLICY} holds ModelConfigs: {KAGENT_RULE in rules}, but {MODEL_ROUTING}, "
+                 f"which pins their baseUrl to the llm listener, renders: {routing}")
         vap, binding = split(objs)
         writers, writers_binding = split(objs, WRITERS)
         if not vap or not binding or not writers or not writers_binding:
@@ -155,8 +110,8 @@ def check_render(chart):
         for b in (binding, writers_binding):
             if b["spec"]["validationActions"] != ["Warn", "Audit"]:
                 fail(f"{b['metadata']['name']} acts {b['spec']['validationActions']} by default, not [Warn, Audit]")
-        print(f"ok:   with {what}, {POLICY} matches {[r['apiGroups'][0] for r in rules]} in the organization namespaces, "
-              f"{LIST} as param, both bindings [Warn, Audit]")
+        print(f"ok:   with {what}, {POLICY} matches {[r['resources'] for r in rules]} in the organization namespaces, "
+              f"{LIST} as param, both bindings [Warn, Audit]; ModelConfigs only beside {MODEL_ROUTING}")
     for what, extra in (("muster and kagent off", NO_MUSTER),
                         ("credentialDestinations.enabled off", ("--set", "credentialDestinations.enabled=false", *KAGENT))):
         if [d for d in render(chart, *extra) if d["metadata"]["name"] in (POLICY, WRITERS)]:
@@ -190,7 +145,7 @@ def check_render(chart):
     if any("muster.giantswarm.io" in r["apiGroups"] for r in refs["spec"]["matchConstraints"]["resourceRules"]):
         fail(f"with muster off, {REFS} still names MCPServers")
     print(f"ok:   {REFS} holds muster's MCPServers with muster on, and not with it off")
-    return render(chart, *KAGENT, *FLUX, *DENY)
+    return [d for d in render(chart, *KAGENT, *ORGS, *FLUX, *DENY) if d["metadata"]["name"] != MODEL_ROUTING]
 
 
 def floor(meta, name):
@@ -489,12 +444,52 @@ def prove_warn(chart):
                  yaml.safe_dump(mcpserver("w-no-list", "https://api.github.com/mcp", ["tenant-credential-gh"], ns=EMPTY))), True)
 
 
+def prove_model_routes(chart):
+    routes = ["--set", "llmRouting.models[0].name=anthropic", "--set", "llmRouting.models[0].provider=Anthropic",
+              "--set", "llmRouting.models[0].baseURL=https://api.anthropic.com/v1", "--set", "llmRouting.models[0].match=claude-*",
+              "--set", "llmRouting.models[1].name=openai", "--set", "llmRouting.models[1].provider=OpenAI",
+              "--set", "llmRouting.models[1].baseURL=https://api.openai.com/v1", "--set", "llmRouting.models[1].match=gpt-*"]
+    for d in render(chart, *KAGENT, *ORGS, *FLUX, *DENY, *routes):
+        if d["metadata"]["name"] == POLICY:
+            apply(d)
+    mismatch = model("m-route-mismatch", "Anthropic", "gpt-5", "tenant-credential-anthropic")
+    probe = lambda: kubectl(["create", "--dry-run=server", "-f", "-"], yaml.safe_dump(mismatch))  # noqa: E731
+    case("pinning the listener does not authorize another model provider",
+         until(probe, lambda r: MODEL_DESTINATION_MESSAGE in r[1]), False, message=MODEL_DESTINATION_MESSAGE)
+    recorded = until(lambda: any(
+        event.get("objectRef", {}).get("name") == "m-route-mismatch" and
+        event.get("responseStatus", {}).get("code") == 403 and
+        POLICY in event.get("annotations", {}).get("validation.policy.admission.k8s.io/validation_failure", "")
+        for event in API.audit_events()), bool)
+    if not recorded:
+        fail("the model destination refusal has no validation failure audit annotation")
+    results.append((True, "the model destination refusal is audited"))
+    print("ok:   the model destination refusal is audited")
+    create("a matching provider and model name are admitted",
+           model("m-route-agrees", "OpenAI", "gpt-5", "tenant-credential-endpoint"), True)
+    create("changing only the model name cannot send an OpenAI key to Anthropic",
+           model("m-route-anthropic", "OpenAI", "claude-sonnet-4", "tenant-credential-endpoint"), False,
+           message=MODEL_DESTINATION_MESSAGE)
+    create("a slash in a provider route's match does not turn it into an organization endpoint",
+           model("m-route-slash", "OpenAI", "gpt-team/model", "tenant-credential-endpoint"), False,
+           message=MODEL_DESTINATION_MESSAGE)
+    for d in render(chart, *KAGENT, *ORGS, *FLUX, *DENY, *routes, "--set", "llmRouting.models[1].match=*-latest"):
+        if d["metadata"]["name"] == POLICY:
+            apply(d)
+    ambiguous = model("m-route-overlap", "Anthropic", "claude-latest", "tenant-credential-anthropic")
+    probe = lambda: kubectl(["create", "--dry-run=server", "-f", "-"], yaml.safe_dump(ambiguous))  # noqa: E731
+    case("overlapping provider matches are refused independently of route precedence",
+         until(probe, lambda r: MODEL_DESTINATION_MESSAGE in r[1]), False, message=MODEL_DESTINATION_MESSAGE)
+
+
 def main():
     global API
     meta, chart = sys.argv[1:3]
     objs = check_render(chart)
     definitions = crds(meta)
-    API = APIServer()
+    API = APIServer(audit_policy={"apiVersion": "audit.k8s.io/v1", "kind": "Policy", "rules": [
+        {"level": "Metadata", "resources": [{"group": "api.kagent.dev", "resources": ["modelconfigs"]}]},
+    ]})
     try:
         for crd in definitions:
             apply(crd)
@@ -503,6 +498,7 @@ def main():
         install(objs)
         prove()
         prove_warn(chart)
+        prove_model_routes(chart)
     finally:
         API.stop()
     failed = [n for ok, n in results if not ok]
