@@ -3740,7 +3740,7 @@
                     "properties": {
                         "nodeSelector": {
                             "type": "object",
-                            "description": "Node labels the four stateful singletons (muster, muster-valkey, the kagent controller, klaus-gateway) must land on, merged into each component's own nodeSelector (its keys win). On a Karpenter spot installation: `karpenter.sh/capacity-type: on-demand`. Empty = as before.",
+                            "description": "Node labels the four stateful singletons (muster, valkey, the kagent controller, klaus-gateway) must land on, merged into each component's own nodeSelector (its keys win). On a Karpenter spot installation: `karpenter.sh/capacity-type: on-demand`. Empty = as before.",
                             "additionalProperties": true
                         },
                         "tolerations": {

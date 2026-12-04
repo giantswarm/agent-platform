@@ -1246,7 +1246,7 @@ spec:
               type: valkey
               valkey:
                 secretKeyPassword: valkey-password
-                url: muster-valkey:6379
+                url: valkey:6379
         observability:
           grafanaDashboard:
             enabled: false
@@ -1590,6 +1590,7 @@ spec:
           - matchLabels:
               app.kubernetes.io/name: klaus-gateway
             namespace: ""
+      copyFromMusterValkey: auto
       podDisruptionBudget:
         enabled: true
         maxUnavailable: 1
@@ -1608,7 +1609,7 @@ spec:
           keepPvc: true
           requestedSize: 1Gi
         deploymentStrategy: Recreate
-        fullnameOverride: muster-valkey
+        fullnameOverride: valkey
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/valkey
@@ -2826,7 +2827,7 @@ spec:
             type: valkey
             valkey:
               secretKeyPassword: valkey-password
-              url: muster-valkey:6379
+              url: valkey:6379
       observability:
         grafanaDashboard:
           enabled: false
@@ -3294,7 +3295,7 @@ spec:
         volumeMounts:
         - mountPath: /data
           name: valkey-data
-      fullnameOverride: muster-valkey
+      fullnameOverride: valkey
       image:
         registry: gsoci.azurecr.io
         repository: giantswarm/valkey

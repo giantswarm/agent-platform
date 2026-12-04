@@ -2,6 +2,19 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (the platform Valkey is renamed to `valkey`)
+
+The platform Valkey's Deployment, Service, PVC and PodDisruptionBudget are now named `valkey` instead of `muster-valkey` (giantswarm/giantswarm#39636). muster, klaus-gateway, mcp-kubernetes and credential-api reach it at `valkey`; network policies select it by its pod labels, which do not change.
+
+The upgrade creates the PVC `valkey`. While the PVC `muster-valkey` exists, the new pod mounts it read-only and the init container `copy-from-muster-valkey` copies its data once (`valkey.copyFromMusterValkey: auto`). A required anti-affinity keeps the new pod off the old pod's node, so the volume moves only after the old pod stopped and wrote its last data. Valkey and its clients are down for a few minutes during the upgrade; stored grants and sessions are kept.
+
+### Operator action
+
+- The installation must run the release that keeps the `muster-valkey` PVC (`helm.sh/resource-policy: keep`, the section below) first. Check it: `kubectl -n <namespace> get pvc muster-valkey -o jsonpath='{.metadata.annotations}'`.
+- An installation that renders the meta chart for another cluster (`gitops.target`) sets `valkey.copyFromMusterValkey: true`: the lookup there reads the wrong cluster.
+- An installation that sets `valkey.valkey.affinity.podAntiAffinity` drops it for this upgrade; the render refuses it beside the copy.
+- Afterwards the PVC `muster-valkey` stays, unmanaged. A later release drops the copy, and the PVC is deleted by hand then.
+
 ## \<current\> → \<next\> (the platform Valkey stops evicting and keeps its volume)
 
 The platform Valkey (`muster-valkey`) now runs with `maxmemory-policy noeviction` instead of `volatile-lru`, and its PVC carries `helm.sh/resource-policy: keep` (`valkey.valkey.dataStorage.keepPvc: true`). It holds grants a person gives once (giantswarm/giantswarm#39403), which an eviction would drop. At its `maxmemory`, Valkey now refuses writes: sign-ins and new grants fail until memory is freed, where before people were signed out. `AgentPlatformValkeyMemoryHigh` still fires on the same ratio. Keys still expire at their TTL.

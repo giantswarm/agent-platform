@@ -3,7 +3,7 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: muster-valkey
+  name: valkey
   namespace: default
   labels:
     app: "agent-platform-connectivity"

@@ -1,6 +1,6 @@
 # Exercises klaus-gateway's egress to its stores (templates/klausgateway/
 # netpol.yaml, giantswarm/agent-platform#443) in the cilium flavor: the Valkey
-# routing store (routing.store: valkey, the platform's muster-valkey on 6379)
+# routing store (routing.store: valkey, the platform's valkey on 6379)
 # and the Secret link store (obo.store: secret, the kube-apiserver) each carry
 # a rule of the -klausgateway-store-egress policy next to the a2a and OBO
 # egress policies. The flavor is explicit: `ct lint` renders without

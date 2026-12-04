@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assert muster-valkey's memory bound (giantswarm/agent-platform#446) and its
+"""Assert valkey's memory bound (giantswarm/agent-platform#446) and its
 readers (giantswarm/agent-platform#851).
 
 The meta chart forwards valkey.valkey.* to the valkey release, where the
@@ -164,7 +164,7 @@ def check_clients(release: dict) -> None:
     clients = release.get("ciliumNetworkPolicy", {}).get("ingress", {}).get("clients")
     if clients != CLIENTS:
         sys.exit(f"FAIL: valkey.ciliumNetworkPolicy.ingress.clients is {clients!r}, expected muster and klaus-gateway only: {CLIENTS!r}")
-    print("ok: muster-valkey admits muster and klaus-gateway on the Valkey port (host entity and metricsScrapers stay the wrapper's)")
+    print("ok: valkey admits muster and klaus-gateway on the Valkey port (host entity and metricsScrapers stay the wrapper's)")
 
 
 def check_selectors(manifest: str) -> None:
@@ -180,7 +180,7 @@ def check_selectors(manifest: str) -> None:
             continue
         labels = doc["spec"]["endpointSelector"]["matchLabels"]
         if labels != want[key]:
-            sys.exit(f"FAIL: {name} selects {labels!r}, but muster-valkey's client list names {want[key]!r}")
+            sys.exit(f"FAIL: {name} selects {labels!r}, but valkey's client list names {want[key]!r}")
         seen.setdefault(key, []).append(name)
     missing = set(want) - set(seen)
     if missing:
@@ -188,7 +188,45 @@ def check_selectors(manifest: str) -> None:
     print(f"ok: {sum(map(len, seen.values()))} connectivity policies select the readers by the client labels")
 
 
+COPY = "copy-from-muster-valkey"
+
+
+def check_copy(manifest: str, want: bool) -> None:
+    """The one-time copy from the PVC muster-valkey (giantswarm/giantswarm#39636)."""
+    release = helm_release(manifest, "valkey")["spec"]["values"]
+    if "copyFromMusterValkey" in release:
+        sys.exit("FAIL: valkey.copyFromMusterValkey reached the valkey release; it is the meta chart's (components.valkey.omitKeys)")
+    vals = release["valkey"]
+    names = [c.get("name") for c in vals.get("extraInitContainers") or []]
+    volumes = [v for v in vals.get("extraVolumes") or [] if v.get("name") == "muster-valkey-data"]
+    anti = (vals.get("affinity") or {}).get("podAntiAffinity")
+    if not want:
+        if COPY in names or volumes or anti:
+            sys.exit(f"FAIL: without a muster-valkey PVC to copy the release still carries the copy: init containers {names}, volumes {volumes}, anti-affinity {anti}")
+        print("ok: nothing to copy, no copy init container, volume or anti-affinity")
+        return
+    if names[-2:] != [COPY, CONVERSION]:
+        sys.exit(f"FAIL: the copy must run right before the append-only conversion, got init containers {names}")
+    copy = [c for c in vals["extraInitContainers"] if c["name"] == COPY][0]
+    if copy.get("image") != (lambda i: f"{i['registry']}/{i['repository']}:{i['tag']}")(vals["image"]):
+        sys.exit(f"FAIL: {COPY} runs {copy.get('image')!r}, not the server's own image")
+    mounts = {m["name"]: m for m in copy.get("volumeMounts") or []}
+    if mounts.get("valkey-data", {}).get("mountPath") != "/data" or not mounts.get("muster-valkey-data", {}).get("readOnly"):
+        sys.exit(f"FAIL: {COPY} must mount the new volume at /data and the old one read-only, got {copy.get('volumeMounts')}")
+    if volumes != [{"name": "muster-valkey-data", "persistentVolumeClaim": {"claimName": "muster-valkey", "readOnly": True}}]:
+        sys.exit(f"FAIL: the old PVC must be one read-only volume, got {volumes}")
+    terms = (anti or {}).get("requiredDuringSchedulingIgnoredDuringExecution") or []
+    if len(terms) != 1 or terms[0].get("topologyKey") != "kubernetes.io/hostname" or terms[0]["labelSelector"]["matchLabels"].get("app.kubernetes.io/name") != "valkey":
+        sys.exit(f"FAIL: the new pod needs a required anti-affinity on the node against the valkey pods, got {anti}")
+    print("ok: the copy runs before the conversion on the server's image, mounts the old PVC read-only and keeps the new pod off the old pod's node")
+
+
 def main() -> None:
+    if "--copy" in sys.argv or "--no-copy" in sys.argv:
+        path = [a for a in sys.argv[1:] if not a.startswith("--")][0]
+        with open(path, encoding="utf-8") as fh:
+            check_copy(fh.read(), "--copy" in sys.argv)
+        return
     override = "--override" in sys.argv
     path = [a for a in sys.argv[1:] if not a.startswith("--")][0]
     with open(path, encoding="utf-8") as fh:
