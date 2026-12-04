@@ -513,7 +513,7 @@
             "properties": {
                 "enabled": {
                     "type": "boolean",
-                    "description": "Render both policies and their bindings (with muster or kagent on). ModelConfigs are held only with agentPlatformOrganizations.enabled, where agent-platform-tenant-model-routing pins their baseUrl to the llm listener."
+                    "description": "Render both policies and their bindings (with muster or kagent on). ModelConfigs are held only with agentPlatformOrganizations.enabled, where listener providers are pinned to llm and matching routes must agree with spec.provider. Native Vertex providers use their direct path."
                 },
                 "validationActions": {
                     "type": "array",

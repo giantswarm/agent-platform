@@ -3277,15 +3277,17 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
 # credential-destinations-admission.yaml in the connectivity chart) checks
 # every muster MCPServer (with muster on), kagent EgressPolicy (with kagent
 # on) and ModelConfig (with kagent and agentPlatformOrganizations.enabled,
-# where agent-platform-tenant-model-routing pins its baseUrl to the llm
-# listener) of an organization namespace that names a Secret against it: a Secret missing from the list, or a destination missing
+# where agent-platform-tenant-model-routing holds listener providers to llm;
+# native Vertex providers use their direct path) of an organization namespace
+# that names a Secret against it: a Secret missing from the list, or a destination missing
 # from its entry, fails. agent-platform-credential-destinations-writers lets
 # only credential-api and the organization's Flux write the list. One switch
 # acts on both policies.
 credentialDestinations:
   # -- Render both policies and their bindings (with muster or kagent on).
   # ModelConfigs are held only with agentPlatformOrganizations.enabled, where
-  # agent-platform-tenant-model-routing pins their baseUrl to the llm listener.
+  # listener providers are pinned to llm and matching routes must agree with
+  # spec.provider. Native Vertex providers use their direct path.
   enabled: true
   # -- Both bindings' validationActions: Warn (the writer gets a warning),
   # Audit (the API server's audit log records the failure) and Deny (the write

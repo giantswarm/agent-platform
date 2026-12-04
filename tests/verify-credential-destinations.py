@@ -112,6 +112,7 @@ KAGENT_RULE = {"apiGroups": ["api.kagent.dev"], "apiVersions": ["*"], "operation
                "resources": ["egresspolicies", "modelconfigs"]}
 EGRESS_RULE = {**KAGENT_RULE, "resources": ["egresspolicies"]}
 MODEL_ROUTING = "agent-platform-tenant-model-routing"
+MODEL_DESTINATION_MESSAGE = "model name matches a listener route outside"
 MUSTER_CRD = "mcpservers.muster.giantswarm.io"
 KAGENT_CRDS = ("egresspolicies.api.kagent.dev", "modelconfigs.api.kagent.dev")
 
@@ -502,12 +503,52 @@ def prove_warn(chart):
                  yaml.safe_dump(mcpserver("w-no-list", "https://api.github.com/mcp", ["tenant-credential-gh"], ns=EMPTY))), True)
 
 
+def prove_model_routes(chart):
+    routes = ["--set", "llmRouting.models[0].name=anthropic", "--set", "llmRouting.models[0].provider=Anthropic",
+              "--set", "llmRouting.models[0].baseURL=https://api.anthropic.com/v1", "--set", "llmRouting.models[0].match=claude-*",
+              "--set", "llmRouting.models[1].name=openai", "--set", "llmRouting.models[1].provider=OpenAI",
+              "--set", "llmRouting.models[1].baseURL=https://api.openai.com/v1", "--set", "llmRouting.models[1].match=gpt-*"]
+    for d in render(chart, *KAGENT, *ORGS, *FLUX, *DENY, *routes):
+        if d["metadata"]["name"] == POLICY:
+            apply(d)
+    mismatch = model("m-route-mismatch", "Anthropic", "gpt-5", "tenant-credential-anthropic")
+    probe = lambda: kubectl(["create", "--dry-run=server", "-f", "-"], yaml.safe_dump(mismatch))  # noqa: E731
+    case("pinning the listener does not authorize another model provider",
+         until(probe, lambda r: MODEL_DESTINATION_MESSAGE in r[1]), False, message=MODEL_DESTINATION_MESSAGE)
+    recorded = until(lambda: any(
+        event.get("objectRef", {}).get("name") == "m-route-mismatch" and
+        event.get("responseStatus", {}).get("code") == 403 and
+        POLICY in event.get("annotations", {}).get("validation.policy.admission.k8s.io/validation_failure", "")
+        for event in API.audit_events()), bool)
+    if not recorded:
+        fail("the model destination refusal has no validation failure audit annotation")
+    results.append((True, "the model destination refusal is audited"))
+    print("ok:   the model destination refusal is audited")
+    create("a matching provider and model name are admitted",
+           model("m-route-agrees", "OpenAI", "gpt-5", "tenant-credential-endpoint"), True)
+    create("changing only the model name cannot send an OpenAI key to Anthropic",
+           model("m-route-anthropic", "OpenAI", "claude-sonnet-4", "tenant-credential-endpoint"), False,
+           message=MODEL_DESTINATION_MESSAGE)
+    create("a slash in a provider route's match does not turn it into an organization endpoint",
+           model("m-route-slash", "OpenAI", "gpt-team/model", "tenant-credential-endpoint"), False,
+           message=MODEL_DESTINATION_MESSAGE)
+    for d in render(chart, *KAGENT, *ORGS, *FLUX, *DENY, *routes, "--set", "llmRouting.models[1].match=*-latest"):
+        if d["metadata"]["name"] == POLICY:
+            apply(d)
+    ambiguous = model("m-route-overlap", "Anthropic", "claude-latest", "tenant-credential-anthropic")
+    probe = lambda: kubectl(["create", "--dry-run=server", "-f", "-"], yaml.safe_dump(ambiguous))  # noqa: E731
+    case("overlapping provider matches are refused independently of route precedence",
+         until(probe, lambda r: MODEL_DESTINATION_MESSAGE in r[1]), False, message=MODEL_DESTINATION_MESSAGE)
+
+
 def main():
     global API
     meta, chart = sys.argv[1:3]
     objs = check_render(chart)
     definitions = crds(meta)
-    API = APIServer()
+    API = APIServer(audit_policy={"apiVersion": "audit.k8s.io/v1", "kind": "Policy", "rules": [
+        {"level": "Metadata", "resources": [{"group": "api.kagent.dev", "resources": ["modelconfigs"]}]},
+    ]})
     try:
         for crd in definitions:
             apply(crd)
@@ -516,6 +557,7 @@ def main():
         install(objs)
         prove()
         prove_warn(chart)
+        prove_model_routes(chart)
     finally:
         API.stop()
     failed = [n for ok, n in results if not ok]
