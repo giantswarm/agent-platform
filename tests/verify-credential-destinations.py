@@ -1,67 +1,8 @@
 #!/usr/bin/env python3
-"""Assert agent-platform-credential-destinations and
-agent-platform-credential-destinations-writers (giantswarm/giantswarm#39475)
-on a local API server.
+"""Verify credential destination admission and writer authorization on a real API server.
 
-The connectivity chart renders both policies and their bindings with
-credentialDestinations.enabled and muster or kagent: muster's MCPServers with
-muster on, kagent's EgressPolicies with kagent on, in the organization
-namespaces only; none with both off or the switch off. ModelConfigs are held
-only with agentPlatformOrganizations.enabled too, the switch of
-agent-platform-tenant-model-routing, which pins their baseUrl to the llm
-listener: a provider:<Name> entry limits where a key goes only then. The
-consumer binding takes the ConfigMap credential-destinations of the admitted
-object's namespace as its param and carries
-credentialDestinations.validationActions, [Warn, Audit] by default
-(parameterNotFoundAction Allow), [Deny, Audit] refusing a namespace without
-the list too (Deny); Deny together with Warn, an empty list or another action
-fails the render. The writers policy names credential-api's ServiceAccount
-and, with agentPlatformOrganizations.fluxNamespace, the organization's Flux
-ServiceAccount.
-
-On a local API server (tests/apiserver.py, muster's MCPServer CRD at the floor
-of components.muster.versionRange, kagent's EgressPolicy and ModelConfig CRDs
-at the floor of components.kagent-crds.versionRange), with both bindings at
-[Deny, Audit] and no Secret at all (the policy reads none):
-
-- a reference is admitted when its Secret is a key of the namespace's list and
-  its destination is on the key's value, after the origin is normalized
-  (case, :443), and refused with the policy's own message otherwise: another
-  host, http, another provider or endpoint, a Secret missing from the list,
-  an empty entry, a namespace without the list;
-- an MCPServer's headersFrom goes to spec.url; an authorization server's
-  client Secret to its issuer, tokenEndpoint and revocationEndpoint; an
-  enabled token exchange's client Secret to dexTokenEndpoint, a disabled one
-  sends nothing;
-- an EgressPolicy's secretKeyRef goes to its destination's origin; a
-  ModelConfig's apiKeySecret to provider:<provider>, or endpoint:<org> for an
-  <org>/ model;
-- an object naming no Secret passes; at [Deny, Audit] a namespace without the
-  list refuses every write of the three kinds, since the API server resolves
-  the param before the match conditions (credential-api keeps a list in every
-  organization namespace); a namespace without the organization label is not
-  held;
-- another namespace's list does not count;
-- for all three kinds, removing the reference, changing the destination and
-  adding the reference back is refused at the last step, by kubectl and by
-  the organization's Flux alike;
-- a write that leaves the spec as it is (a finalizer released) passes, a spec
-  change of an object being deleted is refused;
-- a destination removed from the list is refused at once;
-- the list is written only by credential-api and the organization's own Flux:
-  an admin's kubectl and another organization's Flux are refused, another
-  ConfigMap and a namespace without the organization label are not held;
-- agent-platform-tenant-credential-refs holds an MCPServer in an organization
-  namespace to tenant-credential-* Secrets of its own namespace (headersFrom
-  and both clientCredentialsSecretRefs).
-
-Then, at the default [Warn, Audit], an off-list reference and a namespace
-without a list are admitted, the first with the policy's warning.
-
-Needs helm (gsoci.azurecr.io), openssl, PyYAML and github.com on the first
-run (the envtest binaries). HELM selects the binary.
-
-Usage: verify-credential-destinations.py META_CHART CONNECTIVITY_CHART
+CRDs come from the component chart floors. No credential Secret is read.
+Run through make verify-credential-destinations, or pass both chart directories.
 """
 import json
 import os
