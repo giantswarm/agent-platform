@@ -453,6 +453,23 @@ run.
 {{- end -}}
 
 {{/*
+Fail the render when the default agent's entry (components.default-agent) does
+not set inPlatformNamespace: true, that is false, or removed with null. The
+values that name the default agent (klaus-gateway's derived a2a.defaultAgent,
+agent-manager's tool approval entry of it, the portal's meta agents) do not
+read the entry: they name agent-platform.platformNamespace, so a release placed
+anywhere else would leave them naming an agent that is not there
+(giantswarm/agent-platform#1574, #1592, #1593). Checked with the entry on or
+off: the key has one value. It reads the key only where the entry exists.
+*/}}
+{{- define "agent-platform.validateDefaultAgentPlacement" -}}
+{{- $components := .Values.components | default dict -}}
+{{- if and (hasKey $components "default-agent") (not (index $components "default-agent" | default dict).inPlatformNamespace) -}}
+{{- fail (printf "components.default-agent.inPlatformNamespace must be true: the default agent always lives in the platform namespace, here %s (the kagent namespace, public-agents after platformPublicNamespace.changeOver), where klaus-gateway's a2a.defaultAgent, its tool approval entry and the portal's meta agents name it (giantswarm/agent-platform#1574, #1593). Remove inPlatformNamespace and targetNamespace from the entry" (include "agent-platform.platformNamespace" .)) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 agent-manager's entry of the operator's serviceAccountBindings
 (giantswarm/giantswarm#39706), as JSON {clusterRole, serviceAccount:
 {namespace, name}}, or {} while off. The reason: with tool approval on,
@@ -6026,7 +6043,8 @@ Usage: include "agent-platform.governance" $root
 {{/*
 The namespace a component's release installs its workloads (and its muster
 MCPServer) into, as components.yaml places it: the platform's shared place
-(agent-platform.platformNamespace) with components.<name>.inPlatformNamespace,
+(agent-platform.platformNamespace) with components.<name>.inPlatformNamespace
+(always for default-agent: agent-platform.validateDefaultAgentPlacement),
 else the kagent namespace with components.<name>.inKagentNamespace, else
 components.<name>.targetNamespace, else the platform's
 (agent-platform.targetNamespace).

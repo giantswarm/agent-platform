@@ -1333,7 +1333,8 @@ components:  # @schema additionalProperties: true
     # public-agents after the change-over (platformPublicNamespace.changeOver),
     # whatever inKagentNamespace and targetNamespace say: the values that name
     # the default agent (klausGateway.a2a.defaultAgent, its tool approval
-    # entry, the portal's meta agents) name that namespace too.
+    # entry, the portal's meta agents) name that namespace too. Anything but
+    # true (false, or null) fails the render.
     inPlatformNamespace: true
     # The Agent's readiness (its model, its skills) is reported on the Agent,
     # never a reason to hold the platform's install or upgrade.
@@ -6235,14 +6236,19 @@ governanceExempt:  # @schema additionalProperties: {type: string}
 # and no value. The ValidatingAdmissionPolicy
 # agent-platform-credential-destinations (templates/tenants/
 # credential-destinations-admission.yaml in the connectivity chart) checks
-# every muster MCPServer (with muster on) and kagent EgressPolicy or
-# ModelConfig (with kagent on) of an organization namespace that names a
-# Secret against it: a Secret missing from the list, or a destination missing
+# every muster MCPServer (with muster on), kagent EgressPolicy (with kagent
+# on) and ModelConfig (with kagent and agentPlatformOrganizations.enabled,
+# where agent-platform-tenant-model-routing holds listener providers to llm;
+# native Vertex providers use their direct path) of an organization namespace
+# that names a Secret against it: a Secret missing from the list, or a destination missing
 # from its entry, fails. agent-platform-credential-destinations-writers lets
 # only credential-api and the organization's Flux write the list. One switch
 # acts on both policies.
 credentialDestinations:
   # -- Render both policies and their bindings (with muster or kagent on).
+  # ModelConfigs are held only with agentPlatformOrganizations.enabled, where
+  # listener providers are pinned to llm and matching routes must agree with
+  # spec.provider. Native Vertex providers use their direct path.
   enabled: true
   # -- Both bindings' validationActions: Warn (the writer gets a warning),
   # Audit (the API server's audit log records the failure) and Deny (the write
