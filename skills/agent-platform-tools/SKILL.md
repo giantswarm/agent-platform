@@ -2,7 +2,7 @@
 name: agent-platform-tools
 description: Use when a question is about tools on the Agent Platform — Muster's meta-tools and call_tool, finding or running a tool, what a toolset or preset resolves to, why a tool is missing, refused or asks for approval, a connector's Allow/Ask/Block settings and presets, connectors and signing in to one, workflows, or model-manager.
 metadata:
-  version: "3.5.2"
+  version: "3.6.0"
 ---
 
 # Tools on the Agent Platform
@@ -72,6 +72,13 @@ person's access*, and two people driving the same agent can see different tools.
    the final candidates.
 3. `describe_tool {"name": …}` for the authoritative description and schema, then `call_tool`.
 
+**Servers still connecting.** From Muster 6.0.0 a listing waits a few seconds for the session's
+servers, then answers with those that are ready. `list_tools` and `filter_tools` name the others in
+`connecting`; their tools are missing from that answer. While `connecting` is not empty, list again
+after a few seconds before you conclude a tool does not exist; `tools/list_changed` is only a hint.
+A `call_tool` to such a server answers "server <name> is still connecting for this session: retry
+the call in a few seconds": retry the same call, it is not a missing tool.
+
 What a preset or toolset resolves to **for this caller**:
 `filter_tools {"include_presets": true, "toolset": ["preset:<name>"]}` — `presets` lists every preset
 with its description, `toolset_unmatched` the selectors that selected nothing, `toolset` (or
@@ -116,6 +123,18 @@ MCPServer's namespace. A permission on a same-named Secret elsewhere does not ap
 `tenant-credential-` name grants no exemption. Report the refusal to the platform operator;
 do not grant Secret read access to bypass the restriction on credentials that are write-only
 for the person. The refusal is Kubernetes authorization, so another OAuth sign-in will not fix it.
+
+A warning or refusal from `agent-platform-credential-destinations` ("... sends <Secret> to ...,
+which the namespace's credential-destinations list does not allow") means the `MCPServer`,
+`EgressPolicy` or `ModelConfig` names a credential Secret that the namespace's
+`credential-destinations` ConfigMap does not list, or sends it to a destination missing from its
+entry. Do not edit that ConfigMap (only credential-api and the organization's Flux may): the person
+who owns the credential allows the destination on credential-api's page, or the object names another
+credential.
+
+In an organization namespace a muster `MCPServer` names only `tenant-credential-*` Secrets of its
+own namespace ("may name only tenant credentials"): pick or add the credential through
+credential-api instead.
 
 An organization's connector with a credential (`x_agent-manager_set_organization_connector`,
 organization admin): create it with a credential field — `credentialHeader` (default
@@ -297,6 +316,8 @@ clients. Procedure and version prerequisites:
   Do not send an authenticated person through sign-in again or blame them for this platform limit.
 - `approval_required`, or an approval link instead of a result: the tool's setting is Ask (above). A
   tool that `filter_tools` no longer lists may be blocked for you: its connector's admins decide.
+- A tool missing while its server is in `connecting`, or a "still connecting" call error, is not
+  absent: list or call again after a few seconds (above).
 - "tool `x_…` not found" from the runtime: a backend tool was emitted as a function — go through
   `call_tool`.
 - An issuer discovery or TLS error is installation connectivity, not a request for the person to

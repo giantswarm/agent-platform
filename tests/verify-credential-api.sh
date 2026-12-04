@@ -24,7 +24,7 @@ grep -Eq 'credentialOrigin: https://credentials.platform.example.test' "$test_di
 grep -Eq 'issuer: https://dex.example.test' "$test_directory/enabled.yaml"
 grep -Eq 'clientId: credential-api' "$test_directory/enabled.yaml"
 grep -Eq 'kubernetesAudience: dex-k8s-authenticator' "$test_directory/enabled.yaml"
-grep -Eq 'semver: ">=0.2.2 <0.5.0-0"' "$test_directory/enabled.yaml"
+grep -Eq 'semver: ">=0.2.2 <0.7.0-0"' "$test_directory/enabled.yaml"
 grep -Eq 'auditCapacity: 2000' "$test_directory/enabled.yaml"
 grep -Eq 'operationCapacity: 256' "$test_directory/enabled.yaml"
 if grep -Eq 'portalOrigin' "$test_directory/enabled.yaml"; then

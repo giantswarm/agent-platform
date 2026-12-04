@@ -205,9 +205,10 @@ def check_roles(docs: list) -> None:
     if role is None:
         fail("ClusterRole agent-platform:platform-user missing with kagent on")
     platform = grants(role["rules"])
-    want = {t for t in user if t[1] not in ("egresspolicies", "rolebindings")}
+    # The platform tenant holds no credential-destinations list (the policy skips the kagent namespace).
+    want = {t for t in user if t[1] not in ("egresspolicies", "rolebindings", "configmaps")}
     if platform != want:
-        fail(f"agent-platform:platform-user grants {sorted(platform ^ want, key=str)} unlike agent-platform:user without EgressPolicies and RoleBindings")
+        fail(f"agent-platform:platform-user grants {sorted(platform ^ want, key=str)} unlike agent-platform:user without EgressPolicies, RoleBindings and the credential-destinations list")
     ok("agent-platform:platform-user is agent-platform:user without the EgressPolicies and the RoleBindings")
 
 
@@ -278,8 +279,10 @@ def check_egress_admission(docs: list, label: str) -> None:
         fail(f"{name} does not fail closed and deny")
     if spec["matchConstraints"].get("namespaceSelector", {}).get("matchExpressions") != want_ns:
         fail(f"{name} selects {spec['matchConstraints'].get('namespaceSelector')}, want the Organizations' namespaces but kagent")
-    if spec["matchConstraints"].get("resourceRules") != [{"apiGroups": ["api.kagent.dev"], "apiVersions": ["*"], "operations": ["CREATE", "UPDATE"], "resources": ["agents", "agenttemplates", "remotemcpservers"]}]:
-        fail(f"{name} matches {spec['matchConstraints'].get('resourceRules')}, want Agent, AgentTemplate and RemoteMCPServer creates and updates")
+    # With muster on (the default) muster's MCPServers too (giantswarm/giantswarm#39475; verify-credential-destinations asserts their cases).
+    if spec["matchConstraints"].get("resourceRules") != [{"apiGroups": ["api.kagent.dev"], "apiVersions": ["*"], "operations": ["CREATE", "UPDATE"], "resources": ["agents", "agenttemplates", "remotemcpservers"]},
+                                                         {"apiGroups": ["muster.giantswarm.io"], "apiVersions": ["*"], "operations": ["CREATE", "UPDATE"], "resources": ["mcpservers"]}]:
+        fail(f"{name} matches {spec['matchConstraints'].get('resourceRules')}, want Agent, AgentTemplate, RemoteMCPServer and muster MCPServer creates and updates")
     cel = " ".join(v["expression"] for v in spec.get("variables", []) + spec["validations"])
     for want in ("credentialRef", "headersFrom", "h.valueFrom.type == 'Secret'", "!n.startsWith('tenant-credential-')",
                  "variables.releasing ||", "variables.spec == (has(oldObject.spec)"):

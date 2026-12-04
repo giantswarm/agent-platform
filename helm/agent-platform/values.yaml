@@ -1165,8 +1165,11 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The values below are proven against the 0.4 line; 0.5 adds commit mode.
-    versionRange: ">=0.2.2 <0.5.0-0"
+    # The values below are proven against the 0.6 line, which writes each
+    # organization namespace's credential-destinations list (the list
+    # credentialDestinations checks); commit mode needs
+    # credential-api.commit.recipients (empty refuses it).
+    versionRange: ">=0.2.2 <0.7.0-0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false
@@ -1263,6 +1266,11 @@ components:  # @schema additionalProperties: true
     # binds its ServiceAccount to read the organizations' agent releases
     # (agent-platform.agentManager.approvalReaderFloor,
     # giantswarm/agent-manager#526, giantswarm/giantswarm#39706).
+    # 4.2.0-rc.20 takes tenants.fluxNamespace, which this chart derives from
+    # agentPlatformOrganizations.fluxNamespace from that floor on, its
+    # prerelease included (agent-platform.agentManager.fluxNamespaceFloor,
+    # giantswarm/agent-manager#556); below it, and for a branch build's
+    # floor, nothing is derived.
     # Stable releases only: production installations follow no candidate.
     versionRange: ">=4.1.6 <5.0.0"
     valuesFrom: agent-manager
@@ -1322,9 +1330,10 @@ components:  # @schema additionalProperties: true
     injectGlobal: false
     # Installs where the platform's agents live: the kagent component's
     # namespace (kagent.namespaceOverride), the platform public namespace
-    # public-agents after the change-over (platformPublicNamespace.changeOver).
-    # An installation that placed it elsewhere (inKagentNamespace: false and a
-    # targetNamespace) keeps that placement.
+    # public-agents after the change-over (platformPublicNamespace.changeOver),
+    # whatever inKagentNamespace and targetNamespace say: the values that name
+    # the default agent (klausGateway.a2a.defaultAgent, its tool approval
+    # entry, the portal's meta agents) name that namespace too.
     inPlatformNamespace: true
     # The Agent's readiness (its model, its skills) is reported on the Agent,
     # never a reason to hold the platform's install or upgrade.
@@ -2782,7 +2791,7 @@ kyvernoPolicies:
   # `helm template` resolves to false unless the API is passed in); `true` /
   # `false` force them on or off.
   enabled: auto  # @schema type: [boolean, string]; enum: [auto, true, false]
-  policyExceptionNamespace: policy-exceptions
+  policyExceptionNamespace: kube-system
   # The Pod Security Standards policies the cluster's Kyverno enforces (Giant
   # Swarm: the upstream kyverno-policies chart with podSecurityStandard
   # restricted — the baseline and restricted ClusterPolicies under their
@@ -2807,6 +2816,26 @@ kyvernoPolicies:
     check-seccomp: restrict-seccomp
     check-seccomp-strict: restrict-seccomp-strict
     app-armor: restrict-apparmor-profiles
+
+# The chart's Kyverno PolicyExceptions come in two API groups: each
+# kyverno.io/v2 exception (which applies to ClusterPolicies only) has a
+# policies.kyverno.io/v1 sibling of the same name and match, which applies to
+# the CEL ValidatingPolicies of the same names and excepts each policy whole
+# (giantswarm/giantswarm#39201). Each API group renders where the cluster
+# serves it, in kyvernoPolicies.policyExceptionNamespace: the kyverno.io/v2
+# exceptions with kyvernoPolicies, the policies.kyverno.io/v1 ones with cel.enabled.
+kyvernoPolicyExceptions:
+  # -- Renders the PolicyExceptions, both API groups.
+  enabled: true
+  legacy:
+    # -- Renders the kyverno.io/v2 PolicyException, which applies to ClusterPolicies only. Will be used as a global switch in a future release.
+    enabled: true
+  cel:
+    # -- `auto` (default) follows kyvernoPolicies.enabled; left at `auto` there,
+    # renders the policies.kyverno.io/v1 PolicyExceptions when
+    # policies.kyverno.io/v1/PolicyException is served on the cluster, with or
+    # without kyverno.io/v1; `true` / `false` force them on or off.
+    enabled: auto  # @schema type: [boolean, string]; enum: [auto, true, false]
 
 # === Placement of the stateful singletons (giantswarm/agent-platform#439) ===
 # Where the platform's stateful pods run: muster (the MCP aggregator, two
@@ -5216,6 +5245,7 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
 
 credentialApi:
   namespace: ""
+  serviceAccountName: ""
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release
@@ -6198,6 +6228,32 @@ governanceExempt:  # @schema additionalProperties: {type: string}
   prometheus: "agent-platform-mcps' prometheus family (mcp-prometheus): every tool reads"
   capi: "agent-platform-mcps' capi family (mcp-kubernetes' CAPI tools): every tool reads"
 
+# === Where a credential may be sent (giantswarm/giantswarm#39475) ===
+# Each organization namespace holds the ConfigMap credential-destinations: one
+# key per credential Secret, its value the destinations the Secret may be
+# sent to (https origins, provider:<Name>, endpoint:<org>), comma-separated,
+# and no value. The ValidatingAdmissionPolicy
+# agent-platform-credential-destinations (templates/tenants/
+# credential-destinations-admission.yaml in the connectivity chart) checks
+# every muster MCPServer (with muster on) and kagent EgressPolicy or
+# ModelConfig (with kagent on) of an organization namespace that names a
+# Secret against it: a Secret missing from the list, or a destination missing
+# from its entry, fails. agent-platform-credential-destinations-writers lets
+# only credential-api and the organization's Flux write the list. One switch
+# acts on both policies.
+credentialDestinations:
+  # -- Render both policies and their bindings (with muster or kagent on).
+  enabled: true
+  # -- Both bindings' validationActions: Warn (the writer gets a warning),
+  # Audit (the API server's audit log records the failure) and Deny (the write
+  # is refused; then a namespace without the list refuses every write of the
+  # three kinds, so turn it on only where credential-api keeps the lists). The
+  # Kubernetes API refuses Deny together with Warn. The default refuses
+  # nothing.
+  validationActions:  # @schema item: string; itemEnum: [Deny, Warn, Audit]; minItems: 1; uniqueItems: true
+    - Warn
+    - Audit
+
 tenants:
   platform:
     # -- Every signed-in person: bound to agent-platform:platform-user in the
@@ -6355,7 +6411,19 @@ agentPlatformOrganizations:
   # agent-manager-kustomization-reader in this namespace: get on every
   # Kustomization here for agent-manager's ServiceAccount
   # (agentPlatformOrganizations.kustomizationReader), which reads an
-  # organization's own Kustomization for a member who may not. Empty: the
+  # organization's own Kustomization for a member who may not, and, while
+  # the migrate run reads the organization namespaces (the 3.x preflight or
+  # cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get
+  # on every Kustomization and GitRepository here for the run's
+  # ServiceAccount. While that Role agent-manager-kustomization-reader
+  # renders and the floor of components.agent-manager.versionRange (after
+  # gitops.prereleases widens it) is 4.2.0-rc.20 or later,
+  # agent-manager.tenants.fluxNamespace is this
+  # namespace (derived): agent-manager then takes an organization's own
+  # Kustomization only here. Below that floor, and for a branch build's
+  # floor (X.Y.Z-r<hash>t<time>h<sha>), nothing is derived and an own
+  # agent-manager.tenants.fluxNamespace is refused: agent-manager takes it
+  # in the namespace that the release's namespace label names. Empty: the
   # operator writes no Kustomization and no ServiceAccount outside the
   # organization namespaces.
   fluxNamespace: ""
@@ -6437,10 +6505,11 @@ agentPlatformOrganizations:
   # giantswarm/giantswarm#39600): the connectivity chart binds it in
   # fluxNamespace to a Role with get on Kustomizations only, so agent-manager
   # reads an organization's own Kustomization (agents-<name>,
-  # public-agents-<name>) for a member who may not. Declared for the
-  # connectivity chart's schema only: never forwarded as set here
-  # (components.agent-platform-connectivity.omitKeys), and an own value fails
-  # the render. Leave it unset.
+  # public-agents-<name>) for a member who may not; the migrate run reads the
+  # organizations' Kustomizations in fluxNamespace only while it is derived.
+  # Declared for the connectivity chart's schema only: never forwarded as set
+  # here (components.agent-platform-connectivity.omitKeys), and an own value
+  # fails the render. Leave it unset.
   kustomizationReader:
     # -- Derived: agent-manager's ServiceAccount.
     serviceAccount:

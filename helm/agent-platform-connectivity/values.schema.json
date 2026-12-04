@@ -195,7 +195,7 @@
                 },
                 "fluxNamespace": {
                     "type": "string",
-                    "description": "The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get on every Kustomization here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces."
+                    "description": "The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get on every Kustomization here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not, and, while the migrate run reads the organization namespaces (the 3.x preflight or cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get on every Kustomization and GitRepository here for the run's ServiceAccount. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces."
                 },
                 "fluxPathPrefix": {
                     "type": "string",
@@ -216,7 +216,7 @@
                 },
                 "kustomizationReader": {
                     "type": "object",
-                    "description": "agent-manager's ServiceAccount, derived by the meta chart while the organizations and agent-manager are on, fluxNamespace is set and no remote target is (agent-platform.agentManager.kustomizationReader there, giantswarm/giantswarm#39600). Set, with fluxNamespace, this chart binds it in fluxNamespace to the Role agent-manager-kustomization-reader (get on Kustomizations, nothing else), so agent-manager reads an organization's own Kustomization (agents-<name>, public-agents-<name>) for a member who may not. Unset: neither. Never set it yourself.",
+                    "description": "agent-manager's ServiceAccount, derived by the meta chart while the organizations and agent-manager are on, fluxNamespace is set and no remote target is (agent-platform.agentManager.kustomizationReader there, giantswarm/giantswarm#39600). Set, with fluxNamespace, this chart binds it in fluxNamespace to the Role agent-manager-kustomization-reader (get on Kustomizations, nothing else), so agent-manager reads an organization's own Kustomization (agents-<name>, public-agents-<name>) for a member who may not; the migrate run reads the organizations' Kustomizations in fluxNamespace only while it is set (not on a remote target). Unset: neither. Never set it yourself.",
                     "additionalProperties": false,
                     "properties": {
                         "serviceAccount": {
@@ -500,6 +500,34 @@
             "properties": {
                 "namespace": {
                     "type": "string"
+                },
+                "serviceAccountName": {
+                    "type": "string",
+                    "description": "credential-api's ServiceAccount: the one writer, with an organization's Flux, of an organization namespace's credential-destinations list."
+                }
+            }
+        },
+        "credentialDestinations": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Render both policies and their bindings (with muster or kagent on)."
+                },
+                "validationActions": {
+                    "type": "array",
+                    "description": "Both bindings' validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused; then a namespace without the list refuses every write of the three kinds, so turn it on only where credential-api keeps the lists). The Kubernetes API refuses Deny together with Warn. The default refuses nothing.",
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "Deny",
+                            "Warn",
+                            "Audit"
+                        ]
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
                 }
             }
         },
@@ -1337,6 +1365,44 @@
                         },
                         "run-as-non-root-user": {
                             "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "kyvernoPolicyExceptions": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "cel": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "enabled": {
+                            "type": [
+                                "boolean",
+                                "string"
+                            ],
+                            "description": "`auto` (default) follows kyvernoPolicies.enabled; left at `auto` there, renders the policies.kyverno.io/v1 PolicyExceptions when policies.kyverno.io/v1/PolicyException is served on the cluster, with or without kyverno.io/v1; `true` / `false` force them on or off.",
+                            "enum": [
+                                "auto",
+                                true,
+                                false
+                            ]
+                        }
+                    }
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Renders the PolicyExceptions, both API groups."
+                },
+                "legacy": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "description": "Renders the kyverno.io/v2 PolicyException, which applies to ClusterPolicies only. Will be used as a global switch in a future release."
                         }
                     }
                 }

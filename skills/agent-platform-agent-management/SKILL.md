@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.6.0"
+  version: "3.10.0"
 ---
 
 # Managing agents and their building blocks
@@ -55,11 +55,22 @@ Where the reference lives — fetch it, never quote it from memory:
 `x_agent-manager_list_agents` reports `managed` per agent:
 
 - **`helmrelease`** — written live through agent-manager, as you. This includes a release whose
-  Flux labels name a Kustomization that does not list it: the labels are forged or left over.
-- **`gitops`** — the Flux Kustomization that the release's labels name lists it, so Flux applies it.
+  Flux labels name a Kustomization that does not list it (the labels are forged or left over), or
+  one that has a `spec.kubeConfig` (a `secretRef` or a `configMapRef`; a `configMapRef` alone from
+  agent-manager 4.2.0-rc.22 and later): it applies to another cluster, whatever its inventory lists.
+- **`gitops`** — the Flux Kustomization that the release's labels name lists it and has no
+  `spec.kubeConfig`, so Flux applies it.
   A live write is refused; with `mode: commit`
   (where `get_info` `capabilities.commit` is true) agent-manager opens the pull request as you.
   Without your grant of its GitHub App, the commit answers with that App's sign-in link.
+  In agent-manager 4.3.0-rc.6 and later, every `mode: commit` write is refused (`conflict`,
+  nothing is written) where the target path's `kustomization.yaml` on the branch that the write
+  commits to does not list `agent-manager` and the write does not change that file: Flux would not
+  apply the agent. On the head of the agent's open pull request, the answer names that head: tell
+  the person to list `agent-manager` in that file again, or to close the pull request, then call
+  again. Where the write would open a new pull request, the answer says to call again: do so one
+  time, and when the same answer comes back, give the person its text. A delete of the last agent
+  of that path is not refused for this.
   Where the Kustomization builds from a source that is not a GitRepository (an OCIRepository, a
   Bucket), both modes refuse the release and name that source: the change belongs there.
   Never `force` a write onto it.
@@ -68,11 +79,27 @@ Where the reference lives — fetch it, never quote it from memory:
   write is refused. Never `force` a write onto it. What to do depends on the reason:
   - The Kustomization is gone, or has no inventory yet: use `mode: commit`. Where agent-manager
     finds no target, its answer asks you to name `repository`, `branch` and `path`: ask the person
-    for them. Without them, call again once Flux applied the Kustomization.
+    for them. Without them, call again once Flux applied the Kustomization. In an organization's
+    namespace (agent-manager 4.2.0-rc.20 and later), the answer names the organization's content
+    path instead (in its public namespace, the public path): a target that you name there must be
+    that path, else the answer is `invalid_request`. On an installation without the organizations
+    commit mode (agent-manager 4.3.0-rc.4 and later), `mode: commit` has no content path in an
+    organization's namespace. Where agent-manager finds no target there, a target that you name is
+    refused as `unsupported` (the answer names `tenants.commit.repository`), and no pull request
+    opens. In agent-manager 4.3.0-rc.5 and later, the answers there that find no target ask for no
+    target: they name `tenants.commit.repository` and the way out. For labels that cannot be
+    confirmed, the way out is to call again once Flux applied the Kustomization. The way out is
+    `mode: apply` only for a new agent that no object of the namespace gives a target, or whose
+    Namespace's Kustomization has `spec.targetNamespace`. So do not ask the person for a target
+    there. `mode: apply` is refused for an `unconfirmed` release (`gitops_owned`), also where the
+    `unsupported` answer says to use mode apply. When the way out does not help, tell the person
+    that the platform team must turn on the organizations commit mode.
   - You may not read the Kustomization: for the organization's own Kustomization, which
     agent-manager may not read either, `mode: commit` uses the organization's content path. For
-    any other Kustomization, `mode: commit` is refused too, also with a named target: tell the
-    person that someone who may read that Kustomization must make the change.
+    any other Kustomization, and for the organization's own one without the organizations commit
+    mode (which names no content path), `mode: commit` is refused too (`forbidden`), also with a
+    named target: tell the person that someone who may read that Kustomization must make the
+    change.
   - The read failed: call again later.
 - **`platform`** — ships with the Agent Platform (the default agent itself). Every update, re-pin and
   delete is refused; it changes only through the platform's configuration and releases. Say so.
@@ -91,14 +118,31 @@ them with `filter_tools` (`pattern`) and read each schema with `describe_tool` b
 never assume an argument. The agent tools drop an unknown key without an error: the prompt is
 `systemMessage`, a skill is `{name, path, git: {url, ref}}`, never a bare name. The order:
 
-1. `x_agent-manager_get_info` and the owner: an organization by its name
-   (`x_agent-manager_list_organizations`), or the Platform. Every agent tool takes it the same way:
+1. `x_agent-manager_get_info` and the owner, before any other setup question: where may the person
+   create an agent? `x_agent-manager_list_organizations` answers each organization's `permissions`,
+   asked as the person: `createAgents: true` is one they may create agents in, `manage` adds its
+   public namespace; a missing `createAgents` is not known, so offer that one last and say the
+   save may be refused. The Platform's editors are the platform team: offer it only to a person who
+   says they are one. Offer only these owners, each in plain words: who can start the agent and who
+   can change it (an organization's members, and its editors change it; everyone signed in, and the
+   organization's admins change it; everyone, and the platform team changes it). There is no
+   personal owner: never accept one the platform does not have ("my own space", "just me"); offer
+   the real ones again. Where the person may create an agent nowhere, say so first, with who can
+   add them (the answer's `none`, and the portal's **Organizations** page), and run no setup.
+   Every agent tool takes the owner the same way:
    `organization: <name>` for an organization's agent, `organization` with `public: true` for an
    agent of its public namespace (every person may start it; only the organization's admins write
    there; only where `describe_tool` shows `public`, and check that the answer carries
    `public: true`), no `organization` for the Platform's, and `organization` with `cluster` for an agent on
    that organization's workload cluster; never an organization's namespace (refusals and `public`:
-   `agent-platform-organizations`). Then the choices from live lists:
+   `agent-platform-organizations`). A namespace whose label
+   `agent-platform.giantswarm.io/organization` is empty is not a ready organization's namespace:
+   the tools answer a call with its `organization` as `conflict`, "organization <name> is not ready
+   yet: agent-platform-operator has not reported its namespace" (its public namespace with
+   `public: true`). The tools give the same answer for a short time after an organization is
+   created. So when `x_agent-manager_list_organizations` already shows that namespace
+   (`namespace`, or `publicNamespace`) and a call again a short time later gets the same answer,
+   tell the person that the platform team must fix the label. Then the choices from live lists:
    `x_agent-manager_list_model_configs` with that `organization` and `public` and without them (the
    Platform's),
    `x_skill-manager_list_skills` before any prompt is drafted (per source: ref, the commit it resolves
@@ -107,7 +151,9 @@ never assume an argument. The agent tools drop an unknown key without an error: 
    that listing, or read it with `x_skill-manager_get_skill`; `load_skill` knows only your own skills),
    `x_agent-manager_list_egress_policies` for the owner, presets from `filter_tools {"include_presets": true}`. A
    skill whose name or description matches the agent's purpose settles what the purpose means:
-   propose pinning it.
+   propose pinning it. Ask the person one setup question per turn (purpose, owner, name, model,
+   tools), each with your proposed answer and how many questions are left; never list them all at
+   once.
 2. `x_agent-manager_validate_agent` → the plan written out and confirmed (below) →
    `x_agent-manager_create_agent` →
    `x_agent-manager_get_agent_status` until `ready` (about a minute; the golden snapshot is the long
@@ -148,6 +194,11 @@ stored credentials; do not replace it to repair a retry. See
   `GITLAB_HOST` on every Harness. Never put a real provider token
   there: the Session grant and gateway binding control access independently.
 
+- **What starts an agent**: today only a person, in a session: in the Dev Portal (**New session**
+  or the agent's start link), in a Slack thread where the installation runs klaus-gateway, or
+  through `x_agent-manager_start_session`. No webhook, event, schedule or other system starts one:
+  never offer such a trigger. For a job that should follow an event (a booked meeting, a new
+  ticket), say that a person starts the agent when it happens.
 - **Technical name**: DNS-1123, at most 63 characters, chosen by the person, never derived from the
   display name in silence. It names the release and the Agent; the display name and description are
   what the portal and Slack show.
@@ -274,6 +325,7 @@ its prompt, skills or toolset. agent-manager reads sessions as the person:
 `x_agent-manager_list_sessions` (the agent's `organization` and `public`, none for a Platform agent; your own
 sessions, every person's with `allCreators` where you are authorized), then
 `x_agent-manager_get_session` and `x_agent-manager_get_session_turn` — read their schemas first.
+`x_agent-manager_rename_session` renames one of your sessions.
 
 - **In your own context**: `get_session` in the default `summary` to find the turns that matter, then
   `get_session_turn` for one turn, or with `toolCall` for one call's arguments and full response.

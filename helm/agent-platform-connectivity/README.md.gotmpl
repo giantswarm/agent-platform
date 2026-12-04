@@ -727,7 +727,10 @@ platform needs:
   `substrate-podcertificate-controller` — naming
   exactly the restricted-PSS rules the workload violates, each with its
   `autogen-` copy, looked up in `kyvernoPolicies.rules` (rule → ClusterPolicy).
-  `make verify-kyverno` computes the violations and holds the lists.
+  `make verify-kyverno` computes the violations and holds the lists. Each has
+  a `policies.kyverno.io/v1` sibling (`templates/substrate/policy-exceptions-cel.yaml`)
+  with the same match, which excepts the same policies whole for their CEL
+  ValidatingPolicies.
 - **Network policies** (`templates/substrate/netpol.yaml`, both flavours):
   Substrate's hops and the actors' destinations on the egress gateway
   `atenet-egress`, where an actor's connections leave (muster, the kagent
@@ -856,6 +859,29 @@ store without its rule fails at start with `context deadline exceeded` on the
 API — not `forbidden`, which would be the Role — or hangs every binding write
 and the readiness probe on the Valkey connect. `make verify-klausgateway-netpol`
 asserts every gate and both flavours.
+
+## Where a credential may be sent
+
+Each organization namespace holds the ConfigMap `credential-destinations`: one
+key per credential Secret of the namespace, its value the destinations the
+Secret may be sent to, comma-separated (`https://host[:port]` origins,
+`provider:<Name>`, `endpoint:<org>`). It holds no value, so nothing reads or
+patches a Secret to change it. `agent-platform-credential-destinations`
+(`templates/tenants/credential-destinations-admission.yaml`) takes that list as
+its param and holds every write of a muster `MCPServer` (with muster on) and of
+a kagent `EgressPolicy` or `ModelConfig` (with kagent on) in an organization
+namespace that names a Secret: a Secret missing from the list, or a
+destination missing from its entry, fails.
+`agent-platform-credential-destinations-writers` lets only credential-api
+(`credentialApi.serviceAccountName`) and the organization's Flux
+(`agentPlatformOrganizations.fluxNamespace`) write the list.
+`credentialDestinations.validationActions` acts on both bindings: `[Warn, Audit]`
+by default and `[Deny, Audit]` to refuse, which also refuses every write of
+the three kinds in a namespace without the list; turn it on only where
+credential-api keeps them. The Kubernetes API refuses `Deny` with `Warn`.
+[docs/reference.md](../../docs/reference.md) lists the destination of each
+reference. `make verify-credential-destinations` asserts the render and the
+cases on a local API server.
 
 ## Who may call an MCP backend
 

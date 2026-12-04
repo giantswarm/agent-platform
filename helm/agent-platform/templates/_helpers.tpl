@@ -571,7 +571,10 @@ overwrite would hide a values file that still spells the old key.
     the shipped presets left without one (agent-platform.muster.presetIcons),
     from the muster floor that takes the key.
   agent-manager: flux.helmReleaseServiceAccount from kagent.fluxServiceAccountName;
-                 tenants.enabled from agentPlatformOrganizations.enabled
+                 tenants.enabled from agentPlatformOrganizations.enabled and,
+                 from agent-manager 4.2.0-rc.20 while it reads the
+                 organizations' Kustomizations, tenants.fluxNamespace from
+                 agentPlatformOrganizations.fluxNamespace
                  (agent-platform.agentManager.organizations);
                  muster.url from the muster Service (agent-platform.musterMcpUrl);
                  kagent.controllerTarget, the kagent controller its session
@@ -978,7 +981,7 @@ agent-manager sets it, from the same release. */ -}}
 {{- $_ := set $derived "kagent" (dict "controller" (dict "auth" (dict "audiences" .audiences))) -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "serviceAccountName" (dig "serviceAccount" "name" "credential-api" (index .root.Values "credential-api" | default dict))) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -4441,8 +4444,10 @@ own csiDriver while its name is set, else the companion's driver.
 {{- if not (hasPrefix "/var/lib/kubelet/plugins/" $socketDir) -}}
 {{- fail (printf "workspaces.substrate.csiCompanion.node.socketDir is %q: atelet reaches a node plugin's socket under /var/lib/kubelet/plugins, the directory it mounts" $socketDir) -}}
 {{- end -}}
-{{- if and (eq (include "agent-platform.shape.kyvernoPolicies" .) "true") (include "agent-platform.targetSecretName" .) -}}
-{{- fail "workspaces.substrate.csiCompanion is on with gitops.target and Kyverno policies: the companion's PolicyExceptions must exist before its workloads, and this chart renders them on its own cluster, not the target; provide them on the target cluster and set kyvernoPolicies.enabled false, or run the companion without a target" -}}
+{{- $legacy := and .Values.kyvernoPolicyExceptions.legacy.enabled (eq (include "agent-platform.shape.kyvernoPolicies" .) "true") -}}
+{{- $cel := eq (include "agent-platform.shape.kyvernoCelPolicyExceptions" .) "true" -}}
+{{- if and .Values.kyvernoPolicyExceptions.enabled (or $legacy $cel) (include "agent-platform.targetSecretName" .) -}}
+{{- fail "workspaces.substrate.csiCompanion is on with gitops.target and Kyverno PolicyExceptions: the companion's PolicyExceptions must exist before its workloads, and this chart renders them on its own cluster, not the target; provide them on the target cluster and set kyvernoPolicyExceptions.enabled false, or run the companion without a target" -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -4913,7 +4918,7 @@ Rendered as a YAML list item; the caller must provide the surrounding `egress:` 
 The knobs that describe what the cluster can admit — Kyverno policies, the
 network-policy flavor, ServiceMonitors/PodMonitors, dicebear's Envoy route
 filter, the agent-sandbox pod-security policy, the model-serving cache
-policies — accept `auto` (the default):
+policies, the policies.kyverno.io/v1 PolicyExceptions — accept `auto` (the default):
 the object renders when its API group is served. `.Capabilities.APIVersions` is
 the live discovery under helm-controller, the Helm CLI and `--dry-run=server`;
 under `helm template` it is Helm's built-in set unless `--api-versions` names
@@ -4953,6 +4958,22 @@ kyverno.io/v1 served).
 */}}
 {{- define "agent-platform.shape.kyvernoPolicies" -}}
 {{- include "agent-platform.shape.resolve" (dict "root" . "key" "kyvernoPolicies.enabled" "value" .Values.kyvernoPolicies.enabled "api" "kyverno.io/v1") -}}
+{{- end -}}
+
+{{/*
+kyvernoPolicyExceptions.cel.enabled resolved: "true" when the
+policies.kyverno.io/v1 PolicyExceptions render. `auto` follows
+kyvernoPolicies.enabled: an explicit true / false there forces these too; left
+at `auto`, they render when policies.kyverno.io/v1/PolicyException is served,
+whether or not kyverno.io/v1 is (Kyverno serves the two APIs independently).
+*/}}
+{{- define "agent-platform.shape.kyvernoCelPolicyExceptions" -}}
+{{- $v := dig "cel" "enabled" "auto" (.Values.kyvernoPolicyExceptions | default dict) -}}
+{{- if or (kindIs "invalid" $v) (and (kindIs "string" $v) (eq $v "auto")) -}}
+{{- include "agent-platform.shape.resolve" (dict "root" . "key" "kyvernoPolicies.enabled" "value" .Values.kyvernoPolicies.enabled "api" "policies.kyverno.io/v1/PolicyException") -}}
+{{- else -}}
+{{- include "agent-platform.shape.resolve" (dict "root" . "key" "kyvernoPolicyExceptions.cel.enabled" "value" $v "api" "policies.kyverno.io/v1/PolicyException") -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -5066,8 +5087,9 @@ Resolve every cluster-shape knob in .values (a deep copy of .Values) IN PLACE,
 once, before the component loop inlines them. Emits nothing.
 
 The six knobs (the five above and modelServing.policies.enabled, a Kyverno
-mutate policy that follows the resolved kyvernoPolicies.enabled) are written
-with their resolved value. The component-level
+mutate policy that follows the resolved kyvernoPolicies.enabled) and
+kyvernoPolicyExceptions.cel.enabled (the policies.kyverno.io/v1 exceptions) are
+written with their resolved value. The component-level
 copies the standalone overlay used to flip by hand are derived from the same
 answers, but only where the leaf is left at `auto`:
   networkPolicy.flavor      -> muster.networkPolicy.flavor,
@@ -5123,6 +5145,7 @@ Usage: include "agent-platform.shape.apply" (dict "root" $ "values" $shaped)
 {{- $root := .root -}}
 {{- $v := .values -}}
 {{- $kyverno := eq (include "agent-platform.shape.kyvernoPolicies" $root) "true" -}}
+{{- $celExceptions := eq (include "agent-platform.shape.kyvernoCelPolicyExceptions" $root) "true" -}}
 {{- $flavor := include "agent-platform.shape.networkPolicyFlavor" $root -}}
 {{- $monitors := eq (include "agent-platform.shape.serviceMonitor" $root) "true" -}}
 {{- $dicebearRoute := eq (include "agent-platform.shape.dicebearRoute" $root) "true" -}}
@@ -5131,6 +5154,13 @@ Usage: include "agent-platform.shape.apply" (dict "root" $ "values" $shaped)
 {{- $controllerVpa := eq (include "agent-platform.shape.kagentControllerVpa" $root) "true" -}}
 {{- /* The knobs themselves: written resolved whatever they held. */ -}}
 {{- $_ := set $v.kyvernoPolicies "enabled" $kyverno -}}
+{{- /* kyvernoPolicyExceptions.cel.enabled: the policies.kyverno.io/v1 gate,
+written whatever it held. The connectivity release reads kyvernoPolicies.enabled
+resolved, so its own `auto` here would follow that kyverno.io/v1 answer, not
+the CEL API's. */ -}}
+{{- if not (kindIs "map" (index $v "kyvernoPolicyExceptions")) -}}{{- $_ := set $v "kyvernoPolicyExceptions" dict -}}{{- end -}}
+{{- if not (kindIs "map" (index $v.kyvernoPolicyExceptions "cel")) -}}{{- $_ := set $v.kyvernoPolicyExceptions "cel" dict -}}{{- end -}}
+{{- $_ := set $v.kyvernoPolicyExceptions.cel "enabled" $celExceptions -}}
 {{- $_ := set $v.networkPolicy "flavor" $flavor -}}
 {{- $_ := set $v.global.observability.metrics.serviceMonitor "enabled" $monitors -}}
 {{- if kindIs "map" (dig "route" nil (index $v "dicebear" | default dict)) -}}
@@ -5761,6 +5791,21 @@ only owner of agent-platform-tenant-flux. Credential UI URLs are explicit
 client configuration; this chart does not derive them from Backstage. One
 form serves organization and installation models, with or without the
 organization switch.
+tenants.fluxNamespace is agentPlatformOrganizations.fluxNamespace while
+agent-manager reads the organizations' Kustomizations there
+(agent-platform.agentManager.kustomizationReader: the organizations and
+agent-manager on, fluxNamespace set, no remote target) and the floor of
+components.agent-manager.versionRange as Flux reads it (after
+gitops.prereleases widens it), its prerelease included, is
+agent-platform.agentManager.fluxNamespaceFloor or later. agent-manager then
+takes an organization's own Kustomization only where the release's namespace
+label names that namespace, and its ServiceAccount reads nowhere else
+(--organizations-flux-namespace, giantswarm/agent-manager#556). Below the
+floor nothing is derived and the render does not fail: every earlier chart's
+values schema refuses an unknown tenants key, and that agent-manager keeps its
+fallback where the name label alone names the organization's Kustomization
+(the namespace label is trusted). An own tenants.fluxNamespace is refused,
+as every own tenants key but enabled and commit.
 Usage: include "agent-platform.agentManager.organizations" $root | fromJson
 */}}
 {{- define "agent-platform.agentManager.organizations" -}}
@@ -5814,7 +5859,7 @@ Usage: include "agent-platform.agentManager.organizations" $root | fromJson
 {{- $own := dig "tenants" dict $am | default dict -}}
 {{- range $k, $_ := $own -}}
 {{- if not (has $k (list "enabled" "commit")) -}}
-{{- fail (printf "agent-manager.tenants.%s is unsupported: configure tenants.commit for organization GitOps writes; tenants.enabled follows agentPlatformOrganizations.enabled" $k) -}}
+{{- fail (printf "agent-manager.tenants.%s is unsupported: configure tenants.commit for organization GitOps writes; the chart derives tenants.enabled from agentPlatformOrganizations.enabled and tenants.fluxNamespace from agentPlatformOrganizations.fluxNamespace (agent-manager %s and later), so leave both unset" $k (include "agent-platform.agentManager.fluxNamespaceFloor" $)) -}}
 {{- end -}}
 {{- end -}}
 {{- if and (hasKey $own "commit") (not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" "2.20.0"))) -}}
@@ -5834,6 +5879,21 @@ Usage: include "agent-platform.agentManager.organizations" $root | fromJson
 {{- end -}}
 {{- if not (and (dig "oauth" "enabled" false $am) (dig "oauth" "downstream" "enabled" false $am)) -}}
 {{- fail "agentPlatformOrganizations.enabled needs agent-manager.oauth.enabled and agent-manager.oauth.downstream.enabled: the organization tools run as the caller, whose RoleBindings in the organization namespace grant the writes" -}}
+{{- end -}}
+{{- /* The floor of the range as Flux reads it: gitops.prereleases widens it
+as components.yaml does, so >=4.2.0 is >=4.2.0-0 there and admits the release
+candidates before the floor. A branch build's floor
+(X.Y.Z-r<branch-hash>t<time>h<sha>) says nothing about the values its chart
+takes, and its prerelease sorts by the hash: nothing is derived for it, as for
+a floor below the release. */ -}}
+{{- $amEntry := index .Values.components "agent-manager" | default dict -}}
+{{- $amRange := toString ($amEntry.versionRange | default "") -}}
+{{- if and $amRange (dig "prereleases" false (.Values.gitops | default dict)) (not $amEntry.semverFilter) (ne (toString $amEntry.prereleases) "false") -}}
+{{- $amRange = (include "agent-platform.admitPrereleases" (dict "range" $amRange "key" "components.agent-manager.versionRange") | fromJson).range -}}
+{{- end -}}
+{{- $amFloor := include "agent-platform.semverRangeFloor" $amRange -}}
+{{- if and $amFloor (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $amFloor).Prerelease))) (ge ((semver $amFloor).Compare (semver (include "agent-platform.agentManager.fluxNamespaceFloor" .))) 0) (include "agent-platform.agentManager.kustomizationReader" . | fromJson) -}}
+{{- $_ := set $out.tenants "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict)) -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -5966,16 +6026,15 @@ Usage: include "agent-platform.governance" $root
 {{/*
 The namespace a component's release installs its workloads (and its muster
 MCPServer) into, as components.yaml places it: the platform's shared place
-(agent-platform.platformNamespace) with components.<name>.inPlatformNamespace
-(unless the entry sets inKagentNamespace: false),
-the kagent namespace with components.<name>.inKagentNamespace, else
+(agent-platform.platformNamespace) with components.<name>.inPlatformNamespace,
+else the kagent namespace with components.<name>.inKagentNamespace, else
 components.<name>.targetNamespace, else the platform's
 (agent-platform.targetNamespace).
 Usage: include "agent-platform.componentNamespace" (dict "root" $ "name" "model-manager")
 */}}
 {{- define "agent-platform.componentNamespace" -}}
 {{- $c := index (.root.Values.components | default dict) .name | default dict -}}
-{{- if and $c.inPlatformNamespace (ne (toString $c.inKagentNamespace) "false") -}}
+{{- if $c.inPlatformNamespace -}}
 {{- include "agent-platform.platformNamespace" .root -}}
 {{- else if $c.inKagentNamespace -}}
 {{- include "agent-platform.kagent.namespace" .root -}}
@@ -7025,6 +7084,16 @@ needs (agent-platform.agentManager.organizations).
 {{- define "agent-platform.agentManager.organizationsFloor" -}}2.20.0{{- end -}}
 
 {{/*
+The first agent-manager release whose chart takes tenants.fluxNamespace (the
+flag --organizations-flux-namespace, giantswarm/agent-manager#556), from which
+the chart derives it (agent-platform.agentManager.organizations). The compare
+includes the prerelease, unlike componentFloorAtLeast: the earlier 4.2.0
+release candidates' schemas refuse the key. One line, no comment inside the
+define.
+*/}}
+{{- define "agent-platform.agentManager.fluxNamespaceFloor" -}}4.2.0-rc.20{{- end -}}
+
+{{/*
 The first release of the Substrate line (giantswarm/substrate) whose chart
 takes atelet.imagePullSecrets (the credentials atelet pulls actor images
 with, a Session's tool images among them). From it on (a release candidate of
@@ -7762,6 +7831,63 @@ Usage: include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list 
     - autogen-{{ . }}
   {{- end }}
 {{- end }}
+{{- end -}}
+
+{{/*
+The `policyRefs:` list of a CEL PolicyException (policies.kyverno.io/v1), from
+the same rules agent-platform.kyverno.exceptions takes: each rule is looked up
+in kyvernoPolicies.rules (a rule without an entry fails the render the same
+way) and each policy is referenced once, as the ValidatingPolicy of the same
+name, in the order the kyverno.io/v2 exception lists them. A CEL exception
+names policies, not rules: it excepts every rule of each policy it
+references. Rendered as YAML list items; the caller provides the
+`policyRefs:` key.
+Usage: include "agent-platform.kyverno.policyRefs" (dict "root" $ "rules" (list "host-path" "privileged-containers"))
+*/}}
+{{- define "agent-platform.kyverno.policyRefs" -}}
+{{- $root := .root -}}
+{{- $policies := dict -}}
+{{- range .rules -}}
+{{- $policy := index ($root.Values.kyvernoPolicies.rules | default dict) . -}}
+{{- if not $policy -}}
+{{- fail (printf "kyvernoPolicies.rules names no ClusterPolicy for the rule %q; add `%s: <policy>` (the PSS policy of the cluster's kyverno-policies chart that carries the rule)" . .) -}}
+{{- end -}}
+{{- $_ := set $policies $policy true -}}
+{{- end -}}
+{{- range $policy, $_ := $policies }}
+- name: {{ $policy }}
+  kind: ValidatingPolicy
+{{- end }}
+{{- end -}}
+
+{{/*
+A label selector of a kyverno.io/v2 PolicyException's match (matchLabels, and
+matchExpressions with In or Exists) as the CEL condition of a CEL
+PolicyException's matchConditions over the labels of .object: "object" (the
+resource under admission, a controller's OWN labels at its admission, as
+Kyverno matches a selector) or "namespaceObject" (its namespace, for a
+namespaceSelector). One line, the clauses AND-ed, every access guarded so the
+condition never errors; another operator fails the render.
+Usage: include "agent-platform.kyverno.celLabels" (dict "object" "object" "selector" (dict "matchLabels" (dict "app" "atelet")))
+*/}}
+{{- define "agent-platform.kyverno.celLabels" -}}
+{{- $labels := printf "%s.metadata.labels" .object -}}
+{{- $clauses := list (printf "%s != null" .object) (printf "has(%s)" $labels) -}}
+{{- range $k, $v := .selector.matchLabels | default dict -}}
+{{- $clauses = append $clauses (printf "'%s' in %s && %s['%s'] == '%s'" $k $labels $labels $k $v) -}}
+{{- end -}}
+{{- range .selector.matchExpressions | default list -}}
+{{- if eq .operator "Exists" -}}
+{{- $clauses = append $clauses (printf "'%s' in %s" .key $labels) -}}
+{{- else if eq .operator "In" -}}
+{{- $values := list -}}
+{{- range .values }}{{ $values = append $values (printf "'%s'" .) }}{{ end -}}
+{{- $clauses = append $clauses (printf "'%s' in %s && %s['%s'] in [%s]" .key $labels $labels .key (join ", " $values)) -}}
+{{- else -}}
+{{- fail (printf "agent-platform.kyverno.celLabels translates the operators In and Exists, not %s (key %s)" .operator .key) -}}
+{{- end -}}
+{{- end -}}
+{{- join " && " $clauses -}}
 {{- end -}}
 
 {{/*

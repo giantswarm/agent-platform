@@ -1,5 +1,8 @@
 credentialApi:
   namespace: agent-platform-credential-api
+  # -- credential-api's ServiceAccount: the one writer, with an organization's
+  # Flux, of an organization namespace's credential-destinations list.
+  serviceAccountName: credential-api
 
 global:
   registry: gsoci.azurecr.io
@@ -930,7 +933,7 @@ kyvernoPolicies:
   enabled: auto  # @schema type: [boolean, string]; enum: [auto, true, false]
   # PolicyExceptions must live in policy-exceptions, giantswarm, flux-giantswarm
   # or kube-system on a Giant Swarm cluster (restrict-polex-namespaces).
-  policyExceptionNamespace: policy-exceptions
+  policyExceptionNamespace: kube-system
   # The Pod Security Standards policies the cluster's Kyverno enforces (Giant
   # Swarm: the upstream kyverno-policies chart with podSecurityStandard
   # restricted — the baseline and restricted ClusterPolicies under their
@@ -958,6 +961,26 @@ kyvernoPolicies:
     check-seccomp: restrict-seccomp
     check-seccomp-strict: restrict-seccomp-strict
     app-armor: restrict-apparmor-profiles
+
+# The chart's Kyverno PolicyExceptions come in two API groups: each
+# kyverno.io/v2 exception (which applies to ClusterPolicies only) has a
+# policies.kyverno.io/v1 sibling of the same name and match, which applies to
+# the CEL ValidatingPolicies of the same names and excepts each policy whole
+# (giantswarm/giantswarm#39201). Each API group renders where the cluster
+# serves it, in kyvernoPolicies.policyExceptionNamespace: the kyverno.io/v2
+# exceptions with kyvernoPolicies, the policies.kyverno.io/v1 ones with cel.enabled.
+kyvernoPolicyExceptions:
+  # -- Renders the PolicyExceptions, both API groups.
+  enabled: true
+  legacy:
+    # -- Renders the kyverno.io/v2 PolicyException, which applies to ClusterPolicies only. Will be used as a global switch in a future release.
+    enabled: true
+  cel:
+    # -- `auto` (default) follows kyvernoPolicies.enabled; left at `auto` there,
+    # renders the policies.kyverno.io/v1 PolicyExceptions when
+    # policies.kyverno.io/v1/PolicyException is served on the cluster, with or
+    # without kyverno.io/v1; `true` / `false` force them on or off.
+    enabled: auto  # @schema type: [boolean, string]; enum: [auto, true, false]
 
 # The hook Jobs of this release (templates/_hooks.tpl): the Substrate bootstrap
 # (pre-install, pre-upgrade — the CA and JWT pools, the actor-identity trust
@@ -3092,8 +3115,15 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     cutover: false
     # Namespaces the GitOps-owned agents' HelmReleases and OCIRepositories live
     # in (a HelmRelease with targetNamespace: kagent applied from elsewhere —
-    # the fleet's flux-giantswarm): the Job reads them there (get, list; a Role
-    # per namespace) and emits their rewrite as a diff, never writes them.
+    # the fleet's flux-giantswarm): the Job reads them there (get and list on
+    # the HelmReleases, get on the OCIRepositories; a Role per namespace) and
+    # emits their rewrite as a diff, never writes them. The
+    # Flux Kustomizations that apply them, and their GitRepository, must live
+    # here too: the Job may get Kustomizations and GitRepositories in these
+    # namespaces (the Role <chart>-agent-manager-migrate-flux-reader, nothing
+    # else), and counts a release's or source's Flux labels only where the
+    # Kustomization they name lists it in its inventory; labels it cannot
+    # confirm leave the object unwritten (giantswarm/agent-manager#546).
     gitopsNamespaces: []
 
 # === Cluster manager (cluster-manager) ===
@@ -3238,6 +3268,32 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
       # networkPolicy.kubernetes.worldExcludedCIDRs) goes.
       cidrs: []
 
+# === Where a credential may be sent (giantswarm/giantswarm#39475) ===
+# Each organization namespace holds the ConfigMap credential-destinations: one
+# key per credential Secret, its value the destinations the Secret may be
+# sent to (https origins, provider:<Name>, endpoint:<org>), comma-separated,
+# and no value. The ValidatingAdmissionPolicy
+# agent-platform-credential-destinations (templates/tenants/
+# credential-destinations-admission.yaml in the connectivity chart) checks
+# every muster MCPServer (with muster on) and kagent EgressPolicy or
+# ModelConfig (with kagent on) of an organization namespace that names a
+# Secret against it: a Secret missing from the list, or a destination missing
+# from its entry, fails. agent-platform-credential-destinations-writers lets
+# only credential-api and the organization's Flux write the list. One switch
+# acts on both policies.
+credentialDestinations:
+  # -- Render both policies and their bindings (with muster or kagent on).
+  enabled: true
+  # -- Both bindings' validationActions: Warn (the writer gets a warning),
+  # Audit (the API server's audit log records the failure) and Deny (the write
+  # is refused; then a namespace without the list refuses every write of the
+  # three kinds, so turn it on only where credential-api keeps the lists). The
+  # Kubernetes API refuses Deny together with Warn. The default refuses
+  # nothing.
+  validationActions:  # @schema item: string; itemEnum: [Deny, Warn, Audit]; minItems: 1; uniqueItems: true
+    - Warn
+    - Audit
+
 # === Agent tenants (giantswarm/agent-platform#706) ===
 # The RBAC of agent tenants: with kagent on, the three ClusterRoles
 # agent-platform:user, agent-platform:editor and agent-platform:admin
@@ -3366,9 +3422,12 @@ agentPlatformOrganizations:
   # agent-manager-kustomization-reader in this namespace: get on every
   # Kustomization here for agent-manager's ServiceAccount
   # (agentPlatformOrganizations.kustomizationReader), which reads an
-  # organization's own Kustomization for a member who may not. Empty: the
-  # operator writes no Kustomization and no ServiceAccount outside the
-  # organization namespaces.
+  # organization's own Kustomization for a member who may not, and, while
+  # the migrate run reads the organization namespaces (the 3.x preflight or
+  # cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get
+  # on every Kustomization and GitRepository here for the run's
+  # ServiceAccount. Empty: the operator writes no Kustomization and no
+  # ServiceAccount outside the organization namespaces.
   fluxNamespace: ""
   # -- The installation's Flux source in fluxNamespace, which an
   # organization's Kustomization applies from (agent-platform-operator's
@@ -3436,7 +3495,9 @@ agentPlatformOrganizations:
   # in fluxNamespace to the Role agent-manager-kustomization-reader (get on
   # Kustomizations, nothing else), so agent-manager reads an organization's
   # own Kustomization (agents-<name>, public-agents-<name>) for a member who
-  # may not. Unset: neither. Never set it yourself.
+  # may not; the migrate run reads the organizations' Kustomizations in
+  # fluxNamespace only while it is set (not on a remote target). Unset:
+  # neither. Never set it yourself.
   kustomizationReader:
     # -- agent-manager's ServiceAccount.
     serviceAccount:
