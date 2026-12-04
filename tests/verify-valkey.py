@@ -215,8 +215,10 @@ def main() -> None:
     directives = fragment_directives(fragment)
     if "maxmemory" not in directives:
         sys.exit(f"FAIL: valkeyConfig sets no maxmemory: {fragment!r}")
-    if directives.get("maxmemory-policy") != "volatile-lru":
-        sys.exit(f"FAIL: maxmemory-policy is {directives.get('maxmemory-policy')!r}, expected volatile-lru (evict TTL-carrying keys, never refuse writes)")
+    if directives.get("maxmemory-policy") != "noeviction":
+        sys.exit(f"FAIL: maxmemory-policy is {directives.get('maxmemory-policy')!r}, expected noeviction (refuse writes at the bound, never drop a stored grant)")
+    if (vals.get("dataStorage") or {}).get("keepPvc") is not True:
+        sys.exit("FAIL: dataStorage.keepPvc is not true: a rename of the release would delete the PVC and every stored grant with it")
     if directives.get("appendonly") != "yes" or directives.get("appendfsync") != "everysec":
         sys.exit(f"FAIL: valkeyConfig must enable the append-only file fsynced every second (appendonly yes, appendfsync everysec): {fragment!r}")
     check_conversion(vals)
@@ -228,7 +230,7 @@ def main() -> None:
         sys.exit(f"FAIL: maxmemory {directives['maxmemory']} is above two thirds of the {vals['resources']['limits']['memory']} limit — the BGSAVE fork's copy-on-write has no headroom under the cgroup")
     if maxmemory < request:
         sys.exit(f"FAIL: maxmemory {directives['maxmemory']} is below the {vals['resources']['requests']['memory']} request — the request would never be used")
-    print(f"ok: maxmemory {directives['maxmemory']} = {maxmemory / limit:.0%} of the {vals['resources']['limits']['memory']} limit, policy volatile-lru, append-only everysec")
+    print(f"ok: maxmemory {directives['maxmemory']} = {maxmemory / limit:.0%} of the {vals['resources']['limits']['memory']} limit, policy noeviction, PVC kept, append-only everysec")
 
 
 if __name__ == "__main__":

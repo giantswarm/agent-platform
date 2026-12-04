@@ -1604,6 +1604,7 @@ spec:
           usersExistingSecret: ""
         dataStorage:
           enabled: true
+          keepPvc: true
           requestedSize: 1Gi
         deploymentStrategy: Recreate
         fullnameOverride: muster-valkey
@@ -1653,7 +1654,7 @@ spec:
             type: RuntimeDefault
         valkeyConfig: |
           maxmemory 640mb
-          maxmemory-policy volatile-lru
+          maxmemory-policy noeviction
           appendonly yes
           appendfsync everysec
       vpa:
@@ -3230,6 +3231,7 @@ spec:
         usersExistingSecret: ""
       dataStorage:
         enabled: true
+        keepPvc: true
         requestedSize: 1Gi
       deploymentStrategy: Recreate
       extraInitContainers:
@@ -3338,7 +3340,7 @@ spec:
           type: RuntimeDefault
       valkeyConfig: |
         maxmemory 640mb
-        maxmemory-policy volatile-lru
+        maxmemory-policy noeviction
         appendonly yes
         appendfsync everysec
     vpa:

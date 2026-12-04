@@ -3654,7 +3654,7 @@ data:
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "muster keeps its OAuth sessions here. At the limit Valkey evicts, and an evicted session signs a person out.",
+          "description": "muster keeps its OAuth sessions here. At the limit Valkey refuses writes, so sign-ins and new grants fail until memory is freed.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -7319,7 +7319,7 @@ data:
               "showLineNumbers": false,
               "showMiniMap": false
             },
-            "content": "**Valkey** is the platform's key-value store: one instance per component that needs one (muster's OAuth sessions, mcp-kubernetes, mcp-capi and mcp-prometheus session caches, kagent where configured). Each instance runs the wrapper chart with the `redis_exporter` sidecar, and this board reads those `redis_*` series.\n\nAn instance at its memory limit **evicts**, and an evicted key is a signed-out person or a lost session. The `AgentPlatformValkeyMemoryHigh` alert pages on the same ratio the first panel shows. The rows stay hidden on an installation that runs no Valkey.",
+            "content": "**Valkey** is the platform's key-value store: one instance per component that needs one (muster's OAuth sessions, mcp-kubernetes, mcp-capi and mcp-prometheus session caches, kagent where configured). Each instance runs the wrapper chart with the `redis_exporter` sidecar, and this board reads those `redis_*` series.\n\nAn instance at its memory limit either **evicts** (a signed-out person or a lost session) or, with `noeviction` like the platform's own instance, **refuses writes** (sign-ins and new grants fail). The `AgentPlatformValkeyMemoryHigh` alert pages on the same ratio the first panel shows. The rows stay hidden on an installation that runs no Valkey.",
             "mode": "markdown"
           },
           "pluginVersion": "12.1.0",
@@ -7778,7 +7778,7 @@ data:
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "Per instance. 1.0 is maxmemory; eviction starts there.",
+          "description": "Per instance. 1.0 is maxmemory: an evicting instance drops keys there, a noeviction one refuses writes.",
           "fieldConfig": {
             "defaults": {
               "color": {
