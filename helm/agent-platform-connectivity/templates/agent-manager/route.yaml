@@ -1,5 +1,8 @@
 {{- if and (include "agent-platform.agentManager.enabled" .) .Values.agentManager.route.enabled }}
 {{- $route := .Values.agentManager.route }}
+{{- if not ($route.jwtAuthentication).enabled }}
+{{- fail "agentManager.route.enabled requires agentManager.route.jwtAuthentication.enabled: the route is public, and agent-manager's own audience check must not be its only layer" }}
+{{- end }}
 {{- $fullname := include "agent-platform.agentManager.fullname" . }}
 # AgentgatewayBackend — registers the agent-manager Service as a backend that
 # agentgateway can proxy to after JWT validation.

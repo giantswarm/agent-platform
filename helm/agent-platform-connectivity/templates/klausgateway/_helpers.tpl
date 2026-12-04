@@ -348,6 +348,11 @@ Usage: include "agent-platform.klausGateway.a2aServer" . | fromJson
 {{- fail (printf "%s.exchange.audiences[%d] must be a nonempty string using OAuth scope-token characters to form a Dex cross-client scope" $path $index) -}}
 {{- end -}}
 {{- end -}}
+{{- range $i, $issuer := $a2a.issuers -}}
+{{- if or (eq $issuer.audience $exchange.clientId) (has $issuer.audience $exchange.audiences) -}}
+{{- fail (printf "%s.issuers[%d].audience %q is the exchange client or one of exchange.audiences: an application's own token would then already be a platform token" $path $i $issuer.audience) -}}
+{{- end -}}
+{{- end -}}
 {{- if not (has (toString $exchange.subjectTokenType) (list "IdToken" "AccessToken")) -}}
 {{- fail (printf "%s.exchange.subjectTokenType is %q: IdToken or AccessToken" $path (toString $exchange.subjectTokenType)) -}}
 {{- end -}}

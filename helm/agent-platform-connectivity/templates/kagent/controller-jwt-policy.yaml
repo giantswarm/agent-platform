@@ -38,6 +38,9 @@ spec:
 kagent-mcp-jwt is the same boundary in front of the controller's /mcp
 (mcpserver.yaml), rendered under that template's gates. */}}
 {{- $policies := list (dict "name" "kagent-controller-jwt" "kind" "GRPCRoute" "route" "kagent-controller") }}
+{{- if include "agent-platform.edgeIsDataPlane" . }}
+{{- $policies = append $policies (dict "name" "kagent-controller-public-jwt" "kind" "GRPCRoute" "route" "kagent-controller-public") }}
+{{- end }}
 {{- if and (include "agent-platform.componentEnabled" (dict "root" $ "name" "muster")) (dig "enabled" false ($route.mcp | default dict)) }}
 {{- $policies = append $policies (dict "name" "kagent-mcp-jwt" "kind" "HTTPRoute" "route" "kagent-mcp") }}
 {{- end }}
