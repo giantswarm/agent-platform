@@ -80,9 +80,10 @@ Where the reference lives — fetch it, never quote it from memory:
     refused as `unsupported` (the answer names `tenants.commit.repository`), and no pull request
     opens. An answer in that namespace can still ask for `repository`, `branch` and `path` and name
     no content path (giantswarm/agent-manager#577): then do not ask the person for a target,
-    because agent-manager refuses it. Use `mode: apply` where agent-manager allows a live write.
-    Otherwise call again once Flux applied the Kustomization, or tell the person that the platform
-    team must turn on the organizations commit mode.
+    because agent-manager refuses it. Use `mode: apply` where agent-manager allows a live write; for
+    an `unconfirmed` release it does not (`gitops_owned`), also where the `unsupported` answer says
+    to use mode apply. Otherwise call again once Flux applied the Kustomization, or tell the person
+    that the platform team must turn on the organizations commit mode.
   - You may not read the Kustomization: for the organization's own Kustomization, which
     agent-manager may not read either, `mode: commit` uses the organization's content path. For
     any other Kustomization, and for the organization's own one without the organizations commit
