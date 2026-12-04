@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.11.0"
+  version: "3.12.0"
 ---
 
 # Managing agents and their building blocks
@@ -74,12 +74,25 @@ Where the reference lives — fetch it, never quote it from memory:
   it removes the `agent-manager` directory, that file lists `agent-manager` and the write does not
   change that file: Flux would fail on a directory that does not exist. On the head, tell the
   person to take `agent-manager` out of that file, or to close the pull request, then call again;
-  where the write would open a new pull request, do as above. In agent-manager 4.3.0-rc.7 and
-  later, a write that does not change the target path's `kustomization.yaml` is also refused where
-  Kustomize and agent-manager read that file on the base branch differently (two `resources` keys,
-  `bases`, another form of the entry). The answer names that file and the change to make in it.
-  Give the person that change, and call again only after the person makes it: before that, the
-  answer is the same.
+  where the write would open a new pull request, do as above. In agent-manager 4.3.0-rc.11 and
+  later, a delete, or a move of an agent out of the target path, is also refused where the write
+  does not change that file and that branch has an `agent-manager/kustomization.yaml` that the
+  write leaves as it is and that lists files the write removes: Flux would fail on those files. On
+  the head, tell the person to take those files out of `agent-manager/kustomization.yaml`, or to
+  close the pull request, then call again; where the write would open a new pull request, do as
+  above. In agent-manager 4.3.0-rc.7 and later, a write that does not change the target path's
+  `kustomization.yaml` is also refused where Kustomize and agent-manager read that file on the
+  base branch differently (two `resources` keys, `bases`, another form of the entry); in
+  4.3.0-rc.11 and later, a write that changes that file is also refused for this. In agent-manager
+  4.3.0-rc.11 and later, a delete, or a move of an agent out of the target path, is also refused
+  where, on the base branch, a `kustomization.yml` or `Kustomization` of that path lists
+  `agent-manager` and the `agent-manager` directory has no kustomization file: that path does not
+  build now either. In agent-manager 4.3.0-rc.12 and later, a write that keeps a file in that
+  directory is also refused where the target path's `kustomization.yaml` on the base branch, as the
+  write leaves it, lists `agent-manager` more than once (for example under `bases` and
+  `resources`). These refusals of the base branch also come on a dry run, and each answer names the
+  file and the change to make. Give the person that change, to make on the base branch, and call
+  again only after the person makes it: before that, the answer is the same.
   Where the Kustomization builds from a source that is not a GitRepository (an OCIRepository, a
   Bucket), both modes refuse the release and name that source: the change belongs there.
   Never `force` a write onto it.
