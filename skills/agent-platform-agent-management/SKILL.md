@@ -68,8 +68,9 @@ Where the reference lives — fetch it, never quote it from memory:
   commits to does not list `agent-manager` and the write does not change that file: Flux would not
   apply the agent. On the head of the agent's open pull request, the answer names that head: tell
   the person to list `agent-manager` in that file again, or to close the pull request, then call
-  again. Where the write would open a new pull request, the answer says to call again: do so. A
-  delete of the last agent of that path is not refused for this.
+  again. Where the write would open a new pull request, the answer says to call again: do so one
+  time, and when the same answer comes back, give the person its text. A delete of the last agent
+  of that path is not refused for this.
   Where the Kustomization builds from a source that is not a GitRepository (an OCIRepository, a
   Bucket), both modes refuse the release and name that source: the change belongs there.
   Never `force` a write onto it.
@@ -92,12 +93,7 @@ Where the reference lives — fetch it, never quote it from memory:
     Namespace's Kustomization has `spec.targetNamespace`. So do not ask the person for a target
     there. `mode: apply` is refused for an `unconfirmed` release (`gitops_owned`), also where the
     `unsupported` answer says to use mode apply. When the way out does not help, tell the person
-    that the platform team must turn on the organizations commit mode. A namespace whose label
-    `agent-platform.giantswarm.io/organization` is empty is not a ready organization's namespace:
-    the tools answer a call with its `organization` as `conflict`, "organization <name> is not ready
-    yet: agent-platform-operator has not reported its namespace" (its public namespace with
-    `public: true`), also when you call again; then tell the person that the platform team must fix
-    the label.
+    that the platform team must turn on the organizations commit mode.
   - You may not read the Kustomization: for the organization's own Kustomization, which
     agent-manager may not read either, `mode: commit` uses the organization's content path. For
     any other Kustomization, and for the organization's own one without the organizations commit
@@ -139,7 +135,14 @@ never assume an argument. The agent tools drop an unknown key without an error: 
    there; only where `describe_tool` shows `public`, and check that the answer carries
    `public: true`), no `organization` for the Platform's, and `organization` with `cluster` for an agent on
    that organization's workload cluster; never an organization's namespace (refusals and `public`:
-   `agent-platform-organizations`). Then the choices from live lists:
+   `agent-platform-organizations`). A namespace whose label
+   `agent-platform.giantswarm.io/organization` is empty is not a ready organization's namespace:
+   the tools answer a call with its `organization` as `conflict`, "organization <name> is not ready
+   yet: agent-platform-operator has not reported its namespace" (its public namespace with
+   `public: true`). The tools give the same answer for a short time after an organization is
+   created. So when `x_agent-manager_list_organizations` already shows that namespace
+   (`namespace`, or `publicNamespace`) and a call again a short time later gets the same answer,
+   tell the person that the platform team must fix the label. Then the choices from live lists:
    `x_agent-manager_list_model_configs` with that `organization` and `public` and without them (the
    Platform's),
    `x_skill-manager_list_skills` before any prompt is drafted (per source: ref, the commit it resolves
