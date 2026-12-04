@@ -734,6 +734,9 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- $_ := set $derived "oauth" $oauth -}}
 {{- $_ := set $derived "tenancy" (dig "agentPlatformOrganizations" "enabled" false $configuration) -}}
 {{- $_ := set $derived "platformNamespace" (include "agent-platform.kagent.namespace" .root) -}}
+{{- if and (not (dig "valkey" "address" "" $values)) (eq (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) "true") -}}
+{{- $_ := set $derived "valkey" (dict "address" (include "agent-platform.valkeyServiceAddress" .root)) -}}
+{{- end -}}
 {{- if not (dig "gatewayAPI" "parentRefs" list $values) -}}
 {{- $parents := dig "global" "gatewayApi" "parentRefs" list $configuration -}}
 {{- if dig "gatewayApi" "gateway" "create" false $configuration -}}
@@ -4736,6 +4739,16 @@ own storage.valkey.url uses. Usage: include "agent-platform.valkeyAddress" .
 {{- define "agent-platform.valkeyAddress" -}}
 {{- $v := .Values.valkey | default dict -}}
 {{- printf "%s:%v" (dig "valkey" "fullnameOverride" "muster-valkey" $v) (dig "valkey" "service" "port" 6379 $v) -}}
+{{- end -}}
+
+{{/*
+The platform's Valkey as a client in another namespace reaches it:
+<valkey.valkey.fullnameOverride>.<the valkey release's namespace>.svc:<service port>.
+Usage: include "agent-platform.valkeyServiceAddress" .
+*/}}
+{{- define "agent-platform.valkeyServiceAddress" -}}
+{{- $v := .Values.valkey | default dict -}}
+{{- printf "%s.%s.svc:%v" (dig "valkey" "fullnameOverride" "muster-valkey" $v) (include "agent-platform.componentNamespace" (dict "root" . "name" "valkey")) (dig "valkey" "service" "port" 6379 $v) -}}
 {{- end -}}
 
 {{/*

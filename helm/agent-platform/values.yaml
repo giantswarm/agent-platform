@@ -1165,11 +1165,12 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The values below are proven against the 0.6 line, which writes each
+    # The values below are proven against the 0.7 line, which writes each
     # organization namespace's credential-destinations list (the list
-    # credentialDestinations checks); commit mode needs
-    # credential-api.commit.recipients (empty refuses it).
-    versionRange: ">=0.2.2 <0.7.0-0"
+    # credentialDestinations checks) and takes the platform Valkey's address
+    # as valkey.address; commit mode needs credential-api.commit.recipients
+    # (empty refuses it).
+    versionRange: ">=0.7.0 <0.8.0-0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false
