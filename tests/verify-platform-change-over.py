@@ -164,6 +164,7 @@ COMPONENTS = {
     (CONN, "templates/kagent/netpol.yaml", ""): (1, "the kagent controller and UI"),
     (CONN, "templates/kagent/ui-backendtrafficpolicy.yaml", ""): (1, "the kagent UI"),
     (CONN, "templates/kagent/ui-httproute.yaml", ""): (1, "the kagent UI"),
+    (CONN, "templates/_helpers.tpl", "agent-platform.edgeRouteNamespaces"): (1, "the kagent UI route on the edge's HTTPS listener"),
     (CONN, "templates/kagent/validate.yaml", ""): (1, "the kagent controller's database"),
     (CONN, "templates/kagent/migrate-cronjob.yaml", ""): (1, "agent-manager migrate's CronJob and start hook"),
     (CONN, "templates/kagent/migrate-networkpolicy-cilium.yaml", ""): (1, "agent-manager migrate's pod"),

@@ -408,6 +408,27 @@ Truthy when the chart-owned agentgateway Gateway is also the public edge
 listener, and the layer-1 routes that forward a front Gateway to the
 agentgateway Service are not rendered: the data plane would proxy to itself.
 */}}
+{{/*
+The namespaces whose routes the edge's HTTPS listener admits, as a JSON list:
+the release namespace, the kagent namespace while kagent.uiRoute renders its
+route there (templates/kagent/ui-httproute.yaml), and
+gatewayApi.gateway.routeNamespaces.
+Usage: include "agent-platform.edgeRouteNamespaces" .
+*/}}
+{{- define "agent-platform.edgeRouteNamespaces" -}}
+{{- $namespaces := list .Release.Namespace -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) .Values.kagent.uiRoute.enabled -}}
+{{- $namespaces = append $namespaces (.Values.kagent.namespaceOverride | default .Release.Namespace) -}}
+{{- end -}}
+{{- range $i, $ns := .Values.gatewayApi.gateway.routeNamespaces | default list -}}
+{{- if not (and (kindIs "string" $ns) $ns) -}}
+{{- fail (printf "gatewayApi.gateway.routeNamespaces[%d] must be a nonempty namespace name" $i) -}}
+{{- end -}}
+{{- $namespaces = append $namespaces $ns -}}
+{{- end -}}
+{{- $namespaces | uniq | toJson -}}
+{{- end -}}
+
 {{- define "agent-platform.edgeIsDataPlane" -}}
 {{- if .Values.gatewayApi.gateway.create -}}true{{- end -}}
 {{- end -}}

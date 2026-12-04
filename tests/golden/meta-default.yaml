@@ -767,6 +767,7 @@ spec:
     gatewayApi:
       gateway:
         create: false
+        routeNamespaces: []
         serviceType: LoadBalancer
         tls:
           secretName: ""

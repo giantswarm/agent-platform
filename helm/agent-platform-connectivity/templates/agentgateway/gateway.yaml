@@ -41,12 +41,15 @@ spec:
           from: Same
     {{- end }}
     {{- if (include "agent-platform.edgeIsDataPlane" .) }}
-    # Public edge listener: terminates TLS for *.<global.domain>. Routes from
-    # every namespace attach here (the kagent UI route lives in the kagent
-    # namespace). The umbrella-owned public routes pin themselves to this
-    # listener via sectionName, so the plaintext listener above never serves
-    # public hostnames through the edge's LoadBalancer Service (the
-    # data-plane NetworkPolicy admits world traffic on 443 only).
+    # Public edge listener: terminates TLS for *.<global.domain>. Routes attach
+    # from the release namespace, the kagent namespace while the kagent UI
+    # route renders there, and gatewayApi.gateway.routeNamespaces, matched on
+    # the API server's kubernetes.io/metadata.name label: a route in any other
+    # namespace cannot claim a public hostname. The umbrella-owned public
+    # routes pin themselves to this listener via sectionName, so the plaintext
+    # listener above never serves public hostnames through the edge's
+    # LoadBalancer Service (the data-plane NetworkPolicy admits world traffic
+    # on 443 only).
     - name: https
       port: 443
       protocol: HTTPS
@@ -58,7 +61,12 @@ spec:
             name: {{ .Values.gatewayApi.gateway.tls.secretName }}
       allowedRoutes:
         namespaces:
-          from: All
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: {{ include "agent-platform.edgeRouteNamespaces" . }}
     {{- end }}
   {{- if .Values.gateway.parameters.enabled }}
   infrastructure:

@@ -75,6 +75,8 @@ spec:
 
 No Gateway to prepare: the agentgateway data plane becomes the edge. It needs the wildcard certificate as a `kubernetes.io/tls` Secret **in the release namespace** (`gatewayApi.gateway.tls.secretName`, the Certificate above with `namespace: agent-platform` and `secretName: agent-platform-wildcard-tls`) and a LoadBalancer implementation. After the install, point `*.<domain>` at the address of Service `agent-platform/agentgateway`.
 
+The edge's HTTPS listener accepts routes from the release namespace, and from the kagent namespace while the kagent UI route is on. A route of your own in another namespace, such as a Grafana or Prometheus route, attaches only once that namespace is listed in `gatewayApi.gateway.routeNamespaces`; until then its parent status reads `NotAllowedByListeners`.
+
 ### Agents (managed-cloud)
 
 - **The `PodCertificateRequest`, `ClusterTrustBundle` and `ClusterTrustBundleProjection` feature gates** on kube-apiserver, kube-controller-manager and every kubelet. Agent Substrate, which runs every agent, takes its identities from them; a live install refuses a cluster that does not serve `certificates.k8s.io/v1beta1` `PodCertificateRequest`.
