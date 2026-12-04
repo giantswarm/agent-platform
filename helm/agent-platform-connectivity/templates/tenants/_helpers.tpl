@@ -30,6 +30,15 @@ reads it as the person to reuse a credential. */}}
   resources: ["configmaps"]
   resourceNames: ["credential-destinations"]
   verbs: ["get"]
+{{- /* credential-api's listing of the namespace's credentials: it
+authorizes the listing by a SelfSubjectAccessReview of this attribute, which
+names no served resource. agent-platform:platform-user, every person's role
+in the platform's namespaces, does not carry it. */}}
+{{- if dig "credential-api" "enabled" false .Values.components }}
+- apiGroups: ["credential.giantswarm.io"]
+  resources: ["credentials"]
+  verbs: ["list"]
+{{- end }}
 {{- end -}}
 
 {{/*

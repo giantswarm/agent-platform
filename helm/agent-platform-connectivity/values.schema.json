@@ -503,7 +503,7 @@
                 },
                 "serviceAccountName": {
                     "type": "string",
-                    "description": "credential-api's ServiceAccount: the one writer, with an organization's Flux, of an organization namespace's credential-destinations list."
+                    "description": "credential-api's ServiceAccount: the one writer, with an organization's Flux, of an organization namespace's credential-destinations list, which agent-platform-operator creates when missing."
                 }
             }
         },

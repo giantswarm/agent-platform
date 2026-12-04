@@ -874,7 +874,10 @@ namespace that names a Secret: a Secret missing from the list, or a
 destination missing from its entry, fails.
 `agent-platform-credential-destinations-writers` lets only credential-api
 (`credentialApi.serviceAccountName`) and the organization's Flux
-(`agentPlatformOrganizations.fluxNamespace`) write the list.
+(`agentPlatformOrganizations.fluxNamespace`) write the list, and
+agent-platform-operator create a missing one; with the organizations on,
+`agent-platform-organization-operator-configmaps` refuses every other
+ConfigMap create by the operator.
 `credentialDestinations.validationActions` acts on both bindings: `[Warn, Audit]`
 by default and `[Deny, Audit]` to refuse, which also refuses every write of
 the three kinds in a namespace without the list; turn it on only where

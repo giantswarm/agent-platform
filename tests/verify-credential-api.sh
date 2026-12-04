@@ -42,6 +42,58 @@ if grep -Eq 'address: muster-valkey' "$test_directory/no-valkey.yaml"; then
   echo 'credential-api must not be pointed at a platform Valkey that is off' >&2
   exit 1
 fi
+# credential-api serves a namespace selector and keeps no list of managers or owners: RBAC decides.
+release_values() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "HelmRelease" and doc["metadata"]["name"] == "credential-api":
+        print(json.dumps(doc["spec"]["values"], sort_keys=True))
+PY
+}
+selector() {
+  release_values "$1" | python3 -I -c 'import json, sys; print(json.dumps(json.load(sys.stdin).get("namespaceSelector"), sort_keys=True))'
+}
+for removed in managers tenancy platformNamespace ownerLabels listingAccess; do
+  if release_values "$test_directory/enabled.yaml" | python3 -I -c "import json, sys; sys.exit('$removed' in json.load(sys.stdin))"; then :; else
+    echo "credential-api must not get $removed" >&2
+    exit 1
+  fi
+  if out=$("$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+    -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+    --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+    --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
+    --set "credential-api.$removed.x=y" 2>&1); then
+    echo "credential-api.$removed must fail the render" >&2
+    exit 1
+  fi
+  grep -q "credential-api.$removed is gone" <<<"$out"
+done
+want='{"matchLabels": {"kubernetes.io/metadata.name": "kagent"}}'
+if [ "$(selector "$test_directory/enabled.yaml")" != "$want" ]; then
+  echo "without organizations credential-api must serve the kagent namespace, got $(selector "$test_directory/enabled.yaml")" >&2
+  exit 1
+fi
+"$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+  -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+  --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+  --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
+  --set agentPlatformOrganizations.enabled=true --set llmRouting.enabled=true --set kagent.fluxServiceAccountName=kagent-flux \
+  --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy > "$test_directory/organizations.yaml"
+want='{"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}'
+if [ "$(selector "$test_directory/organizations.yaml")" != "$want" ]; then
+  echo "with organizations credential-api must serve the organization namespaces, got $(selector "$test_directory/organizations.yaml")" >&2
+  exit 1
+fi
+"$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+  -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+  --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+  --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
+  --set 'credential-api.namespaceSelector.matchLabels.team=a' > "$test_directory/own-selector.yaml"
+if [ "$(selector "$test_directory/own-selector.yaml")" != '{"matchLabels": {"team": "a"}}' ]; then
+  echo "an own credential-api.namespaceSelector must stand, got $(selector "$test_directory/own-selector.yaml")" >&2
+  exit 1
+fi
 grep -Eq 'auditCapacity: 2000' "$test_directory/enabled.yaml"
 grep -Eq 'operationCapacity: 256' "$test_directory/enabled.yaml"
 if grep -Eq 'portalOrigin' "$test_directory/enabled.yaml"; then
@@ -90,4 +142,30 @@ for flavor in cilium kubernetes; do
     exit 1
   fi
 done
-echo 'credential-api: opt-in component, dedicated namespace, host and identity derivation verified'
+# The listing: agent-platform:user, editor and admin list credentials while credential-api is on;
+# agent-platform:platform-user, every person of the platform's namespaces, does not.
+listing_roles() {
+  python3 -I - "$1" <<'PY'
+import sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "ClusterRole" and any(
+            r.get("apiGroups") == ["credential.giantswarm.io"] and r.get("resources") == ["credentials"] and r.get("verbs") == ["list"]
+            for r in doc.get("rules") or []):
+        print(doc["metadata"]["name"])
+PY
+}
+"$helm_binary" template credential-test helm/agent-platform-connectivity --kube-context credential-api-validation \
+  -f helm/agent-platform-connectivity/ci/ci-values.yaml --set components.credential-api.enabled=true \
+  --set components.kagent.enabled=true > "$test_directory/listing.yaml"
+if [ "$(listing_roles "$test_directory/listing.yaml" | sort | tr '\n' ' ')" != 'agent-platform:admin agent-platform:editor agent-platform:user ' ]; then
+  echo "list on credentials must be in agent-platform:user, editor and admin only, got $(listing_roles "$test_directory/listing.yaml" | tr '\n' ' ')" >&2
+  exit 1
+fi
+"$helm_binary" template credential-test helm/agent-platform-connectivity --kube-context credential-api-validation \
+  -f helm/agent-platform-connectivity/ci/ci-values.yaml --set components.credential-api.enabled=false \
+  --set components.kagent.enabled=true > "$test_directory/listing-off.yaml"
+if [ -n "$(listing_roles "$test_directory/listing-off.yaml")" ]; then
+  echo 'no role may list credentials while credential-api is off' >&2
+  exit 1
+fi
+echo 'credential-api: opt-in component, dedicated namespace, host, identity and namespace selector derivation, removed values and listing rule verified'

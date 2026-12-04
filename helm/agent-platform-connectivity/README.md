@@ -883,7 +883,10 @@ namespace that names a Secret: a Secret missing from the list, or a
 destination missing from its entry, fails.
 `agent-platform-credential-destinations-writers` lets only credential-api
 (`credentialApi.serviceAccountName`) and the organization's Flux
-(`agentPlatformOrganizations.fluxNamespace`) write the list.
+(`agentPlatformOrganizations.fluxNamespace`) write the list, and
+agent-platform-operator create a missing one; with the organizations on,
+`agent-platform-organization-operator-configmaps` refuses every other
+ConfigMap create by the operator.
 `credentialDestinations.validationActions` acts on both bindings: `[Warn, Audit]`
 by default and `[Deny, Audit]` to refuse, which also refuses every write of
 the three kinds in a namespace without the list; turn it on only where
@@ -1166,7 +1169,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | credentialApi.namespace | string | `"agent-platform-credential-api"` |  |
-| credentialApi.serviceAccountName | string | `"credential-api"` | credential-api's ServiceAccount: the one writer, with an organization's Flux, of an organization namespace's credential-destinations list. |
+| credentialApi.serviceAccountName | string | `"credential-api"` | credential-api's ServiceAccount: the one writer, with an organization's Flux, of an organization namespace's credential-destinations list, which agent-platform-operator creates when missing. |
 | global.registry | string | `"gsoci.azurecr.io"` |  |
 | global.imagePullSecrets | list | `[]` |  |
 | global.domain | string | `""` |  |
