@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.10.0"
+  version: "3.11.0"
 ---
 
 # Managing agents and their building blocks
@@ -70,7 +70,15 @@ Where the reference lives — fetch it, never quote it from memory:
   the person to list `agent-manager` in that file again, or to close the pull request, then call
   again. Where the write would open a new pull request, the answer says to call again: do so one
   time, and when the same answer comes back, give the person its text. A delete of the last agent
-  of that path is not refused for this.
+  of that path is not refused for this. In agent-manager 4.3.0-rc.7 and later, it is refused where
+  it removes the `agent-manager` directory and that file lists `agent-manager`: Flux would fail on
+  a directory that does not exist. On the head, tell the person to take `agent-manager` out of
+  that file, or to close the pull request, then call again; where the write would open a new pull
+  request, do as above. In agent-manager 4.3.0-rc.7 and later, a write is also refused where
+  Kustomize and agent-manager read the target path's `kustomization.yaml` on the base branch
+  differently (two `resources` keys, `bases`, another form of the entry). The answer names that
+  file and the change to make in it. Give the person that change, and call again only after the
+  person makes it: before that, the answer is the same.
   Where the Kustomization builds from a source that is not a GitRepository (an OCIRepository, a
   Bucket), both modes refuse the release and name that source: the change belongs there.
   Never `force` a write onto it.
