@@ -1819,7 +1819,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "muster keeps its OAuth sessions here. At the limit Valkey evicts, and an evicted session signs a person out.",
+      "description": "muster keeps its OAuth sessions here. At the limit Valkey refuses writes, so sign-ins and new grants fail until memory is freed.",
       "fieldConfig": {
         "defaults": {
           "color": {

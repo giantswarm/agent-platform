@@ -1333,7 +1333,8 @@ components:  # @schema additionalProperties: true
     # public-agents after the change-over (platformPublicNamespace.changeOver),
     # whatever inKagentNamespace and targetNamespace say: the values that name
     # the default agent (klausGateway.a2a.defaultAgent, its tool approval
-    # entry, the portal's meta agents) name that namespace too.
+    # entry, the portal's meta agents) name that namespace too. Anything but
+    # true (false, or null) fails the render.
     inPlatformNamespace: true
     # The Agent's readiness (its model, its skills) is reported on the Agent,
     # never a reason to hold the platform's install or upgrade.
@@ -2791,7 +2792,7 @@ kyvernoPolicies:
   # `helm template` resolves to false unless the API is passed in); `true` /
   # `false` force them on or off.
   enabled: auto  # @schema type: [boolean, string]; enum: [auto, true, false]
-  policyExceptionNamespace: policy-exceptions
+  policyExceptionNamespace: kube-system
   # The Pod Security Standards policies the cluster's Kyverno enforces (Giant
   # Swarm: the upstream kyverno-policies chart with podSecurityStandard
   # restricted — the baseline and restricted ClusterPolicies under their
@@ -2816,6 +2817,26 @@ kyvernoPolicies:
     check-seccomp: restrict-seccomp
     check-seccomp-strict: restrict-seccomp-strict
     app-armor: restrict-apparmor-profiles
+
+# The chart's Kyverno PolicyExceptions come in two API groups: each
+# kyverno.io/v2 exception (which applies to ClusterPolicies only) has a
+# policies.kyverno.io/v1 sibling of the same name and match, which applies to
+# the CEL ValidatingPolicies of the same names and excepts each policy whole
+# (giantswarm/giantswarm#39201). Each API group renders where the cluster
+# serves it, in kyvernoPolicies.policyExceptionNamespace: the kyverno.io/v2
+# exceptions with kyvernoPolicies, the policies.kyverno.io/v1 ones with cel.enabled.
+kyvernoPolicyExceptions:
+  # -- Renders the PolicyExceptions, both API groups.
+  enabled: true
+  legacy:
+    # -- Renders the kyverno.io/v2 PolicyException, which applies to ClusterPolicies only. Will be used as a global switch in a future release.
+    enabled: true
+  cel:
+    # -- `auto` (default) follows kyvernoPolicies.enabled; left at `auto` there,
+    # renders the policies.kyverno.io/v1 PolicyExceptions when
+    # policies.kyverno.io/v1/PolicyException is served on the cluster, with or
+    # without kyverno.io/v1; `true` / `false` force them on or off.
+    enabled: auto  # @schema type: [boolean, string]; enum: [auto, true, false]
 
 # === Placement of the stateful singletons (giantswarm/agent-platform#439) ===
 # Where the platform's stateful pods run: muster (the MCP aggregator, two
@@ -3220,6 +3241,9 @@ valkey:  # @schema skipProperties: true; additionalProperties: true
     dataStorage:
       enabled: true
       requestedSize: 1Gi
+      # Helm leaves the PVC in place when a release stops rendering it, so a
+      # rename of this release keeps the stored grants and sessions.
+      keepPvc: true
     # Valkey's own memory bound (giantswarm/agent-platform#446). The upstream
     # subchart appends this fragment to the generated valkey.conf; without one
     # Valkey runs with `maxmemory 0` and the only bound is the container limit:
@@ -3230,17 +3254,15 @@ valkey:  # @schema skipProperties: true; additionalProperties: true
     # `maxmemory` sits at ~60 % of resources.limits.memory so the fork's
     # copy-on-write pages, client buffers and allocator fragmentation have
     # their headroom under the cgroup (keep the two in step: tests/verify-valkey.py
-    # holds maxmemory at or under two thirds of the limit). `volatile-lru`
-    # evicts the least recently used key that carries a TTL — every muster
-    # record does (tokens, sessions, capability caches); an evicted token costs
-    # one re-sign-in, an evicted capability entry one re-list on the next
-    # connect. Eviction is the intended behaviour under pressure, a killed
-    # process is not. An
-    # installation's own valkeyConfig replaces the fragment whole (a string
+    # holds maxmemory at or under two thirds of the limit). `noeviction`: the
+    # store holds grants a person gave once and servers cannot ask for again
+    # without them, so at the bound Valkey refuses writes (`OOM command not
+    # allowed`) instead of dropping keys; keys still expire at their TTL.
+    # An installation's own valkeyConfig replaces the fragment whole (a string
     # value is not merged).
     valkeyConfig: |
       maxmemory 640mb
-      maxmemory-policy volatile-lru
+      maxmemory-policy noeviction
       appendonly yes
       appendfsync everysec
     # The store holds every OAuth token, session and cached capability of every
@@ -4131,7 +4153,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
         # gaul/s3proxy, mirrored by giantswarm/retagger (amd64 and arm64).
         image:
           repository: gsoci.azurecr.io/giantswarm/s3proxy
-          tag: 4.1.1
+          tag: 4.3.0
         replicas: 2
         # The JVM's options: its heap as a share of the memory limit (the
         # image's own default leaves most of the limit unused); always set a limit.
@@ -6215,14 +6237,19 @@ governanceExempt:  # @schema additionalProperties: {type: string}
 # and no value. The ValidatingAdmissionPolicy
 # agent-platform-credential-destinations (templates/tenants/
 # credential-destinations-admission.yaml in the connectivity chart) checks
-# every muster MCPServer (with muster on) and kagent EgressPolicy or
-# ModelConfig (with kagent on) of an organization namespace that names a
-# Secret against it: a Secret missing from the list, or a destination missing
+# every muster MCPServer (with muster on), kagent EgressPolicy (with kagent
+# on) and ModelConfig (with kagent and agentPlatformOrganizations.enabled,
+# where agent-platform-tenant-model-routing holds listener providers to llm;
+# native Vertex providers use their direct path) of an organization namespace
+# that names a Secret against it: a Secret missing from the list, or a destination missing
 # from its entry, fails. agent-platform-credential-destinations-writers lets
 # only credential-api and the organization's Flux write the list. One switch
 # acts on both policies.
 credentialDestinations:
   # -- Render both policies and their bindings (with muster or kagent on).
+  # ModelConfigs are held only with agentPlatformOrganizations.enabled, where
+  # listener providers are pinned to llm and matching routes must agree with
+  # spec.provider. Native Vertex providers use their direct path.
   enabled: true
   # -- Both bindings' validationActions: Warn (the writer gets a warning),
   # Audit (the API server's audit log records the failure) and Deny (the write

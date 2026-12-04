@@ -808,7 +808,9 @@ def prove_label(meta_chart, k8s):
                     ("ate-golden's credential grant", [g for g in grants if g.get("atespace") == "ate-golden"][0]["allowedNamespaceSelector"])):
         got = selected(s)
         case(f"{what} selects the organization namespace, not the tenant one ({sorted(got)})", (0 if ORG_NS in got and TENANT_NS not in got else 1, ""))
-    pe = find(k8s, "PolicyException", "substrate-workers-tenants")
+    # The kyverno.io/v2 one; its policies.kyverno.io/v1 sibling of the same name selects by matchConditions.
+    pe = next((d for d in k8s if d["kind"] == "PolicyException" and d["apiVersion"] == "kyverno.io/v2"
+               and d["metadata"]["name"] == "substrate-workers-tenants"), None)
     got = selected(pe["spec"]["match"]["any"][0]["resources"]["namespaceSelector"]) if pe else set()
     case(f"the workers' Kyverno PolicyException selects the organization namespace only ({sorted(got)})",
          (0 if ORG_NS in got and TENANT_NS not in got else 1, ""))

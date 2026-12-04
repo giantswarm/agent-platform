@@ -2,6 +2,25 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (the platform Valkey stops evicting and keeps its volume)
+
+The platform Valkey (`muster-valkey`) now runs with `maxmemory-policy noeviction` instead of `volatile-lru`, and its PVC carries `helm.sh/resource-policy: keep` (`valkey.valkey.dataStorage.keepPvc: true`). It holds grants a person gives once (giantswarm/giantswarm#39403), which an eviction would drop. At its `maxmemory`, Valkey now refuses writes: sign-ins and new grants fail until memory is freed, where before people were signed out. `AgentPlatformValkeyMemoryHigh` still fires on the same ratio. Keys still expire at their TTL.
+
+This release is the first step of renaming the platform Valkey to `valkey` (giantswarm/giantswarm#39636). The rename release creates a new PVC and copies the data from the `muster-valkey` PVC, which only the keep annotation protects from deletion.
+
+### Operator action
+
+- Every installation must run this release before it takes the release that renames the platform Valkey.
+- An installation that sets its own `valkey.valkey.valkeyConfig` keeps its own policy (the fragment replaces the default whole). Change it to `noeviction` to keep grants.
+
+## \<current\> → \<next\> (the default agent's entry refuses `inPlatformNamespace: false`)
+
+Since the section below, `inKagentNamespace: false` no longer moves the default agent; `inPlatformNamespace: false` still did, to the entry's `targetNamespace` or the platform's namespace, away from the values that name it. The render now fails when `components.default-agent.inPlatformNamespace` is anything but `true`: `false`, or `null` (which removes the default), with or without a `targetNamespace`, with the change-over on or off, and with the default agent on or off (giantswarm/agent-platform#1592). The default agent always lives in the kagent namespace, or in `public-agents` after the change-over.
+
+### Operator action
+
+- None, unless the installation sets `components.default-agent.inPlatformNamespace`. Remove it, and the entry's `targetNamespace`, which the default agent does not read. If it was `false`, Flux then uninstalls the default agent's release in its earlier namespace and installs it in the kagent namespace, or in `public-agents` after the change-over; the conversations with it do not move.
+
 ## \<current\> → \<next\> (the default agent installs where the platform's agents live)
 
 The default agent (`components.default-agent`) installs into the kagent namespace, and into `public-agents` after the change-over (`platformPublicNamespace.changeOver`, below), whatever its entry's `inKagentNamespace` and `targetNamespace` say: `inKagentNamespace: false`, with or without a `targetNamespace`, no longer places it elsewhere (giantswarm/agent-platform#1574). The values that name it, klaus-gateway's derived `a2a.defaultAgent`, its tool approval entry and the portal's meta agents, name the same namespace.
