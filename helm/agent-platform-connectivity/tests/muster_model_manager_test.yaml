@@ -1,0 +1,82 @@
+suite: muster access to model-manager
+set:
+  model-manager.oauth.enabled: false
+  model-manager.service.port: 18080
+  networkPolicy.enabled: true
+  networkPolicy.musterInClusterMcpPorts: []
+templates:
+  - networkpolicy-muster-mcp-egress-cilium.yaml
+  - networkpolicy-muster-mcp-egress-kubernetes.yaml
+tests:
+  - it: admits the configured model-manager port through Cilium
+    template: networkpolicy-muster-mcp-egress-cilium.yaml
+    set:
+      networkPolicy.flavor: cilium
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            toEndpoints:
+              - matchLabels:
+                  app.kubernetes.io/name: model-manager
+                  io.kubernetes.pod.namespace: NAMESPACE
+            toPorts:
+              - ports:
+                  - port: "18080"
+                    protocol: TCP
+  - it: omits the Cilium policy without backends
+    template: networkpolicy-muster-mcp-egress-cilium.yaml
+    set:
+      networkPolicy.flavor: cilium
+      components.model-manager.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: admits the configured model-manager port through Kubernetes
+    template: networkpolicy-muster-mcp-egress-kubernetes.yaml
+    set:
+      networkPolicy.flavor: kubernetes
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            to:
+              - podSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: model-manager
+            ports:
+              - port: 18080
+                protocol: TCP
+  - it: omits the policy while muster is off
+    template: networkpolicy-muster-mcp-egress-kubernetes.yaml
+    set:
+      networkPolicy.flavor: kubernetes
+      components.muster.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: selects a configured model-manager pod name through Cilium
+    template: networkpolicy-muster-mcp-egress-cilium.yaml
+    set:
+      networkPolicy.flavor: cilium
+      model-manager.nameOverride: custom-models
+    asserts:
+      - equal:
+          path: spec.egress[0].toEndpoints[0].matchLabels["app.kubernetes.io/name"]
+          value: custom-models
+  - it: selects a configured model-manager pod name through Kubernetes
+    template: networkpolicy-muster-mcp-egress-kubernetes.yaml
+    set:
+      networkPolicy.flavor: kubernetes
+      model-manager.nameOverride: custom-models
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            to:
+              - podSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: custom-models
+            ports:
+              - port: 18080
+                protocol: TCP

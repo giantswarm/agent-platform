@@ -35,6 +35,8 @@ import sys
 
 import yaml
 
+from render_model_manager_policy import run as render_with_component_policy
+
 HELM = os.environ.get("HELM", "helm")
 ENVOY = "app.kubernetes.io/name"
 OWNER = "gateway.envoyproxy.io/owning-gateway-name"
@@ -68,7 +70,7 @@ GATEWAYS = [
     "--set", f"ingress.parentRefs[0].name={INTERNAL[0]}", "--set", f"ingress.parentRefs[0].namespace={EG}",
 ]
 # The cilium identity provider egress of a manager on by default: muster's Gateway (ingress.parentRefs).
-IDP = {"model-manager-egress": {INTERNAL}}
+IDP = {"model-manager": {INTERNAL}}
 SUBSTRATE = ["--set", "components.substrate.enabled=true", "--set", "components.substrate-crds.enabled=true",
              "--set", "components.kagent.enabled=true", "--set", "muster.enabled=true"]
 KAGENT_UI = ["--set", "components.kagent.enabled=true", "--set", "kagent.namespaceOverride=kagent",
@@ -81,7 +83,7 @@ ON_EDGE = [*VM, *IDENTITY, *SUBSTRATE, *KAGENT_UI, *WORKSPACES, "--set", "compon
            "--set", f"kagent.uiRoute.parentRef.name={EDGE[0]}", "--set", f"kagent.uiRoute.parentRef.namespace={EDGE[1]}",
            "--set", f"global.gatewayApi.parentRefs[0].name={EDGE[0]}", "--set", f"global.gatewayApi.parentRefs[0].namespace={EDGE[1]}"]
 ON_EDGE_WANT = {"cilium": {"backstage": {EDGE}, "substrate-atenet-egress": {EDGE}, "oauth2-proxy-ingress": {EDGE},
-                           "workspace-manager-ingress": {EDGE}, "model-manager-egress": {EDGE},
+                           "workspace-manager-ingress": {EDGE}, "model-manager": {EDGE},
                            "workspace-manager-egress": {EDGE}},
                 "kubernetes": {"backstage": {EDGE}, "backstage-egress": {EDGE}, "substrate-atenet-egress-egress": {EDGE},
                                "workspace-manager-ingress": {EDGE}}}
@@ -111,7 +113,7 @@ SHAPES = [
       "kubernetes": {"substrate-atenet-egress-egress": {INTERNAL}}}),
     ("the actors' egress gateway: muster's route on a Gateway of another name",
      [*VM, *IDENTITY, *SUBSTRATE, "--set", "ingress.parentRefs[0].name=edge", "--set", f"ingress.parentRefs[0].namespace={EG}"],
-     {"cilium": {"substrate-atenet-egress": {("edge", EG)}, "model-manager-egress": {("edge", EG)}},
+     {"cilium": {"substrate-atenet-egress": {("edge", EG)}, "model-manager": {("edge", EG)}},
       "kubernetes": {"substrate-atenet-egress-egress": {("edge", EG)}}}),
     ("kagent's UI: oauth2-proxy behind the UI route's Gateway (kagent.uiRoute.parentRef)",
      [*VM, *IDENTITY, *GATEWAYS, *KAGENT_UI, "--set", "kagent.uiRoute.hostname=kagent.ci.example.com"],
@@ -147,7 +149,7 @@ def ok(msg: str) -> None:
 
 
 def render(chart: str, flags: list) -> list:
-    result = subprocess.run([HELM, "template", "t", chart, *flags], capture_output=True, text=True, check=False)
+    result = render_with_component_policy([HELM, "template", "t", chart, *flags], capture_output=True, text=True, check=False)
     if result.returncode != 0:
         fail(f"render of {' '.join(flags)} failed\n{result.stderr}")
     return [d for d in yaml.safe_load_all(result.stdout) if d]

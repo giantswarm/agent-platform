@@ -155,6 +155,8 @@ import tempfile
 
 import yaml
 
+from render_model_manager_policy import run as render_with_component_policy
+
 HELM = os.environ.get("HELM", "helm")
 KYVERNO = os.environ.get("KYVERNO", "kyverno")
 HERE = pathlib.Path(__file__).resolve().parent
@@ -291,7 +293,7 @@ def ok(msg: str) -> None:
 
 
 def render(chart: str, flags: list[str], base: list[str] = BASE) -> list[dict]:
-    result = subprocess.run([HELM, "template", "t", chart, *base, *flags], capture_output=True, text=True, check=False)
+    result = render_with_component_policy([HELM, "template", "t", chart, *base, *flags], capture_output=True, text=True, check=False)
     if result.returncode != 0:
         fail(f"render of {chart} {' '.join(flags)} failed:\n{result.stderr}")
     return [doc for doc in yaml.safe_load_all(result.stdout) if doc]
@@ -720,7 +722,7 @@ def check_prepull(connectivity: str, k8s: list[dict], cilium: list[dict], pods_p
         fail(f"modelServing.prepull.nodeSelector set with a pool label renders {pooled}; expected the pool's label merged under the installation's map")
     if (default_pooled := prepull_pod(render(connectivity, POOL_SELECTOR))["spec"].get("nodeSelector")) != {**GPU_NODE, **POOL_LABEL}:
         fail(f"the default pre-pull selector with a pool label renders {default_pooled}; expected the pool's label merged under Karpenter's")
-    result = subprocess.run([HELM, "template", "t", connectivity, *BASE, "--set", "modelServing.prepull.nodeSelector.generation=6"], capture_output=True, text=True, check=False)
+    result = render_with_component_policy([HELM, "template", "t", connectivity, *BASE, "--set", "modelServing.prepull.nodeSelector.generation=6"], capture_output=True, text=True, check=False)
     if result.returncode == 0 or "modelServing.prepull.nodeSelector[generation] (6) must be a string" not in result.stderr:
         fail(f"a non-string pre-pull label value must fail the render naming the key; got rc={result.returncode}:\n{result.stderr}")
     ok("modelServing.prepull.nodeSelector set renders alone, empty renders Karpenter's label, the pool's label is merged under either; a non-string label value fails the render naming the key")
@@ -781,7 +783,7 @@ def check_prepull(connectivity: str, k8s: list[dict], cilium: list[dict], pods_p
         fail("modelServing.prepull.enabled=false still renders a pre-pull object or its cleanup Job")
     if any("daemonsets" in r.get("resources", []) for r in one(off, "ClusterRole", "-hooks")["rules"]):
         fail("modelServing.prepull.enabled=false still grants the hook identity delete on daemonsets")
-    result = subprocess.run([HELM, "template", "t", connectivity, *BASE, "--set", "modelServing.prepull.images=null"], capture_output=True, text=True, check=False)
+    result = render_with_component_policy([HELM, "template", "t", connectivity, *BASE, "--set", "modelServing.prepull.images=null"], capture_output=True, text=True, check=False)
     if result.returncode == 0 or "modelServing.prepull.images is empty" not in result.stderr:
         fail(f"an empty modelServing.prepull.images must fail the render naming the key; got rc={result.returncode}:\n{result.stderr}")
     ok("modelServing.prepull.enabled=false renders no pre-pull object, no cleanup Job and no daemonsets rule; an empty image list fails the render naming the key")
@@ -856,17 +858,17 @@ def check_model_manager_read(connectivity: str, cilium: list[dict], k8s: list[di
     for shape in SHAPES:
         want = container_port(shape)
         labels = {**fixture(shape)["metadata"]["labels"], "io.kubernetes.pod.namespace": NS}
-        egress = one(cilium, "CiliumNetworkPolicy", "-model-manager-egress")["spec"]["egress"]
+        egress = one(cilium, "CiliumNetworkPolicy", "model-manager")["spec"]["egress"]
         to_shape = [r for r in egress if any(selects(p, labels) for p in r.get("toEndpoints") or [])]
         if len(to_shape) != 1 or cilium_ports(to_shape) != {want}:
-            fail(f"-model-manager-egress ({via}, cilium): {len(to_shape)} rules reach the {shape} pods on {sorted(cilium_ports(to_shape))}; "
+            fail(f"model-manager ({via}, cilium): {len(to_shape)} rules reach the {shape} pods on {sorted(cilium_ports(to_shape))}; "
                  f"expected one on {want}, the port model-manager reads the model's route list on")
-        egress = one(k8s, "NetworkPolicy", "-model-manager-egress")["spec"]["egress"]
+        egress = one(k8s, "NetworkPolicy", "model-manager")["spec"]["egress"]
         to_shape = [r for r in egress if any(
             (p.get("namespaceSelector") or {}).get("matchLabels", {}).get("kubernetes.io/metadata.name") == NS
             and selects(p.get("podSelector") or {}, fixture(shape)["metadata"]["labels"]) for p in r.get("to") or [])]
         if len(to_shape) != 1 or {int(p["port"]) for r in to_shape for p in r["ports"]} != {want}:
-            fail(f"-model-manager-egress ({via}, kubernetes): {len(to_shape)} rules reach the {shape} pods in {NS}; expected one on {want}")
+            fail(f"model-manager ({via}, kubernetes): {len(to_shape)} rules reach the {shape} pods in {NS}; expected one on {want}")
         callers = one(cilium, "CiliumNetworkPolicy", f"-model-serving-{shape}")["spec"]["ingress"]
         if not any({"io.kubernetes.pod.namespace": release_ns} in [e.get("matchLabels") for e in r.get("fromEndpoints") or []]
                    and cilium_ports([r]) == {want} for r in callers):
@@ -881,14 +883,14 @@ def check_model_manager_read(connectivity: str, cilium: list[dict], k8s: list[di
 def check_model_manager_read_absent(connectivity: str) -> None:
     for flags, what in (([*CILIUM, "--set", "components.model-manager.enabled=false"], "model-manager off"),
                         (["--set", "components.model-manager.enabled=false"], "model-manager off, kubernetes flavour")):
-        if [d for d in render(connectivity, flags) if d["metadata"]["name"].endswith("-model-manager-egress")]:
+        if [d for d in render(connectivity, flags) if d["metadata"]["name"].endswith("model-manager")]:
             fail(f"{what}: a model-manager egress policy renders")
     off = [*BASE[:BASE.index("components.modelServing.enabled=true") - 1], *BASE[BASE.index("components.modelServing.enabled=true") + 1:]]
     no_kserve = ["--set", "components.cluster-manager.enabled=false"]
     for flags in (CILIUM, []):
         for d in render(connectivity, [*flags, *no_kserve], base=off):
-            if d["metadata"]["name"].endswith("-model-manager-egress") and NS in yaml.safe_dump(d["spec"]):
-                fail(f"the serving slice off, no kserve backend: {d['kind']} -model-manager-egress still reaches the serving namespace {NS}")
+            if d["metadata"]["name"].endswith("model-manager") and NS in yaml.safe_dump(d["spec"]):
+                fail(f"the serving slice off, no kserve backend: {d['kind']} model-manager still reaches the serving namespace {NS}")
     ok("model-manager off renders no model-manager egress policy; the serving slice off and no kserve backend leave no rule into the serving namespace (both flavours)")
     # A GPU node pool brings the serving slice as a second release of the chart (cluster-manager's create_node_pool):
     # this release's modelServing stays off, model-manager's kserve backend is cluster-manager's (or a static entry),
@@ -897,7 +899,7 @@ def check_model_manager_read_absent(connectivity: str) -> None:
                             (["--set", "components.cluster-manager.enabled=false", "--set", "model-manager.backends[0]=kserve",
                               "--set", "model-manager.kserve.namespace=gpu-serving"], "gpu-serving", "a static kserve backend in gpu-serving")):
         for flags, kind in ((CILIUM, "CiliumNetworkPolicy"), ([], "NetworkPolicy")):
-            egress = one(render(connectivity, [*flags, *extra], base=off), kind, "-model-manager-egress")["spec"]["egress"]
+            egress = one(render(connectivity, [*flags, *extra], base=off), kind, "model-manager")["spec"]["egress"]
             for shape in SHAPES:
                 want = container_port(shape)
                 if kind == "CiliumNetworkPolicy":
@@ -1051,7 +1053,7 @@ def check_image_verification(connectivity: str, docs: list[dict]) -> None:
             ("a failureAction outside Enforce | Audit", {"failureAction": "Deny"}, "modelServing.imageVerification.failureAction"),
             ("an unknown key", {"imageRefrences": IV_IMAGES}, "modelServing.imageVerification.imageRefrences"),
         ):
-            result = subprocess.run([HELM, "template", "t", connectivity, *BASE, "-f", image_verification_values(tmp, block)],
+            result = render_with_component_policy([HELM, "template", "t", connectivity, *BASE, "-f", image_verification_values(tmp, block)],
                                     capture_output=True, text=True, check=False)
             if result.returncode == 0 or needle not in result.stderr:
                 fail(f"{description} must fail the render naming the key ({needle}); got rc={result.returncode}:\n{result.stderr}")
@@ -1128,7 +1130,7 @@ def check_image_verification_egress(connectivity: str, cilium: list[dict], docs:
             ("a nulled block", None, "modelServing.imageVerification.kyvernoEgress must be a mapping"),
             ("an unknown key", {**EGRESS_VALID, "host": []}, "modelServing.imageVerification.kyvernoEgress.host is not a key"),
         ):
-            result = subprocess.run([HELM, "template", "t", connectivity, *BASE, *CILIUM, "-f", image_verification_values(tmp, {"kyvernoEgress": block})],
+            result = render_with_component_policy([HELM, "template", "t", connectivity, *BASE, *CILIUM, "-f", image_verification_values(tmp, {"kyvernoEgress": block})],
                                     capture_output=True, text=True, check=False)
             if result.returncode == 0 or needle not in result.stderr:
                 fail(f"{description} must fail the render naming the key ({needle}); got rc={result.returncode}:\n{result.stderr}")
@@ -1246,7 +1248,7 @@ def check_emptydir_bounds(connectivity: str, meta: str, pods_policy: dict, deplo
         fail(f"the meta chart forwards modelServing.serving {bounds}; expected the connectivity chart's defaults")
     ok(f"the meta chart forwards the bounds: {bounds}")
     for value, reason in (("50Gi", "smaller than preset nemotron-3-super-nvfp4's 75 GiB"), ("100G", "a whole number of Gi or Ti")):
-        result = subprocess.run([HELM, "template", "t", connectivity, *BASE, "--set", "modelServing.cache.enabled=false",
+        result = render_with_component_policy([HELM, "template", "t", connectivity, *BASE, "--set", "modelServing.cache.enabled=false",
                                  "--set", f"modelServing.serving.modelCacheSizeLimit={value}"], capture_output=True, text=True, check=False)
         if result.returncode == 0 or reason not in result.stderr:
             fail(f"modelCacheSizeLimit={value} with the cache off must fail the render with '{reason}'; got rc={result.returncode}:\n{result.stderr}")
@@ -1293,7 +1295,7 @@ def main(connectivity: str, meta: str) -> int:
     else:
         fail("the port check passed a render whose llmisvc-workload policy admits the classic predictor's port (the 4.28.18 shape)")
     ok("a render whose llm-d value is the classic port fails the port check naming -model-serving-llmisvc-workload")
-    classic = subprocess.run([HELM, "template", "t", connectivity, *BASE, *CILIUM, "--set", f"modelServing.networkPolicy.predictor.port={CLASSIC_PORT}"], capture_output=True, text=True, check=False)
+    classic = render_with_component_policy([HELM, "template", "t", connectivity, *BASE, *CILIUM, "--set", f"modelServing.networkPolicy.predictor.port={CLASSIC_PORT}"], capture_output=True, text=True, check=False)
     if classic.returncode == 0 or "modelServing.networkPolicy.predictor" not in classic.stderr:
         fail(f"the removed modelServing.networkPolicy.predictor block must fail the render naming it; got rc={classic.returncode}:\n{classic.stderr}")
     ok("the removed modelServing.networkPolicy.predictor block fails the render naming it (#574)")

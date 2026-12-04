@@ -2064,7 +2064,7 @@ verify-kagent-vpa: ## Assert the kagent controller's VerticalPodAutoscaler: with
 verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server renders (the kagent line's charts carry no kagent-tools subchart from 1.16.0) and the meta chart refuses kagent.kagent-tools.enabled and kagent.kmcp.enabled naming the key; the controller VPA's targetRef and containerName are the rendered controller Deployment's of the kagent chart the range resolves to (tests/verify-kagent-controller-vpa.py; network: gsoci.azurecr.io); Agent Substrate's hops in both flavours (the worker pods reach only the egress gateway, the dns and the cluster DNS; the egress gateway carries the actors' allow-list and reaches the world on every TCP port but the instance metadata services and Azure's WireServer, the cluster on 443 and 10443; the credential provider reaches the apiserver and DNS only by default (networkPolicy.substrate.credentialProvider.egressFQDNs empty), the names of a list on 443 with the DNS proxy on, and no other world destination; the controller reaches ate-api and the router, and the router admits it on 8080 from kagent.namespaceOverride only — tests/verify-atenet-router-ingress.py; no `app: kagent` selector remains outside the two v1alpha2 templates #299 deletes); that the egress gateway opens every host model server model-manager fronts, at its agentHost, with the DNS proxy on where one is named by hostname; the oauth2-proxy ingress admits kagent.oauth2ProxyIngress.additionalPeers on the proxy port only; and the cluster entity reaches the kagent controller's metrics port (kagent.controller.metrics.bindAddress, only while enabled, never the API port) and atenet-egress's ext-proc 9090, in both flavours; Substrate's bundled Postgres and rustfs reachable from their consumers only while they run, in both flavours, and no policy for them otherwise.
 	@echo "====> $@ ($(CONNECTIVITY_DIR))"
 	@echo "--> Agent Substrate on, cilium: the worker pods' egress is the egress gateway, the dns and the cluster DNS — nothing else"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) >$(VERIFY_TMP)/vkn-sub.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) >$(VERIFY_TMP)/vkn-sub.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub.out; exit 1; }
 	@awk "/^  name: substrate-workers$$/,/^---/" $(VERIFY_TMP)/vkn-sub.out >$(VERIFY_TMP)/vkn-sub-workers.out
 	@grep -q 'ate.dev/worker-pool' $(VERIFY_TMP)/vkn-sub-workers.out || { echo "FAIL: the worker-pod policy does not select ate.dev/worker-pool (the label ate-controller puts on every worker pod)"; exit 1; }
 	@grep -q 'app: atenet-egress' $(VERIFY_TMP)/vkn-sub-workers.out || { echo "FAIL: the worker pods cannot reach the egress gateway"; exit 1; }
@@ -2074,10 +2074,10 @@ verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server rende
 	@grep -A6 'app.kubernetes.io/component: controller' $(VERIFY_TMP)/vkn-sub-egress.out | grep -q 'port: "8083"' || { echo "FAIL: the egress gateway has no egress to the kagent controller API"; exit 1; }
 	@grep -A4 'app: k8s-credential-provider' $(VERIFY_TMP)/vkn-sub-egress.out | grep -q 'port: "50051"' || { echo "FAIL: the egress gateway has no egress to the credential provider (50051): every credential injection ends in UpstreamCallTimeout and a private-skill golden boot gets 403"; exit 1; }
 	@grep -A4 'app.kubernetes.io/name: google-access-token-credential-provider' $(VERIFY_TMP)/vkn-sub-egress.out | grep -q 'port: "50051"' || { echo "FAIL: the egress gateway has no egress to the Google access-token credential provider plugin (50051): every Vertex AI turn fails with 'credential provider google-access-token.k8s.io unavailable'"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set components.google-access-token-credential-provider.enabled=false >$(VERIFY_TMP)/vkn-sub-noplugin.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub-noplugin.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set components.google-access-token-credential-provider.enabled=false >$(VERIFY_TMP)/vkn-sub-noplugin.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub-noplugin.out; exit 1; }
 	@if awk "/^  name: substrate-atenet-egress$$/,/^---/" $(VERIFY_TMP)/vkn-sub-noplugin.out | grep -q 'google-access-token-credential-provider'; then echo "FAIL: the egress gateway opens the Google access-token plugin with the component off"; exit 1; fi
 	@if grep -A14 'app.kubernetes.io/name: muster' $(VERIFY_TMP)/vkn-sub-egress.out | grep -q 'port: "50051"'; then echo "FAIL: the egress gateway opens muster's credential provider (50051) with workspaces off"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set workspaces.enabled=true >$(VERIFY_TMP)/vkn-sub-ws.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub-ws.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set workspaces.enabled=true >$(VERIFY_TMP)/vkn-sub-ws.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub-ws.out; exit 1; }
 	@awk "/^  name: substrate-atenet-egress$$/,/^---/" $(VERIFY_TMP)/vkn-sub-ws.out | grep -A14 'app.kubernetes.io/name: muster' | grep -q 'port: "50051"' || { echo "FAIL: with workspaces the egress gateway has no egress to muster's credential provider (50051): a workspace Session's git and GitHub API calls end in 'credential provider muster.giantswarm.io unavailable'"; exit 1; }
 	@grep -A5 -- '- world' $(VERIFY_TMP)/vkn-sub-egress.out >$(VERIFY_TMP)/vkn-sub-egress-world.out
 	@grep -A1 'port: "0"' $(VERIFY_TMP)/vkn-sub-egress-world.out | grep -q 'protocol: TCP' || { echo "FAIL: the egress gateway does not reach the world on every TCP port: an origin an actor's egress policy declares on a port other than 443 times out with a 503 instead of connecting (#835)"; cat $(VERIFY_TMP)/vkn-sub-egress-world.out; exit 1; }
@@ -2086,7 +2086,7 @@ verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server rende
 	@awk "/^  name: substrate-k8s-credential-provider$$/,/^---/" $(VERIFY_TMP)/vkn-sub.out >$(VERIFY_TMP)/vkn-sub-credprov.out
 	@grep -q 'kube-apiserver' $(VERIFY_TMP)/vkn-sub-credprov.out || { echo "FAIL: the credential provider has no egress to the apiserver: it cannot read the Secrets it serves"; exit 1; }
 	@if grep -qE 'toFQDNs|rules:|- world|toCIDR' $(VERIFY_TMP)/vkn-sub-credprov.out; then echo "FAIL: the credential provider reaches a world destination or the DNS proxy by default: it reads Secrets only, the Vertex AI token exchange is the Google access-token plugin's (#38624)"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set 'networkPolicy.substrate.credentialProvider.egressFQDNs[0].matchPattern=*.example.com' >$(VERIFY_TMP)/vkn-sub-fqdns.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub-fqdns.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set 'networkPolicy.substrate.credentialProvider.egressFQDNs[0].matchPattern=*.example.com' >$(VERIFY_TMP)/vkn-sub-fqdns.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub-fqdns.out; exit 1; }
 	@awk "/^  name: substrate-k8s-credential-provider$$/,/^---/" $(VERIFY_TMP)/vkn-sub-fqdns.out >$(VERIFY_TMP)/vkn-sub-credprov-fqdns.out
 	@grep -A4 -- "- matchPattern: '\*.example.com'" $(VERIFY_TMP)/vkn-sub-credprov-fqdns.out | grep -q 'port: "443"' || { echo "FAIL: networkPolicy.substrate.credentialProvider.egressFQDNs does not open its names on 443"; cat $(VERIFY_TMP)/vkn-sub-credprov-fqdns.out; exit 1; }
 	@grep -A2 'rules:' $(VERIFY_TMP)/vkn-sub-credprov-fqdns.out | grep -q 'dns:' || { echo "FAIL: the credential provider's DNS egress has no DNS proxy rule, so its toFQDNs selector matches nothing (#1042)"; exit 1; }
@@ -2104,7 +2104,7 @@ verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server rende
 	@if grep -q 'kagent-agent-muster-egress' $(VERIFY_TMP)/vkn-sub.out; then echo "FAIL: the v1alpha2 agent pods' egress policy is back; the actors' egress is the egress gateway's"; exit 1; fi
 	@echo "ok: Substrate hops (cilium)"
 	@echo "--> Agent Substrate on, kubernetes flavour: the ingress policies of the hops, egress policies for the egress gateway and the workers only, no cilium.io object"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vkn-sub-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vkn-sub-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-sub-k8s.out; exit 1; }
 	@for n in substrate-ate-api-server-ingress substrate-atenet-router-ingress substrate-atenet-egress-ingress substrate-k8s-credential-provider-ingress substrate-dns-ingress substrate-workers-ingress substrate-actors-to-kagent-controller; do grep -q "^  name: $$n$$" $(VERIFY_TMP)/vkn-sub-k8s.out || { echo "FAIL: kubernetes flavour: no policy $$n"; exit 1; }; done
 	@if grep -q 'cilium.io' $(VERIFY_TMP)/vkn-sub-k8s.out; then echo "FAIL: cilium.io objects render in the kubernetes flavour"; exit 1; fi
 	@got=$$(awk '/^---/{n=""} /^  name: substrate-/{n=$$2} /policyTypes: \[Egress\]/{if(n)print n}' $(VERIFY_TMP)/vkn-sub-k8s.out | sort | tr '\n' ' '); \
@@ -2112,7 +2112,7 @@ verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server rende
 	@echo "ok: Substrate hops (kubernetes)"
 	@echo "--> the atenet router admits the kagent controller on 8080 from the controller's namespace (kagent.namespaceOverride), never the release's or the Substrate namespace, in both flavours (#827)"
 	@for f in cilium kubernetes; do \
-		$(HELM) template t $(CONNECTIVITY_DIR) --namespace agent-platform $(KAGENT_NETPOL) --set networkPolicy.flavor=$$f --set kagent.namespaceOverride=kagent-ns --set model-manager.kagent.namespace=kagent-ns --set agent-manager.kagent.namespace=kagent-ns >$(VERIFY_TMP)/vkn-router-$$f.out 2>&1 || { cat $(VERIFY_TMP)/vkn-router-$$f.out; exit 1; }; \
+		python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) --namespace agent-platform $(KAGENT_NETPOL) --set networkPolicy.flavor=$$f --set kagent.namespaceOverride=kagent-ns --set model-manager.kagent.namespace=kagent-ns --set agent-manager.kagent.namespace=kagent-ns >$(VERIFY_TMP)/vkn-router-$$f.out 2>&1 || { cat $(VERIFY_TMP)/vkn-router-$$f.out; exit 1; }; \
 		python3 tests/verify-atenet-router-ingress.py --$$f kagent-ns $(VERIFY_TMP)/vkn-router-$$f.out || exit 1; \
 		sed 's/: kagent-ns$$/: agent-platform/' $(VERIFY_TMP)/vkn-router-$$f.out >$(VERIFY_TMP)/vkn-router-$$f-neg.out; \
 		if python3 tests/verify-atenet-router-ingress.py --$$f kagent-ns $(VERIFY_TMP)/vkn-router-$$f-neg.out >/dev/null; then echo "FAIL: the router assertion passes an ingress from the release namespace ($$f)"; exit 1; fi; \
@@ -2122,21 +2122,21 @@ verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server rende
 	@awk "/^  name: substrate-atenet-egress$$/,/^  egress:/" $(VERIFY_TMP)/vkn-sub.out | grep -A6 -- '- cluster' | grep -q 'port: "9090"' || { echo "FAIL: atenet-egress does not admit the scrape of its ext-proc on 9090 (up=0 on every installation)"; exit 1; }
 	@awk "/^  name: substrate-atenet-egress-ingress$$/,/^---/" $(VERIFY_TMP)/vkn-sub-k8s.out | grep -q 'port: 9090' || { echo "FAIL: kubernetes flavour: atenet-egress does not admit the scrape of its ext-proc on 9090"; exit 1; }
 	@if awk "/^  name: agent-platform-connectivity-kagent-from-agentgateway$$/,/^---/" $(VERIFY_TMP)/vkn-sub.out | grep -q -- '- cluster'; then echo "FAIL: the kagent controller admits the cluster entity while kagent.controller.metrics is off"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set kagent.controller.metrics.enabled=true --set kagent.controller.metrics.bindAddress=:9443 >$(VERIFY_TMP)/vkn-metrics.out 2>&1 || { cat $(VERIFY_TMP)/vkn-metrics.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set kagent.controller.metrics.enabled=true --set kagent.controller.metrics.bindAddress=:9443 >$(VERIFY_TMP)/vkn-metrics.out 2>&1 || { cat $(VERIFY_TMP)/vkn-metrics.out; exit 1; }
 	@awk "/^  name: agent-platform-connectivity-kagent-from-agentgateway$$/,/^---/" $(VERIFY_TMP)/vkn-metrics.out | grep -A4 -- '- cluster' | grep -q 'port: "9443"' || { echo "FAIL: the kagent controller does not admit the scrape of kagent.controller.metrics.bindAddress's port"; exit 1; }
 	@if awk "/^  name: agent-platform-connectivity-kagent-from-agentgateway$$/,/^---/" $(VERIFY_TMP)/vkn-metrics.out | grep -A4 -- '- cluster' | grep -q 'port: "8083"'; then echo "FAIL: the cluster entity reaches the kagent controller's API port"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set networkPolicy.flavor=kubernetes --set kagent.controller.metrics.enabled=true --set kagent.controller.metrics.bindAddress=:9443 >$(VERIFY_TMP)/vkn-metrics-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-metrics-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set networkPolicy.flavor=kubernetes --set kagent.controller.metrics.enabled=true --set kagent.controller.metrics.bindAddress=:9443 >$(VERIFY_TMP)/vkn-metrics-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-metrics-k8s.out; exit 1; }
 	@awk "/^  name: agent-platform-connectivity-kagent-controller-ingress$$/,/^---/" $(VERIFY_TMP)/vkn-metrics-k8s.out | grep -q 'port: 9443' || { echo "FAIL: kubernetes flavour: the kagent controller does not admit the scrape of its metrics port"; exit 1; }
-	@if $(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set kagent.controller.metrics.enabled=true --set kagent.controller.metrics.bindAddress=nope >$(VERIFY_TMP)/vkn-metrics-bad.out 2>&1; then echo "FAIL: a bindAddress without a port renders"; exit 1; fi
+	@if python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set kagent.controller.metrics.enabled=true --set kagent.controller.metrics.bindAddress=nope >$(VERIFY_TMP)/vkn-metrics-bad.out 2>&1; then echo "FAIL: a bindAddress without a port renders"; exit 1; fi
 	@grep -q 'kagent.controller.metrics.bindAddress' $(VERIFY_TMP)/vkn-metrics-bad.out || { echo "FAIL: the bindAddress guard does not name its key"; cat $(VERIFY_TMP)/vkn-metrics-bad.out; exit 1; }
 	@echo "ok: metrics ports"
 	@echo "--> Substrate off: none of its policies renders"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.kagent.enabled=true --set muster.enabled=true --set networkPolicy.flavor=cilium >$(VERIFY_TMP)/vkn-nosub.out 2>&1 || { cat $(VERIFY_TMP)/vkn-nosub.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(VM) --set components.kagent.enabled=true --set muster.enabled=true --set networkPolicy.flavor=cilium >$(VERIFY_TMP)/vkn-nosub.out 2>&1 || { cat $(VERIFY_TMP)/vkn-nosub.out; exit 1; }
 	@if grep -q 'name: substrate-' $(VERIFY_TMP)/vkn-nosub.out; then echo "FAIL: Substrate policies render while the component is off"; exit 1; else echo "ok: inert while Substrate is off"; fi
 	@echo "--> no app: kagent selector remains (the v1alpha2 agent Deployments' label) outside the two templates #299 deletes"
 	@if grep -rln 'app: kagent$$' $(CONNECTIVITY_DIR)/templates $(CHART_DIR)/templates | grep -vxF -e "$$(printf '%s\n' $(KAGENT_V1ALPHA2_TEMPLATES))"; then echo "FAIL: an app: kagent selector remains in the chart (above); on kagent API v2 no pod carries it"; exit 1; else echo "ok: no app: kagent selector left"; fi
 	@echo "--> no tool-server egress: the kagent line's charts carry no kagent-tools subchart from 1.16.0"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set kagent.kagent-tools.enabled=true >$(VERIFY_TMP)/vkn-off.out 2>&1 || { cat $(VERIFY_TMP)/vkn-off.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set kagent.kagent-tools.enabled=true >$(VERIFY_TMP)/vkn-off.out 2>&1 || { cat $(VERIFY_TMP)/vkn-off.out; exit 1; }
 	@if grep -q 'kagent-tools' $(VERIFY_TMP)/vkn-off.out; then echo "FAIL: tool-server egress renders"; grep -n 'kagent-tools' $(VERIFY_TMP)/vkn-off.out | head; exit 1; else echo "ok: no tool-server egress"; fi
 	@for sub in kagent-tools kmcp; do \
 		if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.kagent.enabled=true --set kagent.database.postgres.urlFile=/etc/kagent-db/uri --set kagent.$$sub.enabled=true >$(VERIFY_TMP)/vkn-$$sub.out 2>&1; then echo "FAIL: the meta chart renders kagent.$$sub.enabled=true"; exit 1; fi; \
@@ -2146,9 +2146,9 @@ verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server rende
 	@echo "--> the controller VPA's targetRef and containerName are the kagent chart's rendered controller Deployment's (network: gsoci.azurecr.io)"
 	@python3 tests/verify-kagent-controller-vpa.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 	@echo "--> a host model server among model-manager's backends: the egress gateway opens the address the ModelConfigs carry"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) >$(VERIFY_TMP)/vkn-mm-off.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-off.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) >$(VERIFY_TMP)/vkn-mm-off.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-off.out; exit 1; }
 	@if grep -q 'host model server the actors dial' $(VERIFY_TMP)/vkn-mm-off.out; then echo "FAIL: host model server egress renders while model-manager is off"; exit 1; else echo "ok: inert while model-manager is off"; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lmstudio' --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vkn-mm-two.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-two.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lmstudio' --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vkn-mm-two.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-two.out; exit 1; }
 	@awk "/^  name: substrate-atenet-egress$$/,/^---/" $(VERIFY_TMP)/vkn-mm-two.out >$(VERIFY_TMP)/vkn-mm-two-pol.out
 	@for pair in 10.0.0.1/32:11434 10.0.0.3/32:1234; do \
 		addr=$${pair%%:*}; port=$${pair##*:}; \
@@ -2156,23 +2156,23 @@ verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server rende
 	done
 	@echo "ok: every host backend opened for the actors"
 	@echo "--> kserve alone among the backends: nothing to open on the host"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set 'model-manager.backends[0]=kserve' --set modelManager.kserve.requireApi=false >$(VERIFY_TMP)/vkn-mm-kserve.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-kserve.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set 'model-manager.backends[0]=kserve' --set modelManager.kserve.requireApi=false >$(VERIFY_TMP)/vkn-mm-kserve.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-kserve.out; exit 1; }
 	@if grep -q 'host model server the actors dial' $(VERIFY_TMP)/vkn-mm-kserve.out; then echo "FAIL: a host-model rule renders for a kserve-only backend list"; exit 1; else echo "ok: kserve alone renders no host-model rule"; fi
 	@echo "--> the inference path follows agentHost, not the endpoint model-manager itself dials"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set model-manager.ollama.agentHost=http://172.21.0.1:11434 >$(VERIFY_TMP)/vkn-mm-agenthost.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-agenthost.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set model-manager.ollama.agentHost=http://172.21.0.1:11434 >$(VERIFY_TMP)/vkn-mm-agenthost.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-agenthost.out; exit 1; }
 	@awk "/^  name: substrate-atenet-egress$$/,/^---/" $(VERIFY_TMP)/vkn-mm-agenthost.out >$(VERIFY_TMP)/vkn-mm-agenthost-pol.out
 	@grep -q -- '- 172.21.0.1/32' $(VERIFY_TMP)/vkn-mm-agenthost-pol.out || { echo "FAIL: the egress gateway ignores model-manager.ollama.agentHost"; cat $(VERIFY_TMP)/vkn-mm-agenthost-pol.out; exit 1; }
 	@if grep -q -- '- 10.0.0.1/32' $(VERIFY_TMP)/vkn-mm-agenthost-pol.out; then echo "FAIL: the egress gateway opens the management endpoint next to agentHost"; cat $(VERIFY_TMP)/vkn-mm-agenthost-pol.out; exit 1; fi
 	@grep -q -- '- 10.0.0.1/32' $(VERIFY_TMP)/vkn-mm-agenthost.out || { echo "FAIL: model-manager's own policy lost the management endpoint"; exit 1; }
 	@echo "ok: agentHost wins for the actors, the endpoint stays model-manager's"
 	@echo "--> an agentHost without a scheme is refused by the chart, not parsed into an empty host"
-	@if $(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set model-manager.ollama.agentHost=ollama.lan >$(VERIFY_TMP)/vkn-mm-noscheme.out 2>&1; then echo "FAIL: a scheme-less model-manager.ollama.agentHost rendered"; grep -n 'matchName' $(VERIFY_TMP)/vkn-mm-noscheme.out; exit 1; fi
+	@if python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set model-manager.ollama.agentHost=ollama.lan >$(VERIFY_TMP)/vkn-mm-noscheme.out 2>&1; then echo "FAIL: a scheme-less model-manager.ollama.agentHost rendered"; grep -n 'matchName' $(VERIFY_TMP)/vkn-mm-noscheme.out; exit 1; fi
 	@grep -q 'model-manager.ollama.agentHost' $(VERIFY_TMP)/vkn-mm-noscheme.out || { echo "FAIL: wrong error for a scheme-less agentHost"; tail -3 $(VERIFY_TMP)/vkn-mm-noscheme.out; exit 1; }
-	@if $(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set model-manager.ollama.agentHost=172.21.0.1:11434 >$(VERIFY_TMP)/vkn-mm-hostport.out 2>&1; then echo "FAIL: a host:port model-manager.ollama.agentHost rendered"; exit 1; fi
+	@if python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set model-manager.ollama.agentHost=172.21.0.1:11434 >$(VERIFY_TMP)/vkn-mm-hostport.out 2>&1; then echo "FAIL: a host:port model-manager.ollama.agentHost rendered"; exit 1; fi
 	@grep -q 'model-manager.ollama.agentHost' $(VERIFY_TMP)/vkn-mm-hostport.out || { echo "FAIL: wrong error for a host:port agentHost"; tail -3 $(VERIFY_TMP)/vkn-mm-hostport.out; exit 1; }
 	@echo "ok: the agentHost guard matches the endpoint's"
 	@echo "--> a host model server named by hostname takes the FQDN arm, and turns the DNS proxy on so the FQDN cache fills"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set model-manager.ollama.endpoint=http://ollama.lan:11434 >$(VERIFY_TMP)/vkn-mm-fqdn.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-fqdn.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set model-manager.ollama.endpoint=http://ollama.lan:11434 >$(VERIFY_TMP)/vkn-mm-fqdn.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-fqdn.out; exit 1; }
 	@awk "/^  name: substrate-atenet-egress$$/,/^---/" $(VERIFY_TMP)/vkn-mm-fqdn.out >$(VERIFY_TMP)/vkn-mm-fqdn-pol.out
 	@grep -q 'matchName: ollama.lan$$' $(VERIFY_TMP)/vkn-mm-fqdn-pol.out || { echo "FAIL: no FQDN rule for a hostname endpoint"; cat $(VERIFY_TMP)/vkn-mm-fqdn-pol.out; exit 1; }
 	@grep -A4 'matchName: ollama.lan$$' $(VERIFY_TMP)/vkn-mm-fqdn-pol.out | grep -q 'port: "11434"' || { echo "FAIL: the FQDN rule does not open the server's port"; cat $(VERIFY_TMP)/vkn-mm-fqdn-pol.out; exit 1; }
@@ -2183,38 +2183,40 @@ verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server rende
 	@if grep -q 'matchPattern' $(VERIFY_TMP)/vkn-mm-two-dns.out; then echo "FAIL: the DNS proxy renders for IP-only host model servers"; cat $(VERIFY_TMP)/vkn-mm-two-dns.out; exit 1; fi
 	@echo "ok: the DNS proxy renders only where a name needs it"
 	@echo "--> kubernetes flavor: the egress gateway's NetworkPolicy opens a host model server named by IP, by ipBlock (giantswarm/agent-platform#1268)"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vkn-mm-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_MM) --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vkn-mm-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-mm-k8s.out; exit 1; }
 	@$(PICK) $(VERIFY_TMP)/vkn-mm-k8s.out NetworkPolicy substrate-atenet-egress-egress | grep -A3 'host model server the actors dial, an IP endpoint' | grep -q 'cidr: .*/32' || { echo "FAIL: the kubernetes flavor's egress gateway policy does not open the host model server's address"; exit 1; }
 	@echo "ok: kubernetes flavor opens the host model server by address"
 	@echo "--> kubernetes flavor: renders, and has no kagent egress policy to extend"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set networkPolicy.flavor=kubernetes --set kagent.kagent-tools.enabled=true >$(VERIFY_TMP)/vkn-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set networkPolicy.flavor=kubernetes --set kagent.kagent-tools.enabled=true >$(VERIFY_TMP)/vkn-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-k8s.out; exit 1; }
 	@if grep -q 'kagent-tools' $(VERIFY_TMP)/vkn-k8s.out; then echo "FAIL: kubernetes flavor renders a tool-server rule it has no egress policy for"; exit 1; else echo "ok: kubernetes flavor untouched"; fi
 	@echo "--> oauth2-proxy ingress: only the Gateway's Envoy pods by default; kagent.oauth2ProxyIngress.additionalPeers adds callers on the proxy port"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set 'kagent.oauth2-proxy.enabled=true' >$(VERIFY_TMP)/vkn-o2p-off.out 2>&1 || { cat $(VERIFY_TMP)/vkn-o2p-off.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set 'kagent.oauth2-proxy.enabled=true' >$(VERIFY_TMP)/vkn-o2p-off.out 2>&1 || { cat $(VERIFY_TMP)/vkn-o2p-off.out; exit 1; }
 	@awk "/^  name: agent-platform-connectivity-oauth2-proxy-ingress$$/,/^---/" $(VERIFY_TMP)/vkn-o2p-off.out >$(VERIFY_TMP)/vkn-o2p-off-pol.out
 	@[ "$$(grep -c 'fromEndpoints:' $(VERIFY_TMP)/vkn-o2p-off-pol.out)" = "1" ] || { echo "FAIL: oauth2-proxy ingress admits more than the Envoy pods by default"; cat $(VERIFY_TMP)/vkn-o2p-off-pol.out; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set 'kagent.oauth2-proxy.enabled=true' --set-json 'kagent.oauth2ProxyIngress.additionalPeers=[{"app":"teleport-kube-agent","io.kubernetes.pod.namespace":"kube-system"}]' >$(VERIFY_TMP)/vkn-o2p-on.out 2>&1 || { cat $(VERIFY_TMP)/vkn-o2p-on.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set 'kagent.oauth2-proxy.enabled=true' --set-json 'kagent.oauth2ProxyIngress.additionalPeers=[{"app":"teleport-kube-agent","io.kubernetes.pod.namespace":"kube-system"}]' >$(VERIFY_TMP)/vkn-o2p-on.out 2>&1 || { cat $(VERIFY_TMP)/vkn-o2p-on.out; exit 1; }
 	@awk "/^  name: agent-platform-connectivity-oauth2-proxy-ingress$$/,/^---/" $(VERIFY_TMP)/vkn-o2p-on.out >$(VERIFY_TMP)/vkn-o2p-on-pol.out
 	@[ "$$(grep -c 'fromEndpoints:' $(VERIFY_TMP)/vkn-o2p-on-pol.out)" = "2" ] || { echo "FAIL: additionalPeers did not add a peer to the oauth2-proxy ingress"; cat $(VERIFY_TMP)/vkn-o2p-on-pol.out; exit 1; }
 	@grep -A1 'app: teleport-kube-agent' $(VERIFY_TMP)/vkn-o2p-on-pol.out | grep -q 'io.kubernetes.pod.namespace: kube-system' || { echo "FAIL: the extra peer's labels are not rendered verbatim"; cat $(VERIFY_TMP)/vkn-o2p-on-pol.out; exit 1; }
 	@grep -A5 'app: teleport-kube-agent' $(VERIFY_TMP)/vkn-o2p-on-pol.out | grep -q 'port: "4180"' || { echo "FAIL: the extra peer is not limited to the proxy port"; cat $(VERIFY_TMP)/vkn-o2p-on-pol.out; exit 1; }
 	@if grep -q 'teleport-kube-agent' $(VERIFY_TMP)/vkn-o2p-off.out; then echo "FAIL: a peer renders without being configured"; exit 1; fi
-	@if $(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set 'kagent.oauth2-proxy.enabled=true' --set-json 'kagent.oauth2ProxyIngress.additionalPeers=["teleport-kube-agent"]' >$(VERIFY_TMP)/vkn-o2p-bad.out 2>&1; then \
+	@if python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set 'kagent.oauth2-proxy.enabled=true' --set-json 'kagent.oauth2ProxyIngress.additionalPeers=["teleport-kube-agent"]' >$(VERIFY_TMP)/vkn-o2p-bad.out 2>&1; then \
 		echo "FAIL: a non-map oauth2-proxy peer was accepted"; exit 1; \
 	elif ! grep -q 'additionalPeers: every item is a non-empty pod label map' $(VERIFY_TMP)/vkn-o2p-bad.out; then \
 		echo "FAIL: the oauth2-proxy peer guard failed for the wrong reason"; cat $(VERIFY_TMP)/vkn-o2p-bad.out; exit 1; \
 	else echo "ok: oauth2-proxy ingress peers"; fi
 	@echo "--> oauth2-proxy off: no oauth2-proxy policy, peers ignored"
-	@if $(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set-json 'kagent.oauth2ProxyIngress.additionalPeers=[{"app":"teleport-kube-agent"}]' 2>&1 | grep -q 'teleport-kube-agent'; then echo "FAIL: oauth2-proxy peers render while oauth2-proxy is off"; exit 1; else echo "ok: inert while oauth2-proxy is off"; fi
+	@if python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set-json 'kagent.oauth2ProxyIngress.additionalPeers=[{"app":"teleport-kube-agent"}]' 2>&1 | grep -q 'teleport-kube-agent'; then echo "FAIL: oauth2-proxy peers render while oauth2-proxy is off"; exit 1; else echo "ok: inert while oauth2-proxy is off"; fi
 	@echo "--> Substrate's bundled stores (#381): the bundled Postgres and rustfs reachable from their consumers only, in both flavours; none of it with the CNPG Cluster and an S3 store"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set substrate.rustfs.enabled=true >$(VERIFY_TMP)/vkn-stores.out 2>&1 || { cat $(VERIFY_TMP)/vkn-stores.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set substrate.rustfs.enabled=true >$(VERIFY_TMP)/vkn-stores.out 2>&1 || { cat $(VERIFY_TMP)/vkn-stores.out; exit 1; }
 	@python3 tests/verify-substrate-store-netpol.py --cilium $(VERIFY_TMP)/vkn-stores.out
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set substrate.rustfs.enabled=true --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vkn-stores-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-stores-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set substrate.rustfs.enabled=true --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vkn-stores-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-stores-k8s.out; exit 1; }
 	@python3 tests/verify-substrate-store-netpol.py --kubernetes $(VERIFY_TMP)/vkn-stores-k8s.out
 	@for flavor in cilium kubernetes; do \
-		$(HELM) template t $(CONNECTIVITY_DIR) $(VM) -f $(CONNECTIVITY_DIR)/ci/test-substrate-values.yaml --set networkPolicy.flavor=$$flavor >$(VERIFY_TMP)/vkn-stores-off.out 2>&1 || { cat $(VERIFY_TMP)/vkn-stores-off.out; exit 1; }; \
+		python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(VM) -f $(CONNECTIVITY_DIR)/ci/test-substrate-values.yaml --set networkPolicy.flavor=$$flavor >$(VERIFY_TMP)/vkn-stores-off.out 2>&1 || { cat $(VERIFY_TMP)/vkn-stores-off.out; exit 1; }; \
 		python3 tests/verify-substrate-store-netpol.py --off $(VERIFY_TMP)/vkn-stores-off.out || exit 1; \
 	done
+
+	@python3 tests/verify_model_manager_endpoints.py "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_MM)
 
 # The kagent controller route in its fleet shape: agentgateway-muster with the
 # agentgateway and kagent components on, the route on its default hostname, the
@@ -2470,41 +2472,42 @@ verify-manager-oauth-settings: ## Assert the five managers and workspace-manager
 	@python3 tests/verify-manager-identity.py --oauth-settings-only $(CHART_DIR) $(CONNECTIVITY_DIR) $(VM)
 
 .PHONY: verify-managers
-verify-managers: ## Assert the model-manager / agent-manager wiring (routes and agent-manager's route request timeout between its save limit and the portal's wait, JWT policies, network policies in both flavors) and its guards, the managers' OAuth inputs (skill-manager's included) derived from muster's login (giantswarm/agent-platform#484), and the metrics port of model-manager, agent-manager and cluster-manager (observability.metrics.port, only while observability.metrics.enabled) admitted from the cluster entity, never the API port, in both flavors, with their ServiceMonitors on in the meta render and carrying the tenant label (giantswarm/giantswarm#36711).
+verify-managers: ## Assert the model-manager / agent-manager wiring (routes and agent-manager's route request timeout between its save limit and the portal's wait, JWT policies, network policies in both flavors) and its guards, the managers' OAuth inputs (skill-manager's included) derived from muster's login (giantswarm/agent-platform#484), and their metrics ports: model-manager from alloy-metrics in kube-system, agent-manager and cluster-manager from the cluster entity, never the API port, in both flavors, with their ServiceMonitors on in the meta render and carrying the tenant label (giantswarm/giantswarm#36711).
 	@echo "====> $@ ($(CONNECTIVITY_DIR))"
 	@echo "--> both components off render nothing of theirs (agent-manager is off by default; model-manager is on since giantswarm/agent-platform#329)"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.kagent.enabled=true --set components.model-manager.enabled=false >$(VERIFY_TMP)/vmg-off.out 2>&1 || { cat $(VERIFY_TMP)/vmg-off.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(VM) --set components.kagent.enabled=true --set components.model-manager.enabled=false >$(VERIFY_TMP)/vmg-off.out 2>&1 || { cat $(VERIFY_TMP)/vmg-off.out; exit 1; }
 	@# The published ServingPreset ConfigMaps (giantswarm/agent-platform#847) render with the managers off and name model-manager in their prose: catalog, not wiring.
 	@$(GOLDEN_DROP) $(VERIFY_TMP)/vmg-off.out ""
 	@if grep -vE '^\s+"' $(VERIFY_TMP)/vmg-off.out | grep -qE 'model-manager|agent-manager'; then echo "FAIL: model-manager / agent-manager objects render while the components are off (the boards' JSON payloads, which name the managers in prose, are not objects and are skipped)"; grep -vE '^\s+"' $(VERIFY_TMP)/vmg-off.out | grep -nE 'model-manager|agent-manager' | head; exit 1; else echo "ok: inert while off"; fi
 	@echo "--> the default (giantswarm/agent-platform#329): model-manager on with no backend — its policies render without a model-server or Hub egress, no endpoint is required"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_MIN) >$(VERIFY_TMP)/vmg-default.out 2>&1 || { cat $(VERIFY_TMP)/vmg-default.out; exit 1; }
-	@for n in model-manager-ingress model-manager-egress muster-to-model-manager; do \
-		grep -A3 '^kind: CiliumNetworkPolicy$$' $(VERIFY_TMP)/vmg-default.out | grep -q "^  name: agent-platform-connectivity-$$n$$" || { echo "FAIL: CiliumNetworkPolicy agent-platform-connectivity-$$n missing from the default render"; exit 1; }; \
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_MIN) >$(VERIFY_TMP)/vmg-default.out 2>&1 || { cat $(VERIFY_TMP)/vmg-default.out; exit 1; }
+	@for n in model-manager; do \
+		grep -A3 '^kind: CiliumNetworkPolicy$$' $(VERIFY_TMP)/vmg-default.out | grep -q "^  name: $$n$$" || { echo "FAIL: CiliumNetworkPolicy $$n missing from the default render"; exit 1; }; \
 	done
-	@awk '/^  name: agent-platform-connectivity-model-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-default.out >$(VERIFY_TMP)/vmg-default-egress.out
+	@awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-default.out >$(VERIFY_TMP)/vmg-default-egress.out
 	@if grep -qE 'huggingface.co|/32' $(VERIFY_TMP)/vmg-default-egress.out; then echo "FAIL: the default model-manager egress opens a model server or the Hub without a static backend"; cat $(VERIFY_TMP)/vmg-default-egress.out; exit 1; fi
 	@grep -q 'matchName: dex.ci.example.com' $(VERIFY_TMP)/vmg-default-egress.out || { echo "FAIL: the default model-manager egress lost the identity provider"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_MIN) --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vmg-default-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-default-k8s.out; exit 1; }
-	@grep -A3 '^kind: NetworkPolicy$$' $(VERIFY_TMP)/vmg-default-k8s.out | grep -q '^  name: agent-platform-connectivity-model-manager-egress$$' || { echo "FAIL: kubernetes flavor: the default model-manager egress policy is missing"; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_MIN) --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vmg-default-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-default-k8s.out; exit 1; }
+	@grep -A3 '^kind: NetworkPolicy$$' $(VERIFY_TMP)/vmg-default-k8s.out | grep -q '^  name: model-manager$$' || { echo "FAIL: kubernetes flavor: the default model-manager egress policy is missing"; exit 1; }
 	@if grep -q 'cidr: 10.0.0.1/32' $(VERIFY_TMP)/vmg-default-k8s.out; then echo "FAIL: kubernetes flavor: a model-server address renders without a static backend"; exit 1; fi
 	@echo "ok: default shape, zero backends"
 	@echo "--> the one-backend form and the one-element backends list render alike (the old default, backend: ollama, is now a static choice)"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) >$(VERIFY_TMP)/vmg-one-form.out 2>&1 || { cat $(VERIFY_TMP)/vmg-one-form.out; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend= --set 'model-manager.backends[0]=ollama' >$(VERIFY_TMP)/vmg-list-form.out 2>&1 || { cat $(VERIFY_TMP)/vmg-list-form.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) >$(VERIFY_TMP)/vmg-one-form.out 2>&1 || { cat $(VERIFY_TMP)/vmg-one-form.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend= --set 'model-manager.backends[0]=ollama' >$(VERIFY_TMP)/vmg-list-form.out 2>&1 || { cat $(VERIFY_TMP)/vmg-list-form.out; exit 1; }
 	@grep -q '10.0.0.1/32' $(VERIFY_TMP)/vmg-one-form.out || { echo "FAIL: backend: ollama does not open the Ollama endpoint"; exit 1; }
 	@grep -q '10.0.0.1/32' $(VERIFY_TMP)/vmg-list-form.out || { echo "FAIL: backends: [ollama] does not open the Ollama endpoint"; exit 1; }
 	@echo "ok: static forms"
 	@echo "--> cilium: agent-manager's route and JWT policy, the network policies of both components"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) >$(VERIFY_TMP)/vmg-cilium.out 2>&1 || { cat $(VERIFY_TMP)/vmg-cilium.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) >$(VERIFY_TMP)/vmg-cilium.out 2>&1 || { cat $(VERIFY_TMP)/vmg-cilium.out; exit 1; }
 	@for obj in "AgentgatewayBackend agent-manager" "AgentgatewayBackend agent-manager-jwks" "HTTPRoute agent-manager" "HTTPRoute agent-manager-public" "AgentgatewayPolicy agent-manager-jwt" \
 		"CiliumNetworkPolicy agent-platform-connectivity-dataplane-to-agent-manager"; do \
 		kind=$${obj% *}; n=$${obj#* }; \
 		grep -A3 "^kind: $$kind$$" $(VERIFY_TMP)/vmg-cilium.out | grep -q "^  name: $$n$$" || { echo "FAIL: $$kind $$n missing from the cilium render"; exit 1; }; \
 	done
 	@for name in model-manager agent-manager; do \
-		for n in $$name-ingress $$name-egress muster-to-$$name; do \
-			grep -A3 "^kind: CiliumNetworkPolicy$$" $(VERIFY_TMP)/vmg-cilium.out | grep -q "^  name: agent-platform-connectivity-$$n$$" || { echo "FAIL: CiliumNetworkPolicy agent-platform-connectivity-$$n missing from the cilium render"; exit 1; }; \
+		policies="model-manager"; [ "$$name" = model-manager ] || policies="agent-platform-connectivity-$$name-ingress agent-platform-connectivity-$$name-egress agent-platform-connectivity-muster-to-$$name"; \
+		for n in $$policies; do \
+			grep -A3 "^kind: CiliumNetworkPolicy$$" $(VERIFY_TMP)/vmg-cilium.out | grep -q "^  name: $$n$$" || { echo "FAIL: CiliumNetworkPolicy agent-platform-connectivity-$$n missing from the cilium render"; exit 1; }; \
 		done; \
 	done
 	@echo "ok: all objects present"
@@ -2519,8 +2522,8 @@ verify-managers: ## Assert the model-manager / agent-manager wiring (routes and 
 	@[ "$$(grep -c '"agentgateway.ci.example.com"' $(VERIFY_TMP)/vmg-cilium.out)" = "1" ] || { echo "FAIL: the public route does not derive its hostname from global.domain"; exit 1; }
 	@echo "ok: route + JWT policy"
 	@echo "--> both agent-manager routes carry a request timeout above agent-manager's save limit (90 s) and within the portal backend's wait (120 s); Envoy's 15 s default cut a Git save; the shared ingress.httpRoute.timeouts does not replace it, agentManager.route.timeouts does"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) --set ingress.httpRoute.timeouts.request=0s >$(VERIFY_TMP)/vmg-timeout-shared.out 2>&1 || { cat $(VERIFY_TMP)/vmg-timeout-shared.out; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) --set agentManager.route.timeouts.request=110s >$(VERIFY_TMP)/vmg-timeout-own.out 2>&1 || { cat $(VERIFY_TMP)/vmg-timeout-own.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) --set ingress.httpRoute.timeouts.request=0s >$(VERIFY_TMP)/vmg-timeout-shared.out 2>&1 || { cat $(VERIFY_TMP)/vmg-timeout-shared.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) --set agentManager.route.timeouts.request=110s >$(VERIFY_TMP)/vmg-timeout-own.out 2>&1 || { cat $(VERIFY_TMP)/vmg-timeout-own.out; exit 1; }
 	@python3 -c 'import sys,yaml,re; s={"s":1,"m":60,"h":3600}; sec=lambda v: sum(int(n)*s[u] for n,u in re.findall(r"(\d+)(h|m|s)",v)); \
 	routes=lambda p: {d["metadata"]["name"]: [r.get("timeouts",{}).get("request") for r in d["spec"]["rules"]] for d in yaml.safe_load_all(open(p)) if d and d.get("kind")=="HTTPRoute" and d["metadata"]["name"] in ("agent-manager","agent-manager-public")}; \
 	got={p: routes(p) for p in sys.argv[1:]}; \
@@ -2539,9 +2542,10 @@ verify-managers: ## Assert the model-manager / agent-manager wiring (routes and 
 	@if grep -q 'matchName: .*google' $(VERIFY_TMP)/vmg-cilium.out; then echo "FAIL: Google endpoints rendered for the dex provider"; exit 1; fi
 	@echo "ok: cilium egress"
 	@echo "--> cilium, google provider: the IdP egress names Google's discovery, JWKS/userinfo and token hosts, not a Dex issuer"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.oauth.provider=google --set agent-manager.oauth.provider=google >$(VERIFY_TMP)/vmg-google.out 2>&1 || { cat $(VERIFY_TMP)/vmg-google.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.oauth.authorizationServer.upstream.type=google --set agent-manager.oauth.provider=google >$(VERIFY_TMP)/vmg-google.out 2>&1 || { cat $(VERIFY_TMP)/vmg-google.out; exit 1; }
 	@for n in model-manager agent-manager; do \
-		awk "/^  name: agent-platform-connectivity-$$n-egress$$/,/^---/" $(VERIFY_TMP)/vmg-google.out >$(VERIFY_TMP)/vmg-google-$$n.out; \
+		policy=agent-platform-connectivity-$$n-egress; [ "$$n" != model-manager ] || policy=model-manager; \
+		awk "/^  name: $$policy$$/,/^---/" $(VERIFY_TMP)/vmg-google.out >$(VERIFY_TMP)/vmg-google-$$n.out; \
 		for h in accounts.google.com www.googleapis.com oauth2.googleapis.com; do \
 			grep -q "matchName: $$h$$" $(VERIFY_TMP)/vmg-google-$$n.out || { echo "FAIL: $$n egress lacks $$h for the google provider"; exit 1; }; \
 		done; \
@@ -2549,35 +2553,35 @@ verify-managers: ## Assert the model-manager / agent-manager wiring (routes and 
 	done
 	@echo "ok: google IdP egress"
 	@echo "--> modelManager.networkPolicy.egress: names and blocks on 443 (cilium), blocks (kubernetes), whatever the backend; the chart-wide additional egress renders for the ollama backend too"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set 'modelManager.networkPolicy.egress.fqdns[0].matchName=idp.example.internal' --set 'modelManager.networkPolicy.egress.fqdns[1].matchPattern=*.mirror.example.internal' --set 'modelManager.networkPolicy.egress.cidrs[0]=198.51.100.0/24' --set 'networkPolicy.additionalEgressFQDNs[0].matchName=extra.example.internal' --set 'networkPolicy.additionalEgressCIDRs[0]=203.0.113.0/24' >$(VERIFY_TMP)/vmg-mm-egress.out 2>&1 || { cat $(VERIFY_TMP)/vmg-mm-egress.out; exit 1; }
-	@awk '/^  name: agent-platform-connectivity-model-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-mm-egress.out >$(VERIFY_TMP)/vmg-mm-egress-policy.out
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set 'modelManager.networkPolicy.egress.fqdns[0].matchName=idp.example.internal' --set 'modelManager.networkPolicy.egress.fqdns[1].matchPattern=*.mirror.example.internal' --set 'modelManager.networkPolicy.egress.cidrs[0]=198.51.100.0/24' --set 'networkPolicy.additionalEgressFQDNs[0].matchName=extra.example.internal' --set 'networkPolicy.additionalEgressCIDRs[0]=203.0.113.0/24' >$(VERIFY_TMP)/vmg-mm-egress.out 2>&1 || { cat $(VERIFY_TMP)/vmg-mm-egress.out; exit 1; }
+	@awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-mm-egress.out >$(VERIFY_TMP)/vmg-mm-egress-policy.out
 	@for pattern in 'matchName: idp.example.internal' "matchPattern: '\*.mirror.example.internal'" '- 198.51.100.0/24' 'matchName: extra.example.internal' '- 203.0.113.0/24' '- 10.0.0.1/32'; do \
 		grep -q -e "$$pattern" $(VERIFY_TMP)/vmg-mm-egress-policy.out || { echo "FAIL: cilium model-manager egress lacks $$pattern"; exit 1; }; \
 	done
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set 'modelManager.networkPolicy.egress.cidrs[0]=198.51.100.0/24' --set 'networkPolicy.additionalEgressCIDRs[0]=203.0.113.0/24' >$(VERIFY_TMP)/vmg-mm-egress-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-mm-egress-k8s.out; exit 1; }
-	@awk '/^  name: agent-platform-connectivity-model-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-mm-egress-k8s.out >$(VERIFY_TMP)/vmg-mm-egress-k8s-policy.out
-	@for pattern in 'cidr: "198.51.100.0/24"' 'cidr: "203.0.113.0/24"'; do \
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set 'modelManager.networkPolicy.egress.cidrs[0]=198.51.100.0/24' --set 'networkPolicy.additionalEgressCIDRs[0]=203.0.113.0/24' >$(VERIFY_TMP)/vmg-mm-egress-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-mm-egress-k8s.out; exit 1; }
+	@awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-mm-egress-k8s.out >$(VERIFY_TMP)/vmg-mm-egress-k8s-policy.out
+	@for pattern in 'cidr: 198.51.100.0/24' 'cidr: 203.0.113.0/24'; do \
 		grep -q -e "$$pattern" $(VERIFY_TMP)/vmg-mm-egress-k8s-policy.out || { echo "FAIL: kubernetes model-manager egress lacks $$pattern"; exit 1; }; \
 	done
 	@echo "ok: model-manager egress knob"
 	@echo "--> model-manager.github.enabled: commit mode opens api.github.com on 443 (cilium); off, the default, it does not"
 	@if grep -q 'matchName: api.github.com' $(VERIFY_TMP)/vmg-default-egress.out; then echo "FAIL: the default model-manager egress opens api.github.com with commit mode off"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.github.enabled=true >$(VERIFY_TMP)/vmg-mm-github.out 2>&1 || { cat $(VERIFY_TMP)/vmg-mm-github.out; exit 1; }
-	@awk '/^  name: agent-platform-connectivity-model-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-mm-github.out | grep -A4 'matchName: api.github.com' | grep -q 'port: "443"' || { echo "FAIL: cilium model-manager egress lacks api.github.com on 443 with model-manager.github.enabled"; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.github.enabled=true >$(VERIFY_TMP)/vmg-mm-github.out 2>&1 || { cat $(VERIFY_TMP)/vmg-mm-github.out; exit 1; }
+	@awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-mm-github.out | grep -A4 'matchName: api.github.com' | grep -q 'port: "443"' || { echo "FAIL: cilium model-manager egress lacks api.github.com on 443 with model-manager.github.enabled"; exit 1; }
 	@echo "ok: model-manager commit-mode egress"
 	@echo "--> modelManager.networkPolicy.registeredBackends (giantswarm/agent-platform#478): a backend registered at runtime is opened by its block or name on its port, in both flavors, next to the static rules; empty, nothing renders"
 	@if grep -q 'registered at runtime' $(VERIFY_TMP)/vmg-default-egress.out; then echo "FAIL: the default model-manager egress carries a registered-backend rule with the list empty"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(REGISTERED_BACKENDS) >$(VERIFY_TMP)/vmg-registered.out 2>&1 || { cat $(VERIFY_TMP)/vmg-registered.out; exit 1; }
-	@awk '/^  name: agent-platform-connectivity-model-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-registered.out >$(VERIFY_TMP)/vmg-registered-policy.out
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(REGISTERED_BACKENDS) >$(VERIFY_TMP)/vmg-registered.out 2>&1 || { cat $(VERIFY_TMP)/vmg-registered.out; exit 1; }
+	@awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-registered.out >$(VERIFY_TMP)/vmg-registered-policy.out
 	@for pattern in '- 192.0.2.0/24' 'port: "11434"' 'matchName: ollama.models.svc.cluster.local' 'port: "1234"' '- 10.0.0.1/32'; do \
 		grep -q -e "$$pattern" $(VERIFY_TMP)/vmg-registered-policy.out || { echo "FAIL: cilium model-manager egress lacks $$pattern"; cat $(VERIFY_TMP)/vmg-registered-policy.out; exit 1; }; \
 	done
-	@sed -n '/matchName: ollama.models.svc.cluster.local/,$$p' $(VERIFY_TMP)/vmg-registered-policy.out | grep -q '^        - cluster$$' || { echo "FAIL: the fqdn entry does not open the cluster entity on its port (an in-cluster Service)"; exit 1; }
-	@[ "$$(grep -c 'registered at runtime' $(VERIFY_TMP)/vmg-registered-policy.out)" = "2" ] || { echo "FAIL: expected one registered-backend rule per entry (2)"; exit 1; }
+	@sed -n '/matchName: ollama.models.svc.cluster.local/,$$p' $(VERIFY_TMP)/vmg-registered-policy.out | grep -q '^[[:space:]]*- cluster$$' || { echo "FAIL: the fqdn entry does not open the cluster entity on its port (an in-cluster Service)"; exit 1; }
+	@[ "$$(grep -cE -- '- 192.0.2.0/24|matchName: ollama.models.svc.cluster.local' $(VERIFY_TMP)/vmg-registered-policy.out)" = "2" ] || { echo "FAIL: expected one registered-backend rule per entry (2)"; exit 1; }
 	@[ "$$(awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-registered.out | grep -c 'registered at runtime')" = "0" ] || { echo "FAIL: the registered-backend rules leaked into agent-manager's egress"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes $(REGISTERED_BACKENDS_CIDR) >$(VERIFY_TMP)/vmg-registered-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-registered-k8s.out; exit 1; }
-	@awk '/^  name: agent-platform-connectivity-model-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-registered-k8s.out >$(VERIFY_TMP)/vmg-registered-k8s-policy.out
-	@for pattern in 'cidr: "192.0.2.0/24"' 'port: 11434' 'cidr: 10.0.0.1/32'; do \
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes $(REGISTERED_BACKENDS_CIDR) >$(VERIFY_TMP)/vmg-registered-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-registered-k8s.out; exit 1; }
+	@awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-registered-k8s.out >$(VERIFY_TMP)/vmg-registered-k8s-policy.out
+	@for pattern in 'cidr: 192.0.2.0/24' 'port: 11434' 'cidr: 10.0.0.1/32'; do \
 		grep -q -e "$$pattern" $(VERIFY_TMP)/vmg-registered-k8s-policy.out || { echo "FAIL: kubernetes model-manager egress lacks $$pattern"; cat $(VERIFY_TMP)/vmg-registered-k8s-policy.out; exit 1; }; \
 	done
 	@echo "ok: registered backends in both flavors"
@@ -2590,113 +2594,114 @@ verify-managers: ## Assert the model-manager / agent-manager wiring (routes and 
 	$(call managers_must_fail,registered backend: fqdn is a hostname,$(MANAGERS_ON) --set 'modelManager.networkPolicy.registeredBackends[0].fqdn=http://ollama:11434' --set 'modelManager.networkPolicy.registeredBackends[0].port=11434',is not a hostname)
 	$(call managers_must_pass,registered backend: fqdn under the kubernetes flavor with policies off renders,$(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set networkPolicy.enabled=false --set 'modelManager.networkPolicy.registeredBackends[0].fqdn=ollama.models.svc.cluster.local' --set 'modelManager.networkPolicy.registeredBackends[0].port=11434')
 	@echo "--> cilium, kserve backend: Hugging Face egress instead of the Ollama endpoint"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=kserve --set modelManager.kserve.requireApi=false >$(VERIFY_TMP)/vmg-kserve.out 2>&1 || { cat $(VERIFY_TMP)/vmg-kserve.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=kserve --set modelManager.kserve.requireApi=false >$(VERIFY_TMP)/vmg-kserve.out 2>&1 || { cat $(VERIFY_TMP)/vmg-kserve.out; exit 1; }
 	@grep -q 'matchName: huggingface.co' $(VERIFY_TMP)/vmg-kserve.out || { echo "FAIL: no Hugging Face egress for the kserve backend"; exit 1; }
 	@if grep -q '10.0.0.1/32' $(VERIFY_TMP)/vmg-kserve.out; then echo "FAIL: Ollama egress rendered for the kserve backend"; exit 1; fi
 	@echo "ok: kserve egress"
 	@echo "--> lemonade backend: egress to the host Lemonade Server instead of Ollama, in both flavors"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=lemonade --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 >$(VERIFY_TMP)/vmg-lemonade.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lemonade.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=lemonade --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 >$(VERIFY_TMP)/vmg-lemonade.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lemonade.out; exit 1; }
 	@grep -q '10.0.0.2/32' $(VERIFY_TMP)/vmg-lemonade.out || { echo "FAIL: model-manager egress does not pin the Lemonade endpoint address"; exit 1; }
 	@grep -q 'port: "13305"' $(VERIFY_TMP)/vmg-lemonade.out || { echo "FAIL: model-manager egress does not open the Lemonade port"; exit 1; }
 	@if grep -q '10.0.0.1/32' $(VERIFY_TMP)/vmg-lemonade.out; then echo "FAIL: Ollama egress rendered for the lemonade backend"; exit 1; fi
 	@if grep -q 'huggingface.co' $(VERIFY_TMP)/vmg-lemonade.out; then echo "FAIL: Hugging Face egress rendered for the lemonade backend"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set model-manager.backend=lemonade --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 >$(VERIFY_TMP)/vmg-lemonade-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lemonade-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set model-manager.backend=lemonade --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 >$(VERIFY_TMP)/vmg-lemonade-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lemonade-k8s.out; exit 1; }
 	@grep -q 'cidr: 10.0.0.2/32' $(VERIFY_TMP)/vmg-lemonade-k8s.out || { echo "FAIL: kubernetes model-manager egress does not pin the Lemonade endpoint address"; exit 1; }
 	@grep -q 'port: 13305' $(VERIFY_TMP)/vmg-lemonade-k8s.out || { echo "FAIL: kubernetes model-manager egress does not open the Lemonade port"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=lemonade --set model-manager.lemonade.endpoint=http://lemonade.lan:13305 >$(VERIFY_TMP)/vmg-lemonade-fqdn.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lemonade-fqdn.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=lemonade --set model-manager.lemonade.endpoint=http://lemonade.lan:13305 >$(VERIFY_TMP)/vmg-lemonade-fqdn.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lemonade-fqdn.out; exit 1; }
 	@grep -q 'matchName: lemonade.lan' $(VERIFY_TMP)/vmg-lemonade-fqdn.out || { echo "FAIL: a hostname Lemonade endpoint is not opened by name"; exit 1; }
 	@echo "ok: lemonade egress"
 	@echo "--> lmstudio backend: egress to the host LM Studio, its own flags, and the guard on a missing endpoint"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=lmstudio --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vmg-lmstudio.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lmstudio.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=lmstudio --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vmg-lmstudio.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lmstudio.out; exit 1; }
 	@grep -q '10.0.0.3/32' $(VERIFY_TMP)/vmg-lmstudio.out || { echo "FAIL: model-manager egress does not pin the LM Studio endpoint address"; exit 1; }
 	@grep -q 'port: "1234"' $(VERIFY_TMP)/vmg-lmstudio.out || { echo "FAIL: model-manager egress does not open the LM Studio port"; exit 1; }
 	@if grep -q '10.0.0.1/32' $(VERIFY_TMP)/vmg-lmstudio.out; then echo "FAIL: Ollama egress rendered for the lmstudio backend"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set model-manager.backend=lmstudio --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vmg-lmstudio-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lmstudio-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set model-manager.backend=lmstudio --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vmg-lmstudio-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lmstudio-k8s.out; exit 1; }
 	@grep -q 'cidr: 10.0.0.3/32' $(VERIFY_TMP)/vmg-lmstudio-k8s.out || { echo "FAIL: kubernetes model-manager egress does not pin the LM Studio endpoint address"; exit 1; }
 	@grep -q 'port: 1234' $(VERIFY_TMP)/vmg-lmstudio-k8s.out || { echo "FAIL: kubernetes model-manager egress does not open the LM Studio port"; exit 1; }
 	@if grep -q 'huggingface.co' $(VERIFY_TMP)/vmg-lmstudio.out; then echo "FAIL: Hugging Face egress rendered for the lmstudio backend"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=lmstudio --set model-manager.lmstudio.endpoint=http://lmstudio.lan:1234 >$(VERIFY_TMP)/vmg-lmstudio-fqdn.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lmstudio-fqdn.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.backend=lmstudio --set model-manager.lmstudio.endpoint=http://lmstudio.lan:1234 >$(VERIFY_TMP)/vmg-lmstudio-fqdn.out 2>&1 || { cat $(VERIFY_TMP)/vmg-lmstudio-fqdn.out; exit 1; }
 	@grep -q 'matchName: lmstudio.lan' $(VERIFY_TMP)/vmg-lmstudio-fqdn.out || { echo "FAIL: a hostname LM Studio endpoint is not opened by name"; exit 1; }
 	@echo "ok: lmstudio egress"
 	$(call managers_must_fail,lmstudio endpoint required,$(MANAGERS_ON) --set model-manager.backend=lmstudio,model-manager.lmstudio.endpoint is empty)
 	$(call managers_must_fail,lmstudio endpoint must be a URL,$(MANAGERS_ON) --set model-manager.backend=lmstudio --set model-manager.lmstudio.endpoint=lmstudio:1234,must be an http(s) URL)
 	@echo "--> backends list: one model-manager in front of Ollama AND Lemonade opens both host endpoints, in both flavors"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lemonade' --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 >$(VERIFY_TMP)/vmg-multi.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lemonade' --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 >$(VERIFY_TMP)/vmg-multi.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi.out; exit 1; }
 	@grep -q '10.0.0.1/32' $(VERIFY_TMP)/vmg-multi.out || { echo "FAIL: backends list: the Ollama endpoint is not opened"; exit 1; }
 	@grep -q '10.0.0.2/32' $(VERIFY_TMP)/vmg-multi.out || { echo "FAIL: backends list: the Lemonade endpoint is not opened"; exit 1; }
 	@grep -q 'port: "11434"' $(VERIFY_TMP)/vmg-multi.out || { echo "FAIL: backends list: the Ollama port is not opened"; exit 1; }
 	@grep -q 'port: "13305"' $(VERIFY_TMP)/vmg-multi.out || { echo "FAIL: backends list: the Lemonade port is not opened"; exit 1; }
 	@if grep -q 'huggingface.co' $(VERIFY_TMP)/vmg-multi.out; then echo "FAIL: Hugging Face egress rendered without kserve in the backends list"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lemonade' --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 >$(VERIFY_TMP)/vmg-multi-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lemonade' --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 >$(VERIFY_TMP)/vmg-multi-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi-k8s.out; exit 1; }
 	@grep -q 'cidr: 10.0.0.1/32' $(VERIFY_TMP)/vmg-multi-k8s.out || { echo "FAIL: kubernetes backends list: the Ollama endpoint is not opened"; exit 1; }
 	@grep -q 'cidr: 10.0.0.2/32' $(VERIFY_TMP)/vmg-multi-k8s.out || { echo "FAIL: kubernetes backends list: the Lemonade endpoint is not opened"; exit 1; }
 	@echo "--> backends list, all three host backends: hostTargets opens each address and port in both flavors"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lemonade' --set 'model-manager.backends[2]=lmstudio' --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vmg-multi3.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi3.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lemonade' --set 'model-manager.backends[2]=lmstudio' --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vmg-multi3.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi3.out; exit 1; }
 	@for pair in 10.0.0.1/32:11434 10.0.0.2/32:13305 10.0.0.3/32:1234; do \
 		addr=$${pair%%:*}; port=$${pair##*:}; \
 		grep -q "$$addr" $(VERIFY_TMP)/vmg-multi3.out || { echo "FAIL: three host backends: $$addr is not opened"; exit 1; }; \
 		grep -q "port: \"$$port\"" $(VERIFY_TMP)/vmg-multi3.out || { echo "FAIL: three host backends: port $$port is not opened"; exit 1; }; \
 	done
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lemonade' --set 'model-manager.backends[2]=lmstudio' --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vmg-multi3-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi3-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=lemonade' --set 'model-manager.backends[2]=lmstudio' --set model-manager.lemonade.endpoint=http://10.0.0.2:13305 --set model-manager.lmstudio.endpoint=http://10.0.0.3:1234 >$(VERIFY_TMP)/vmg-multi3-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi3-k8s.out; exit 1; }
 	@for addr in 10.0.0.1/32 10.0.0.2/32 10.0.0.3/32; do \
 		grep -q "cidr: $$addr" $(VERIFY_TMP)/vmg-multi3-k8s.out || { echo "FAIL: kubernetes three host backends: $$addr is not opened"; exit 1; }; \
 	done
 	@echo "ok: three host backends"
 	@echo "--> backends list with kserve: the Ollama endpoint AND the Hub"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=kserve' --set modelManager.kserve.requireApi=false >$(VERIFY_TMP)/vmg-multi-kserve.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi-kserve.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set 'model-manager.backends[0]=ollama' --set 'model-manager.backends[1]=kserve' --set modelManager.kserve.requireApi=false >$(VERIFY_TMP)/vmg-multi-kserve.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi-kserve.out; exit 1; }
 	@grep -q 'matchName: huggingface.co' $(VERIFY_TMP)/vmg-multi-kserve.out || { echo "FAIL: backends list with kserve: no Hugging Face egress"; exit 1; }
 	@grep -q '10.0.0.1/32' $(VERIFY_TMP)/vmg-multi-kserve.out || { echo "FAIL: backends list with kserve: the Ollama endpoint is not opened"; exit 1; }
 	@echo "--> backends list: the one-element list renders as the single backend does"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) --set 'model-manager.backends[0]=ollama' >$(VERIFY_TMP)/vmg-multi-one.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi-one.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) --set 'model-manager.backends[0]=ollama' >$(VERIFY_TMP)/vmg-multi-one.out 2>&1 || { cat $(VERIFY_TMP)/vmg-multi-one.out; exit 1; }
 	@awk '/^kind: (CiliumNetworkPolicy|HTTPRoute|AgentgatewayBackend|AgentgatewayPolicy)$$/,/^---/' $(VERIFY_TMP)/vmg-cilium.out | grep -v 'model-manager:' >$(VERIFY_TMP)/vmg-multi-one-want.out; awk '/^kind: (CiliumNetworkPolicy|HTTPRoute|AgentgatewayBackend|AgentgatewayPolicy)$$/,/^---/' $(VERIFY_TMP)/vmg-multi-one.out | grep -v 'model-manager:' >$(VERIFY_TMP)/vmg-multi-one-got.out; cmp -s $(VERIFY_TMP)/vmg-multi-one-want.out $(VERIFY_TMP)/vmg-multi-one-got.out || { echo "FAIL: backends: [ollama] renders differently from backend: ollama"; diff $(VERIFY_TMP)/vmg-multi-one-want.out $(VERIFY_TMP)/vmg-multi-one-got.out | head; exit 1; }
 	@echo "ok: backends list"
 	@echo "--> kubernetes flavor: NetworkPolicy objects, no cilium.io kinds"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vmg-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) $(MANAGERS_ROUTES) --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vmg-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-k8s.out; exit 1; }
 	@if grep -q 'cilium.io' $(VERIFY_TMP)/vmg-k8s.out; then echo "FAIL: cilium.io objects render in the kubernetes flavor"; exit 1; fi
-	@for n in model-manager-ingress model-manager-egress muster-to-model-manager agent-manager-ingress agent-manager-egress dataplane-to-agent-manager muster-to-agent-manager; do \
-		grep -A3 '^kind: NetworkPolicy$$' $(VERIFY_TMP)/vmg-k8s.out | grep -q "^  name: agent-platform-connectivity-$$n$$" || { echo "FAIL: NetworkPolicy agent-platform-connectivity-$$n missing from the kubernetes render"; exit 1; }; \
+	@for n in model-manager agent-platform-connectivity-agent-manager-ingress agent-platform-connectivity-agent-manager-egress agent-platform-connectivity-dataplane-to-agent-manager agent-platform-connectivity-muster-to-agent-manager; do \
+		grep -A3 '^kind: NetworkPolicy$$' $(VERIFY_TMP)/vmg-k8s.out | grep -q "^  name: $$n$$" || { echo "FAIL: NetworkPolicy $$n missing from the kubernetes render"; exit 1; }; \
 	done
 	@echo "ok: kubernetes flavor"
 	@echo "--> agent-manager's session tools (giantswarm/agent-manager#3): with kagent.controllerRoute on, its egress admits the agentgateway data plane on the listener port in both flavors; with the route off, no such rule"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set kagent.controllerRoute.enabled=true >$(VERIFY_TMP)/vmg-sess-cilium.out 2>&1 || { cat $(VERIFY_TMP)/vmg-sess-cilium.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set kagent.controllerRoute.enabled=true >$(VERIFY_TMP)/vmg-sess-cilium.out 2>&1 || { cat $(VERIFY_TMP)/vmg-sess-cilium.out; exit 1; }
 	@awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-sess-cilium.out | grep -A6 'gateway.networking.k8s.io/gateway-name: agentgateway' | grep -q 'port: "8080"' || { echo "FAIL: cilium agent-manager egress lacks the data plane on 8080 with the controller route on"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set kagent.controllerRoute.enabled=true --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vmg-sess-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-sess-k8s.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set kagent.controllerRoute.enabled=true --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vmg-sess-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-sess-k8s.out; exit 1; }
 	@awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-sess-k8s.out | grep -A4 'gateway.networking.k8s.io/gateway-name: agentgateway' | grep -q 'port: 8080' || { echo "FAIL: kubernetes agent-manager egress lacks the data plane on 8080 with the controller route on"; exit 1; }
 	@if awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-k8s.out | grep -q 'gateway-name'; then echo "FAIL: agent-manager egress admits the data plane with the controller route off"; exit 1; fi
-	@if $(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set kagent.controllerRoute.enabled=true --set agent-manager.oauth.enabled=false 2>/dev/null | awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' | grep -q 'gateway-name'; then echo "FAIL: agent-manager egress admits the data plane with its OAuth off (no caller token, no session tools)"; exit 1; fi
+	@if python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set kagent.controllerRoute.enabled=true --set agent-manager.oauth.enabled=false 2>/dev/null | awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' | grep -q 'gateway-name'; then echo "FAIL: agent-manager egress admits the data plane with its OAuth off (no caller token, no session tools)"; exit 1; fi
 	@echo "ok: session tools egress"
 	@echo "--> agent-manager's filter_tools (a claude Harness agent's toolset, as the caller): with OAuth on its egress admits the muster pods on the muster Service port in both flavors; another port follows muster.service.port; with OAuth off, no such rule"
 	@awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-sess-cilium.out | grep -A8 "filter_tools" | grep -q 'port: "8090"' || { echo "FAIL: cilium agent-manager egress lacks muster on 8090 with OAuth on"; exit 1; }
 	@awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' $(VERIFY_TMP)/vmg-sess-k8s.out | grep -A7 "filter_tools" | grep -q 'port: 8090' || { echo "FAIL: kubernetes agent-manager egress lacks muster on 8090 with OAuth on"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set muster.service.port=9090 2>&1 | awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' | grep -A8 "filter_tools" | grep -q 'port: "9090"' || { echo "FAIL: agent-manager egress to muster does not follow muster.service.port"; exit 1; }
-	@if $(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set agent-manager.oauth.enabled=false 2>/dev/null | awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' | grep -q 'filter_tools'; then echo "FAIL: agent-manager egress admits muster with its OAuth off (no caller token, no filter_tools call)"; exit 1; fi
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set muster.service.port=9090 2>&1 | awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' | grep -A8 "filter_tools" | grep -q 'port: "9090"' || { echo "FAIL: agent-manager egress to muster does not follow muster.service.port"; exit 1; }
+	@if python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set agent-manager.oauth.enabled=false 2>/dev/null | awk '/^  name: agent-platform-connectivity-agent-manager-egress$$/,/^---/' | grep -q 'filter_tools'; then echo "FAIL: agent-manager egress admits muster with its OAuth off (no caller token, no filter_tools call)"; exit 1; fi
 	@echo "ok: filter_tools egress"
 	@echo "--> passthroughs (giantswarm/agent-manager harness.egress, giantswarm/klaus-gateway slack.contextBotIDs): empty, neither key reaches its release (an older chart's closed block refuses it); set, each reaches its release as given"
-	@$(HELM) template t $(CHART_DIR) $(VM) $(KAGENT_IDENTITY) --set components.kagent.enabled=true --set components.klaus-gateway.enabled=true --set components.agent-manager.enabled=true >$(VERIFY_TMP)/vmg-pass0.out 2>&1 || { cat $(VERIFY_TMP)/vmg-pass0.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CHART_DIR) $(VM) $(KAGENT_IDENTITY) --set components.kagent.enabled=true --set components.klaus-gateway.enabled=true --set components.agent-manager.enabled=true >$(VERIFY_TMP)/vmg-pass0.out 2>&1 || { cat $(VERIFY_TMP)/vmg-pass0.out; exit 1; }
 	@if awk '/^kind:/{k=$$2} k=="HelmRelease" && /^  name: agent-manager$$/{r=1} r' $(VERIFY_TMP)/vmg-pass0.out | awk '/^---/{exit} 1' | grep -q 'harness:'; then echo "FAIL: an empty agent-manager.harness.egress reaches the agent-manager release"; exit 1; fi
 	@if awk '/^kind:/{k=$$2} k=="HelmRelease" && /^  name: klaus-gateway$$/{r=1} r' $(VERIFY_TMP)/vmg-pass0.out | awk '/^---/{exit} 1' | grep -q 'contextBotIDs'; then echo "FAIL: an empty klausGateway.slack.contextBotIDs reaches the klaus-gateway release"; exit 1; fi
-	@$(HELM) template t $(CHART_DIR) $(VM) $(KAGENT_IDENTITY) --set components.kagent.enabled=true --set components.klaus-gateway.enabled=true --set components.agent-manager.enabled=true --set 'klausGateway.slack.contextBotIDs[0]=B0ALERTS' --set 'agent-manager.harness.egress.claude[0]=https://git.example.com' >$(VERIFY_TMP)/vmg-pass1.out 2>&1 || { cat $(VERIFY_TMP)/vmg-pass1.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CHART_DIR) $(VM) $(KAGENT_IDENTITY) --set components.kagent.enabled=true --set components.klaus-gateway.enabled=true --set components.agent-manager.enabled=true --set 'klausGateway.slack.contextBotIDs[0]=B0ALERTS' --set 'agent-manager.harness.egress.claude[0]=https://git.example.com' >$(VERIFY_TMP)/vmg-pass1.out 2>&1 || { cat $(VERIFY_TMP)/vmg-pass1.out; exit 1; }
 	@awk '/^kind:/{k=$$2} k=="HelmRelease" && /^  name: agent-manager$$/{r=1} r' $(VERIFY_TMP)/vmg-pass1.out | awk '/^---/{exit} 1' | grep -A3 'harness:' | grep -q -- '- https://git.example.com' || { echo "FAIL: agent-manager.harness.egress does not reach the agent-manager release"; exit 1; }
 	@awk '/^kind:/{k=$$2} k=="HelmRelease" && /^  name: klaus-gateway$$/{r=1} r' $(VERIFY_TMP)/vmg-pass1.out | awk '/^---/{exit} 1' | grep -A1 'contextBotIDs:' | grep -q -- '- B0ALERTS' || { echo "FAIL: klausGateway.slack.contextBotIDs does not reach the klaus-gateway release"; exit 1; }
 	@echo "ok: passthroughs"
 	@echo "--> networkPolicy.enabled=false renders no policy for either component"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.enabled=false >$(VERIFY_TMP)/vmg-nonp.out 2>&1 || { cat $(VERIFY_TMP)/vmg-nonp.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.enabled=false >$(VERIFY_TMP)/vmg-nonp.out 2>&1 || { cat $(VERIFY_TMP)/vmg-nonp.out; exit 1; }
 	@if grep -qE 'kind: (CiliumNetworkPolicy|NetworkPolicy)' $(VERIFY_TMP)/vmg-nonp.out; then echo "FAIL: network policies render with networkPolicy.enabled=false"; exit 1; else echo "ok: policy master switch"; fi
 	@echo "--> routes off: no agentgateway.dev object of theirs, muster still reaches the MCP endpoints"
 	@grep -q 'agent-platform-connectivity-muster-to-agent-manager' $(VERIFY_TMP)/vmg-kserve.out || { echo "FAIL: muster egress to agent-manager missing with the route off"; exit 1; }
 	@if grep -q 'name: model-manager-jwt' $(VERIFY_TMP)/vmg-kserve.out; then echo "FAIL: JWT policy rendered with the route off"; exit 1; else echo "ok: routes off"; fi
 	@echo "--> ingress.additionalPeers: extra same-namespace callers in both flavors, counted as a platform caller"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.muster.mcpServer.enabled=false --set agent-manager.muster.mcpServer.enabled=false --set-json 'modelManager.networkPolicy.ingress.additionalPeers=[{"app.kubernetes.io/name":"portal"}]' --set-json 'agentManager.networkPolicy.ingress.additionalPeers=[{"app.kubernetes.io/name":"portal","app.kubernetes.io/component":"backend"}]' >$(VERIFY_TMP)/vmg-peers.out 2>&1 || { cat $(VERIFY_TMP)/vmg-peers.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.muster.mcpServer.enabled=false --set agent-manager.muster.mcpServer.enabled=false --set-json 'modelManager.networkPolicy.ingress.additionalPeers=[{"app.kubernetes.io/name":"portal"}]' --set-json 'agentManager.networkPolicy.ingress.additionalPeers=[{"app.kubernetes.io/name":"portal","app.kubernetes.io/component":"backend"}]' >$(VERIFY_TMP)/vmg-peers.out 2>&1 || { cat $(VERIFY_TMP)/vmg-peers.out; exit 1; }
 	@for n in model-manager agent-manager; do \
-		awk "/^  name: agent-platform-connectivity-$$n-ingress$$/,/^---/" $(VERIFY_TMP)/vmg-peers.out >$(VERIFY_TMP)/vmg-peers-$$n.out; \
+		policy=agent-platform-connectivity-$$n-ingress; [ "$$n" != model-manager ] || policy=model-manager; \
+		awk "/^  name: $$policy$$/,/^---/" $(VERIFY_TMP)/vmg-peers.out >$(VERIFY_TMP)/vmg-peers-$$n.out; \
 		grep -A1 'app.kubernetes.io/name: portal' $(VERIFY_TMP)/vmg-peers-$$n.out | grep -q 'io.kubernetes.pod.namespace: agent-platform' || { echo "FAIL: cilium $$n ingress lacks the extra peer pinned to the release namespace"; cat $(VERIFY_TMP)/vmg-peers-$$n.out; exit 1; }; \
 		if grep -q 'app.kubernetes.io/component: none' $(VERIFY_TMP)/vmg-peers-$$n.out; then echo "FAIL: $$n ingress renders the no-caller placeholder next to an extra peer"; exit 1; fi; \
 	done
 	@grep -q 'app.kubernetes.io/component: backend' $(VERIFY_TMP)/vmg-peers-agent-manager.out || { echo "FAIL: a multi-label peer lost a label"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.muster.mcpServer.enabled=false --set agent-manager.muster.mcpServer.enabled=false >$(VERIFY_TMP)/vmg-nopeers.out 2>&1 || { cat $(VERIFY_TMP)/vmg-nopeers.out; exit 1; }
-	@[ "$$(grep -c 'app.kubernetes.io/component: none' $(VERIFY_TMP)/vmg-nopeers.out)" = "2" ] || { echo "FAIL: without a platform caller or an extra peer the ingress policies do not render the placeholder peer"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set-json 'modelManager.networkPolicy.ingress.additionalPeers=[{"app.kubernetes.io/name":"portal"}]' >$(VERIFY_TMP)/vmg-peers-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-peers-k8s.out; exit 1; }
-	@awk '/^  name: agent-platform-connectivity-model-manager-ingress$$/,/^---/' $(VERIFY_TMP)/vmg-peers-k8s.out | grep -B2 'app.kubernetes.io/name: portal' | grep -q 'podSelector' || { echo "FAIL: kubernetes model-manager ingress lacks the extra peer as a podSelector"; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.muster.mcpServer.enabled=false --set agent-manager.muster.mcpServer.enabled=false >$(VERIFY_TMP)/vmg-nopeers.out 2>&1 || { cat $(VERIFY_TMP)/vmg-nopeers.out; exit 1; }
+	@[ "$$(grep -c 'app.kubernetes.io/component: none' $(VERIFY_TMP)/vmg-nopeers.out)" = "1" ] || { echo "FAIL: without a platform caller or an extra peer the ingress policies do not render the placeholder peer"; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set-json 'modelManager.networkPolicy.ingress.additionalPeers=[{"app.kubernetes.io/name":"portal"}]' >$(VERIFY_TMP)/vmg-peers-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-peers-k8s.out; exit 1; }
+	@awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-peers-k8s.out | grep -B2 'app.kubernetes.io/name: portal' | grep -q 'podSelector' || { echo "FAIL: kubernetes model-manager ingress lacks the extra peer as a podSelector"; exit 1; }
 	@if grep -q 'io.kubernetes.pod.namespace' $(VERIFY_TMP)/vmg-peers-k8s.out; then echo "FAIL: a Cilium namespace label leaked into the kubernetes flavor"; exit 1; fi
 	@echo "ok: ingress.additionalPeers"
 	@echo "--> guards"
@@ -2733,36 +2738,34 @@ verify-managers: ## Assert the model-manager / agent-manager wiring (routes and 
 	$(call managers_must_fail,additionalPeers items are label maps,$(MANAGERS_ON) --set-json 'modelManager.networkPolicy.ingress.additionalPeers=["portal"]',non-empty pod label map)
 	$(call managers_must_fail,additionalPeers items are non-empty,$(MANAGERS_ON) --set-json 'agentManager.networkPolicy.ingress.additionalPeers=[{}]',non-empty pod label map)
 	@echo "--> the managers' metrics ports (observability.metrics.port): admitted from the cluster entity while observability.metrics.enabled, never the API port, in both flavors"
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true >$(VERIFY_TMP)/vmg-metrics.out 2>&1 || { cat $(VERIFY_TMP)/vmg-metrics.out; exit 1; }
-	@for name in model-manager agent-manager cluster-manager; do \
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true >$(VERIFY_TMP)/vmg-metrics.out 2>&1 || { cat $(VERIFY_TMP)/vmg-metrics.out; exit 1; }
+	@for name in agent-manager cluster-manager; do \
 		awk "/^  name: agent-platform-connectivity-$$name-ingress$$/,/^---/" $(VERIFY_TMP)/vmg-metrics.out | grep -A4 -- '- cluster' | grep -q 'port: "9464"' || { echo "FAIL: $$name does not admit the scrape of its metrics port 9464 from the cluster entity"; exit 1; }; \
 		if awk "/^  name: agent-platform-connectivity-$$name-ingress$$/,/^---/" $(VERIFY_TMP)/vmg-metrics.out | grep -A4 -- '- cluster' | grep -q 'port: "8080"'; then echo "FAIL: the cluster entity reaches $$name's API port"; exit 1; fi; \
 	done
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vmg-metrics-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-metrics-k8s.out; exit 1; }
-	@for name in model-manager agent-manager cluster-manager; do \
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vmg-metrics-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-metrics-k8s.out; exit 1; }
+	@for name in agent-manager cluster-manager; do \
 		awk "/^  name: agent-platform-connectivity-$$name-ingress$$/,/^---/" $(VERIFY_TMP)/vmg-metrics-k8s.out | grep -q 'port: 9464$$' || { echo "FAIL: kubernetes flavor: $$name does not admit the scrape of its metrics port 9464"; exit 1; }; \
 	done
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true --set model-manager.observability.metrics.enabled=false --set agent-manager.observability.metrics.port=9999 >$(VERIFY_TMP)/vmg-metrics-knobs.out 2>&1 || { cat $(VERIFY_TMP)/vmg-metrics-knobs.out; exit 1; }
-	@if awk '/^  name: agent-platform-connectivity-model-manager-ingress$$/,/^---/' $(VERIFY_TMP)/vmg-metrics-knobs.out | grep -q -- '- cluster'; then echo "FAIL: model-manager admits the cluster entity while model-manager.observability.metrics.enabled is false"; exit 1; fi
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true --set model-manager.observability.metrics.enabled=false --set agent-manager.observability.metrics.port=9999 >$(VERIFY_TMP)/vmg-metrics-knobs.out 2>&1 || { cat $(VERIFY_TMP)/vmg-metrics-knobs.out; exit 1; }
+	@if awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-metrics-knobs.out | grep -q -- '- cluster'; then echo "FAIL: model-manager admits the cluster entity while model-manager.observability.metrics.enabled is false"; exit 1; fi
 	@awk '/^  name: agent-platform-connectivity-agent-manager-ingress$$/,/^---/' $(VERIFY_TMP)/vmg-metrics-knobs.out | grep -A4 -- '- cluster' | grep -q 'port: "9999"' || { echo "FAIL: agent-manager does not admit agent-manager.observability.metrics.port"; exit 1; }
+	@python3 tests/verify_model_manager_metrics.py $(VERIFY_TMP)/vmg-metrics.out $(VERIFY_TMP)/vmg-metrics-k8s.out
 	@echo "ok: metrics ports"
 	@echo "--> meta: the managers' ServiceMonitors follow the monitors and carry the tenant label"
-	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.cluster-manager.enabled=true --set global.observability.metrics.serviceMonitor.enabled=true >$(VERIFY_TMP)/vmg-meta-monitors.out 2>&1 || { cat $(VERIFY_TMP)/vmg-meta-monitors.out; exit 1; }
-	@for name in model-manager agent-manager cluster-manager; do \
-		awk "/^kind: HelmRelease$$/{k=1} k&&/^  name: $$name$$/{f=1} /^---/{k=0;f=0} f" $(VERIFY_TMP)/vmg-meta-monitors.out | grep -A6 '^    serviceMonitor:$$' >$(VERIFY_TMP)/vmg-meta-monitor-$$name.out; \
-		grep -q '^      enabled: true$$' $(VERIFY_TMP)/vmg-meta-monitor-$$name.out || { echo "FAIL: the $$name release's serviceMonitor.enabled is not true with the monitors on"; cat $(VERIFY_TMP)/vmg-meta-monitor-$$name.out; exit 1; }; \
-		grep -q '^        observability.giantswarm.io/tenant: giantswarm$$' $(VERIFY_TMP)/vmg-meta-monitor-$$name.out || { echo "FAIL: the $$name release's ServiceMonitor lacks the tenant label"; cat $(VERIFY_TMP)/vmg-meta-monitor-$$name.out; exit 1; }; \
-	done
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.cluster-manager.enabled=true --set global.observability.metrics.serviceMonitor.enabled=true >$(VERIFY_TMP)/vmg-meta-monitors.out 2>&1 || { cat $(VERIFY_TMP)/vmg-meta-monitors.out; exit 1; }
+	@python3 tests/verify_model_manager_metrics.py --monitors $(VERIFY_TMP)/vmg-meta-monitors.out
 	@echo "ok: manager monitors"
 	@echo "--> meta: both components render as releases that wait for muster and kagent"
-	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml >$(VERIFY_TMP)/vmg-meta.out 2>&1 || { cat $(VERIFY_TMP)/vmg-meta.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml >$(VERIFY_TMP)/vmg-meta.out 2>&1 || { cat $(VERIFY_TMP)/vmg-meta.out; exit 1; }
 	@for n in model-manager agent-manager; do \
+		policy=agent-platform-connectivity-$$n-ingress; [ "$$n" != model-manager ] || policy=model-manager; \
 		grep -A3 '^kind: HelmRelease$$' $(VERIFY_TMP)/vmg-meta.out | grep -q "^  name: $$n$$" || { echo "FAIL: no $$n HelmRelease in the meta render"; exit 1; }; \
 		grep -A3 '^kind: OCIRepository$$' $(VERIFY_TMP)/vmg-meta.out | grep -q "^  name: $$n$$" || { echo "FAIL: no $$n OCIRepository in the meta render"; exit 1; }; \
 	done
 	@awk '/^  name: agent-manager$$/{f=1} f&&/^  dependsOn:/{d=1} d&&/- name: muster/{m=1} d&&/- name: kagent/{k=1} /^---/{if(f&&d&&m&&k){ok=1}; f=0;d=0;m=0;k=0} END{if(ok)exit 0; else exit 1}' $(VERIFY_TMP)/vmg-meta.out || { echo "FAIL: the agent-manager release does not dependsOn muster and kagent"; exit 1; }
 	@grep -q 'helmReleaseServiceAccount: kagent-flux' $(VERIFY_TMP)/vmg-meta.out || { echo "FAIL: agent-manager values lost flux.helmReleaseServiceAccount"; exit 1; }
-	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.kagent.enabled=false --set components.agent-manager.enabled=false >$(VERIFY_TMP)/vmg-meta-off.out 2>&1 || { cat $(VERIFY_TMP)/vmg-meta-off.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.kagent.enabled=false --set components.agent-manager.enabled=false >$(VERIFY_TMP)/vmg-meta-off.out 2>&1 || { cat $(VERIFY_TMP)/vmg-meta-off.out; exit 1; }
 	@if grep -qE '^  name: agent-manager$$' $(VERIFY_TMP)/vmg-meta-off.out; then echo "FAIL: agent-manager release rendered while disabled"; exit 1; fi
 	@if grep -qE '^    - name: kagent$$' $(VERIFY_TMP)/vmg-meta-off.out; then echo "FAIL: a dependsOn on the disabled kagent survived"; exit 1; fi
 	@echo "ok: meta render"
@@ -4870,18 +4873,19 @@ verify-manager-grant-broker-egress: ## Assert cluster/model manager grant broker
 	@set -eu; for component in cluster-manager model-manager; do \
 	  for flavor in cilium kubernetes; do \
 	    for endpoint in 'https://muster.ci.example.com:8443/oauth/token' 'https://203.0.113.10:8443/oauth/token' 'https://[2001:db8::10]:8443/oauth/token'; do \
-	      $(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true --set networkPolicy.flavor=$$flavor --set $$component.github.enabled=true --set-string "$$component.github.tokenExchange.tokenEndpoint=$$endpoint" >$(VERIFY_TMP)/manager-grant-egress.yaml; \
-	      awk "/^  name: agent-platform-connectivity-$$component-egress$$/,/^---/" $(VERIFY_TMP)/manager-grant-egress.yaml >$(VERIFY_TMP)/manager-grant-policy.yaml; \
+	      python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true --set networkPolicy.flavor=$$flavor --set $$component.github.enabled=true --set-string "$$component.github.tokenExchange.tokenEndpoint=$$endpoint" >$(VERIFY_TMP)/manager-grant-egress.yaml; \
+	      policy_name="agent-platform-connectivity-$$component-egress"; [ "$$component" != model-manager ] || policy_name=model-manager; \
+	      awk "/^  name: $$policy_name$$/,/^---/" $(VERIFY_TMP)/manager-grant-egress.yaml >$(VERIFY_TMP)/manager-grant-policy.yaml; \
 	      grep -q '8443' $(VERIFY_TMP)/manager-grant-policy.yaml || { cat $(VERIFY_TMP)/manager-grant-policy.yaml; exit 1; }; \
 	      case "$$endpoint" in \
-	        *muster.ci*) if [ "$$flavor" = cilium ]; then grep -q 'matchName: "muster.ci.example.com"' $(VERIFY_TMP)/manager-grant-policy.yaml; else grep -q 'cidr: 0.0.0.0/0' $(VERIFY_TMP)/manager-grant-policy.yaml; fi ;; \
+	        *muster.ci*) if [ "$$flavor" = cilium ]; then grep -Eq 'matchName: "?muster.ci.example.com"?' $(VERIFY_TMP)/manager-grant-policy.yaml; else grep -q 'cidr: 0.0.0.0/0' $(VERIFY_TMP)/manager-grant-policy.yaml; fi ;; \
 	        *203.0.113*) grep -q '203.0.113.10/32' $(VERIFY_TMP)/manager-grant-policy.yaml ;; \
 	        *2001:db8*) grep -q '2001:db8::10/128' $(VERIFY_TMP)/manager-grant-policy.yaml ;; \
 	      esac; \
 	    done; \
 	  done; \
 	  for endpoint in 'http://muster.ci.example.com/oauth/token' 'https://muster/oauth/token' 'https://muster.agent-platform.svc.cluster.local/oauth/token'; do \
-	    if $(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true --set-string "$$component.github.tokenExchange.tokenEndpoint=$$endpoint" >$(VERIFY_TMP)/manager-grant-refused.log 2>&1; then echo "FAIL: $$component accepts $$endpoint"; exit 1; fi; \
+	    if python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set components.cluster-manager.enabled=true --set-string "$$component.github.tokenExchange.tokenEndpoint=$$endpoint" >$(VERIFY_TMP)/manager-grant-refused.log 2>&1; then echo "FAIL: $$component accepts $$endpoint"; exit 1; fi; \
 	    grep -q "$$component.github.tokenExchange.tokenEndpoint" $(VERIFY_TMP)/manager-grant-refused.log; \
 	  done; \
 	done

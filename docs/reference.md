@@ -282,9 +282,11 @@ Both services register with muster through their own `MCPServer` CR, so their to
 
 - muster forwards the user's id_token.
 - The service presents that token to the Kubernetes API.
-- The user's RBAC decides. The ServiceAccount holds no permissions.
+- The user's RBAC decides Kubernetes writes. model-manager's ServiceAccount retains namespace-scoped ConfigMap reads for backend discovery; organization isolation is tracked in giantswarm/giantswarm#39787.
 
-The OAuth issuer, client, secret and base URL come from the block, else from `global.identity` / `global.domain`. Anything still unset is filled from muster's OAuth server block (`muster.muster.oauth.server.dex.*`, `.existingSecret`). The render fails if anything is still missing. Both use mcp-oauth's values layout, so the meta chart fills `oauth.authorizationServer.upstream.issuer`, `.upstream.client.id`, `.upstream.client.secretKeyRef` and `oauth.authorizationServer.issuer` (agent-manager's is its route's URL, `https://<agentManager.route.hostname, else agentgateway.<global.domain>><pathPrefix>`). Their deprecated `oauth.dex.*`, `oauth.existingSecret` and `oauth.baseURL` still win when set. Their egress also reaches the issuer and key set hosts of their `oauth.resourceServer.trustedIssuers`. Further egress destinations go in `modelManager.networkPolicy.egress` / `agentManager.networkPolicy.egress`.
+The OAuth issuer, client, secret and base URL come from the block, else from `global.identity` / `global.domain`. Anything still unset is filled from muster's OAuth server block (`muster.muster.oauth.server.dex.*`, `.existingSecret`). The render fails if anything is still missing. Both use mcp-oauth's values layout, so the meta chart fills `oauth.authorizationServer.upstream.issuer`, `.upstream.client.id`, `.upstream.client.secretKeyRef` and `oauth.authorizationServer.issuer` (agent-manager's is its route's URL, `https://<agentManager.route.hostname, else agentgateway.<global.domain>><pathPrefix>`). agent-manager still accepts the deprecated `oauth.dex.*`, `oauth.existingSecret` and `oauth.baseURL`. model-manager 2.0 accepts the shared chart OAuth keys only. Their egress also reaches the issuer and key set hosts of their `oauth.resourceServer.trustedIssuers`. Further egress destinations go in `modelManager.networkPolicy.egress` / `agentManager.networkPolicy.egress`.
+
+model-manager owns its policy through helm-mcp-lib. The meta chart converts `modelManager.networkPolicy` inputs into native `model-manager.networkPolicy` or `model-manager.ciliumNetworkPolicy` rules. Metrics ingress admits alloy-metrics in kube-system.
 
 `make verify-managers` covers the wiring and the guards.
 
