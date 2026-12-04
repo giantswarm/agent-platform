@@ -27,7 +27,7 @@ the controller through its autogen rules, then the pod). vm-manager depends on
 this release (components.vm-manager.dependsOn), so both exist before its pods
 reach admission.
 */ -}}
-{{- if and (include "agent-platform.vmManager.enabled" .) (include "agent-platform.kyvernoPolicies" .) }}
+{{- if and (include "agent-platform.vmManager.enabled" .) (include "agent-platform.kyvernoPolicies" .) .Values.kyvernoPolicyExceptions.enabled .Values.kyvernoPolicyExceptions.legacy.enabled }}
 {{- $polexNs := .Values.kyvernoPolicies.policyExceptionNamespace }}
 ---
 apiVersion: kyverno.io/v2
@@ -37,6 +37,7 @@ metadata:
   namespace: {{ $polexNs }}
   labels:
     {{- include "agent-platform.vmManager.labels" . | nindent 4 }}
+    policy.giantswarm.io/migrated-to-cel: "true"
 spec:
   exceptions:
   {{- include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list "run-as-non-root" "run-as-non-root-user" "adding-capabilities-strict" "check-seccomp" "check-seccomp-strict")) | nindent 2 }}
@@ -60,6 +61,7 @@ metadata:
   namespace: {{ $polexNs }}
   labels:
     {{- include "agent-platform.vmManager.labels" . | nindent 4 }}
+    policy.giantswarm.io/migrated-to-cel: "true"
 spec:
   exceptions:
   {{- include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list "host-path" "restricted-volumes" "run-as-non-root" "run-as-non-root-user")) | nindent 2 }}

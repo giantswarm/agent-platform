@@ -20,7 +20,7 @@ Every agent of the platform runs as a Substrate **actor**: a gVisor sandbox insi
 
 ## What the Pod Security Standard refuses, and the exceptions
 
-A Giant Swarm cluster enforces the restricted standard through Kyverno. The connectivity chart ships one `PolicyException` per Substrate workload, each naming **exactly the rules that workload violates** — `make verify-kyverno` computes the violations from the rendered pod specs and fails the build when an exception is broader or narrower:
+A Giant Swarm cluster enforces the restricted standard through Kyverno. The connectivity chart ships one `kyverno.io/v2` `PolicyException` per Substrate workload, each naming **exactly the rules that workload violates** — `make verify-kyverno` computes the violations from the rendered pod specs and fails the build when an exception is broader or narrower:
 
 | Workload | Rules excepted |
 |---|---|
@@ -33,6 +33,16 @@ A Giant Swarm cluster enforces the restricted standard through Kyverno. The conn
 Nothing else is excepted: no `app: kagent` selector remains (the v1alpha2 agent Deployments' exception is gone with them), the exceptions are scoped to the two Substrate namespaces (the control plane matched by workload name — its Deployments carry no labels of their own) and the WorkerPool label in the kagent namespace, and the hook Jobs of the connectivity release run under the restricted profile themselves.
 
 With `agentPlatformOrganizations.enabled` (agent-platform-operator's organizations, giantswarm/agent-platform#1268) a second exception, `substrate-workers-tenants`, matches the same WorkerPool label in every organization namespace (labelled `agent-platform.giantswarm.io/organization`) by a namespaceSelector (Kyverno 1.15.2 or later), and the router, the egress gateway and the dns admit those workers as they admit the kagent namespace's. An Organization's admins may write pods in its namespace, so there the exception applies only when Substrate's controllers write the object: ate-controller the Deployment (and the busy workers' pods), the deployment controller the ReplicaSet (and the Deployment), the ReplicaSet controller the Pods. A Deployment, ReplicaSet or Pod with the label that a person writes there is judged like any other. Kyverno's autogen rules judge a ReplicaSet at its admission, which keeps a person's ReplicaSet from reaching the ReplicaSet controller. A background scan has no writer, so this exception sets `background: false` (Kyverno refuses subjects otherwise) and the scans report these workers as violations; `substrate-workers` keeps the kagent namespace's workers excepted in them. The controllers are named by their ServiceAccounts, which assumes kube-controller-manager runs with `--use-service-account-credentials` (kubeadm's default); without it the workers are refused.
+
+### The CEL siblings
+
+Each of these `kyverno.io/v2` exceptions applies to Kyverno's ClusterPolicies only. Each has a `policies.kyverno.io/v1` sibling with the same name, labels and namespace (`kyvernoPolicies.policyExceptionNamespace`, `kube-system` by default), which applies to the CEL (ValidatingPolicy) versions of the same policies (giantswarm/giantswarm#39201). Its `matchConditions` select the same workloads.
+
+A CEL exception references whole policies, not rules, so it is broader than its sibling: it references each policy that holds one of the rules in the table above, and excepts every rule of that policy. For example, the control plane is excepted from all of `disallow-capabilities-strict`, including `adding-capabilities-strict`, and atelet and the workers from `require-drop-all`.
+
+`make verify-kyverno` holds each CEL exception to the policies of its sibling's rules. It also evaluates each CEL exception's `matchConditions` against the same workloads: they must select the workloads the sibling selects and no others.
+
+Both kinds are release resources, so Helm deletes them when they are no longer rendered. `kyvernoPolicyExceptions.enabled: false` renders neither, and `kyvernoPolicyExceptions.legacy.enabled: false` renders the CEL ones alone.
 
 With the same value, Substrate's credential provider reads the Secrets of every organization namespace for two atespaces (giantswarm/agent-platform#1041): the atespace of the namespace's own name, and no other tenant's; and `ate-golden`, the one atespace where every template's golden actor boots, which reads all of them. That second grant crosses tenants: the provider sees only the atespace and the template's UID, so it cannot tell which tenant a golden actor serves. The guard is kagent's translation of a template: it resolves the template's model, MCP servers, skills and shared templates in the template's own namespace, so a golden actor's egress policy names Secrets of that namespace only.
 
