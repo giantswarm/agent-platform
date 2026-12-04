@@ -1278,6 +1278,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | gatewayApi.gateway.create | bool | `false` |  |
 | gatewayApi.gateway.tls.secretName | string | `""` |  |
 | gatewayApi.gateway.serviceType | string | `"LoadBalancer"` |  |
+| gatewayApi.gateway.routeNamespaces | list | `[]` |  |
 | llmRouting.enabled | bool | `false` |  |
 | llmRouting.listener.name | string | `"llm"` |  |
 | llmRouting.listener.port | int | `8081` |  |

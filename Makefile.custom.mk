@@ -463,6 +463,11 @@ verify-global: ## Assert the global.* contract behaviors (derived hostnames, gat
 	@grep -q 'sectionName: https' $(VERIFY_TMP)/vg-edge.out || { echo "FAIL: public routes not pinned to the HTTPS listener (plaintext 8080 would ride the LB)"; exit 1; }
 	@grep -A2 '^  service:' $(VERIFY_TMP)/vg-edge.out | grep -q '^      type: LoadBalancer' || { echo "FAIL: edge data-plane Service type is not nested at spec.service.spec.type (the CRD prunes a bare spec.service.type)"; exit 1; }
 	@python3 tests/verify-kagent-edge-routes.py $(VERIFY_TMP)/vg-edge.out
+	@python3 tests/verify-edge-route-namespaces.py $(VERIFY_TMP)/vg-edge.out default
+	@$(HELM) template t $(CONNECTIVITY_DIR) $(EDGE_VM) --namespace agent-platform --set components.kagent.enabled=true --set kagent.uiRoute.enabled=true --set kagent.namespaceOverride=kagent --set 'gatewayApi.gateway.routeNamespaces={monitoring,agent-platform}' >$(VERIFY_TMP)/vg-edge-ns.out 2>&1 || { cat $(VERIFY_TMP)/vg-edge-ns.out; exit 1; }
+	@python3 tests/verify-edge-route-namespaces.py $(VERIFY_TMP)/vg-edge-ns.out agent-platform kagent monitoring
+	@if $(HELM) template t $(CONNECTIVITY_DIR) $(EDGE_VM) --set 'gatewayApi.gateway.routeNamespaces[0]=' >$(VERIFY_TMP)/vg-edge-ns-empty.out 2>&1; then echo "FAIL: an empty gatewayApi.gateway.routeNamespaces entry rendered"; exit 1; fi
+	@grep -q 'routeNamespaces\[0\] must be a nonempty namespace name' $(VERIFY_TMP)/vg-edge-ns-empty.out || { echo "FAIL: the empty routeNamespaces entry failed without naming it"; cat $(VERIFY_TMP)/vg-edge-ns-empty.out; exit 1; }
 	@grep -A3 '^kind: GRPCRoute$$' $(VERIFY_TMP)/vg-edge.out | grep -q '^  name: kagent-controller$$' || { echo "FAIL: the kagent controller GRPCRoute is missing in edge mode"; exit 1; }
 	@if grep -qE '^      value: /mcp' $(VERIFY_TMP)/vg-edge.out; then echo "FAIL: layer-1 /mcp route rendered with the edge as data plane"; exit 1; fi
 	@grep -B4 -A4 '"world", "cluster"' $(VERIFY_TMP)/vg-edge.out | grep -q '"443"' || { echo "FAIL: edge network policy does not admit world traffic on 443"; exit 1; }

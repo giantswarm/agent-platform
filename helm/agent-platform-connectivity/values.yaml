@@ -557,6 +557,11 @@ gatewayApi:
     # Service type of the data-plane Service when it is the edge (overrides
     # gateway.parameters.serviceType).
     serviceType: LoadBalancer
+    # Further namespaces whose routes may attach to the edge's HTTPS
+    # listener. The release namespace, and the kagent namespace while
+    # kagent.uiRoute renders there, are always allowed; routes from any other
+    # namespace are not accepted (NotAllowedByListeners).
+    routeNamespaces: []  # @schema item: string
 
 # === LLM routing ===
 # All agent inference traffic through the installation's agentgateway, so the

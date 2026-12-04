@@ -987,6 +987,12 @@
                         "create": {
                             "type": "boolean"
                         },
+                        "routeNamespaces": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
                         "serviceType": {
                             "type": "string"
                         },

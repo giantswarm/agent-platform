@@ -898,6 +898,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | gatewayApi.gateway.create | bool | `false` |  |
 | gatewayApi.gateway.tls.secretName | string | `""` |  |
 | gatewayApi.gateway.serviceType | string | `"LoadBalancer"` |  |
+| gatewayApi.gateway.routeNamespaces | list | `[]` |  |
 | llmRouting.enabled | bool | `false` |  |
 | llmRouting.listener.name | string | `"llm"` |  |
 | llmRouting.listener.port | int | `8081` |  |
