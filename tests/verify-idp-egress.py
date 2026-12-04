@@ -33,10 +33,12 @@ import re
 import subprocess
 import sys
 
+from render_model_manager_policy import run as render_with_component_policy
+
 HELM = os.environ.get("HELM", "helm")
 PREFIX = "agent-platform-connectivity"
 COMPONENTS = ("workspace-manager", "cluster-manager", "agent-manager", "vm-manager", "model-manager", "backstage")
-POLICIES = {f"{PREFIX}-{c}-egress" for c in COMPONENTS if c != "backstage"} | {f"{PREFIX}-backstage"}
+POLICIES = {("model-manager" if c == "model-manager" else f"{PREFIX}-{c}-egress") for c in COMPONENTS if c != "backstage"} | {f"{PREFIX}-backstage"}
 GOOGLE = ["accounts.google.com", "www.googleapis.com", "openidconnect.googleapis.com", "oauth2.googleapis.com"]
 DEX = "dex.ci.example.com"
 IDP_HOSTS = re.compile(r'matchName: "?((?:[a-z0-9-]+\.)*(?:google\.com|googleapis\.com)|' + re.escape(DEX) + ')"?$', re.M)
@@ -63,7 +65,7 @@ def ok(msg: str) -> None:
 
 def idp_hosts(chart: str, issuer: str) -> dict:
     """The identity provider hosts each policy of POLICIES opens, by policy name."""
-    r = subprocess.run([HELM, "template", "t", chart, *FLAGS, "--set", f"global.identity.issuerUrl={issuer}"], capture_output=True, text=True)
+    r = render_with_component_policy([HELM, "template", "t", chart, *FLAGS, "--set", f"global.identity.issuerUrl={issuer}"], capture_output=True, text=True)
     if r.returncode != 0:
         fail(f"the render with issuer {issuer} failed\n{r.stderr}")
     out = {}
@@ -78,7 +80,7 @@ def idp_hosts(chart: str, issuer: str) -> dict:
 
 def render(chart: str, *extra: str) -> list:
     """The CiliumNetworkPolicy documents of a render with FLAGS and extra."""
-    r = subprocess.run([HELM, "template", "t", chart, *FLAGS, *extra], capture_output=True, text=True)
+    r = render_with_component_policy([HELM, "template", "t", chart, *FLAGS, *extra], capture_output=True, text=True)
     if r.returncode != 0:
         fail(f"the render with {extra} failed\n{r.stderr}")
     return [d for d in r.stdout.split("\n---\n") if "\nkind: CiliumNetworkPolicy\n" in d]
@@ -149,7 +151,7 @@ def check_peers(chart: str) -> None:
     svc = ["--set", "global.identity.issuerUrl=http://dex.giantswarm.svc.cluster.local:5556",
            "--set", "networkPolicy.mcpBackends.x.identityProvider.issuerUrl=http://dex.giantswarm.svc.cluster.local:5556"]
     for name, rules in sorted(by_name(render(chart, *dex, *backend, *edge, *svc)).items()):
-        if not any(r.startswith("    - toServices:") and "serviceName: dex" in r and "namespace: giantswarm" in r and ports(r) == {"5556"} for r in rules):
+        if not any(re.search(r"^\s+(?:- )?toServices:", r, re.M) and "serviceName: dex" in r and "namespace: giantswarm" in r and ports(r) == {"5556"} for r in rules):
             fail(f"{name} does not select Service giantswarm/dex on 5556")
         if endpoint_rules(rules, {"io.kubernetes.pod.namespace": "giantswarm"}):
             fail(f"{name} opens the entire issuer namespace")

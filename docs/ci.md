@@ -6,6 +6,8 @@
 | CircleCI `verify-release-floors` | Every release tag, before the charts are pushed | `make verify-release-floors`: the strict run of `verify-components-charts`, which refuses a range or a BOM pin that resolves to no published chart. |
 | GitHub Actions `component-render-schedule` | Every six hours, and by hand | The component render below, against `main` and published releases. |
 
+Component renders use Helm 3.18.5 to enforce `unevaluatedProperties` in bundled schemas. Committed golden renders keep Helm 3.17.3, which `make pinned-helm` resolves separately.
+
 ## Scheduled component render
 
 Each `components.*.versionRange` floats within its major, so a component release changes what an already published agent-platform release installs, without any agent-platform commit. The pull request and tag pipelines run before that component release and cannot see it.

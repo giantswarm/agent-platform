@@ -19,6 +19,8 @@ import re
 import subprocess
 import sys
 
+from render_model_manager_policy import run as render_with_component_policy
+
 # component key -> the marker that only this component's connectivity wiring
 # renders, and the extra flags each side of the toggle needs. agentgateway is
 # off only without muster (agentgateway in front of muster is the one ingress
@@ -41,7 +43,7 @@ WIRING = {
     # The egress policy renders whenever the component is on (networkPolicy is
     # on by default); the guards need a backend endpoint / the kagent runtime.
     "model-manager": (
-        "agent-platform-connectivity-model-manager-egress",
+        "\n  name: model-manager\n",
         ["--set", "model-manager.ollama.endpoint=http://10.0.0.1:11434", "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "model-manager.oauth.enabled=false"],
         [],
     ),
@@ -74,7 +76,7 @@ PARENT_REF = ["--set", "ingress.parentRefs[0].name=x", *FLEET_APIS]
 
 
 def render(chart: str, flags: list[str]) -> str:
-    result = subprocess.run(
+    result = render_with_component_policy(
         ["helm", "template", "t", chart, *flags],
         capture_output=True,
         text=True,

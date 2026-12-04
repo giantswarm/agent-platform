@@ -2,6 +2,16 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (model-manager 2.0 uses the shared MCP chart)
+
+The platform selects model-manager 2.0 prereleases with `>=2.0.0-0 <3.0.0-0`. model-manager owns its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Metrics ingress is limited to alloy-metrics in kube-system.
+
+### Operator action
+
+- Move `model-manager.serviceMonitor` to `model-manager.observability.metrics.serviceMonitor`. Remove `model-manager.mcp.enabled` and `model-manager.oauth.downstream`; MCP is always on and OAuth Kubernetes writes use the caller.
+- Replace deprecated OAuth keys with `oauth.authorizationServer` and `oauth.resourceServer`, following [model-manager's upgrade guide](https://github.com/giantswarm/model-manager/blob/main/UPGRADE.md). Use native `model-manager.networkPolicy` or `model-manager.ciliumNetworkPolicy` rules for component policy overrides.
+- Backend discovery keeps a namespace-scoped ServiceAccount ConfigMap read role. Registration requires the caller's ConfigMap write permissions. Organization isolation is tracked in giantswarm/giantswarm#39787.
+
 ## \<current\> → \<next\> (the platform Valkey is renamed to `valkey`)
 
 The platform Valkey's Deployment, Service, PVC and PodDisruptionBudget are now named `valkey` instead of `muster-valkey` (giantswarm/giantswarm#39636). muster, klaus-gateway, mcp-kubernetes and credential-api reach it at `valkey`; network policies select it by its pod labels, which do not change.
