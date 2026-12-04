@@ -93,4 +93,4 @@ kagent:
     snapshotStore:
       s3proxy:
         image:
-          tag: 4.1.1
+          tag: 4.3.0
