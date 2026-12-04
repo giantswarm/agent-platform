@@ -1430,11 +1430,24 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- $valkeyDerived := dict -}}
 {{- if $out -}}{{- $_ := set $valkeyDerived "auth" $out -}}{{- end -}}
 {{- $conversion := include "agent-platform.valkey.appendOnlyConversion" .root | fromJson -}}
-{{- if $conversion.container -}}
+{{- $copy := include "agent-platform.valkey.copyFromMusterValkey" .root | fromJson -}}
+{{- if or $conversion.container $copy.container -}}
 {{- $own := dig "valkey" "extraInitContainers" list (.root.Values.valkey | default dict) -}}
 {{- $containers := list -}}
-{{- range $own -}}{{- if ne .name $conversion.container.name -}}{{- $containers = append $containers . -}}{{- end -}}{{- end -}}
-{{- $_ := set $valkeyDerived "extraInitContainers" (append $containers $conversion.container) -}}
+{{- range $own -}}{{- if not (has .name (list "append-only-conversion" "copy-from-muster-valkey")) -}}{{- $containers = append $containers . -}}{{- end -}}{{- end -}}
+{{- with $copy.container -}}{{- $containers = append $containers . -}}{{- end -}}
+{{- with $conversion.container -}}{{- $containers = append $containers . -}}{{- end -}}
+{{- $_ := set $valkeyDerived "extraInitContainers" $containers -}}
+{{- end -}}
+{{- if $copy.container -}}
+{{- $volumes := list -}}
+{{- range dig "valkey" "extraVolumes" list (.root.Values.valkey | default dict) -}}{{- if ne .name $copy.volume.name -}}{{- $volumes = append $volumes . -}}{{- end -}}{{- end -}}
+{{- $_ := set $valkeyDerived "extraVolumes" (append $volumes $copy.volume) -}}
+{{- $affinity := dig "valkey" "affinity" dict (.root.Values.valkey | default dict) -}}
+{{- if $affinity.podAntiAffinity -}}
+{{- fail "valkey.valkey.affinity.podAntiAffinity is set while valkey.copyFromMusterValkey copies the muster-valkey PVC: the copy needs its own required anti-affinity against the old pod; drop the entry until the copy is done (giantswarm/giantswarm#39636)" -}}
+{{- end -}}
+{{- $_ := set $valkeyDerived "affinity" (merge (dict "podAntiAffinity" $copy.podAntiAffinity) $affinity) -}}
 {{- end -}}
 {{- if $valkeyDerived -}}{{- $_ := set $derived "valkey" $valkeyDerived -}}{{- end -}}
 {{- $kubernetes := index .root.Values "mcp-kubernetes" | default dict -}}
@@ -4738,7 +4751,7 @@ own storage.valkey.url uses. Usage: include "agent-platform.valkeyAddress" .
 */}}
 {{- define "agent-platform.valkeyAddress" -}}
 {{- $v := .Values.valkey | default dict -}}
-{{- printf "%s:%v" (dig "valkey" "fullnameOverride" "muster-valkey" $v) (dig "valkey" "service" "port" 6379 $v) -}}
+{{- printf "%s:%v" (dig "valkey" "fullnameOverride" "valkey" $v) (dig "valkey" "service" "port" 6379 $v) -}}
 {{- end -}}
 
 {{/*
@@ -4748,7 +4761,7 @@ Usage: include "agent-platform.valkeyServiceAddress" .
 */}}
 {{- define "agent-platform.valkeyServiceAddress" -}}
 {{- $v := .Values.valkey | default dict -}}
-{{- printf "%s.%s.svc:%v" (dig "valkey" "fullnameOverride" "muster-valkey" $v) (include "agent-platform.componentNamespace" (dict "root" . "name" "valkey")) (dig "valkey" "service" "port" 6379 $v) -}}
+{{- printf "%s.%s.svc:%v" (dig "valkey" "fullnameOverride" "valkey" $v) (include "agent-platform.componentNamespace" (dict "root" . "name" "valkey")) (dig "valkey" "service" "port" 6379 $v) -}}
 {{- end -}}
 
 {{/*
@@ -5518,7 +5531,7 @@ Placement of the stateful singletons (giantswarm/agent-platform#439): merge
 scheduling.singletons.nodeSelector into, and append scheduling.singletons.tolerations
 to, the scheduling knobs of the four single-replica stateful components on the
 shaped values tree — muster (the muster chart's nodeSelector / tolerations),
-muster-valkey (valkey.valkey.*, the upstream subchart's), the kagent controller
+valkey (valkey.valkey.*, the upstream subchart's), the kagent controller
 (kagent.controller.*) and klaus-gateway (klausGateway.*). A key a component's
 own nodeSelector already holds wins (sprig merge: the destination's keys stay);
 the component's own tolerations come first. Empty knobs write nothing, so the
@@ -8387,6 +8400,63 @@ Emits JSON, {"container": …} or {}.
 {{- with $v.resources -}}{{- $_ := set $container "resources" . -}}{{- end -}}
 {{- dict "container" $container | toJson -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+The one-time copy of the platform Valkey's data from the PVC muster-valkey, its
+name before giantswarm/giantswarm#39636, into the release's own PVC: while
+valkey.copyFromMusterValkey is true, or auto and the PVC exists in the valkey
+release's namespace (auto copies nothing with gitops.target, where the lookup
+would read the wrong cluster). The init container runs before the append-only
+conversion, copies appendonlydir and dump.rdb only while the new volume has
+neither, through a staging directory so a failed copy is retried whole, and
+mounts the old PVC read-only. A required anti-affinity against the release's
+own pods keeps the new pod off the old pod's node, so the RWO volume attaches
+only after the old pod stopped. Emits JSON, {"container", "volume",
+"podAntiAffinity"} or {}.
+*/}}
+{{- define "agent-platform.valkey.copyFromMusterValkey" -}}
+{{- $mode := toString (dig "copyFromMusterValkey" "auto" (.Values.valkey | default dict)) -}}
+{{- $copy := eq $mode "true" -}}
+{{- if and (eq $mode "auto") (not (include "agent-platform.targetSecretName" .)) -}}
+{{- $copy = not (empty (lookup "v1" "PersistentVolumeClaim" (include "agent-platform.componentNamespace" (dict "root" . "name" "valkey")) "muster-valkey")) -}}
+{{- end -}}
+{{- if not $copy -}}{}
+{{- else -}}
+{{- $v := dig "valkey" dict (.Values.valkey | default dict) -}}
+{{- $image := dig "image" dict $v -}}
+{{- if not $image.tag -}}
+{{- fail "valkey.copyFromMusterValkey copies the muster-valkey PVC but valkey.valkey.image.tag is unset: the copy runs the server's own image, so pin the tag" -}}
+{{- end -}}
+{{- $container := dict
+  "name" "copy-from-muster-valkey"
+  "image" (printf "%s/%s:%s" $image.registry $image.repository $image.tag)
+  "command" (list "sh" "-c" (include "agent-platform.valkey.copyFromMusterValkeyScript" .))
+  "volumeMounts" (list (dict "name" "valkey-data" "mountPath" "/data") (dict "name" "muster-valkey-data" "mountPath" "/old" "readOnly" true)) -}}
+{{- with $v.securityContext -}}{{- $_ := set $container "securityContext" . -}}{{- end -}}
+{{- with $v.resources -}}{{- $_ := set $container "resources" . -}}{{- end -}}
+{{- $volume := dict "name" "muster-valkey-data" "persistentVolumeClaim" (dict "claimName" "muster-valkey" "readOnly" true) -}}
+{{- $selector := dict "matchLabels" (dict "app.kubernetes.io/name" "valkey" "app.kubernetes.io/instance" (include "agent-platform.childName" (dict "root" . "name" "valkey"))) -}}
+{{- $antiAffinity := dict "requiredDuringSchedulingIgnoredDuringExecution" (list (dict "labelSelector" $selector "topologyKey" "kubernetes.io/hostname")) -}}
+{{- dict "container" $container "volume" $volume "podAntiAffinity" $antiAffinity | toJson -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.valkey.copyFromMusterValkeyScript" -}}
+set -eu
+if [ -e /data/appendonlydir ] || [ -e /data/dump.rdb ]; then echo "the valkey volume holds data: nothing to copy"; exit 0; fi
+if [ ! -e /old/appendonlydir ] && [ ! -e /old/dump.rdb ]; then echo "the muster-valkey volume holds no data: nothing to copy"; exit 0; fi
+stage=/data/.copy-from-muster-valkey
+rm -rf "$stage"
+mkdir "$stage"
+for item in appendonlydir dump.rdb; do
+  if [ -e "/old/$item" ]; then cp -a "/old/$item" "$stage/$item"; fi
+done
+for item in appendonlydir dump.rdb; do
+  if [ -e "$stage/$item" ]; then mv "$stage/$item" "/data/$item"; fi
+done
+rmdir "$stage"
+echo "copied the muster-valkey data: $(ls /data | tr '\n' ' ')"
 {{- end -}}
 
 {{- define "agent-platform.valkey.appendOnlyConversionScript" -}}

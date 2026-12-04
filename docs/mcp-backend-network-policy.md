@@ -61,6 +61,6 @@ wrapper's own and stay admitted.
 
 | Store | Clients (Valkey port) | Why they read it | Value |
 |---|---|---|---|
-| muster-valkey (this chart) | muster (`app.kubernetes.io/name: muster`) and klaus-gateway (`app.kubernetes.io/name: klaus-gateway`), release namespace | muster's OAuth token and session store; klaus-gateway's routing store (`klausGateway.routing.store: valkey`) | `valkey.ciliumNetworkPolicy.ingress.clients`, set by default; a further reader goes into `valkey.ciliumNetworkPolicy.ingress.additionalPeers` |
+| valkey (this chart) | muster (`app.kubernetes.io/name: muster`) and klaus-gateway (`app.kubernetes.io/name: klaus-gateway`), release namespace | muster's OAuth token and session store; klaus-gateway's routing store (`klausGateway.routing.store: valkey`) | `valkey.ciliumNetworkPolicy.ingress.clients`, set by default; a further reader goes into `valkey.ciliumNetworkPolicy.ingress.additionalPeers` |
 
 For an mcp-* server's store, the clients are that server's pods.

@@ -26,7 +26,7 @@ grep -Eq 'clientId: credential-api' "$test_directory/enabled.yaml"
 grep -Eq 'kubernetesAudience: dex-k8s-authenticator' "$test_directory/enabled.yaml"
 grep -Eq 'semver: ">=0.7.0 <0.8.0-0"' "$test_directory/enabled.yaml"
 # The platform Valkey's full Service name: credential-api runs in its own namespace.
-grep -Eq 'address: muster-valkey\.[a-z0-9-]+\.svc:6379' "$test_directory/enabled.yaml"
+grep -Eq 'address: valkey\.[a-z0-9-]+\.svc:6379' "$test_directory/enabled.yaml"
 "$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
   -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
   --set components.credential-api.enabled=true --set global.domain=platform.example.test \
@@ -38,7 +38,7 @@ grep -Eq 'address: valkey\.example\.test:6380' "$test_directory/own-valkey.yaml"
   --set components.credential-api.enabled=true --set global.domain=platform.example.test \
   --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
   --set components.valkey.enabled=false > "$test_directory/no-valkey.yaml"
-if grep -Eq 'address: muster-valkey' "$test_directory/no-valkey.yaml"; then
+if grep -Eq 'address: valkey' "$test_directory/no-valkey.yaml"; then
   echo 'credential-api must not be pointed at a platform Valkey that is off' >&2
   exit 1
 fi
