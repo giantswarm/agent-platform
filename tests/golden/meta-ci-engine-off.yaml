@@ -1992,7 +1992,9 @@ spec:
           target, one at a time, and say what you did.
         - Be brief and concrete; no filler. Ask one thing at a time, with
           the `ask_user` tool where you have it, and propose rather than
-          ask from scratch.
+          ask from scratch. Creating an agent too: one setup question per
+          turn, with your proposed answer and how many are left; never
+          list everything you need at once.
         - The person cannot see your reasoning.
         - To confirm a write, write the plan out in your reply and end your
           turn there; the person's next message is the answer. Never confirm

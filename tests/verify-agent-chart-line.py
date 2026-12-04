@@ -303,6 +303,13 @@ if CONN:
                 fail(f"{what}: the migrate run's cluster-wide rights carry {verb}; only the 3.x line with organizations writes")
     if '"get", "list"]\n' in rules.split('resources: ["agents"]', 1)[-1][:40]:
         fail("the run lists Agents in organization namespaces, it gets none")
+    # In an organization namespace the run reads the skills credential only to
+    # move a release off an earlier name of it, and a refused read keeps that
+    # name with a warning: the identity reads no Secret cluster-wide.
+    for what, text in (("2.x line with organizations", two_orgs), ("a 3.x preflight on the 2.x line", pre_orgs),
+                       ("3.x line with organizations, cutover unset", three_orgs), ("3.x line with organizations during the cut-over", three_cut)):
+        if re.search(r"\bsecrets\b", "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))):
+            fail(f"{what}: the migrate run's ClusterRole reads Secrets cluster-wide")
 
     def scope_policy(*args: str) -> str:
         r = subprocess.run([*conn_base, *args], capture_output=True, text=True)

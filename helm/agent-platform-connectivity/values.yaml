@@ -3115,8 +3115,9 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     cutover: false
     # Namespaces the GitOps-owned agents' HelmReleases and OCIRepositories live
     # in (a HelmRelease with targetNamespace: kagent applied from elsewhere —
-    # the fleet's flux-giantswarm): the Job reads them there (get, list; a Role
-    # per namespace) and emits their rewrite as a diff, never writes them. The
+    # the fleet's flux-giantswarm): the Job reads them there (get and list on
+    # the HelmReleases, get on the OCIRepositories; a Role per namespace) and
+    # emits their rewrite as a diff, never writes them. The
     # Flux Kustomizations that apply them, and their GitRepository, must live
     # here too: the Job may get Kustomizations and GitRepositories in these
     # namespaces (the Role <chart>-agent-manager-migrate-flux-reader, nothing

@@ -2,7 +2,7 @@
 name: agent-platform-organizations
 description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.6.0"
+  version: "1.8.0"
 ---
 
 # Organizations: who owns an agent, who may use it
@@ -100,6 +100,11 @@ A role bound in the agent's namespace:
   write nothing. The operator binds nobody else there but the organization's admins, so only they
   write it; its editors and users are like everyone else.
 
+Before anyone sets up a new agent, check where they may create one:
+`x_agent-manager_list_organizations` answers `permissions.createAgents` per organization, asked as
+the person. A person who may create one nowhere learns that first, with who can add them
+(`agent-platform-agent-management`).
+
 Each list holds only what the person may see, so two people get different lists. An agent someone
 cannot find is a missing role, not a bug: name the owner, and who grants the role there.
 
@@ -158,10 +163,18 @@ team's organization.
 
 `x_agent-manager_move_agent` takes `organization`, `name` and `to`, all required: `to: public`
 shares the agent with every person, `to: private` takes it back; it takes no `public`. As the
-person, it writes the agent's release in the target with the same values, then deletes the source,
-so only the organization's admins may move (they alone write both namespaces). Call it with
-`dryRun: true` first, show the person what goes, and move only on their yes:
+person, it writes the agent's release in the target with the same values but for the model (below),
+then deletes the source, so only the organization's admins may move (they alone write both
+namespaces). Call it with `dryRun: true` first, show the person what goes and what changes, and
+move only on their yes:
 
+- **The model** (`modelChange`): each namespace has its own models, often with other names. From
+  agent-manager 4.2.0-rc.28, when the target has no model of the name in the agent's values, the
+  move switches the agent to the target's default model (the one `create_agent` takes when given
+  none); an older agent-manager refuses the move. `modelChange` names that switch: `from` the
+  agent's model, `to` the target's default, and `reason`, which `notes` repeats. Tell the person
+  both models before you ask for the yes. Without `modelChange` the model stays. An agent whose
+  values name no model moves as it is.
 - **Sessions**: kagent deletes the agent's Sessions in the source, the person's and every other
   person's. `sessions.yours` names the person's own; `sessions.others` counts the others, or, where
   kagent refuses the count (it does for an organization's admin), `sessions.othersUnavailable`
@@ -174,10 +187,18 @@ so only the organization's admins may move (they alone write both namespaces). C
   Allow over a connector's Ask again with `set_agent_approval`), nor does the agent's own skills
   credential Secret.
 
-It refuses, writing nothing, a name the target holds and values that name what the target does not
-hold (model, egress policies, connectors, Harness): change the agent, or add what is missing to the
-target, first. In mode commit the move is one pull request that adds the target's file and removes
-the source's, by the public path's rules above.
+It refuses, writing nothing:
+
+- a name the target holds (`conflict`);
+- a target that lacks the agent's model and has no default model (none or several marked as the
+  default; `invalid_request`): an admin first sets one model there as default on its page, or adds
+  one where the target has none, or changes the agent's model;
+- values that name what the target does not hold (egress policies, connectors, Harness), or, on a
+  coding Harness, a target model of another protocol: change the agent, or add what is missing to
+  the target, first.
+
+In mode commit the move is one pull request that adds the target's file and removes the source's,
+by the public path's rules above.
 
 In the portal, on the organization's **Agents** tab: **Move to public** on an organization agent,
 **Move to <organization>** on a public one. The dialog shows the dry run first: the person's own
@@ -227,6 +248,18 @@ The optional credential-api component provides person-bound browser submission o
   default (`mode: apply`), which puts new content of an organization from Git outside Git: for
   such an organization (`x_agent-manager_list_organizations` marks it `gitops`, or gives it an
   `orphaned` condition) pass `mode: commit`, as the portal does.
+- **Whether Git applies an object** (agent-manager 4.3.0-rc.1 and later; before, the labels alone):
+  `gitops` of an organization, and `fromGit` of a credential's consumer in the credential form's
+  references, are set only where the Flux Kustomization that the object's labels name lists it in
+  its inventory; forged labels set neither. Where the labels cannot be confirmed (the Kustomization
+  is gone, has no inventory yet, nobody may read it, or the read failed), `gitOpsUnconfirmed` says
+  why, and `gitops` / `fromGit` is absent. Tell the person that it is not certain whether Git
+  applies it, so the write mode is not certain either. For the organization's content, pass
+  `mode: commit` as for `gitops`. The portal's credential form chooses mode commit by itself where
+  the organizations commit mode is on; its other saves may be live until it reads
+  `gitOpsUnconfirmed` (giantswarm/backstage#3724). A live change of the object itself is refused; `mode: commit` opens
+  the pull request or names the cause: use mode commit or apply as the answer says, or call again
+  once Flux applied the Kustomization.
 - **An organization model's settings**, in the portal (**Token limit**, **Prompt caching** and
   **Cache time** on Add a model with an organization as owner, Add model and Edit model; the
   Models tab shows them) or through `x_agent-manager_set_organization_model`: its

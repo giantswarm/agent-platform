@@ -1165,9 +1165,11 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The values below are proven against the 0.5 line, which adds commit mode
-    # (credential-api.commit.recipients; empty refuses it).
-    versionRange: ">=0.2.2 <0.6.0-0"
+    # The values below are proven against the 0.6 line, which writes each
+    # organization namespace's credential-destinations list (the list
+    # credentialDestinations checks); commit mode needs
+    # credential-api.commit.recipients (empty refuses it).
+    versionRange: ">=0.2.2 <0.7.0-0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false
@@ -1328,9 +1330,10 @@ components:  # @schema additionalProperties: true
     injectGlobal: false
     # Installs where the platform's agents live: the kagent component's
     # namespace (kagent.namespaceOverride), the platform public namespace
-    # public-agents after the change-over (platformPublicNamespace.changeOver).
-    # An installation that placed it elsewhere (inKagentNamespace: false and a
-    # targetNamespace) keeps that placement.
+    # public-agents after the change-over (platformPublicNamespace.changeOver),
+    # whatever inKagentNamespace and targetNamespace say: the values that name
+    # the default agent (klausGateway.a2a.defaultAgent, its tool approval
+    # entry, the portal's meta agents) name that namespace too.
     inPlatformNamespace: true
     # The Agent's readiness (its model, its skills) is reported on the Agent,
     # never a reason to hold the platform's install or upgrade.
