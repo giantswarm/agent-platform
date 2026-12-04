@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.8.0"
+  version: "3.9.0"
 ---
 
 # Managing agents and their building blocks
@@ -74,11 +74,21 @@ Where the reference lives — fetch it, never quote it from memory:
     for them. Without them, call again once Flux applied the Kustomization. In an organization's
     namespace (agent-manager 4.2.0-rc.20 and later), the answer names the organization's content
     path instead (in its public namespace, the public path): a target that you name there must be
-    that path, else the answer is `invalid_request`.
+    that path, else the answer is `invalid_request`. On an installation without the organizations
+    commit mode (agent-manager 4.3.0-rc.4 and later), `mode: commit` has no content path in an
+    organization's namespace. Where agent-manager finds no target there, a target that you name is
+    refused as `unsupported` (the answer names `tenants.commit.repository`), and no pull request
+    opens. An answer in that namespace can still ask for `repository`, `branch` and `path` and name
+    no content path (giantswarm/agent-manager#577): then do not ask the person for a target,
+    because agent-manager refuses it. Use `mode: apply` where agent-manager allows a live write.
+    Otherwise call again once Flux applied the Kustomization, or tell the person that the platform
+    team must turn on the organizations commit mode.
   - You may not read the Kustomization: for the organization's own Kustomization, which
     agent-manager may not read either, `mode: commit` uses the organization's content path. For
-    any other Kustomization, `mode: commit` is refused too, also with a named target: tell the
-    person that someone who may read that Kustomization must make the change.
+    any other Kustomization, and for the organization's own one without the organizations commit
+    mode (which names no content path), `mode: commit` is refused too (`forbidden`), also with a
+    named target: tell the person that someone who may read that Kustomization must make the
+    change.
   - The read failed: call again later.
 - **`platform`** — ships with the Agent Platform (the default agent itself). Every update, re-pin and
   delete is refused; it changes only through the platform's configuration and releases. Say so.
