@@ -45,7 +45,9 @@ spec:
 # the agentgateway Service by its cluster-DNS name, so their :authority is
 # agentgateway.<ns>.svc.cluster.local:8080, which no public hostname matches. The
 # matches are exact service/method paths, so a hostname-less route captures
-# nothing else and outranks the MCP catch-all's PathPrefix.
+# nothing else and outranks the MCP catch-all's PathPrefix. It attaches to the
+# internal listener only: on the edge's HTTPS listener a hostname-less route
+# would answer on every *.<global.domain> host.
 #
 # Both routes also carry grpc.health.v1.Health, which the controller's gRPC
 # server registers: the kagent CLI checks reachability with it before every
@@ -65,17 +67,19 @@ spec:
       namespace: {{ .Release.Namespace }}
       group: gateway.networking.k8s.io
       kind: Gateway
+      sectionName: {{ (first .Values.gateway.listeners).name }}
   rules:
     {{- include "agent-platform.kagent.grpcRules" (dict "ctx" . "backendRefs" $innerRefs) | trim | nindent 4 }}
     {{- include "agent-platform.kagent.healthRule" $innerRefs | nindent 4 }}
-{{- if not (include "agent-platform.edgeIsDataPlane" .) }}
+{{- $edge := include "agent-platform.edgeIsDataPlane" . }}
 ---
-# GRPCRoute — the same services on the outer public Gateway (TLS-terminating),
-# forwarded to the agentgateway Service, which applies the JWT policy and the
-# identity transformation before the controller. A GRPCRoute makes the outer
-# Gateway speak HTTP/2 to the agentgateway Service, so native gRPC survives the
-# hop end to end. Not rendered when the data plane is the edge itself: the
-# inner route above then serves the public hostname on the HTTPS listener.
+# GRPCRoute — the same services on the public hostname. Behind an outer
+# TLS-terminating Gateway it forwards to the agentgateway Service, which applies
+# the JWT policy and the identity transformation before the controller; a
+# GRPCRoute makes the outer Gateway speak HTTP/2 to the agentgateway Service, so
+# native gRPC survives the hop end to end. When the data plane is the edge
+# itself, it sits on the edge's HTTPS listener and reaches the controller
+# directly, with its own JWT policy (controller-jwt-policy.yaml).
 apiVersion: gateway.networking.k8s.io/v1
 kind: GRPCRoute
 metadata:
@@ -85,14 +89,17 @@ metadata:
     {{- include "labels.common" . | nindent 4 }}
 spec:
   parentRefs:
-    {{- $override := include "agent-platform.kagent.routeParentRefs" (dict "ctx" . "route" "controllerRoute") | fromJsonArray }}
+    {{- $override := list }}
+    {{- if not $edge }}
+    {{- $override = include "agent-platform.kagent.routeParentRefs" (dict "ctx" . "route" "controllerRoute") | fromJsonArray }}
+    {{- end }}
     {{- include "agent-platform.parentRefs" (dict "ctx" . "override" $override "key" "kagent.controllerRoute.parentRef") | nindent 4 }}
   hostnames:
     - {{ include "agent-platform.kagent.controllerHostname" . | quote }}
   rules:
-    {{- include "agent-platform.kagent.grpcRules" (dict "ctx" . "backendRefs" $publicRefs) | trim | nindent 4 }}
-    {{- include "agent-platform.kagent.healthRule" $publicRefs | nindent 4 }}
-{{- end }}
+    {{- $refs := ternary $innerRefs $publicRefs (eq $edge "true") }}
+    {{- include "agent-platform.kagent.grpcRules" (dict "ctx" . "backendRefs" $refs) | trim | nindent 4 }}
+    {{- include "agent-platform.kagent.healthRule" $refs | nindent 4 }}
 {{- end }}
 {{- define "agent-platform.kagent.healthRule" -}}
 - matches:
