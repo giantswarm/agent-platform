@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.8.0"
+  version: "3.12.0"
 ---
 
 # Managing agents and their building blocks
@@ -63,6 +63,36 @@ Where the reference lives — fetch it, never quote it from memory:
   A live write is refused; with `mode: commit`
   (where `get_info` `capabilities.commit` is true) agent-manager opens the pull request as you.
   Without your grant of its GitHub App, the commit answers with that App's sign-in link.
+  In agent-manager 4.3.0-rc.6 and later, every `mode: commit` write is refused (`conflict`,
+  nothing is written) where the target path's `kustomization.yaml` on the branch that the write
+  commits to does not list `agent-manager` and the write does not change that file: Flux would not
+  apply the agent. On the head of the agent's open pull request, the answer names that head: tell
+  the person to list `agent-manager` in that file again, or to close the pull request, then call
+  again. Where the write would open a new pull request, the answer says to call again: do so one
+  time, and when the same answer comes back, give the person its text. A delete of the last agent
+  of that path is not refused for this. In agent-manager 4.3.0-rc.7 and later, it is refused where
+  it removes the `agent-manager` directory, that file lists `agent-manager` and the write does not
+  change that file: Flux would fail on a directory that does not exist. On the head, tell the
+  person to take `agent-manager` out of that file, or to close the pull request, then call again;
+  where the write would open a new pull request, do as above. In agent-manager 4.3.0-rc.11 and
+  later, a delete, or a move of an agent out of the target path, is also refused where the write
+  does not change that file and that branch has an `agent-manager/kustomization.yaml` that the
+  write leaves as it is and that lists files the write removes: Flux would fail on those files. On
+  the head, tell the person to take those files out of `agent-manager/kustomization.yaml`, or to
+  close the pull request, then call again; where the write would open a new pull request, do as
+  above. In agent-manager 4.3.0-rc.7 and later, a write that does not change the target path's
+  `kustomization.yaml` is also refused where Kustomize and agent-manager read that file on the
+  base branch differently (two `resources` keys, `bases`, another form of the entry); in
+  4.3.0-rc.11 and later, a write that changes that file is also refused for this. In agent-manager
+  4.3.0-rc.11 and later, a delete, or a move of an agent out of the target path, is also refused
+  where, on the base branch, a `kustomization.yml` or `Kustomization` of that path lists
+  `agent-manager` and the `agent-manager` directory has no kustomization file: that path does not
+  build now either. In agent-manager 4.3.0-rc.12 and later, a write that keeps a file in that
+  directory is also refused where the target path's `kustomization.yaml` on the base branch, as the
+  write leaves it, lists `agent-manager` more than once (for example under `bases` and
+  `resources`). These refusals of the base branch also come on a dry run, and each answer names the
+  file and the change to make. Give the person that change, to make on the base branch, and call
+  again only after the person makes it: before that, the answer is the same.
   Where the Kustomization builds from a source that is not a GitRepository (an OCIRepository, a
   Bucket), both modes refuse the release and name that source: the change belongs there.
   Never `force` a write onto it.
@@ -74,11 +104,24 @@ Where the reference lives — fetch it, never quote it from memory:
     for them. Without them, call again once Flux applied the Kustomization. In an organization's
     namespace (agent-manager 4.2.0-rc.20 and later), the answer names the organization's content
     path instead (in its public namespace, the public path): a target that you name there must be
-    that path, else the answer is `invalid_request`.
+    that path, else the answer is `invalid_request`. On an installation without the organizations
+    commit mode (agent-manager 4.3.0-rc.4 and later), `mode: commit` has no content path in an
+    organization's namespace. Where agent-manager finds no target there, a target that you name is
+    refused as `unsupported` (the answer names `tenants.commit.repository`), and no pull request
+    opens. In agent-manager 4.3.0-rc.5 and later, the answers there that find no target ask for no
+    target: they name `tenants.commit.repository` and the way out. For labels that cannot be
+    confirmed, the way out is to call again once Flux applied the Kustomization. The way out is
+    `mode: apply` only for a new agent that no object of the namespace gives a target, or whose
+    Namespace's Kustomization has `spec.targetNamespace`. So do not ask the person for a target
+    there. `mode: apply` is refused for an `unconfirmed` release (`gitops_owned`), also where the
+    `unsupported` answer says to use mode apply. When the way out does not help, tell the person
+    that the platform team must turn on the organizations commit mode.
   - You may not read the Kustomization: for the organization's own Kustomization, which
     agent-manager may not read either, `mode: commit` uses the organization's content path. For
-    any other Kustomization, `mode: commit` is refused too, also with a named target: tell the
-    person that someone who may read that Kustomization must make the change.
+    any other Kustomization, and for the organization's own one without the organizations commit
+    mode (which names no content path), `mode: commit` is refused too (`forbidden`), also with a
+    named target: tell the person that someone who may read that Kustomization must make the
+    change.
   - The read failed: call again later.
 - **`platform`** — ships with the Agent Platform (the default agent itself). Every update, re-pin and
   delete is refused; it changes only through the platform's configuration and releases. Say so.
@@ -114,7 +157,14 @@ never assume an argument. The agent tools drop an unknown key without an error: 
    there; only where `describe_tool` shows `public`, and check that the answer carries
    `public: true`), no `organization` for the Platform's, and `organization` with `cluster` for an agent on
    that organization's workload cluster; never an organization's namespace (refusals and `public`:
-   `agent-platform-organizations`). Then the choices from live lists:
+   `agent-platform-organizations`). A namespace whose label
+   `agent-platform.giantswarm.io/organization` is empty is not a ready organization's namespace:
+   the tools answer a call with its `organization` as `conflict`, "organization <name> is not ready
+   yet: agent-platform-operator has not reported its namespace" (its public namespace with
+   `public: true`). The tools give the same answer for a short time after an organization is
+   created. So when `x_agent-manager_list_organizations` already shows that namespace
+   (`namespace`, or `publicNamespace`) and a call again a short time later gets the same answer,
+   tell the person that the platform team must fix the label. Then the choices from live lists:
    `x_agent-manager_list_model_configs` with that `organization` and `public` and without them (the
    Platform's),
    `x_skill-manager_list_skills` before any prompt is drafted (per source: ref, the commit it resolves
