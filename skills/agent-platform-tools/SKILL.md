@@ -2,7 +2,7 @@
 name: agent-platform-tools
 description: Use when a question is about tools on the Agent Platform — Muster's meta-tools and call_tool, finding or running a tool, what a toolset or preset resolves to, why a tool is missing, refused or asks for approval, a connector's Allow/Ask/Block settings and presets, connectors and signing in to one, workflows, or model-manager.
 metadata:
-  version: "3.6.0"
+  version: "3.7.0"
 ---
 
 # Tools on the Agent Platform
@@ -259,6 +259,13 @@ family revocation index, then restarting every replica on the new release before
 Use the linked operator procedure; old binaries must not write to migrated storage.
 Muster keeps the upstream identity-provider credentials and forwards or exchanges them according
 to the backend's configuration. Never send a muster access token directly to a backend.
+
+A connector explicitly configured with `auth.tokenExchange.idJAG` obtains its own resource token
+automatically from the person's muster login. It needs no separate backend sign-in; a source
+login that cannot be refreshed requires signing in to muster again. ID-JAG mode never falls back to forwarding the
+person's token. Kubernetes backends keep their own OAuth sign-in with `grantScope: subject`
+until Dex supports delegated exchanges. For a discovered subject-scoped grant, its advertised
+resource must be on the MCP transport URL's origin for another session to adopt it.
 
 The bundled Kubernetes server is registered through its in-cluster Service URL.
 Its canonical OAuth resource may differ from that transport URL. Muster's warning release
