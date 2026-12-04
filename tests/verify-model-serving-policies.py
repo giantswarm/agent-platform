@@ -316,7 +316,10 @@ def forwarded_values(meta: str, apis: list[str], extra: list[str] = ()) -> dict:
 
 
 def one(docs: list[dict], kind: str, suffix: str) -> dict:
-    """The one document of the kind whose name ends in the suffix (the release name varies with the render)."""
+    """The unique document, preferring its exact name over a release-dependent suffix."""
+    exact = [d for d in docs if d.get("kind") == kind and d["metadata"]["name"] == suffix]
+    if len(exact) == 1:
+        return exact[0]
     hits = [d for d in docs if d.get("kind") == kind and d["metadata"]["name"].endswith(suffix)]
     if len(hits) != 1:
         fail(f"{kind}/*{suffix}: {len(hits)} documents in the render, expected one")
@@ -858,17 +861,18 @@ def check_model_manager_read(connectivity: str, cilium: list[dict], k8s: list[di
     for shape in SHAPES:
         want = container_port(shape)
         labels = {**fixture(shape)["metadata"]["labels"], "io.kubernetes.pod.namespace": NS}
-        egress = one(cilium, "CiliumNetworkPolicy", "model-manager")["spec"]["egress"]
-        to_shape = [r for r in egress if any(selects(p, labels) for p in r.get("toEndpoints") or [])]
-        if len(to_shape) != 1 or cilium_ports(to_shape) != {want}:
-            fail(f"model-manager ({via}, cilium): {len(to_shape)} rules reach the {shape} pods on {sorted(cilium_ports(to_shape))}; "
-                 f"expected one on {want}, the port model-manager reads the model's route list on")
-        egress = one(k8s, "NetworkPolicy", "model-manager")["spec"]["egress"]
-        to_shape = [r for r in egress if any(
-            (p.get("namespaceSelector") or {}).get("matchLabels", {}).get("kubernetes.io/metadata.name") == NS
-            and selects(p.get("podSelector") or {}, fixture(shape)["metadata"]["labels"]) for p in r.get("to") or [])]
-        if len(to_shape) != 1 or {int(p["port"]) for r in to_shape for p in r["ports"]} != {want}:
-            fail(f"model-manager ({via}, kubernetes): {len(to_shape)} rules reach the {shape} pods in {NS}; expected one on {want}")
+        for policy_name in ("model-manager", "agent-platform-connectivity-model-manager-egress"):
+            egress = one(cilium, "CiliumNetworkPolicy", policy_name)["spec"]["egress"]
+            to_shape = [r for r in egress if any(selects(p, labels) for p in r.get("toEndpoints") or [])]
+            if len(to_shape) != 1 or cilium_ports(to_shape) != {want}:
+                fail(f"{policy_name} ({via}, cilium): {len(to_shape)} rules reach the {shape} pods on {sorted(cilium_ports(to_shape))}; "
+                     f"expected one on {want}, the port model-manager reads the model's route list on")
+            egress = one(k8s, "NetworkPolicy", policy_name)["spec"]["egress"]
+            to_shape = [r for r in egress if any(
+                (p.get("namespaceSelector") or {}).get("matchLabels", {}).get("kubernetes.io/metadata.name") == NS
+                and selects(p.get("podSelector") or {}, fixture(shape)["metadata"]["labels"]) for p in r.get("to") or [])]
+            if len(to_shape) != 1 or {int(p["port"]) for r in to_shape for p in r["ports"]} != {want}:
+                fail(f"{policy_name} ({via}, kubernetes): {len(to_shape)} rules reach the {shape} pods in {NS}; expected one on {want}")
         callers = one(cilium, "CiliumNetworkPolicy", f"-model-serving-{shape}")["spec"]["ingress"]
         if not any({"io.kubernetes.pod.namespace": release_ns} in [e.get("matchLabels") for e in r.get("fromEndpoints") or []]
                    and cilium_ports([r]) == {want} for r in callers):

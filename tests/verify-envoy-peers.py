@@ -218,6 +218,8 @@ def main(argv: list) -> int:
                 gateways = envoy_gateways(doc, where, proxy_namespace)
                 if gateways:
                     got[doc["metadata"]["name"].removeprefix(PREFIX)] = gateways
+            if flavour == "cilium" and "model-manager" in want:
+                want = {**want, "model-manager-egress": want["model-manager"]}
             if got != want:
                 fail(f"{name}, {flavour}: the policies select the Envoy pods of {got}, want {want}")
         ok(f"{name}: " + "; ".join(f"{fl} {sorted(w)}" for fl, w in flavours.items()))

@@ -14007,6 +14007,155 @@ spec:
             - port: "8080"
               protocol: TCP
 ---
+# Source: agent-platform-connectivity/templates/model-manager/netpol.yaml
+# Ingress to model-manager: muster (the MCP endpoint, the one platform caller)
+# and additionalPeers, in the release namespace, on the Service port only —
+# plus the kubelet's probes (host entity), which a policy that
+# selects the pod would otherwise deny.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-platform-connectivity-model-manager-ingress
+  namespace: default
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+    app.kubernetes.io/component: model-manager
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: model-manager
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: muster
+            io.kubernetes.pod.namespace: default
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # The kubelet's liveness and readiness probes arrive from the host entity.
+    - fromEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # The metrics port serves no API and is admitted from the cluster entity,
+    # as the platform's other metrics ports are.
+    - fromEntities:
+        - cluster
+      toPorts:
+        - ports:
+            - port: "9464"
+              protocol: TCP
+---
+# Source: agent-platform-connectivity/templates/model-manager/netpol.yaml
+# Egress from model-manager: DNS (with Cilium's proxy clause so the FQDN
+# selectors below resolve), the Kubernetes API (ModelConfig wiring,
+# InferenceServices, download Jobs — as the caller), the identity provider
+# (model-manager.oauth: the discovery, JWKS, userinfo and token endpoints — the
+# Dex issuer by name, or the three Google hosts for the google provider) and
+# the hosts of model-manager.oauth.resourceServer.trustedIssuers, for
+# every ollama, lemonade and lmstudio backend its host model server's endpoint, for the
+# kserve backend the Hugging Face Hub and the model registry, with commit mode
+# (model-manager.github) GitHub's API, and the names and blocks of
+# modelManager.networkPolicy.egress.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-platform-connectivity-model-manager-egress
+  namespace: default
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+    app.kubernetes.io/component: model-manager
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: model-manager
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: coredns
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: k8s-dns-node-cache
+      toPorts:
+        - ports:
+            - port: "1053"
+              protocol: UDP
+            - port: "1053"
+              protocol: TCP
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEntities:
+        - kube-apiserver
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: envoy
+            gateway.envoyproxy.io/owning-gateway-name: x
+            gateway.envoyproxy.io/owning-gateway-namespace: default
+            io.kubernetes.pod.namespace: envoy-gateway-system
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "10443"
+              protocol: TCP
+---
+# Source: agent-platform-connectivity/templates/model-manager/netpol.yaml
+# Egress from muster to the model-manager MCP endpoint. muster's own policy
+# admits cluster egress on 80/443 (plus networkPolicy.musterInClusterMcpPorts);
+# this names the exact pods and port, independent of that list.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-platform-connectivity-muster-to-model-manager
+  namespace: default
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+    app.kubernetes.io/component: model-manager
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: muster
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: model-manager
+            io.kubernetes.pod.namespace: default
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
 # Source: agent-platform-connectivity/templates/networkpolicy-muster-mcp-egress-cilium.yaml
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
