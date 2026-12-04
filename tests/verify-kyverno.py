@@ -34,6 +34,24 @@ exceptions are hand-written; this check computes them.
     names a rule the workload does not violate fails (an over-broad
     exception); an exception that matches no Substrate workload fails unless
     it is the CNPG ImageVolume exception, whose one rule is checked too.
+  * Each kyverno.io/v2 exception has a policies.kyverno.io/v1 (CEL) sibling
+    of the same name and namespace that references, as ValidatingPolicies,
+    exactly the policies the sibling names (a CEL exception excepts whole
+    policies), and no CEL exception stands alone. Its matchConditions are
+    evaluated (the CEL subset the charts render, in Python) for every
+    workload, at its controller's admission and as its Pod: they select the
+    workloads the sibling's match selects and no others, and no copy of a
+    workload in another namespace, or renamed without its labels.
+  * The two exceptions that render only with a feature on are held the same
+    way, against their kyverno.io/v2 sibling's match (kinds, namespaces,
+    names, selector, namespaceSelector, ServiceAccount subjects):
+    model-serving-predictors with model serving on, at the model pod
+    fixture's labels and a *-kserve name in the serving namespace, at every
+    kind, and not another namespace's copy, a renamed unlabelled one or
+    model-manager's download-Job pod; substrate-workers-tenants with
+    organizations on, at a worker in an organization namespace and in the
+    platform public namespace written by each of its writers, and not by
+    another writer, in an unlabelled namespace or without the worker label.
   * No exception may select app: kagent (the v1alpha2 agent Deployments' label;
     nothing carries it on kagent API v2).
   * The workspaces' CSI companion (the connectivity chart's
@@ -76,8 +94,10 @@ _spec = importlib.util.spec_from_file_location("charts", HERE / "verify-componen
 charts = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(charts)
 
-FLEET_APIS = ["--api-versions", "kyverno.io/v1", "--api-versions", "cilium.io/v2", "--api-versions", "monitoring.coreos.com/v1",
-              "--api-versions", "gateway.networking.k8s.io/v1", "--api-versions", "gateway.envoyproxy.io/v1alpha1"]
+FLEET_APIS = ["--api-versions", "kyverno.io/v1", "--api-versions", "policies.kyverno.io/v1",
+              "--api-versions", "policies.kyverno.io/v1/PolicyException", "--api-versions", "cilium.io/v2",
+              "--api-versions", "monitoring.coreos.com/v1", "--api-versions", "gateway.networking.k8s.io/v1",
+              "--api-versions", "gateway.envoyproxy.io/v1alpha1"]
 # muster's credential provider releases an instance while workspaces and Substrate are on
 # (agent-platform.validateWorkspaceAuth): no provider instance to pin here, so the renders name it.
 RELEASABLE = ["--set", "muster.muster.credentialProvider.releasable.github=https://github.com/apps/ci-agents"]
@@ -120,6 +140,30 @@ VM_MANAGER_ON = [
     "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
     "--set", "global.identity.clientId=agent-platform",
     "--set", "global.identity.existingSecret=agent-platform-dex",
+]
+# Model serving on (verify-model-serving-policies' render): model-serving-predictors and the model pod fixture.
+SERVING_EXCEPTION = "model-serving-predictors"
+SERVING_NAMESPACE = "model-serving"
+SERVING_POD_FIXTURE = "model-serving-llmisvc-workload-pod.yaml"
+SERVING_DOWNLOAD_LABELS = {"app.kubernetes.io/managed-by": "model-manager", "model-manager.giantswarm.io/component": "download", "job-name": "pull-qwen3-4b"}
+SERVING_ON = [
+    "--set", "components.modelServing.enabled=true",
+    "--set", "components.kserve-llmisvc-crd.enabled=true",
+    "--set", "components.kserve-llmisvc-resources.enabled=true",
+    "--set", f"modelServing.namespace.name={SERVING_NAMESPACE}",
+]
+# Organizations on (verify-tenant-workers' render): substrate-workers-tenants, its writers and the namespace label.
+TENANT_EXCEPTION = "substrate-workers-tenants"
+ORGANIZATION_LABEL = "agent-platform.giantswarm.io/organization"
+REJECTED_WRITER = "system:serviceaccount:org-acme:default"
+ORGANIZATIONS_ON = [
+    "--set", "kagent.namespaceOverride=kagent",
+    "-f", str(pathlib.Path(__file__).resolve().parent / "fixtures" / "organizations-operator-values.yaml"),
+    "--set", "agentPlatformOrganizations.enabled=true",
+    "--set", "kagent.fluxServiceAccountName=kagent-flux",
+    "--set", "global.domain=ci.example.com",
+    "--set", "llmRouting.enabled=true",
+    "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy",
 ]
 
 # The worker pod, as ate-controller renders it (see the module docstring).
@@ -289,6 +333,208 @@ def rules_named(pe: dict) -> set[str]:
     return named
 
 
+LEGACY = "kyverno.io/v2"
+CEL = "policies.kyverno.io/v1"
+
+
+def split(docs: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The PolicyExceptions of a render: the kyverno.io/v2 ones and their CEL siblings."""
+    pes = [d for d in docs if d["kind"] == "PolicyException"]
+    other = [pe["apiVersion"] for pe in pes if pe["apiVersion"] not in (LEGACY, CEL)]
+    if other:
+        fail(f"PolicyExceptions of an unexpected API version: {other}")
+    return [pe for pe in pes if pe["apiVersion"] == LEGACY], [pe for pe in pes if pe["apiVersion"] == CEL]
+
+
+def hold_cel(legacy: list[dict], cel: list[dict]) -> None:
+    """Each kyverno.io/v2 exception's CEL sibling references exactly its policies."""
+    by_name = {(pe["metadata"]["name"], pe["metadata"]["namespace"]): pe for pe in cel}
+    for pe in legacy:
+        key = (pe["metadata"]["name"], pe["metadata"]["namespace"])
+        sibling = by_name.pop(key, None)
+        if sibling is None:
+            fail(f"PolicyException {key[1]}/{key[0]} has no {CEL} sibling: the CEL ValidatingPolicies would deny its workload")
+        want = [{"name": ex["policyName"], "kind": "ValidatingPolicy"} for ex in pe["spec"]["exceptions"]]
+        if sibling["spec"].get("policyRefs") != want:
+            fail(f"the {CEL} PolicyException {key[0]} references {sibling['spec'].get('policyRefs')}, its sibling names {want}")
+        if not sibling["spec"].get("matchConditions"):
+            fail(f"the {CEL} PolicyException {key[0]} has no matchConditions: it would except every resource")
+        print(f"ok: {key[0]}: the {CEL} sibling references {[w['name'] for w in want]}")
+    if by_name:
+        fail(f"{CEL} PolicyExceptions without a {LEGACY} sibling: {sorted(by_name)}")
+
+
+class _Obj(dict):
+    """A dict read with CEL's field selection: a missing field is None (has() is false)."""
+    def __getattr__(self, key):
+        value = self.get(key)
+        return _Obj(value) if isinstance(value, dict) else value
+
+
+def _python(expression: str) -> str:
+    """The subset of CEL the charts' matchConditions use, as a Python expression."""
+    py = re.sub(r"has\(([\w.]+)\)", r"(\1 is not None)", expression)
+    py = re.sub(r"([\w.]+)\.matches\(", r"_matches(\1, ", py)
+    py = py.replace("!= null", "is not None").replace("&&", " and ").replace("||", " or ").replace(".startsWith(", ".startswith(")
+    return py
+
+
+def cel_matches(pe: dict, kind: str, namespace: str, name: str, labels: dict,
+                username: str = "", namespace_labels: dict | None = None) -> bool:
+    """Whether every matchCondition of a CEL exception holds for a resource at its admission, written by username."""
+    env = {
+        "request": _Obj({"kind": {"kind": kind}, "namespace": namespace, "userInfo": {"username": username}}),
+        "object": _Obj({"kind": kind, "metadata": {"name": name, "namespace": namespace, "labels": labels}}),
+        "namespaceObject": _Obj({"metadata": {"name": namespace, "labels": namespace_labels or {}}}),
+        "_matches": lambda s, r: re.search(r, s) is not None,
+    }
+    for mc in pe["spec"]["matchConditions"]:
+        try:
+            result = eval(_python(mc["expression"]), {"__builtins__": {}}, env)  # noqa: S307 -- the chart's own render
+        except Exception as e:  # noqa: BLE001
+            fail(f"the {CEL} PolicyException {pe['metadata']['name']}: matchCondition {mc['name']} is not in the CEL subset this check evaluates ({e}):\n{mc['expression']}")
+        if not isinstance(result, bool):
+            fail(f"the {CEL} PolicyException {pe['metadata']['name']}: matchCondition {mc['name']} evaluates to {result!r}, not a bool")
+        if not result:
+            return False
+    return True
+
+
+def hold_cel_match(workloads: list[dict], legacy: list[dict], cel: list[dict]) -> None:
+    """Each CEL exception's matchConditions select the workloads its kyverno.io/v2 sibling matches, and no others.
+
+    Evaluated for the workload at its controller's admission and, with the same
+    labels, as its Pod; a copy in another namespace and a renamed, unlabelled
+    copy are matched by no CEL exception.
+    """
+    for w in workloads:
+        want = {pe["metadata"]["name"] for pe in legacy if exception_matches(pe, w)}
+        for kind, name in ((w["kind"], w["resourceName"]), ("Pod", f"{w['resourceName']}-5d9f8c7b6-x7k2p")):
+            got = {pe["metadata"]["name"] for pe in cel if cel_matches(pe, kind, w["namespace"], name, w["labels"])}
+            if got != want:
+                fail(f"{w['name']} as {kind} {name}: the {CEL} exceptions {sorted(got)} match it, their {LEGACY} siblings {sorted(want)}")
+        for kind, ns, name, labels in ((w["kind"], "zz-other", w["resourceName"], w["labels"]), (w["kind"], w["namespace"], "zz" + w["resourceName"], {})):
+            got = [pe["metadata"]["name"] for pe in cel if cel_matches(pe, kind, ns, name, labels)]
+            if got:
+                fail(f"{w['name']}: {CEL} exceptions {got} also match {kind} {ns}/{name} with labels {labels}")
+        print(f"ok: {w['name']}: the {CEL} exceptions match it as their {LEGACY} siblings do ({sorted(want) or 'none'}), not a copy elsewhere")
+
+
+def legacy_matches(pe: dict, kind: str, namespace: str, name: str, labels: dict, username: str, namespace_labels: dict) -> bool:
+    """Whether a kyverno.io/v2 exception's match selects a resource written by username: any resources block
+    whose kinds, namespaces, names, selector and namespaceSelector all hold, and whose ServiceAccount subjects
+    (if any) include the writer."""
+    for entry in pe["spec"]["match"].get("any", []):
+        res = entry.get("resources", {})
+        if kind not in res.get("kinds", []):
+            continue
+        if res.get("namespaces") and namespace not in res["namespaces"]:
+            continue
+        if res.get("names") and not any(fnmatch.fnmatchcase(name, n) for n in res["names"]):
+            continue
+        if res.get("selector") and not selector_matches(res["selector"], labels):
+            continue
+        if res.get("namespaceSelector") and not selector_matches(res["namespaceSelector"], namespace_labels):
+            continue
+        subjects = entry.get("subjects") or []
+        if any(s["kind"] != "ServiceAccount" for s in subjects):
+            fail(f"PolicyException {pe['metadata']['name']}: a subject other than a ServiceAccount, which this check does not evaluate")
+        if subjects and username not in {f"system:serviceaccount:{s['namespace']}:{s['name']}" for s in subjects}:
+            continue
+        return True
+    return False
+
+
+def hold_cel_cases(what: str, legacy: list[dict], cel: list[dict], cases: list[tuple], expect: dict) -> None:
+    """For each (kind, namespace, name, labels, username, namespace labels), the CEL exceptions that match select
+    exactly the kyverno.io/v2 siblings that match. expect maps a case's index to the exception that must match it, so
+    a case the legacy side stops matching fails too."""
+    for i, (kind, ns, name, labels, username, ns_labels) in enumerate(cases):
+        want = {pe["metadata"]["name"] for pe in legacy if legacy_matches(pe, kind, ns, name, labels, username, ns_labels)}
+        got = {pe["metadata"]["name"] for pe in cel if cel_matches(pe, kind, ns, name, labels, username, ns_labels)}
+        case = f"{kind} {ns}/{name} labels {labels} written by {username or 'nobody'} (namespace labels {ns_labels})"
+        if got != want:
+            fail(f"{what}: {case}: the {CEL} exceptions {sorted(got)} match it, their {LEGACY} siblings {sorted(want)}")
+        if i in expect and expect[i] not in want:
+            fail(f"{what}: {case}: {expect[i]} does not match it")
+    print(f"ok: {what}: the {CEL} exceptions match {len(cases)} cases as their {LEGACY} siblings do, "
+          f"{len(expect)} of them excepted by {sorted(set(expect.values()))}")
+
+
+def serving(connectivity: str) -> None:
+    """model-serving-predictors, rendered with model serving on: the model pod fixture's labels in the serving namespace at
+    each kind (excepted), a *-kserve name without labels (excepted), and the same in another namespace, model-manager's
+    download-Job pod and a renamed unlabelled copy (not excepted)."""
+    docs = render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS, *SERVING_ON])
+    pes, cel = split([d for d in docs if d["kind"] == "PolicyException" and d["metadata"]["name"] == SERVING_EXCEPTION])
+    if not pes:
+        fail(f"no {SERVING_EXCEPTION} with model serving on")
+    hold_cel(pes, cel)
+    pod = yaml.safe_load((HERE / "fixtures" / SERVING_POD_FIXTURE).read_text())
+    labels = pod["metadata"]["labels"]
+    model = labels["app.kubernetes.io/name"]
+    cases, expect = [], {}
+    for kind in ("Deployment", "StatefulSet", "ReplicaSet", "Pod"):
+        name = pod["metadata"]["name"] if kind == "Pod" else f"{model}-kserve"
+        for ns, lbl, name_, excepted in ((SERVING_NAMESPACE, labels, name, True),
+                                         (SERVING_NAMESPACE, labels, f"zz{model}", True),
+                                         (SERVING_NAMESPACE, {}, name, True),
+                                         ("zz-other", labels, name, False),
+                                         (SERVING_NAMESPACE, {}, f"zz{model}", False),
+                                         (SERVING_NAMESPACE, SERVING_DOWNLOAD_LABELS, "pull-qwen3-4b-x7k2p", False)):
+            if excepted:
+                expect[len(cases)] = SERVING_EXCEPTION
+            cases.append((kind, ns, name_, lbl, "", {}))
+    hold_cel_cases(SERVING_EXCEPTION, pes, cel, cases, expect)
+    for i, case in enumerate(cases):
+        if i not in expect and any(legacy_matches(pe, *case) for pe in pes):
+            fail(f"{SERVING_EXCEPTION} matches {case[0]} {case[1]}/{case[2]} with labels {case[3]}")
+
+
+def organizations(connectivity: str) -> None:
+    """substrate-workers-tenants, rendered with organizations on: a worker (ate.dev/worker-pool) in an organization
+    namespace, and in the platform public namespace (its entries name it), is excepted at each kind when written by
+    each of its writers, and not when written by another writer, in a namespace without the organization label, or
+    without the worker label."""
+    docs = render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS, *ORGANIZATIONS_ON])
+    pes, cel = split([d for d in docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith("substrate-workers")])
+    tenants = next((pe for pe in pes if pe["metadata"]["name"] == TENANT_EXCEPTION), None)
+    if tenants is None:
+        fail(f"no {TENANT_EXCEPTION} with organizations on")
+    hold_cel(pes, cel)
+    writers = {}
+    for entry in tenants["spec"]["match"]["any"]:
+        for kind in entry["resources"]["kinds"]:
+            writers.setdefault(kind, set()).update(f"system:serviceaccount:{s['namespace']}:{s['name']}" for s in entry.get("subjects") or [])
+    if set(writers) != {"Deployment", "ReplicaSet", "Pod"} or not all(writers.values()):
+        fail(f"{TENANT_EXCEPTION} names writers {writers}, expected some for each of Deployment, ReplicaSet and Pod")
+    everyone = set().union(*writers.values())
+    public = sorted({ns for entry in tenants["spec"]["match"]["any"] for ns in entry["resources"].get("namespaces") or []})
+    if len(public) != 1:
+        fail(f"{TENANT_EXCEPTION} names the namespaces {public}, expected the platform public namespace alone")
+    public = public[0]
+    org = {ORGANIZATION_LABEL: "acme"}
+    worker = {"ate.dev/worker-pool": "kagent-default"}
+    cases, expect = [], {}
+    for kind, allowed in sorted(writers.items()):
+        name = "kagent-default" if kind == "Deployment" else f"kagent-default-{'5d9f8c7b6' if kind == 'ReplicaSet' else '5d9f8c7b6-x7k2p'}"
+        for username in sorted(everyone | {REJECTED_WRITER}):
+            if username in allowed:
+                expect[len(cases)] = TENANT_EXCEPTION
+            cases.append((kind, "org-acme", name, worker, username, org))
+            if username in allowed:
+                expect[len(cases)] = TENANT_EXCEPTION
+            cases.append((kind, public, name, worker, username, {}))
+        for username in sorted(allowed):
+            cases.append((kind, "zz-other", name, worker, username, {}))
+            cases.append((kind, "org-acme", name, {}, username, org))
+            cases.append((kind, public, name, {}, username, {}))
+    hold_cel_cases(TENANT_EXCEPTION, pes, cel, cases, expect)
+    for i, case in enumerate(cases):
+        if i not in expect and legacy_matches(tenants, *case):
+            fail(f"{TENANT_EXCEPTION} matches {case[0]} {case[1]}/{case[2]} written by {case[4]}")
+
+
 def component_release(meta: str, name: str, flags: list[str]) -> tuple[str, str, str]:
     """A component's OCI url, version constraint and forwarded values, as the meta chart renders its release."""
     docs = render(meta, ["-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false", *flags])
@@ -364,7 +610,9 @@ def vm_manager(meta: str, connectivity: str) -> None:
     if {w["kind"] for w in workloads} != {"Deployment", "DaemonSet"}:
         fail(f"the vm-manager chart renders {[w['name'] for w in workloads]}, not its Deployment and its device plugin DaemonSet")
     docs = render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS, "--namespace", VM_MANAGER_NAMESPACE, *VM_MANAGER_ON])
-    pes = [d for d in docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith(VM_MANAGER)]
+    pes, cel = split([d for d in docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith(VM_MANAGER)])
+    hold_cel(pes, cel)
+    hold_cel_match(workloads, pes, cel)
     used = hold(workloads, pes)
     if used != {pe["metadata"]["name"] for pe in pes}:
         fail(f"the vm-manager exceptions {sorted(pe['metadata']['name'] for pe in pes)} are not all used by its workloads ({sorted(used)})")
@@ -388,7 +636,9 @@ def companion(meta: str, connectivity: str, preset: str, fixture: str) -> None:
         fail(f"the CSI companion ({preset}) renders {[w['name'] for w in workloads]}, not one Deployment and one DaemonSet")
     meta_docs = render(meta, ["-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false", "--namespace", COMPANION_NAMESPACE,
                               "--set", "kyvernoPolicies.enabled=true", *FLEET_APIS, *ON, "-f", fixture, *RELEASABLE])
-    pes = [d for d in meta_docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith(COMPANION)]
+    pes, cel = split([d for d in meta_docs if d["kind"] == "PolicyException" and d["metadata"]["name"].startswith(COMPANION)])
+    hold_cel(pes, cel)
+    hold_cel_match(workloads, pes, cel)
     used = hold(workloads, pes)
     if used != {pe["metadata"]["name"] for pe in pes}:
         fail(f"the CSI companion's exceptions {sorted(pe['metadata']['name'] for pe in pes)} are not all used by its workloads ({sorted(used)})")
@@ -397,13 +647,15 @@ def companion(meta: str, connectivity: str, preset: str, fixture: str) -> None:
 def main(meta: str, connectivity: str) -> int:
     url, constraint, values = component_release(meta, "substrate", ON)
     workloads = [*component_workloads("substrate", url, constraint, values, SUBSTRATE_NAMESPACE), WORKER_POD]
-    pes = [d for d in render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS]) if d["kind"] == "PolicyException"]
+    pes, cel = split(render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS]))
     if not pes:
         fail("the connectivity render carries no PolicyException with kagent, Substrate and Kyverno on")
-    if any(pe["metadata"]["name"].startswith(COMPANION) for pe in pes):
+    if any(pe["metadata"]["name"].startswith(COMPANION) for pe in pes + cel):
         fail("a CSI companion exception renders without the companion's block")
     if any(pe["metadata"]["name"].startswith(VM_MANAGER) for pe in pes):
         fail("a vm-manager exception renders with the component off")
+    hold_cel(pes, cel)
+    hold_cel_match(workloads, pes, cel)
     used = hold(workloads, pes)
     for pe in pes:
         name = pe["metadata"]["name"]
@@ -417,7 +669,12 @@ def main(meta: str, connectivity: str) -> int:
     for pe in pes:
         if re.search(r"\bapp: kagent\b", yaml.safe_dump(pe["spec"]["match"])):
             fail(f"PolicyException {pe['metadata']['name']} selects app: kagent, the v1alpha2 agent Deployments' label; nothing carries it on kagent API v2")
+    for pe in cel:
+        if any(cel_matches(pe, kind, ns, "kagent-agent", {"app": "kagent"}) for kind in ("Deployment", "Pod") for ns in {KAGENT_NAMESPACE, SUBSTRATE_NAMESPACE}):
+            fail(f"the {CEL} PolicyException {pe['metadata']['name']} selects app: kagent")
     print("ok: no exception selects app: kagent")
+    serving(connectivity)
+    organizations(connectivity)
     vm_manager(meta, connectivity)
     for preset, fixture in COMPANION_FIXTURES.items():
         companion(meta, connectivity, preset, fixture)

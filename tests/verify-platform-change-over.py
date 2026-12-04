@@ -176,6 +176,7 @@ COMPONENTS = {
     (CONN, "templates/workspace-manager/_helpers.tpl", "agent-platform.workspaceManager.kagentNamespace"): (1, "the kagent controller"),
     (CONN, "templates/substrate/netpol.yaml", ""): (1, "the curated WorkerPool's workers"),
     (CONN, "templates/substrate/policy-exceptions.yaml", ""): (1, "the curated WorkerPool's workers"),
+    (CONN, "templates/substrate/policy-exceptions-cel.yaml", ""): (1, "the curated WorkerPool's workers"),
     (CONN, "templates/substrate/tenant-workers-admission.yaml", ""): (1, "the curated WorkerPool's workers"),
     (CONN, "templates/organizations/platform-public-namespace.yaml", ""): (1, "the namespace of a ServiceAccount subject that names none"),
     (CONN, "templates/organizations/_helpers.tpl", "agent-platform.organizations.everyone"): (1, "the namespace of a ServiceAccount subject that names none"),
