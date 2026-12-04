@@ -2475,7 +2475,7 @@ verify-managers: ## Assert the model-manager / agent-manager wiring (routes and 
 	@if grep -vE '^\s+"' $(VERIFY_TMP)/vmg-off.out | grep -qE 'model-manager|agent-manager'; then echo "FAIL: model-manager / agent-manager objects render while the components are off (the boards' JSON payloads, which name the managers in prose, are not objects and are skipped)"; grep -vE '^\s+"' $(VERIFY_TMP)/vmg-off.out | grep -nE 'model-manager|agent-manager' | head; exit 1; else echo "ok: inert while off"; fi
 	@echo "--> the default (giantswarm/agent-platform#329): model-manager on with no backend — its policies render without a model-server or Hub egress, no endpoint is required"
 	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_MIN) >$(VERIFY_TMP)/vmg-default.out 2>&1 || { cat $(VERIFY_TMP)/vmg-default.out; exit 1; }
-	@for n in model-manager; do \
+	@for n in model-manager agent-platform-connectivity-model-manager-ingress agent-platform-connectivity-model-manager-egress agent-platform-connectivity-muster-to-model-manager; do \
 		grep -A3 '^kind: CiliumNetworkPolicy$$' $(VERIFY_TMP)/vmg-default.out | grep -q "^  name: $$n$$" || { echo "FAIL: CiliumNetworkPolicy $$n missing from the default render"; exit 1; }; \
 	done
 	@awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-default.out >$(VERIFY_TMP)/vmg-default-egress.out
@@ -2693,7 +2693,7 @@ verify-managers: ## Assert the model-manager / agent-manager wiring (routes and 
 	done
 	@grep -q 'app.kubernetes.io/component: backend' $(VERIFY_TMP)/vmg-peers-agent-manager.out || { echo "FAIL: a multi-label peer lost a label"; exit 1; }
 	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.muster.mcpServer.enabled=false --set agent-manager.muster.mcpServer.enabled=false >$(VERIFY_TMP)/vmg-nopeers.out 2>&1 || { cat $(VERIFY_TMP)/vmg-nopeers.out; exit 1; }
-	@[ "$$(grep -c 'app.kubernetes.io/component: none' $(VERIFY_TMP)/vmg-nopeers.out)" = "1" ] || { echo "FAIL: without a platform caller or an extra peer the ingress policies do not render the placeholder peer"; exit 1; }
+	@[ "$$(grep -c 'app.kubernetes.io/component: none' $(VERIFY_TMP)/vmg-nopeers.out)" = "2" ] || { echo "FAIL: without a platform caller or an extra peer the ingress policies do not render the placeholder peer"; exit 1; }
 	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set networkPolicy.flavor=kubernetes --set-json 'modelManager.networkPolicy.ingress.additionalPeers=[{"app.kubernetes.io/name":"portal"}]' >$(VERIFY_TMP)/vmg-peers-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vmg-peers-k8s.out; exit 1; }
 	@awk '/^  name: model-manager$$/,/^---/' $(VERIFY_TMP)/vmg-peers-k8s.out | grep -B2 'app.kubernetes.io/name: portal' | grep -q 'podSelector' || { echo "FAIL: kubernetes model-manager ingress lacks the extra peer as a podSelector"; exit 1; }
 	@if grep -q 'io.kubernetes.pod.namespace' $(VERIFY_TMP)/vmg-peers-k8s.out; then echo "FAIL: a Cilium namespace label leaked into the kubernetes flavor"; exit 1; fi

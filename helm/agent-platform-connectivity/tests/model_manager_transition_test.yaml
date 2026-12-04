@@ -1,0 +1,50 @@
+suite: model-manager policy handoff
+templates:
+  - model-manager/netpol.yaml
+set:
+  networkPolicy.enabled: true
+  networkPolicy.flavor: cilium
+  model-manager.oauth.enabled: false
+  model-manager.backend: ollama
+  model-manager.ollama.endpoint: http://[fd00::10]:11434
+tests:
+  - it: keeps Cilium isolation independently of the component chart rollout
+    asserts:
+      - hasDocuments:
+          count: 3
+  - it: keeps the existing manager selector and literal backend access
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity-model-manager-egress
+    asserts:
+      - equal:
+          path: spec.endpointSelector.matchLabels
+          value:
+            app.kubernetes.io/name: model-manager
+      - contains:
+          path: spec.egress
+          content:
+            toCIDR:
+              - fd00::10/128
+            toPorts:
+              - ports:
+                  - port: "11434"
+                    protocol: TCP
+  - it: keeps Kubernetes isolation independently of the component chart rollout
+    set:
+      networkPolicy.flavor: kubernetes
+    asserts:
+      - hasDocuments:
+          count: 3
+  - it: omits the retained policies when the component is off
+    set:
+      components.model-manager.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: honors the platform policy switch
+    set:
+      networkPolicy.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
