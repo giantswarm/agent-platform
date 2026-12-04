@@ -157,7 +157,7 @@ COMPONENTS = {
     (META, "templates/_helpers.tpl", "agent-platform.operator.everyone"): (1, "the namespace of a ServiceAccount subject that names none"),
     (META, "templates/_helpers.tpl", "agent-platform.skillManager.callerNamespaces"): (1, "agent-manager migrate's pod"),
     (META, "templates/_helpers.tpl", "agent-platform.changeOver.kagentNamespace"): (1, "a manager block's default before the change-over"),
-    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (2, "workspace-manager's kagent controller, and credential-api's platformNamespace, read only without the organizations"),
+    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (1, "workspace-manager's kagent controller"),
     (CONN, "templates/namespace.yaml", ""): (2, "the kagent namespace itself"),
     (CONN, "templates/kagent/controller-route.yaml", ""): (1, "the kagent controller"),
     (CONN, "templates/kagent/controller-vpa.yaml", ""): (1, "the kagent controller"),
@@ -490,6 +490,18 @@ def check_classification(chart, conn):
               f"a template that names it by another expression is found by the render ({scanned}, {loose if loose is not None else err.strip()[-300:]})")
 
 
+CREDENTIAL_API = ["--set", "components.credential-api.enabled=true", "--set", "global.domain=platform.example.test",
+                  "--set", "global.identity.issuerUrl=https://dex.example.test", "--set", "credential-api.installation=example"]
+
+
+def check_credential_api(chart, conn, kagent_ns):
+    m_off, _ = ppn.renders(chart, conn, *SHAPE, *CREDENTIAL_API)
+    m, _ = ppn.renders(chart, conn, *OVER, *SHAPE, *CREDENTIAL_API)
+    got = (values(m, "credential-api")["platformNamespace"], values(m_off, "credential-api")["platformNamespace"])
+    check(got == (PUBLIC, kagent_ns),
+          f"credential-api's platformNamespace, where installation models' keys are entered, is {PUBLIC}, {kagent_ns} without the change-over ({got})")
+
+
 def main():
     chart, conn = sys.argv[1:3]
     for path in (chart, conn):
@@ -499,6 +511,7 @@ def main():
     m, c = ppn.renders(chart, conn, *OVER, *SHAPE)
     kagent_ns = values(m, "agent-platform-operator")["platformNamespace"]
     check_meta(m, m_off, kagent_ns)
+    check_credential_api(chart, conn, kagent_ns)
     check_connectivity(c, c_off, kagent_ns)
     check_workspaces(chart, conn, kagent_ns)
     check_no_own_placement(chart, conn, kagent_ns)

@@ -23,7 +23,7 @@ credential-api:
 - `credentialOrigin`: `https://credentials.<global.domain>`.
 - `oauth.issuer`: `global.identity.issuerUrl`, else muster's login issuer.
 - `oauth.kubernetesAudience`: the first of `global.identity.kubernetes.audiences`.
-- `tenancy`: `agentPlatformOrganizations.enabled`. `platformNamespace`: the kagent namespace.
+- `tenancy`: `agentPlatformOrganizations.enabled`. `platformNamespace`: the platform's shared place, where installation models and their keys live: the kagent namespace, or `public-agents` after `platformPublicNamespace.changeOver` (credential-api serves it for an installation model's key, with or without the organizations, from giantswarm/credential-api#49).
 - `gatewayAPI.parentRefs`: the chart-owned edge Gateway's `https` listener when `gatewayApi.gateway.create` is true, else `global.gatewayApi.parentRefs`, else the `https` listener of `giantswarm-default` in `envoy-gateway-system`, the Gateway the chart's other public routes default to.
 
 A value set under `credential-api` wins over the derived one.

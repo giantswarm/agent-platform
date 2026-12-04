@@ -733,7 +733,7 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- if and $audiences (not (dig "oauth" "kubernetesAudience" "" $values)) }}{{ $_ := set $oauth "kubernetesAudience" (first $audiences) }}{{ end -}}
 {{- $_ := set $derived "oauth" $oauth -}}
 {{- $_ := set $derived "tenancy" (dig "agentPlatformOrganizations" "enabled" false $configuration) -}}
-{{- $_ := set $derived "platformNamespace" (include "agent-platform.kagent.namespace" .root) -}}
+{{- $_ := set $derived "platformNamespace" (include "agent-platform.platformNamespace" .root) -}}
 {{- if not (dig "gatewayAPI" "parentRefs" list $values) -}}
 {{- $parents := dig "global" "gatewayApi" "parentRefs" list $configuration -}}
 {{- if dig "gatewayApi" "gateway" "create" false $configuration -}}
