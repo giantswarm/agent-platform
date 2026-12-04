@@ -1,6 +1,6 @@
 {{- /* VerticalPodAutoscaler on the kagent controller Deployment (the #439
 pattern: the kagent chart has no VPA knob, so the umbrella renders the object
-the way it does the muster-valkey budget, naming the Deployment the way the
+the way it does the valkey budget, naming the Deployment the way the
 kagent chart names it — <fullname>-controller in the kagent namespace).
 kagent.controller.vpa.enabled is a cluster-shape knob: `auto` follows whether
 autoscaling.k8s.io/v1 is served (the VPA CRD is not part of Kubernetes

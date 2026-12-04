@@ -1,4 +1,4 @@
-{{- /* PodDisruptionBudget on the muster-valkey pod (giantswarm/agent-platform#439,
+{{- /* PodDisruptionBudget on the valkey pod (giantswarm/agent-platform#439,
 the #431 pattern). Neither the wrapper chart nor the upstream valkey subchart
 has a budget knob, so the umbrella renders the budget the way it does
 agent-manager's, selecting the pod the way the subchart labels it. muster's

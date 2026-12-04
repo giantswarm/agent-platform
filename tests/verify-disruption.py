@@ -8,7 +8,7 @@ chart defaults to minAvailable: 1, and a null set at this layer is consumed by
 Helm before it reaches the chart), kagent's controller.pdb on the chart's own
 default. muster is HA instead (giantswarm/agent-platform#1080): replicaCount 2,
 a preferred pod anti-affinity on kubernetes.io/hostname selecting the muster
-pods, a budget of minAvailable: 1 alone, and no do-not-disrupt. muster-valkey
+pods, a budget of minAvailable: 1 alone, and no do-not-disrupt. valkey
 (giantswarm/agent-platform#439): karpenter.sh/do-not-disrupt through the valkey
 subchart's podAnnotations (valkey.valkey.podAnnotations); its budget is the
 connectivity chart's (valkey.podDisruptionBudget travels to the connectivity
@@ -126,7 +126,7 @@ def check_placement(manifest: str, on: bool) -> None:
 
 
 def check_valkey(manifest: str, off: bool) -> None:
-    """muster-valkey: the annotation through the subchart's knob, the budget through the connectivity release only."""
+    """valkey: the annotation through the subchart's knob, the budget through the connectivity release only."""
     valkey = values(helm_release(manifest, "valkey"))
     ann = stripped(valkey, "valkey", "podAnnotations")
     if off:
@@ -174,7 +174,7 @@ def main(argv: list[str]) -> int:
     manifest = open(path, encoding="utf-8").read()
     if placement:
         check_placement(manifest, on=True)
-        print("ok: scheduling.singletons reaches muster, muster-valkey, kagent-controller and klaus-gateway as their charts' nodeSelector / tolerations (own keys win, own tolerations first) and never the connectivity release")
+        print("ok: scheduling.singletons reaches muster, valkey, kagent-controller and klaus-gateway as their charts' nodeSelector / tolerations (own keys win, own tolerations first) and never the connectivity release")
         return 0
     check_placement(manifest, on=False)
     check_valkey(manifest, off)
@@ -217,7 +217,7 @@ def main(argv: list[str]) -> int:
     # Karpenter's consolidation, drift and expiry and the budget would never be reached.
     expect(ANNOTATION not in [l.strip() for l in block(connectivity, "gateway", "parameters", "podAnnotations")], "connectivity: the meta chart still forwards karpenter.sh/do-not-disrupt onto the HA data plane")
 
-    print("ok: muster runs two replicas spread over nodes behind minAvailable: 1 without do-not-disrupt; kagent-controller, klaus-gateway and muster-valkey carry do-not-disrupt, busy Substrate workers are marked (the HA data plane is not) and their budgets travel where their charts read them" + (" (switched off)" if off else "") + "; scheduling.singletons empty forwards no placement")
+    print("ok: muster runs two replicas spread over nodes behind minAvailable: 1 without do-not-disrupt; kagent-controller, klaus-gateway and valkey carry do-not-disrupt, busy Substrate workers are marked (the HA data plane is not) and their budgets travel where their charts read them" + (" (switched off)" if off else "") + "; scheduling.singletons empty forwards no placement")
     return 0
 
 

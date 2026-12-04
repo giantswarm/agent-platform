@@ -99,7 +99,7 @@ GOLDEN_RETIRED := python3 -c 'import sys; d=open(sys.argv[1]).read().split("\n--
 # network policies off, and verify-kagent-route asserts the admission in both
 # flavors (verify-kagent-netpol, verify-managers and verify-llm-routing cover the
 # other policies).
-# The seventh intended change (giantswarm/agent-platform#439): the muster-valkey
+# The seventh intended change (giantswarm/agent-platform#439): the valkey
 # PodDisruptionBudget this chart renders by default (templates/valkey/pdb.yaml).
 # Both sides render with valkey.podDisruptionBudget.enabled=false (a chart that
 # predates the key ignores it, the valkey block is additionalProperties: true),
@@ -169,7 +169,7 @@ GOLDEN_DROP := python3 -c 'import re,sys; ex=set(sys.argv[2].split()); docs=open
 define drop_dashboards
 	@$(GOLDEN_DROP) $(1) "$(DASHBOARDS_GOLDEN_DROP)"
 endef
-# muster-valkey's budget is maxUnavailable: 1 here (giantswarm/agent-platform#697)
+# valkey's budget is maxUnavailable: 1 here (giantswarm/agent-platform#697)
 # and minAvailable: 1 on a golden from before; both sides render it the same.
 # Drop the valkey pair once GOLDEN_REF carries #697. The data plane's image tag
 # moves on every agentgateway bump; both sides render it as golden, as in
@@ -504,7 +504,7 @@ verify-global: ## Assert the global.* contract behaviors (derived hostnames, gat
 INLINE_SECRET_PATHS := kagent.oauth2-proxy.config.clientSecret kagent.oauth2-proxy.config.cookieSecret muster.muster.oauth.server.dex.clientSecret muster.muster.oauth.server.registrationToken muster.muster.oauth.server.encryptionKeyValue muster.muster.oauth.server.storage.valkey.password valkey.valkey.auth.aclUsers.default.password klausGateway.slack.botToken klausGateway.slack.signingSecret klausGateway.obo.stateKey klausGateway.obo.storeKey model-manager.oauth.dex.clientSecret agent-manager.oauth.dex.clientSecret cluster-manager.oauth.dex.clientSecret
 INLINE_SECRET_SETS := --set kagent.oauth2-proxy.config.clientSecret=LEAK-CANARY-VALUE --set kagent.oauth2-proxy.config.cookieSecret=LEAK-CANARY-VALUE --set muster.muster.oauth.server.dex.clientSecret=LEAK-CANARY-VALUE --set muster.muster.oauth.server.registrationToken=LEAK-CANARY-VALUE --set muster.muster.oauth.server.encryptionKeyValue=LEAK-CANARY-VALUE --set muster.muster.oauth.server.storage.valkey.password=LEAK-CANARY-VALUE --set valkey.valkey.auth.aclUsers.default.password=LEAK-CANARY-VALUE --set klausGateway.slack.botToken=LEAK-CANARY-VALUE --set klausGateway.slack.signingSecret=LEAK-CANARY-VALUE --set klausGateway.obo.stateKey=LEAK-CANARY-VALUE --set klausGateway.obo.storeKey=LEAK-CANARY-VALUE --set model-manager.oauth.dex.clientSecret=LEAK-CANARY-VALUE --set agent-manager.oauth.dex.clientSecret=LEAK-CANARY-VALUE --set cluster-manager.oauth.dex.clientSecret=LEAK-CANARY-VALUE
 # The same installation on referenced Secrets: the knobs an operator sets instead.
-REFERENCED_SECRET_SETS := --set kagent.oauth2-proxy.config.existingSecret=kagent-oauth2-proxy-credentials --set muster.muster.oauth.server.existingSecret=muster-oauth-credentials --set muster.muster.oauth.server.storage.valkey.existingSecret=muster-valkey-credentials --set valkey.valkey.auth.usersExistingSecret=muster-valkey-credentials --set valkey.valkey.auth.aclUsers.default.passwordKey=valkey-password --set klausGateway.slack.secretName=klaus-gateway-slack-credentials --set klausGateway.obo.existingSecret=klaus-gateway-obo-keys
+REFERENCED_SECRET_SETS := --set kagent.oauth2-proxy.config.existingSecret=kagent-oauth2-proxy-credentials --set muster.muster.oauth.server.existingSecret=muster-oauth-credentials --set muster.muster.oauth.server.storage.valkey.existingSecret=valkey-credentials --set valkey.valkey.auth.usersExistingSecret=valkey-credentials --set valkey.valkey.auth.aclUsers.default.passwordKey=valkey-password --set klausGateway.slack.secretName=klaus-gateway-slack-credentials --set klausGateway.obo.existingSecret=klaus-gateway-obo-keys
 
 .PHONY: verify-secrets
 verify-secrets: ## Assert gitops.forbidInlineSecrets: off by default, fails the render naming (only) the inline credential paths, passes on referenced Secrets.
@@ -1739,7 +1739,7 @@ verify-muster-resource: ## Assert the resource muster's OAuth server advertises 
 	@$(HELM) template t $(CHART_DIR) >$(VERIFY_TMP)/vmr-none.out 2>&1 || { cat $(VERIFY_TMP)/vmr-none.out; exit 1; }
 	@python3 tests/verify-muster-resource.py $(VERIFY_TMP)/vmr-none.out ""
 
-verify-valkey: ## Assert muster-valkey's memory bound (giantswarm/agent-platform#446): the valkey release carries a valkeyConfig fragment with maxmemory at or under two thirds of resources.limits.memory and maxmemory-policy noeviction and dataStorage.keepPvc true, appendonly yes with appendfsync everysec and the append-only-conversion init container on the server's own image; an installation's own fragment reaches the release verbatim, without the conversion. Its readers (giantswarm/agent-platform#851): ciliumNetworkPolicy.ingress.clients names exactly muster and klaus-gateway, by the pod labels the connectivity chart's muster-to-* and klausgateway-store-egress policies select.
+verify-valkey: ## Assert valkey's memory bound (giantswarm/agent-platform#446): the valkey release carries a valkeyConfig fragment with maxmemory at or under two thirds of resources.limits.memory and maxmemory-policy noeviction and dataStorage.keepPvc true, appendonly yes with appendfsync everysec and the append-only-conversion init container on the server's own image; an installation's own fragment reaches the release verbatim, without the conversion. Its readers (giantswarm/agent-platform#851): ciliumNetworkPolicy.ingress.clients names exactly muster and klaus-gateway, by the pod labels the connectivity chart's muster-to-* and klausgateway-store-egress policies select.
 	@echo "====> $@ ($(CHART_DIR))"
 	@echo "--> default render: the fragment, the bound, the policy, the clients"
 	@$(HELM) template t $(CHART_DIR) $(VM) >$(VERIFY_TMP)/vv-meta.out 2>&1 || { cat $(VERIFY_TMP)/vv-meta.out; exit 1; }
@@ -1763,6 +1763,14 @@ verify-valkey: ## Assert muster-valkey's memory bound (giantswarm/agent-platform
 	@$(HELM) template t $(CHART_DIR) $(VM) --set components.valkey.enabled=false >$(VERIFY_TMP)/vv-off.out 2>&1 || { cat $(VERIFY_TMP)/vv-off.out; exit 1; }
 	@! awk '/^  name: muster$$/{f=1} f&&/- name: valkey$$/{print} /^---/{f=0}' $(VERIFY_TMP)/vv-off.out | grep -q . || { echo "FAIL: muster dependsOn valkey while components.valkey is off"; exit 1; }
 	@echo "ok: muster is upgraded only once the valkey release is Ready, and waits for nothing without it"
+	@echo "--> the one-time copy from the PVC muster-valkey (giantswarm/giantswarm#39636): auto finds no PVC offline, true copies, false never"
+	@python3 tests/verify-valkey.py --no-copy $(VERIFY_TMP)/vv-meta.out
+	@$(HELM) template t $(CHART_DIR) $(VM) --set valkey.copyFromMusterValkey=true >$(VERIFY_TMP)/vv-copy.out 2>&1 || { cat $(VERIFY_TMP)/vv-copy.out; exit 1; }
+	@python3 tests/verify-valkey.py --copy $(VERIFY_TMP)/vv-copy.out
+	@$(HELM) template t $(CHART_DIR) $(VM) --set valkey.copyFromMusterValkey=false >$(VERIFY_TMP)/vv-nocopy.out 2>&1 || { cat $(VERIFY_TMP)/vv-nocopy.out; exit 1; }
+	@python3 tests/verify-valkey.py --no-copy $(VERIFY_TMP)/vv-nocopy.out
+	@$(HELM) template t $(CHART_DIR) $(VM) --set valkey.copyFromMusterValkey=true --set-json 'valkey.valkey.affinity={"podAntiAffinity":{"preferredDuringSchedulingIgnoredDuringExecution":[]}}' >$(VERIFY_TMP)/vv-copy-own.out 2>&1 && { echo "FAIL: an own podAntiAffinity beside the copy must fail the render"; exit 1; } || grep -q 'copyFromMusterValkey' $(VERIFY_TMP)/vv-copy-own.out || { cat $(VERIFY_TMP)/vv-copy-own.out; exit 1; }
+	@echo "ok: the copy follows valkey.copyFromMusterValkey, and an own podAntiAffinity beside it is refused"
 	@echo "$@: all passed"
 
 verify-klausgateway-valkey: ## Assert the gateway's Valkey routing-store defaults (giantswarm/klaus-gateway#252): with klausGateway.routing.store: valkey the klaus-gateway release's routing.valkey url, existingSecret and passwordKey are filled from the valkey release (Service name, auth Secret, default user's key); an operator's own value wins; any other store forwards nothing about Valkey.
@@ -1868,7 +1876,7 @@ verify-klausgateway-workspaces: ## Assert the gateway's workspace tools prefix (
 	@python3 tests/verify-klausgateway-workspaces.py $(CHART_DIR)
 	@echo "$@: all passed"
 
-verify-disruption: ## Assert the voluntary-disruption guards (giantswarm/agent-platform#431): muster HA (#1080: replicaCount 2, a preferred hostname anti-affinity, a budget of minAvailable: 1 alone, no do-not-disrupt); karpenter.sh/do-not-disrupt on kagent-controller, klaus-gateway and muster-valkey (their charts' podAnnotations), on a Substrate worker pod only while it hosts an actor (#1014, the substrate chart's ateController.busyWorker.annotations), and NOT on the agentgateway data plane, which is HA instead (two replicas + budget + spread, verify-dataplane-ha) though its annotation knob still travels when set; PodDisruptionBudgets from the muster, kagent and klaus-gateway charts' knobs and the connectivity chart's own for agent-manager and muster-valkey (#439); every knob off = nothing; the budgets' guards. And the placement of the stateful singletons (#439): scheduling.singletons.nodeSelector / tolerations reach muster, muster-valkey, the kagent controller and klaus-gateway as their charts' knobs (a component's own keys win), never the connectivity release; empty = nothing forwarded.
+verify-disruption: ## Assert the voluntary-disruption guards (giantswarm/agent-platform#431): muster HA (#1080: replicaCount 2, a preferred hostname anti-affinity, a budget of minAvailable: 1 alone, no do-not-disrupt); karpenter.sh/do-not-disrupt on kagent-controller, klaus-gateway and valkey (their charts' podAnnotations), on a Substrate worker pod only while it hosts an actor (#1014, the substrate chart's ateController.busyWorker.annotations), and NOT on the agentgateway data plane, which is HA instead (two replicas + budget + spread, verify-dataplane-ha) though its annotation knob still travels when set; PodDisruptionBudgets from the muster, kagent and klaus-gateway charts' knobs and the connectivity chart's own for agent-manager and valkey (#439); every knob off = nothing; the budgets' guards. And the placement of the stateful singletons (#439): scheduling.singletons.nodeSelector / tolerations reach muster, valkey, the kagent controller and klaus-gateway as their charts' knobs (a component's own keys win), never the connectivity release; empty = nothing forwarded.
 	@echo "====> $@ ($(CONNECTIVITY_DIR) + $(CHART_DIR))"
 	@echo "--> connectivity, agent-manager on: the HA data plane carries NO do-not-disrupt, and the agent-manager budget renders"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) >$(VERIFY_TMP)/vd-on.out 2>&1 || { cat $(VERIFY_TMP)/vd-on.out; exit 1; }
@@ -1887,36 +1895,36 @@ verify-disruption: ## Assert the voluntary-disruption guards (giantswarm/agent-p
 	@if grep -q 'minAvailable' $(VERIFY_TMP)/vd-pdb.out; then echo "FAIL: the agent-manager budget carries minAvailable next to maxUnavailable"; exit 1; fi
 	@grep -q '^  unhealthyPodEvictionPolicy: AlwaysAllow$$' $(VERIFY_TMP)/vd-pdb.out || { echo "FAIL: the agent-manager budget does not keep unhealthy pods evictable (AlwaysAllow)"; exit 1; }
 	@grep -A2 '^    matchLabels:$$' $(VERIFY_TMP)/vd-pdb.out | grep -q 'app.kubernetes.io/name: agent-manager' || { echo "FAIL: the agent-manager budget does not select the agent-manager pods by name"; exit 1; }
-	@[ "$$(grep -c '^kind: PodDisruptionBudget' $(VERIFY_TMP)/vd-on.out)" = "3" ] || { echo "FAIL: expected exactly three PodDisruptionBudgets from the connectivity chart (agent-manager, muster-valkey, the Substrate worker pool — #472, verify-workerpool asserts that one), got $$(grep -c '^kind: PodDisruptionBudget' $(VERIFY_TMP)/vd-on.out)"; exit 1; }
+	@[ "$$(grep -c '^kind: PodDisruptionBudget' $(VERIFY_TMP)/vd-on.out)" = "3" ] || { echo "FAIL: expected exactly three PodDisruptionBudgets from the connectivity chart (agent-manager, valkey, the Substrate worker pool — #472, verify-workerpool asserts that one), got $$(grep -c '^kind: PodDisruptionBudget' $(VERIFY_TMP)/vd-on.out)"; exit 1; }
 	@echo "ok: agent-manager budget maxUnavailable: 1, AlwaysAllow, selects the pods by name"
-	@echo "--> connectivity: the muster-valkey budget (#439) renders from valkey.podDisruptionBudget, named after the Deployment, selecting the pod as the valkey subchart labels it"
-	@awk '/^kind: PodDisruptionBudget/,/^---/' $(VERIFY_TMP)/vd-on.out | awk '/^  name: muster-valkey$$/{f=1} /^---/{f=0} f' >$(VERIFY_TMP)/vd-valkey-pdb.out
-	@grep -q '^  name: muster-valkey$$' $(VERIFY_TMP)/vd-valkey-pdb.out || { echo "FAIL: no PodDisruptionBudget muster-valkey in the render"; exit 1; }
-	@grep -q '^  maxUnavailable: 1$$' $(VERIFY_TMP)/vd-valkey-pdb.out || { echo "FAIL: the muster-valkey budget is not maxUnavailable: 1 (a single replica must stay drainable)"; cat $(VERIFY_TMP)/vd-valkey-pdb.out; exit 1; }
-	@if grep -q 'minAvailable' $(VERIFY_TMP)/vd-valkey-pdb.out; then echo "FAIL: the muster-valkey budget carries minAvailable next to maxUnavailable"; exit 1; fi
-	@grep -q '^  unhealthyPodEvictionPolicy: AlwaysAllow$$' $(VERIFY_TMP)/vd-valkey-pdb.out || { echo "FAIL: the muster-valkey budget does not keep unhealthy pods evictable (AlwaysAllow)"; exit 1; }
-	@grep -A3 '^    matchLabels:$$' $(VERIFY_TMP)/vd-valkey-pdb.out | grep -q 'app.kubernetes.io/name: valkey' || { echo "FAIL: the muster-valkey budget does not select the valkey pods by name"; cat $(VERIFY_TMP)/vd-valkey-pdb.out; exit 1; }
-	@grep -A3 '^    matchLabels:$$' $(VERIFY_TMP)/vd-valkey-pdb.out | grep -q 'app.kubernetes.io/instance: valkey' || { echo "FAIL: the muster-valkey budget does not select the valkey release's pods (app.kubernetes.io/instance: valkey)"; cat $(VERIFY_TMP)/vd-valkey-pdb.out; exit 1; }
-	@echo "ok: muster-valkey budget maxUnavailable: 1, AlwaysAllow, selects the valkey release's pods by name and instance"
+	@echo "--> connectivity: the valkey budget (#439) renders from valkey.podDisruptionBudget, named after the Deployment, selecting the pod as the valkey subchart labels it"
+	@awk '/^kind: PodDisruptionBudget/,/^---/' $(VERIFY_TMP)/vd-on.out | awk '/^  name: valkey$$/{f=1} /^---/{f=0} f' >$(VERIFY_TMP)/vd-valkey-pdb.out
+	@grep -q '^  name: valkey$$' $(VERIFY_TMP)/vd-valkey-pdb.out || { echo "FAIL: no PodDisruptionBudget valkey in the render"; exit 1; }
+	@grep -q '^  maxUnavailable: 1$$' $(VERIFY_TMP)/vd-valkey-pdb.out || { echo "FAIL: the valkey budget is not maxUnavailable: 1 (a single replica must stay drainable)"; cat $(VERIFY_TMP)/vd-valkey-pdb.out; exit 1; }
+	@if grep -q 'minAvailable' $(VERIFY_TMP)/vd-valkey-pdb.out; then echo "FAIL: the valkey budget carries minAvailable next to maxUnavailable"; exit 1; fi
+	@grep -q '^  unhealthyPodEvictionPolicy: AlwaysAllow$$' $(VERIFY_TMP)/vd-valkey-pdb.out || { echo "FAIL: the valkey budget does not keep unhealthy pods evictable (AlwaysAllow)"; exit 1; }
+	@grep -A3 '^    matchLabels:$$' $(VERIFY_TMP)/vd-valkey-pdb.out | grep -q 'app.kubernetes.io/name: valkey' || { echo "FAIL: the valkey budget does not select the valkey pods by name"; cat $(VERIFY_TMP)/vd-valkey-pdb.out; exit 1; }
+	@grep -A3 '^    matchLabels:$$' $(VERIFY_TMP)/vd-valkey-pdb.out | grep -q 'app.kubernetes.io/instance: valkey' || { echo "FAIL: the valkey budget does not select the valkey release's pods (app.kubernetes.io/instance: valkey)"; cat $(VERIFY_TMP)/vd-valkey-pdb.out; exit 1; }
+	@echo "ok: valkey budget maxUnavailable: 1, AlwaysAllow, selects the valkey release's pods by name and instance"
 	@echo "--> knobs off: no annotation, no budget"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set gateway.parameters.podAnnotations=null --set agentManager.podDisruptionBudget.enabled=false --set valkey.podDisruptionBudget.enabled=false --set kagent.substrateWorkerPool.podDisruptionBudget.enabled=false >$(VERIFY_TMP)/vd-off.out 2>&1 || { cat $(VERIFY_TMP)/vd-off.out; exit 1; }
 	@if grep -q 'do-not-disrupt' $(VERIFY_TMP)/vd-off.out; then echo "FAIL: karpenter.sh/do-not-disrupt renders with gateway.parameters.podAnnotations cleared"; exit 1; fi
 	@if grep -q '^kind: PodDisruptionBudget' $(VERIFY_TMP)/vd-off.out; then echo "FAIL: a PodDisruptionBudget renders with agentManager.podDisruptionBudget.enabled=false, valkey.podDisruptionBudget.enabled=false and kagent.substrateWorkerPool.podDisruptionBudget.enabled=false"; exit 1; fi
 	@echo "ok: knobs off render nothing"
-	@echo "--> agent-manager off: its budget is inert (the muster-valkey budget stays: valkey is on)"
+	@echo "--> agent-manager off: its budget is inert (the valkey budget stays: valkey is on)"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.kagent.enabled=true >$(VERIFY_TMP)/vd-am-off.out 2>&1 || { cat $(VERIFY_TMP)/vd-am-off.out; exit 1; }
 	@if awk '/^kind: PodDisruptionBudget/,/^---/' $(VERIFY_TMP)/vd-am-off.out | grep -q '^  name: agent-manager$$'; then echo "FAIL: the agent-manager PodDisruptionBudget renders while agent-manager is off"; exit 1; fi
-	@awk '/^kind: PodDisruptionBudget/,/^---/' $(VERIFY_TMP)/vd-am-off.out | grep -q '^  name: muster-valkey$$' || { echo "FAIL: the muster-valkey budget vanished with agent-manager off"; exit 1; }
+	@awk '/^kind: PodDisruptionBudget/,/^---/' $(VERIFY_TMP)/vd-am-off.out | grep -q '^  name: valkey$$' || { echo "FAIL: the valkey budget vanished with agent-manager off"; exit 1; }
 	@echo "ok: inert while the component is off"
 	@echo "--> valkey off: its budget is inert (the worker budget stays: kagent is on)"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.kagent.enabled=true --set components.valkey.enabled=false >$(VERIFY_TMP)/vd-valkey-off.out 2>&1 || { cat $(VERIFY_TMP)/vd-valkey-off.out; exit 1; }
-	@if awk '/^kind: PodDisruptionBudget/,/^---/' $(VERIFY_TMP)/vd-valkey-off.out | grep -qE '^  name: (muster-valkey|agent-manager)$$'; then echo "FAIL: the muster-valkey or agent-manager PodDisruptionBudget renders while valkey and agent-manager are off"; exit 1; fi
+	@if awk '/^kind: PodDisruptionBudget/,/^---/' $(VERIFY_TMP)/vd-valkey-off.out | grep -qE '^  name: (valkey|agent-manager)$$'; then echo "FAIL: the valkey or agent-manager PodDisruptionBudget renders while valkey and agent-manager are off"; exit 1; fi
 	@[ "$$(grep -c '^kind: PodDisruptionBudget' $(VERIFY_TMP)/vd-valkey-off.out)" = "1" ] || { echo "FAIL: expected the worker budget alone with valkey and agent-manager off, got $$(grep -c '^kind: PodDisruptionBudget' $(VERIFY_TMP)/vd-valkey-off.out)"; exit 1; }
 	@echo "--> kagent off: the worker budget is inert"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.valkey.enabled=false >$(VERIFY_TMP)/vd-kagent-off.out 2>&1 || { cat $(VERIFY_TMP)/vd-kagent-off.out; exit 1; }
 	@if grep -q '^kind: PodDisruptionBudget' $(VERIFY_TMP)/vd-kagent-off.out; then echo "FAIL: a PodDisruptionBudget renders while kagent, valkey and agent-manager are off"; exit 1; fi
 	@echo "ok: inert while valkey is off"
-	@echo "--> the muster-valkey budget's guards"
+	@echo "--> the valkey budget's guards"
 	@if $(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set valkey.podDisruptionBudget.minAvailable=1 >$(VERIFY_TMP)/vd-valkey-both.out 2>&1; then echo "FAIL: both minAvailable and maxUnavailable accepted on valkey.podDisruptionBudget"; exit 1; fi
 	@grep -q 'valkey.podDisruptionBudget sets both minAvailable and maxUnavailable' $(VERIFY_TMP)/vd-valkey-both.out || { echo "FAIL: wrong error for both fields set on valkey.podDisruptionBudget"; tail -3 $(VERIFY_TMP)/vd-valkey-both.out; exit 1; }
 	@if $(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set valkey.podDisruptionBudget.maxUnavailable=null >$(VERIFY_TMP)/vd-valkey-none.out 2>&1; then echo "FAIL: a valkey budget with neither field accepted"; exit 1; fi
@@ -1925,7 +1933,7 @@ verify-disruption: ## Assert the voluntary-disruption guards (giantswarm/agent-p
 	@grep -q 'is not a PodDisruptionBudget eviction policy' $(VERIFY_TMP)/vd-valkey-enum.out || { echo "FAIL: wrong error for the valkey eviction policy enum"; tail -3 $(VERIFY_TMP)/vd-valkey-enum.out; exit 1; }
 	@if $(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set valkey.valkey.fullnameOverride=null >$(VERIFY_TMP)/vd-valkey-name.out 2>&1; then echo "FAIL: a valkey budget without valkey.valkey.fullnameOverride accepted"; exit 1; fi
 	@grep -q 'valkey.valkey.fullnameOverride must be set' $(VERIFY_TMP)/vd-valkey-name.out || { echo "FAIL: wrong error for the missing valkey fullnameOverride"; tail -3 $(VERIFY_TMP)/vd-valkey-name.out; exit 1; }
-	@echo "ok: the muster-valkey budget's guards fire"
+	@echo "ok: the valkey budget's guards fire"
 	@echo "--> the agent-manager budget's guards"
 	@if $(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set agentManager.podDisruptionBudget.minAvailable=1 >$(VERIFY_TMP)/vd-both.out 2>&1; then echo "FAIL: both minAvailable and maxUnavailable accepted"; exit 1; fi
 	@grep -q 'sets both minAvailable and maxUnavailable' $(VERIFY_TMP)/vd-both.out || { echo "FAIL: wrong error for both fields set"; tail -3 $(VERIFY_TMP)/vd-both.out; exit 1; }
@@ -4382,7 +4390,7 @@ verify-klausgateway-netpol: ## Assert klaus-gateway's egress to its stores (#443
 	@echo "--> cilium, the Valkey routing store: the platform's Valkey pods on 6379 in the release namespace, no kube-apiserver"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(KG_NETPOL) --set klausGateway.routing.store=valkey >$(VERIFY_TMP)/vkg-valkey.out 2>&1 || { cat $(VERIFY_TMP)/vkg-valkey.out; exit 1; }
 	@$(PICK) $(VERIFY_TMP)/vkg-valkey.out CiliumNetworkPolicy $(KG_STORE_POLICY) >$(VERIFY_TMP)/vkg-valkey-cnp.out || { echo "FAIL: no CiliumNetworkPolicy $(KG_STORE_POLICY) with klausGateway.routing.store=valkey"; exit 1; }
-	@grep -q 'app.kubernetes.io/name: valkey' $(VERIFY_TMP)/vkg-valkey-cnp.out && grep -q 'app.kubernetes.io/instance: valkey' $(VERIFY_TMP)/vkg-valkey-cnp.out || { echo "FAIL: the Valkey rule does not select the muster-valkey pods (the valkey subchart's selector labels)"; cat $(VERIFY_TMP)/vkg-valkey-cnp.out; exit 1; }
+	@grep -q 'app.kubernetes.io/name: valkey' $(VERIFY_TMP)/vkg-valkey-cnp.out && grep -q 'app.kubernetes.io/instance: valkey' $(VERIFY_TMP)/vkg-valkey-cnp.out || { echo "FAIL: the Valkey rule does not select the valkey pods (the valkey subchart's selector labels)"; cat $(VERIFY_TMP)/vkg-valkey-cnp.out; exit 1; }
 	@grep -q 'io.kubernetes.pod.namespace: default' $(VERIFY_TMP)/vkg-valkey-cnp.out || { echo "FAIL: the Valkey rule is not pinned to the release namespace"; exit 1; }
 	@grep -q 'port: "6379"' $(VERIFY_TMP)/vkg-valkey-cnp.out || { echo "FAIL: the Valkey rule is not on 6379"; exit 1; }
 	@if grep -q 'toEntities: \["kube-apiserver"\]' $(VERIFY_TMP)/vkg-valkey-cnp.out; then echo "FAIL: the Valkey store alone must not open the kube-apiserver"; exit 1; fi

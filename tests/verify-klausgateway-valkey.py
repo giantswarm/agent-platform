@@ -40,7 +40,7 @@ def main() -> None:
     if valkey is None:
         sys.exit("FAIL: routing.store valkey without a routing.valkey block")
     want = {
-        "--defaults": {"url": "muster-valkey:6379", "existingSecret": "platform-secrets", "passwordKey": "valkey-password"},
+        "--defaults": {"url": "valkey:6379", "existingSecret": "platform-secrets", "passwordKey": "valkey-password"},
         "--own": {"url": "cache.example.internal:6380", "existingSecret": "my-valkey", "passwordKey": "valkey-password"},
     }[mode]
     got = {k: valkey.get(k) for k in want}
