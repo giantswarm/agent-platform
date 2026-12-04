@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
 metadata:
-  version: "3.9.0"
+  version: "3.10.0"
 ---
 
 # Managing agents and their building blocks
@@ -63,6 +63,14 @@ Where the reference lives — fetch it, never quote it from memory:
   A live write is refused; with `mode: commit`
   (where `get_info` `capabilities.commit` is true) agent-manager opens the pull request as you.
   Without your grant of its GitHub App, the commit answers with that App's sign-in link.
+  In agent-manager 4.3.0-rc.6 and later, every `mode: commit` write is refused (`conflict`,
+  nothing is written) where the target path's `kustomization.yaml` on the branch that the write
+  commits to does not list `agent-manager` and the write does not change that file: Flux would not
+  apply the agent. On the head of the agent's open pull request, the answer names that head: tell
+  the person to list `agent-manager` in that file again, or to close the pull request, then call
+  again. Where the write would open a new pull request, the answer says to call again: do so one
+  time, and when the same answer comes back, give the person its text. A delete of the last agent
+  of that path is not refused for this.
   Where the Kustomization builds from a source that is not a GitRepository (an OCIRepository, a
   Bucket), both modes refuse the release and name that source: the change belongs there.
   Never `force` a write onto it.
@@ -78,11 +86,13 @@ Where the reference lives — fetch it, never quote it from memory:
     commit mode (agent-manager 4.3.0-rc.4 and later), `mode: commit` has no content path in an
     organization's namespace. Where agent-manager finds no target there, a target that you name is
     refused as `unsupported` (the answer names `tenants.commit.repository`), and no pull request
-    opens. An answer in that namespace can still ask for `repository`, `branch` and `path` and name
-    no content path (giantswarm/agent-manager#577): then do not ask the person for a target,
-    because agent-manager refuses it. Use `mode: apply` where agent-manager allows a live write; for
-    an `unconfirmed` release it does not (`gitops_owned`), also where the `unsupported` answer says
-    to use mode apply. Otherwise call again once Flux applied the Kustomization, or tell the person
+    opens. In agent-manager 4.3.0-rc.5 and later, the answers there that find no target ask for no
+    target: they name `tenants.commit.repository` and the way out. For labels that cannot be
+    confirmed, the way out is to call again once Flux applied the Kustomization. The way out is
+    `mode: apply` only for a new agent that no object of the namespace gives a target, or whose
+    Namespace's Kustomization has `spec.targetNamespace`. So do not ask the person for a target
+    there. `mode: apply` is refused for an `unconfirmed` release (`gitops_owned`), also where the
+    `unsupported` answer says to use mode apply. When the way out does not help, tell the person
     that the platform team must turn on the organizations commit mode.
   - You may not read the Kustomization: for the organization's own Kustomization, which
     agent-manager may not read either, `mode: commit` uses the organization's content path. For
@@ -125,7 +135,14 @@ never assume an argument. The agent tools drop an unknown key without an error: 
    there; only where `describe_tool` shows `public`, and check that the answer carries
    `public: true`), no `organization` for the Platform's, and `organization` with `cluster` for an agent on
    that organization's workload cluster; never an organization's namespace (refusals and `public`:
-   `agent-platform-organizations`). Then the choices from live lists:
+   `agent-platform-organizations`). A namespace whose label
+   `agent-platform.giantswarm.io/organization` is empty is not a ready organization's namespace:
+   the tools answer a call with its `organization` as `conflict`, "organization <name> is not ready
+   yet: agent-platform-operator has not reported its namespace" (its public namespace with
+   `public: true`). The tools give the same answer for a short time after an organization is
+   created. So when `x_agent-manager_list_organizations` already shows that namespace
+   (`namespace`, or `publicNamespace`) and a call again a short time later gets the same answer,
+   tell the person that the platform team must fix the label. Then the choices from live lists:
    `x_agent-manager_list_model_configs` with that `organization` and `public` and without them (the
    Platform's),
    `x_skill-manager_list_skills` before any prompt is drafted (per source: ref, the commit it resolves
