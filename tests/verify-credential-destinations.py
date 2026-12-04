@@ -5,8 +5,11 @@ on a local API server.
 
 The connectivity chart renders both policies and their bindings with
 credentialDestinations.enabled and muster or kagent: muster's MCPServers with
-muster on, kagent's EgressPolicies and ModelConfigs with kagent on, in the
-organization namespaces only; none with both off or the switch off. The
+muster on, kagent's EgressPolicies with kagent on, in the organization
+namespaces only; none with both off or the switch off. ModelConfigs are held
+only with agentPlatformOrganizations.enabled too, the switch of
+agent-platform-tenant-model-routing, which pins their baseUrl to the llm
+listener: a provider:<Name> entry limits where a key goes only then. The
 consumer binding takes the ConfigMap credential-destinations of the admitted
 object's namespace as its param and carries
 credentialDestinations.validationActions, [Warn, Audit] by default
@@ -101,9 +104,14 @@ KAGENT = ["--set", "components.kagent.enabled=true"]
 NO_MUSTER = ["--set", "components.muster.enabled=false", "--set", "components.agent-platform-mcps.enabled=false"]
 FLUX = ["--set", f"agentPlatformOrganizations.fluxNamespace={FLUX_NS}", "--set", "agentPlatformOrganizations.fluxSource.name=fleet"]
 DENY = ["--set", "credentialDestinations.validationActions={Deny,Audit}"]
+ORGS = ["-f", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "organizations-operator-values.yaml"),
+        "--set", "agentPlatformOrganizations.enabled=true", "--set", "llmRouting.enabled=true",
+        "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
 MUSTER_RULE = {"apiGroups": ["muster.giantswarm.io"], "apiVersions": ["*"], "operations": ["CREATE", "UPDATE"], "resources": ["mcpservers"]}
 KAGENT_RULE = {"apiGroups": ["api.kagent.dev"], "apiVersions": ["*"], "operations": ["CREATE", "UPDATE"],
                "resources": ["egresspolicies", "modelconfigs"]}
+EGRESS_RULE = {**KAGENT_RULE, "resources": ["egresspolicies"]}
+MODEL_ROUTING = "agent-platform-tenant-model-routing"
 MUSTER_CRD = "mcpservers.muster.giantswarm.io"
 KAGENT_CRDS = ("egresspolicies.api.kagent.dev", "modelconfigs.api.kagent.dev")
 
@@ -123,7 +131,7 @@ def render(chart, *extra):
     r = helm(chart, *extra)
     if r.returncode != 0:
         fail(f"helm template {' '.join(extra)}:\n{r.stderr}")
-    return [d for d in yaml.safe_load_all(r.stdout) if d and d["metadata"]["name"] in (POLICY, WRITERS, REFS)]
+    return [d for d in yaml.safe_load_all(r.stdout) if d and d["metadata"]["name"] in (POLICY, WRITERS, REFS, MODEL_ROUTING)]
 
 
 def split(objs, name=POLICY):
@@ -134,9 +142,14 @@ def split(objs, name=POLICY):
 
 def check_render(chart):
     for what, extra, rules in (("muster on, kagent off (the default)", (), [MUSTER_RULE]),
-                               ("muster and kagent on", KAGENT, [MUSTER_RULE, KAGENT_RULE]),
-                               ("muster off, kagent on", (*KAGENT, *NO_MUSTER), [KAGENT_RULE])):
+                               ("muster and kagent on", KAGENT, [MUSTER_RULE, EGRESS_RULE]),
+                               ("muster off, kagent on", (*KAGENT, *NO_MUSTER), [EGRESS_RULE]),
+                               ("muster, kagent and the organizations on", (*KAGENT, *ORGS), [MUSTER_RULE, KAGENT_RULE])):
         objs = render(chart, *extra)
+        routing = split(objs, MODEL_ROUTING)[0] is not None
+        if routing != (KAGENT_RULE in rules):
+            fail(f"with {what}, {POLICY} holds ModelConfigs: {KAGENT_RULE in rules}, but {MODEL_ROUTING}, "
+                 f"which pins their baseUrl to the llm listener, renders: {routing}")
         vap, binding = split(objs)
         writers, writers_binding = split(objs, WRITERS)
         if not vap or not binding or not writers or not writers_binding:
@@ -155,8 +168,8 @@ def check_render(chart):
         for b in (binding, writers_binding):
             if b["spec"]["validationActions"] != ["Warn", "Audit"]:
                 fail(f"{b['metadata']['name']} acts {b['spec']['validationActions']} by default, not [Warn, Audit]")
-        print(f"ok:   with {what}, {POLICY} matches {[r['apiGroups'][0] for r in rules]} in the organization namespaces, "
-              f"{LIST} as param, both bindings [Warn, Audit]")
+        print(f"ok:   with {what}, {POLICY} matches {[r['resources'] for r in rules]} in the organization namespaces, "
+              f"{LIST} as param, both bindings [Warn, Audit]; ModelConfigs only beside {MODEL_ROUTING}")
     for what, extra in (("muster and kagent off", NO_MUSTER),
                         ("credentialDestinations.enabled off", ("--set", "credentialDestinations.enabled=false", *KAGENT))):
         if [d for d in render(chart, *extra) if d["metadata"]["name"] in (POLICY, WRITERS)]:
@@ -190,7 +203,7 @@ def check_render(chart):
     if any("muster.giantswarm.io" in r["apiGroups"] for r in refs["spec"]["matchConstraints"]["resourceRules"]):
         fail(f"with muster off, {REFS} still names MCPServers")
     print(f"ok:   {REFS} holds muster's MCPServers with muster on, and not with it off")
-    return render(chart, *KAGENT, *FLUX, *DENY)
+    return [d for d in render(chart, *KAGENT, *ORGS, *FLUX, *DENY) if d["metadata"]["name"] != MODEL_ROUTING]
 
 
 def floor(meta, name):

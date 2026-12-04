@@ -15688,7 +15688,7 @@ spec:
       - apiGroups: ["api.kagent.dev"]
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
-        resources: ["egresspolicies", "modelconfigs"]
+        resources: ["egresspolicies"]
   matchConditions:
     - name: spec-written
       expression: >-

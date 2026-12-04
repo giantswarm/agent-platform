@@ -1505,7 +1505,7 @@
             "properties": {
                 "enabled": {
                     "type": "boolean",
-                    "description": "Render both policies and their bindings (with muster or kagent on)."
+                    "description": "Render both policies and their bindings (with muster or kagent on). ModelConfigs are held only with agentPlatformOrganizations.enabled, where agent-platform-tenant-model-routing pins their baseUrl to the llm listener."
                 },
                 "validationActions": {
                     "type": "array",
