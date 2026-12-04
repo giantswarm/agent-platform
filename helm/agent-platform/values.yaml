@@ -1116,42 +1116,8 @@ components:  # @schema additionalProperties: true
     # in model-manager's namespace; nothing here names a serving endpoint. An
     # installation that does not want it sets enabled: false.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # model-manager stays on its 0.x line through the kagent API v2 change: it
-    # renders its ModelConfigs at the kagent.dev version the cluster serves,
-    # v1alpha3 here, from 0.20.0 (giantswarm/model-manager#74). 1.0.8
-    # (giantswarm/model-manager#157) is the release that writes
-    # spec.ollama.options.num_ctx on every Ollama ModelConfig it wires, so an
-    # agent prompt is not cut to Ollama's VRAM-tiered default of 4096 tokens on
-    # a host with less than 24 GiB of VRAM. It carries 0.23.0's GPU node pool
-    # input (spec.gpuPool, from modelServing.gpuPool;
-    # giantswarm/agent-platform#315) and 0.22.0's zero-backend start-up and
-    # runtime backend registry. The ceiling is 2.0.0: model-manager 1.0.0 is the release that composes
-    # LLMInferenceServices only (the classic InferenceService kind and its
-    # kserve.servingKind / kserve.runtime values are gone), and nothing this
-    # chart forwards names either, so the 0.24 → 1.0 move rolls on its own.
-    # The floor is 1.5.0: the chart takes observability.otel, the OTLP trace
-    # export global.observability.traces.otlp derives, and serviceMonitor
-    # with observability.metrics, the metrics port its ServiceMonitor scrapes
-    # (giantswarm/model-manager#203, giantswarm/giantswarm#36711). 1.9.1 is
-    # the floor: a model-manager deletes only the ModelConfigs it created,
-    # recorded by its chart's --instance, so a second model-manager on the
-    # kagent namespace or a copied manifest no longer loses agents their
-    # model configuration on an unload (giantswarm/model-manager#230).
-    # 1.10.2 is the floor: it derives a preset's serving shape from the node
-    # and, on a unified-memory node, composes --gpu-memory-utilization from
-    # the weights plus overhead, so devstral-small-2's 0.90 (sized for one
-    # 48 GB L40S) serves on a Spark too (giantswarm/model-manager#223).
-    # 1.14.0 is the floor on the api.kagent.dev line: it discovers the group
-    # its ModelConfigs go to (api.kagent.dev first) with a bare apiVersion,
-    # so no installation keeps a model-manager that writes kagent.dev
-    # (giantswarm/model-manager#247).
-    # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    # 1.25.0 is the floor: its schema has oauth.authorizationServer and
-    # oauth.resourceServer, the keys agent-platform.identity.apply fills
-    # (giantswarm/model-manager#461).
-    # 1.26.0 is the floor: its MCPServer carries its tool approval
-    # (spec.approval, giantswarm/giantswarm#38902).
-    versionRange: ">=1.26.0 <2.0.0"
+    # 2.0 uses helm-mcp-lib values and native network-policy rules.
+    versionRange: ">=2.0.0-0 <3.0.0-0"
     valuesFrom: model-manager
     enabled: true
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app)
@@ -5291,24 +5257,23 @@ credentialApi:
 # sets kagent.disableWiring: true. The MCP endpoint is registered with muster
 # through the chart's own MCPServer CR (tools appear as x_model-manager_<tool>).
 #
-# The user's identity, not a ServiceAccount: oauth.enabled makes model-manager
-# an OAuth 2.1 resource server in front of its MCP endpoint and REST API. The
-# issuer, client and secret fall back to global.identity inside the chart and
-# the OAuth base URL to global.domain — an installation that sets no global.*
-# names them here (oauth.baseURL, oauth.dex.issuerURL, oauth.dex.clientID,
-# oauth.existingSecret with key dex-client-secret — the platform client's, the
-# same Dex client muster logs users in with) and lists that client in
-# oauth.trustedAudiences. muster forwards the session's id_token (the MCPServer
-# CR's auth block) and requests requiredAudiences at login — the cross-client
-# audience the kube-apiserver trusts, so oauth.downstream can present the same
-# token to the API: the user's RBAC governs and the ServiceAccount holds no
-# permissions (the chart renders no RBAC). The chart's own NetworkPolicy stays
-# off; the connectivity chart renders the policies (modelManager below).
+# Kubernetes writes use the person's token. The ServiceAccount watches backend
+# configuration; serving and wiring permissions belong to the caller. Shared
+# values follow helm-mcp-lib; the meta chart derives native network-policy rules
+# from modelManager and the platform identity and observability inputs.
 model-manager:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: model-manager
   # OTLP trace export: `auto` takes global.observability.traces.otlp (endpoint,
   # protocol, the tenant as X-Scope-OrgID next to headers).
   observability:
+    metrics:
+      serviceMonitor:
+        enabled: auto  # auto | true | false
+        interval: 60s
+        # Routes the scrape to the right Mimir instance in the GS Observability
+        # Platform.
+        labels:
+          observability.giantswarm.io/tenant: giantswarm
     otel:
       endpoint: auto
       protocol: auto
@@ -5341,37 +5306,15 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
     # cut-over, after kagent-crds, instead of leaving them on kagent 0.10's v1alpha2.
     apiVersion: v1alpha3
     disableWiring: false
-  mcp:
-    enabled: true
-  # oauth.provider and muster.mcpServer.auth.requiredAudiences come from
-  # global.identity (agent-platform.identity.defaults) unless set here.
+  # The library derives login settings and Kubernetes audiences from global.identity.
   oauth:
     enabled: true
-    downstream:
-      enabled: true
   muster:
     mcpServer:
       enabled: true
       auth:
         forwardToken: true
-  networkPolicy:
-    enabled: false
-  # `auto` (the default) follows the resolved
-  # global.observability.metrics.serviceMonitor.enabled, like every other
-  # monitor of this platform; `true` / `false` force it. The chart's metrics
-  # port (observability.metrics.port, 9464) serves
-  # mcp_server_operation_duration_seconds and
-  # http_server_request_duration_seconds.
-  serviceMonitor:
-    enabled: auto  # auto | true | false
-    interval: 60s
-    # Routes the scrape to the right Mimir instance in the GS Observability
-    # Platform.
-    labels:
-      observability.giantswarm.io/tenant: giantswarm
-
-# The wiring the connectivity chart renders for the model-manager component
-# (it reads this block, not the chart's). Inert while
+# The platform wiring and component policy inputs for model-manager. Inert while
 # components.model-manager.enabled is false.
 modelManager:  # @schema skipProperties: true; additionalProperties: true
   # model-manager has no route on the edge: the portal, agents and every other
@@ -5383,11 +5326,12 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
     # template` passes with --api-versions serving.kserve.io/v1alpha2, or
     # false skips the check.
     requireApi: true
-  # Network policy inputs. The policies render under networkPolicy (enabled +
-  # flavor) like every other component's wiring. Ingress: muster (MCPServer
-  # on), additionalPeers and the kubelet's probes.
+  # Native rules reach the model-manager chart through the meta chart.
+  # networkPolicy.enabled and flavor select its policy. The library admits
+  # muster, agentgateway, alloy-metrics and the kubelet probes; additionalPeers
+  # adds callers on the API port.
   # Egress: DNS, the Kubernetes API, the identity provider (oauth on: the Dex
-  # issuer by name, or for model-manager.oauth.provider google its discovery,
+  # issuer by name, or for model-manager.oauth.authorizationServer.upstream.type google its discovery,
   # JWKS/userinfo and token hosts), the Ollama endpoint (ollama backend) or the
   # Hugging Face Hub and the model registry (kserve backend), plus the names
   # and blocks of egress.
@@ -5398,9 +5342,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       # a list of pod label maps (matchLabels), every one a workload in the
       # release namespace. cilium flavor: one fromEndpoints entry per item with
       # io.kubernetes.pod.namespace pinned to the release namespace; kubernetes
-      # flavor: one podSelector per item. A non-empty list also counts as a
-      # platform caller (no placeholder peer renders). Empty, the default,
-      # admits no one else. For an umbrella that runs a portal next to the
+      # flavor: one podSelector per item. Empty, the default, admits no one else. For an umbrella that runs a portal next to the
       # managers:
       #   additionalPeers:
       #     - app.kubernetes.io/name: backstage
@@ -5831,9 +5773,7 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
       # a list of pod label maps (matchLabels), every one a workload in the
       # release namespace. cilium flavor: one fromEndpoints entry per item with
       # io.kubernetes.pod.namespace pinned to the release namespace; kubernetes
-      # flavor: one podSelector per item. A non-empty list also counts as a
-      # platform caller (no placeholder peer renders). Empty, the default,
-      # admits no one else. For an umbrella that runs a portal next to the
+      # flavor: one podSelector per item. Empty, the default, admits no one else. For an umbrella that runs a portal next to the
       # managers:
       #   additionalPeers:
       #     - app.kubernetes.io/name: backstage

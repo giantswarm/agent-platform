@@ -621,7 +621,7 @@ spec:
     {{- if $server.isIP }}
     # The {{ $server.backend }} host model server the actors dial, an IP endpoint.
     - toCIDR:
-        - {{ $server.host }}/32
+        - {{ $server.cidr }}
       toPorts:
         - ports:
             - port: {{ $server.port | quote }}
@@ -1220,7 +1220,7 @@ spec:
     # The {{ $server.backend }} host model server the actors dial, an IP endpoint.
     - to:
         - ipBlock:
-            cidr: {{ $server.host }}/32
+            cidr: {{ $server.cidr }}
       ports:
         - port: {{ $server.port | int }}
           protocol: TCP

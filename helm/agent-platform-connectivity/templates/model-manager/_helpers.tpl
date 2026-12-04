@@ -183,20 +183,25 @@ The LM Studio base URL model-manager dials (model-manager.lmstudio.endpoint).
 
 {{/*
 An endpoint URL (the argument) split for network policies, as JSON:
-  { "host": "<host>", "port": <int>, "isIP": bool }
+  { "host": "<host>", "port": <int>, "isIP": bool, "cidr": "<IP prefix or empty>" }
 The port defaults from the scheme (80 / 443) when the URL carries none.
 */}}
 {{- define "agent-platform.modelManager.endpointTarget" -}}
 {{- $url := urlParse . -}}
 {{- $hostport := $url.host | default "" -}}
-{{- $host := $hostport -}}
+{{- $host := $url.hostname | default "" | trimPrefix "[" | trimSuffix "]" -}}
 {{- $port := 80 -}}
 {{- if eq $url.scheme "https" }}{{- $port = 443 -}}{{- end -}}
-{{- if contains ":" $hostport -}}
-{{- $host = regexReplaceAll ":[0-9]+$" $hostport "" -}}
+{{- if regexMatch `^(\[[^]]+\]|[^:]+):[0-9]+$` $hostport -}}
 {{- $port = regexFind "[0-9]+$" $hostport | int -}}
 {{- end -}}
-{{- dict "host" $host "port" $port "isIP" (regexMatch `^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$` $host) | toJson -}}
+{{- if or (lt $port 1) (gt $port 65535) -}}
+{{- fail "model-manager backend endpoint port must be between 1 and 65535" -}}
+{{- end -}}
+{{- $isIP := not (empty (include "agent-platform.jwks.addrLiteral" $host)) -}}
+{{- $cidr := "" -}}
+{{- if $isIP }}{{ $cidr = printf "%s/%d" $host (ternary 128 32 (contains ":" $host)) }}{{ end -}}
+{{- dict "host" $host "port" $port "isIP" $isIP "cidr" $cidr | toJson -}}
 {{- end -}}
 
 {{/*
@@ -255,25 +260,24 @@ identity provider.
 {{/*
 The identity provider the component validates tokens with: dex or google, as
 the chart resolves it (model-manager.oauth.authorizationServer.upstream.type,
-else the deprecated model-manager.oauth.provider, else global.identity.type,
-else dex).
+else global.identity.type, else dex).
 */}}
-{{- define "agent-platform.modelManager.oauthProvider" -}}
+{{- define "agent-platform.modelManager.upstreamProviderType" -}}
 {{- $chart := include "agent-platform.modelManager.chartValues" . | fromJson -}}
-{{- dig "oauth" "authorizationServer" "upstream" "type" "" $chart | default (dig "oauth" "provider" "" $chart) | default .Values.global.identity.type | default "dex" -}}
+{{- dig "oauth" "authorizationServer" "upstream" "type" "" $chart | default .Values.global.identity.type | default "dex" -}}
 {{- end -}}
 
 {{/*
 The issuer URL the component validates tokens against: the dex provider's
-model-manager.oauth.authorizationServer.upstream.issuer, else the deprecated
-model-manager.oauth.dex.issuerURL, else global.identity.issuerUrl (the chart's
+model-manager.oauth.authorizationServer.upstream.issuer, else
+global.identity.issuerUrl (the chart's
 own fallbacks). Empty for the google provider (whose public endpoints
 agent-platform.idpHosts names from the provider alone) and when neither is set.
 */}}
-{{- define "agent-platform.modelManager.issuerUrl" -}}
+{{- define "agent-platform.modelManager.upstreamIssuer" -}}
 {{- $chart := include "agent-platform.modelManager.chartValues" . | fromJson -}}
-{{- if eq (include "agent-platform.modelManager.oauthProvider" .) "dex" -}}
-{{- dig "oauth" "authorizationServer" "upstream" "issuer" "" $chart | default (dig "oauth" "dex" "issuerURL" "" $chart) | default .Values.global.identity.issuerUrl -}}
+{{- if eq (include "agent-platform.modelManager.upstreamProviderType" .) "dex" -}}
+{{- dig "oauth" "authorizationServer" "upstream" "issuer" "" $chart | default .Values.global.identity.issuerUrl -}}
 {{- end -}}
 {{- end -}}
 

@@ -616,7 +616,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-sandbox.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
 | components.model-manager.chart | string | `"model-manager"` |  |
 | components.model-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.model-manager.versionRange | string | `">=1.26.0 <2.0.0"` |  |
+| components.model-manager.versionRange | string | `">=2.0.0-0 <3.0.0-0"` |  |
 | components.model-manager.valuesFrom | string | `"model-manager"` |  |
 | components.model-manager.enabled | bool | `true` |  |
 | components.model-manager.dependsOn[0] | string | `"muster"` |  |
@@ -1494,6 +1494,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | credentialApi.namespace | string | `""` |  |
 | credentialApi.serviceAccountName | string | `""` |  |
 | model-manager.fullnameOverride | string | `"model-manager"` |  |
+| model-manager.observability.metrics.serviceMonitor.enabled | string | `"auto"` |  |
+| model-manager.observability.metrics.serviceMonitor.interval | string | `"60s"` |  |
+| model-manager.observability.metrics.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | model-manager.observability.otel.endpoint | string | `"auto"` |  |
 | model-manager.observability.otel.protocol | string | `"auto"` |  |
 | model-manager.observability.otel.headers | string | `"auto"` |  |
@@ -1506,15 +1509,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | model-manager.kagent.namespace | string | `"kagent"` |  |
 | model-manager.kagent.apiVersion | string | `"v1alpha3"` |  |
 | model-manager.kagent.disableWiring | bool | `false` |  |
-| model-manager.mcp.enabled | bool | `true` |  |
 | model-manager.oauth.enabled | bool | `true` |  |
-| model-manager.oauth.downstream.enabled | bool | `true` |  |
 | model-manager.muster.mcpServer.enabled | bool | `true` |  |
 | model-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
-| model-manager.networkPolicy.enabled | bool | `false` |  |
-| model-manager.serviceMonitor.enabled | string | `"auto"` |  |
-| model-manager.serviceMonitor.interval | string | `"60s"` |  |
-| model-manager.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | modelManager.kserve.requireApi | bool | `true` |  |
 | modelManager.networkPolicy.ingress.additionalPeers | list | `[]` |  |
 | modelManager.networkPolicy.huggingFace.fqdns[0].matchName | string | `"huggingface.co"` |  |

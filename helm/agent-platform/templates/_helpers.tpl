@@ -5156,7 +5156,7 @@ answers, but only where the leaf is left at `auto`:
                                klausGateway.serviceMonitor.enabled (the chart's
                                own monitor; the chart takes a boolean),
                                vm-manager.serviceMonitor.enabled,
-                               model-manager.serviceMonitor.enabled,
+                               model-manager.observability.metrics.serviceMonitor.enabled,
                                agent-manager.serviceMonitor.enabled,
                                cluster-manager.serviceMonitor.enabled,
                                workspace-manager.serviceMonitor.enabled,
@@ -5252,7 +5252,7 @@ release opens the gateway's refusal egress exactly while the notices run. */ -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "kagent" "otel" $signal "enabled") "value" (and $monitors (ne $endpoint ""))) -}}
 {{- end -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "vm-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
-{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "model-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
+{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "model-manager" "observability" "metrics" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "agent-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "cluster-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "workspace-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
@@ -5576,7 +5576,7 @@ Usage: include "agent-platform.identity.defaults" (dict "values" $shaped)
 {{- $v := .values -}}
 {{- $identity := dig "global" "identity" dict $v -}}
 {{- $audiences := dig "kubernetes" "audiences" list $identity -}}
-{{- range $name := list "model-manager" "agent-manager" "cluster-manager" -}}
+{{- range $name := list "agent-manager" "cluster-manager" -}}
 {{- $block := index $v $name -}}
 {{- if kindIs "map" $block -}}
 {{- if $audiences -}}

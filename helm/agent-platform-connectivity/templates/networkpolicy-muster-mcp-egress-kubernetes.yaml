@@ -31,6 +31,15 @@ spec:
   policyTypes: [Egress]
   egress:
     {{- include "agent-platform.dnsEgress.kubernetes" . | nindent 4 }}
+    {{- if include "agent-platform.modelManager.enabled" . }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "agent-platform.modelManager.podSelector" . | nindent 14 }}
+      ports:
+        - port: {{ include "agent-platform.modelManager.servicePort" . | int }}
+          protocol: TCP
+    {{- end }}
     {{- with .Values.networkPolicy.musterInClusterMcpPorts }}
     - to:
         - namespaceSelector: {}

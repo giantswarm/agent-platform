@@ -126,6 +126,7 @@ import urllib.request
 import yaml
 
 import fluxsemver
+import floors
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The release name every render here uses. It also names the chart's own
@@ -148,11 +149,13 @@ KAGENT = ["kagent-crds", "kagent"]
 # is published, the forwarded block is rendered against the newest chart the
 # line has (see fallback()); the entry goes when the release exists.
 UNRELEASED: dict[str, str] = {
+    "model-manager": "2.0.0-rc.1",
 }
 # component -> a published branch build that already carries the schema of the
 # release UNRELEASED waits for, when the newest release's schema would refuse a
 # value the meta chart forwards. The entry goes with the release.
 RENDER_AGAINST: dict[str, str] = {
+    "model-manager": "1.26.3-r50b28d9at20261204213633h9e3320c",
 }
 # The layer every OCIRepository of the meta chart selects, and the manifest
 # types a Helm chart artifact is fetched as.
@@ -178,7 +181,7 @@ def floor(constraint: str) -> str:
     """The lowest version a constraint admits, as the release it waits for: the
     `>=` bound of a range, an exact version itself."""
     m = re.search(r">=\s*v?([0-9A-Za-z.+-]+)", constraint)
-    return m.group(1) if m else constraint.strip()
+    return floors.release_floor(m.group(1) if m else constraint.strip())
 
 
 def waits_for(name: str, url: str, constraint: str, tags: list[str]) -> str:
@@ -710,6 +713,20 @@ def render_component(name: str, chart_dir: str, values: str, what: str, tmp: str
         fail(f"{what} does not render the forwarded kagent.apiVersion as its --kagent-api-version={KAGENT_API_VERSION} argument")
     if name == "kagent":
         check_harnesses(r.stdout, values, what)
+    if name == "model-manager":
+        for key, value in (
+            ("retiredRootKey", "true"),
+            ("oauth.dex.clientID", "retired-client"),
+            ("oauth.existingSecret", "retired-secret"),
+            ("oauth.baseURL", "https://retired.example.com"),
+            ("oauth.downstream.enabled", "true"),
+        ):
+            refused = run(["helm", "template", name, chart_dir, "-n", "agent-platform", "-f", values_file,
+                           "--set", f"{key}={value}", *API_VERSIONS])
+            field = key.split(".")[1] if "." in key else key
+            if not refused.returncode or "schema" not in refused.stderr or field not in refused.stderr:
+                fail(f"{what} does not reject retired {key} through its chart schema\n{refused.stderr}")
+        print(f"ok: {what} rejects retired OAuth values through the published chart schema")
     print(f"ok: {what} renders the forwarded values ({r.stdout.count(chr(10) + 'kind: ')} objects)")
 
 
