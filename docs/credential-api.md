@@ -2,7 +2,7 @@
 
 The optional `components.credential-api` component lets a person enter a credential in the browser, and writes it as a Secret with that person's identity. It has no MCP endpoint and no API that reads credentials. It runs in `agent-platform-credential-api`, apart from the managers. Managers authenticate with TokenRequest tokens issued for the `credential-api` audience and may open operations only under their configured kind prefixes. The service's own contract is in credential-api's [`docs/api.md`](https://github.com/giantswarm/credential-api/blob/main/docs/api.md).
 
-The component is off by default and installs credential-api `>=0.2.2 <0.7.0-0`: the floor is the release the wiring needs, the ceiling the 0.x line its values are proven against (0.x components end at a minor, `make verify-range-ceilings`).
+The component is off by default and installs credential-api `>=0.7.0 <0.8.0-0`: the floor is the release the wiring needs, the ceiling the 0.x line its values are proven against (0.x components end at a minor, `make verify-range-ceilings`).
 
 ```yaml
 components:
@@ -31,7 +31,7 @@ A value set under `credential-api` wins over the derived one.
 ## Installation inputs
 
 - An OAuth client `credential-api` at the identity provider, with the exact redirect URI `https://credentials.<domain>/credentials/callback`. On Dex, add `credential-api` to the Kubernetes audience client's `trustedPeers`.
-- The Secret named by `existingSecret`, in `agent-platform-credential-api`, with `client-secret` (the OAuth client's), `session-key` (a random 32-byte base64 key) and `valkey-url` (the authenticated URL of the platform's Valkey). Provision it through the installation's secret management, never through chart values or command arguments.
+- The Secret named by `existingSecret`, in `agent-platform-credential-api`, with `client-secret` (the OAuth client's), `session-key` (a random 32-byte base64 key) and the Valkey user name and password: `valkey-username` and `valkey-password`, or `valkey-url` (an authenticated URL, whose host credential-api does not use). The chart passes the platform Valkey's address as `credential-api.valkey.address` (`<valkey Service>.<namespace>.svc:6379`) while the valkey component is on; an installation's own address stands. Provision it through the installation's secret management, never through chart values or command arguments.
 - DNS and a TLS certificate for `credentials.<domain>`. The listener the route attaches to must accept routes from `agent-platform-credential-api`.
 
 The page, sign-in and API are all under `/credentials` on that host, routed straight to the service. The portal opens the page in a popup; the service is not routed on the portal's origin.
