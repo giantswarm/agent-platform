@@ -1480,7 +1480,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | credential-api.credentialOrigin | string | `""` |  |
 | credential-api.audience | string | `"credential-api"` |  |
 | credential-api.existingSecret | string | `"credential-api"` |  |
-| credential-api.managers | object | `{}` |  |
 | credential-api.operationCapacity | int | `256` |  |
 | credential-api.auditCapacity | int | `2000` |  |
 | credential-api.cleanupInterval | string | `"1m"` |  |

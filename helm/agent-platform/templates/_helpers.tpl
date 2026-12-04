@@ -732,8 +732,18 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- $audiences := dig "global" "identity" "kubernetes" "audiences" list $configuration -}}
 {{- if and $audiences (not (dig "oauth" "kubernetesAudience" "" $values)) }}{{ $_ := set $oauth "kubernetesAudience" (first $audiences) }}{{ end -}}
 {{- $_ := set $derived "oauth" $oauth -}}
-{{- $_ := set $derived "tenancy" (dig "agentPlatformOrganizations" "enabled" false $configuration) -}}
-{{- $_ := set $derived "platformNamespace" (include "agent-platform.kagent.namespace" .root) -}}
+{{- range $removed := list "managers" "tenancy" "platformNamespace" "ownerLabels" "listingAccess" -}}
+{{- if hasKey $values $removed -}}
+{{- fail (printf "credential-api.%s is gone: credential-api serves credential-api.namespaceSelector, and RBAC authorizes its managers (ClusterRole credential-api:manager) and viewers (credential-api:viewer); see docs/credential-api.md" $removed) -}}
+{{- end -}}
+{{- end -}}
+{{- if not $values.namespaceSelector -}}
+{{- if dig "agentPlatformOrganizations" "enabled" false $configuration -}}
+{{- $_ := set $derived "namespaceSelector" (dict "matchExpressions" (list (dict "key" (include "agent-platform.orgNamespaces.label" .root) "operator" "Exists"))) -}}
+{{- else -}}
+{{- $_ := set $derived "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" (include "agent-platform.kagent.namespace" .root))) -}}
+{{- end -}}
+{{- end -}}
 {{- if and (not (dig "valkey" "address" "" $values)) (eq (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) "true") -}}
 {{- $_ := set $derived "valkey" (dict "address" (include "agent-platform.valkeyServiceAddress" .root)) -}}
 {{- end -}}

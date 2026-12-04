@@ -20,6 +20,13 @@ HELM = os.environ.get("HELM", "helm")
 POLICY = "agent-platform-credential-destinations"
 WRITERS = "agent-platform-credential-destinations-writers"
 REFS = "agent-platform-tenant-credential-refs"
+OPERATOR_CONFIGMAPS = "agent-platform-organization-operator-configmaps"
+OPERATOR_NAMESPACES = "agent-platform-organization-operator-namespaces"
+OPERATOR = "system:serviceaccount:agent-platform:agent-platform-operator"
+PUBLIC = "public-agents"
+KAGENT_NS = "kagent"
+AGENTS_LABEL = "agent-platform.giantswarm.io/agents"
+OPERATOR_CONFIGMAPS_MESSAGE = "creates only the ConfigMap credential-destinations"
 LIST = "credential-destinations"
 ORG_LABEL = "agent-platform.giantswarm.io/organization"
 ORG = "agents-acme"
@@ -73,7 +80,7 @@ def render(chart, *extra):
     r = helm(chart, *extra)
     if r.returncode != 0:
         fail(f"helm template {' '.join(extra)}:\n{r.stderr}")
-    return [d for d in yaml.safe_load_all(r.stdout) if d and d["metadata"]["name"] in (POLICY, WRITERS, REFS, MODEL_ROUTING)]
+    return [d for d in yaml.safe_load_all(r.stdout) if d and d["metadata"]["name"] in (POLICY, WRITERS, REFS, MODEL_ROUTING, OPERATOR_CONFIGMAPS, OPERATOR_NAMESPACES, PUBLIC)]
 
 
 def split(objs, name=POLICY):
@@ -137,7 +144,14 @@ def check_render(chart):
     writers, _ = split(render(chart, *FLUX), WRITERS)
     if f"system:serviceaccount:{FLUX_NS}:" not in writers["spec"]["validations"][0]["expression"]:
         fail(f"with fluxNamespace, {WRITERS} does not admit the organization's Flux")
+    if OPERATOR in rule or any(d["metadata"]["name"] == OPERATOR_CONFIGMAPS for d in render(chart)):
+        fail(f"without the organizations, {WRITERS} admits agent-platform-operator or {OPERATOR_CONFIGMAPS} renders")
     print(f"ok:   {WRITERS} admits credential-api, and the organization's Flux with fluxNamespace")
+    objs = render(chart, *KAGENT, *ORGS)
+    public = next((d for d in objs if d["kind"] == "Namespace" and d["metadata"]["name"] == PUBLIC), None)
+    if not public or public["metadata"]["labels"].get(AGENTS_LABEL) != "true":
+        fail(f"with the organizations, the Namespace {PUBLIC} does not carry {AGENTS_LABEL}: \"true\"")
+    print(f"ok:   with the organizations, {PUBLIC} carries {AGENTS_LABEL}: \"true\", so the operator's label patch is not sent")
     refs, _ = split(render(chart, *KAGENT), REFS)
     if not refs or MUSTER_RULE not in refs["spec"]["matchConstraints"]["resourceRules"]:
         fail(f"with muster and kagent on, {REFS} does not hold muster's MCPServers")
@@ -145,7 +159,7 @@ def check_render(chart):
     if any("muster.giantswarm.io" in r["apiGroups"] for r in refs["spec"]["matchConstraints"]["resourceRules"]):
         fail(f"with muster off, {REFS} still names MCPServers")
     print(f"ok:   {REFS} holds muster's MCPServers with muster on, and not with it off")
-    return [d for d in render(chart, *KAGENT, *ORGS, *FLUX, *DENY) if d["metadata"]["name"] != MODEL_ROUTING]
+    return [d for d in render(chart, *KAGENT, *ORGS, *FLUX, *DENY) if d["metadata"]["name"] != MODEL_ROUTING and d["kind"] != "Namespace"]
 
 
 def floor(meta, name):
@@ -252,6 +266,9 @@ def fixtures():
     for ns in (ORG, OTHER, EMPTY):
         apply({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns, "labels": {ORG_LABEL: ns.removeprefix("agents-")}}})
     apply({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": PLAIN}})
+    apply({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": PUBLIC, "labels": {AGENTS_LABEL: "true"}}})
+    # The kagent namespace carries the organization label too: no list is created there.
+    apply({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": KAGENT_NS, "labels": {ORG_LABEL: "platform"}}})
     apply(destinations(ORG, {
         "tenant-credential-gh": "https://api.github.com,https://github.com",
         "tenant-credential-anthropic": "provider:Anthropic",
@@ -422,6 +439,31 @@ def prove():
          kubectl(["create", "configmap", "other", "-n", ORG, "--dry-run=server"]), True)
     case("a list in a namespace without the organization label is not held",
          kubectl(["create", "configmap", LIST, "-n", PLAIN, "--dry-run=server"]), True)
+
+    # agent-platform-operator creates a missing list, and nothing else.
+    case("agent-platform-operator creates the list of an organization namespace",
+         kubectl(["create", "configmap", LIST, "-n", EMPTY, "--dry-run=server"], as_=OPERATOR), True)
+    case("agent-platform-operator creates the list of the platform public namespace",
+         kubectl(["create", "configmap", LIST, "-n", PUBLIC, "--dry-run=server"], as_=OPERATOR), True)
+    case("agent-platform-operator may not change the list",
+         kubectl(["patch", *cm, "-p", add], as_=OPERATOR), False, policy=WRITERS, message=WRITERS_MESSAGE)
+    case("agent-platform-operator may not delete the list",
+         kubectl(["delete", "configmap", LIST, "-n", ORG, "--dry-run=server"], as_=OPERATOR), False, policy=WRITERS, message=WRITERS_MESSAGE)
+    for what, args in (("another ConfigMap in an organization namespace", ["other", "-n", EMPTY]),
+                       ("another ConfigMap in the platform public namespace", ["other", "-n", PUBLIC]),
+                       ("the list in a namespace that is no organization's", [LIST, "-n", PLAIN]),
+                       ("the list in the kagent namespace", [LIST, "-n", KAGENT_NS])):
+        case(f"agent-platform-operator may not create {what}",
+             kubectl(["create", "configmap", *args, "--dry-run=server"], as_=OPERATOR), False,
+             policy=OPERATOR_CONFIGMAPS, message=OPERATOR_CONFIGMAPS_MESSAGE)
+    # A label write on public-agents reaches admission even when it changes nothing and is refused there:
+    # the chart sets the label, so the operator, which writes it only when missing, sends none.
+    case(f"agent-platform-operator's label write on {PUBLIC} is refused, even when it changes nothing",
+         kubectl(["patch", "namespace", PUBLIC, "--type=merge", "--dry-run=server", "-p",
+                  json.dumps({"metadata": {"labels": {AGENTS_LABEL: "true"}}})], as_=OPERATOR), False,
+         policy=OPERATOR_NAMESPACES, message="writes only organization namespaces")
+    case("another requester's ConfigMap is not held by the operator's rule",
+         kubectl(["create", "configmap", "other", "-n", PLAIN, "--dry-run=server"]), True)
 
     # A destination removed from the list is refused at once.
     must(kubectl(["patch", "configmap", LIST, "-n", ORG, "--type=merge", "-p",

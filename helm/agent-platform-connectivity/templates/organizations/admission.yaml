@@ -26,6 +26,12 @@ these.
     namespace it writes carries agent-platform.giantswarm.io/space: public
     when it is named public-agents-<organization>, and no space label
     otherwise: a namespace is public only with that label.
+  * agent-platform-organization-operator-configmaps: the operator's
+    ServiceAccount creates only the ConfigMap credential-destinations (the
+    credential destination list it creates when missing), and only in an
+    organization namespace or the platform public namespace public-agents.
+    RBAC cannot name the object of a create, and the operator's ClusterRole
+    holds create on every ConfigMap.
   * agent-platform-organization-namespace-names: only the operator's
     ServiceAccount creates a namespace named agents-* or public-agents-*, a
     cluster-admin held too. An organization's namespace names are fixed, so a
@@ -236,6 +242,7 @@ controllers) is the same pair of policies as a tenant's
 {{- $chartSource := include "agent-platform.organizations.chartSource" . }}
 {{- $collectors := "['system:serviceaccount:kube-system:namespace-controller', 'system:serviceaccount:kube-system:generic-garbage-collector']" }}
 {{- $public := include "agent-platform.platformPublicNamespace" . }}
+{{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
 {{- $workerSA := required "agentPlatformOrganizations.enabled needs kagent.substrateWorkerPool.name: the operator copies the platform WorkerPool with its ServiceAccount into the platform public namespace" (include "agent-platform.kagent.workerServiceAccountName" .) }}
 {{- $apiHosts := list }}
 {{- range (include "agent-platform.organizations.apiHostnames" . | fromJsonArray) }}{{ $apiHosts = append $apiHosts (squote .) }}{{ end }}
@@ -305,6 +312,42 @@ metadata:
     {{- include "labels.common" . | nindent 4 }}
 spec:
   policyName: agent-platform-organization-operator-namespaces
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-organization-operator-configmaps
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["configmaps"]
+  matchConditions:
+    - name: operator
+      expression: {{ printf "request.userInfo.username == '%s'" $operator | quote }}
+  validations:
+    - expression: >-
+        request.name == 'credential-destinations' &&
+        (request.namespace == {{ squote $public }} ||
+        (request.namespace != {{ squote $kagentNs }} &&
+        has(namespaceObject.metadata.labels) && {{ squote $label }} in namespaceObject.metadata.labels))
+      reason: Forbidden
+      messageExpression: {{ printf "'the agent-platform-operator creates only the ConfigMap credential-destinations, in an organization namespace (the %s label) or %s; refused: ' + request.namespace + '/' + request.name" $label $public | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-organization-operator-configmaps
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  policyName: agent-platform-organization-operator-configmaps
   validationActions: [Deny]
 ---
 apiVersion: admissionregistration.k8s.io/v1

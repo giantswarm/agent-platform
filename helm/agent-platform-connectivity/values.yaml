@@ -1,7 +1,8 @@
 credentialApi:
   namespace: agent-platform-credential-api
   # -- credential-api's ServiceAccount: the one writer, with an organization's
-  # Flux, of an organization namespace's credential-destinations list.
+  # Flux, of an organization namespace's credential-destinations list, which
+  # agent-platform-operator creates when missing.
   serviceAccountName: credential-api
 
 global:

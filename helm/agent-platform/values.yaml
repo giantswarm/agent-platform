@@ -5230,8 +5230,8 @@ agentSandbox:  # @schema skipProperties: true; additionalProperties: true
 # agent-sandbox: {}
 
 # The credential-api component's values (docs/credential-api.md). Origin,
-# issuer, Kubernetes audience, tenancy, platform namespace and Gateway parents
-# are derived from global.* when left empty. The service refuses to start when
+# issuer, Kubernetes audience, namespaceSelector and Gateway parents are
+# derived from global.* when left empty. The service refuses to start when
 # auditCapacity + 6 x operationCapacity + 16 exceeds its namespace's ConfigMap
 # quota of 4096; these defaults use 3552.
 credential-api:  # @schema skipProperties: true; additionalProperties: true
@@ -5239,7 +5239,6 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
   credentialOrigin: ""
   audience: credential-api
   existingSecret: credential-api
-  managers: {}
   operationCapacity: 256
   auditCapacity: 2000
   cleanupInterval: 1m
