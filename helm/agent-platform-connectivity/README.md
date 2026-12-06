@@ -1346,7 +1346,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | hooks.kubectlImage.tag | string | `"1.37.3"` |  |
 | hooks.opensslImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.opensslImage.repository | string | `"giantswarm/alpine-openssl"` |  |
-| hooks.opensslImage.tag | string | `"3.5.9"` |  |
+| hooks.opensslImage.tag | string | `"3.5.10"` |  |
 | extraObjects | list | `[]` |  |
 | dashboards.enabled | bool | `true` |  |
 | dashboards.namespace | string | `""` |  |
