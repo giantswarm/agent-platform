@@ -1120,7 +1120,7 @@ components:  # @schema additionalProperties: true
     # installation that does not want it sets enabled: false.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
     # 2.0 uses helm-mcp-lib values and native network-policy rules.
-    versionRange: ">=2.0.0-0 <3.0.0-0"
+    versionRange: ">=2.0.0-rc.2 <3.0.0-0"
     valuesFrom: model-manager
     enabled: true
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app)
@@ -5331,7 +5331,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
   # muster, agentgateway, alloy-metrics and the kubelet probes; additionalPeers
   # adds callers on the API port.
   # Egress: DNS, the Kubernetes API, the identity provider (oauth on: the Dex
-  # issuer by name, or for model-manager.oauth.authorizationServer.upstream.type google its discovery,
+  # issuer by name, or for model-manager.oauth.authorizationServer.openIDProvider.type google its discovery,
   # JWKS/userinfo and token hosts), the Ollama endpoint (ollama backend) or the
   # Hugging Face Hub and the model registry (kserve backend), plus the names
   # and blocks of egress.

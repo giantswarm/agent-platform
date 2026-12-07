@@ -2542,7 +2542,7 @@ verify-managers: ## Assert the model-manager / agent-manager wiring (routes and 
 	@if grep -q 'matchName: .*google' $(VERIFY_TMP)/vmg-cilium.out; then echo "FAIL: Google endpoints rendered for the dex provider"; exit 1; fi
 	@echo "ok: cilium egress"
 	@echo "--> cilium, google provider: the IdP egress names Google's discovery, JWKS/userinfo and token hosts, not a Dex issuer"
-	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.oauth.authorizationServer.upstream.type=google --set agent-manager.oauth.provider=google >$(VERIFY_TMP)/vmg-google.out 2>&1 || { cat $(VERIFY_TMP)/vmg-google.out; exit 1; }
+	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(MANAGERS_ON) --set model-manager.oauth.authorizationServer.openIDProvider.type=google --set agent-manager.oauth.provider=google >$(VERIFY_TMP)/vmg-google.out 2>&1 || { cat $(VERIFY_TMP)/vmg-google.out; exit 1; }
 	@for n in model-manager agent-manager; do \
 		policy=agent-platform-connectivity-$$n-egress; [ "$$n" != model-manager ] || policy=model-manager; \
 		awk "/^  name: $$policy$$/,/^---/" $(VERIFY_TMP)/vmg-google.out >$(VERIFY_TMP)/vmg-google-$$n.out; \

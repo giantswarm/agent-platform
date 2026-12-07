@@ -157,14 +157,14 @@ OpenID Provider beside global.identity.
   {{- if and (include "agent-platform.modelManager.oauthEnabled" .) $authorizationServerEnabled (eq (include "agent-platform.modelManager.openIDProviderType" .) "dex") }}
     {{- $oauth := dig "oauth" dict $chart }}
     {{- $identity := .Values.global.identity }}
-    {{- $openIDProvider := dig "authorizationServer" "upstream" dict $oauth }}
+    {{- $openIDProvider := dig "authorizationServer" "openIDProvider" dict $oauth }}
     {{- $openIDProviderIssuer := dig "issuer" "" $openIDProvider }}
     {{- $clientID := dig "client" "id" "" $openIDProvider }}
     {{- $clientSecretRef := dig "client" "secretKeyRef" "name" "" $openIDProvider }}
     {{- $authorizationServerIssuer := dig "authorizationServer" "issuer" "" $oauth }}
-    {{- $issuerKey := "authorizationServer.upstream.issuer" }}
-    {{- $clientKey := "authorizationServer.upstream.client.id" }}
-    {{- $secretKey := "authorizationServer.upstream.client.secretKeyRef.name" }}
+    {{- $issuerKey := "authorizationServer.openIDProvider.issuer" }}
+    {{- $clientKey := "authorizationServer.openIDProvider.client.id" }}
+    {{- $secretKey := "authorizationServer.openIDProvider.client.secretKeyRef.name" }}
     {{- range $pair := list (list $issuerKey $openIDProviderIssuer "issuerUrl" $identity.issuerUrl) (list $clientKey $clientID "clientId" $identity.clientId) (list $secretKey $clientSecretRef "existingSecret" $identity.existingSecret) }}
       {{- $chartValue := index $pair 1 }}{{- $global := index $pair 3 }}
       {{- if and $chartValue $global (ne (toString $chartValue) (toString $global)) }}
@@ -174,13 +174,13 @@ OpenID Provider beside global.identity.
     {{- $server := dig "muster" "oauth" "server" dict (.Values.muster | default dict) }}
     {{- if and (dig "enabled" true $server) (dig "dex" "issuerUrl" "" $server) }}
       {{- if not (include "agent-platform.modelManager.openIDProviderIssuer" .) }}
-        {{- fail "model-manager.oauth.authorizationServer.upstream.issuer is empty and global.identity.issuerUrl is not set: model-manager signs users in through the platform's OpenID Provider — the meta chart fills it from muster.muster.oauth.server.dex.issuerUrl; set global.identity.issuerUrl or model-manager.oauth.authorizationServer.upstream.issuer when rendering this chart alone" }}
+        {{- fail "model-manager.oauth.authorizationServer.openIDProvider.issuer is empty and global.identity.issuerUrl is not set: model-manager signs users in through the platform's OpenID Provider — the meta chart fills it from muster.muster.oauth.server.dex.issuerUrl; set global.identity.issuerUrl or model-manager.oauth.authorizationServer.openIDProvider.issuer when rendering this chart alone" }}
       {{- end }}
       {{- if and (not $clientID) (not $identity.clientId) }}
-        {{- fail "model-manager.oauth.authorizationServer.upstream.client.id is empty and global.identity.clientId is not set: model-manager signs users in as its client at the OpenID Provider — set muster.muster.oauth.server.dex.clientId, which the meta chart fills model-manager.oauth.authorizationServer.upstream.client.id from (or set global.identity.clientId)" }}
+        {{- fail "model-manager.oauth.authorizationServer.openIDProvider.client.id is empty and global.identity.clientId is not set: model-manager signs users in as its client at the OpenID Provider — set muster.muster.oauth.server.dex.clientId, which the meta chart fills model-manager.oauth.authorizationServer.openIDProvider.client.id from (or set global.identity.clientId)" }}
       {{- end }}
       {{- if and (not $clientSecretRef) (not $identity.existingSecret) }}
-        {{- fail "none of model-manager.oauth.authorizationServer.upstream.client.secretKeyRef.name, global.identity.existingSecret is set: model-manager needs its client secret at the OpenID Provider — set muster.muster.oauth.server.existingSecret (a Secret with key dex-client-secret), which the meta chart fills model-manager.oauth.authorizationServer.upstream.client.secretKeyRef from (or set global.identity.existingSecret)" }}
+        {{- fail "none of model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.name, global.identity.existingSecret is set: model-manager needs its client secret at the OpenID Provider — set muster.muster.oauth.server.existingSecret (a Secret with key dex-client-secret), which the meta chart fills model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef from (or set global.identity.existingSecret)" }}
       {{- end }}
       {{- if and (not $authorizationServerIssuer) (not .Values.global.domain) }}
         {{- fail "model-manager.oauth.authorizationServer.issuer is empty and global.domain is not set: the authorization server needs its issuer — the meta chart derives https://agentgateway.<global.domain>/model-manager; set global.domain, or model-manager.oauth.authorizationServer.issuer" }}

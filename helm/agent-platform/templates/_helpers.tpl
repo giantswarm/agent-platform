@@ -5633,7 +5633,7 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
-{{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer) -}}
+{{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer "openIDProviderKey" "openIDProvider") -}}
 {{- else if eq $name "agent-manager" -}}
 {{- $route := dig "agentManager" "route" dict $v -}}
 {{- $host := $route.hostname -}}
@@ -5675,28 +5675,32 @@ unset, so an installation's own value in either layout stands. The client's
 audiences need no fill: the chart derives the trusted issuer's audiences from
 upstream.client.id. Only for the dex provider (upstream.type, else the
 deprecated provider, else global.identity.type, else dex). Emits nothing.
-Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer)
+The OpenID Provider block is authorizationServer.<openIDProviderKey>:
+openIDProvider for model-manager from 2.0.0-rc.2 (helm-mcp-lib v0.5.0),
+upstream for the managers still on the earlier layout.
+Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer "openIDProviderKey" "openIDProvider")
 */}}
 {{- define "agent-platform.identity.applyLayout" -}}
 {{- $oauth := .oauth -}}
+{{- $key := .openIDProviderKey | default "upstream" -}}
 {{- $identity := .identity -}}
 {{- $login := .login -}}
 {{- if not (kindIs "map" (index $oauth "authorizationServer")) }}{{ $_ := set $oauth "authorizationServer" dict }}{{ end -}}
 {{- $as := index $oauth "authorizationServer" -}}
 {{- $dex := dig "dex" dict $oauth -}}
-{{- $provider := dig "upstream" "type" "" $as | default (dig "provider" "" $oauth) | default (dig "type" "" $identity) | default "dex" -}}
+{{- $provider := dig $key "type" "" $as | default (dig "provider" "" $oauth) | default (dig "type" "" $identity) | default "dex" -}}
 {{- if and $login (eq (toString $provider) "dex") -}}
-{{- if not (kindIs "map" (index $as "upstream")) }}{{ $_ := set $as "upstream" dict }}{{ end -}}
-{{- $up := index $as "upstream" -}}
-{{- if not (kindIs "map" (index $up "client")) }}{{ $_ := set $up "client" dict }}{{ end -}}
-{{- $client := index $up "client" -}}
-{{- if and $login.issuerURL (not $up.issuer) (not $dex.issuerURL) (not $identity.issuerUrl) }}{{ $_ := set $up "issuer" $login.issuerURL }}{{ end -}}
+{{- if not (kindIs "map" (index $as $key)) }}{{ $_ := set $as $key dict }}{{ end -}}
+{{- $openIDProvider := index $as $key -}}
+{{- if not (kindIs "map" (index $openIDProvider "client")) }}{{ $_ := set $openIDProvider "client" dict }}{{ end -}}
+{{- $client := index $openIDProvider "client" -}}
+{{- if and $login.issuerURL (not $openIDProvider.issuer) (not $dex.issuerURL) (not $identity.issuerUrl) }}{{ $_ := set $openIDProvider "issuer" $login.issuerURL }}{{ end -}}
 {{- if and $login.clientID (not $client.id) (not $dex.clientID) (not $identity.clientId) }}{{ $_ := set $client "id" $login.clientID }}{{ end -}}
 {{- if and $login.existingSecret (not (dig "secretKeyRef" "name" "" $client)) (not $oauth.existingSecret) (not $dex.clientSecret) (not $identity.existingSecret) -}}
 {{- $_ := set $client "secretKeyRef" (dict "name" $login.existingSecret "key" "dex-client-secret") -}}
 {{- end -}}
-{{- if not $client }}{{ $_ := unset $up "client" }}{{ end -}}
-{{- if not $up }}{{ $_ := unset $as "upstream" }}{{ end -}}
+{{- if not $client }}{{ $_ := unset $openIDProvider "client" }}{{ end -}}
+{{- if not $openIDProvider }}{{ $_ := unset $as $key }}{{ end -}}
 {{- end -}}
 {{- if and .issuer (not $as.issuer) (not $oauth.baseURL) }}{{ $_ := set $as "issuer" .issuer }}{{ end -}}
 {{- if not $as }}{{ $_ := unset $oauth "authorizationServer" }}{{ end -}}

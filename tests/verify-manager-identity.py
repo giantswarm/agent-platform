@@ -6,8 +6,9 @@ unset from muster.muster.oauth.server (agent-platform.identity.apply):
 oauth.dex.issuerURL, oauth.dex.clientID with oauth.trustedAudiences, and
 oauth.existingSecret for vm-manager and skill-manager; model-manager,
 agent-manager and cluster-manager, on mcp-oauth's values layout, get
-oauth.authorizationServer.upstream.issuer, upstream.client.id and
-upstream.client.secretKeyRef instead, and no trustedAudiences (their charts
+oauth.authorizationServer.<key>.issuer, <key>.client.id and
+<key>.client.secretKeyRef instead (key openIDProvider for model-manager,
+upstream for the other two), and no trustedAudiences (their charts
 derive them from the client); model-manager and agent-manager also get
 authorizationServer.issuer (agent-manager's from its route), while
 cluster-manager's chart derives its own from global.domain.
@@ -118,16 +119,23 @@ def oauth(rels: dict[str, dict], name: str) -> dict:
 # Managers on mcp-oauth's values layout: the meta chart fills
 # oauth.authorizationServer, not the deprecated keys.
 LAYOUT = ("model-manager", "agent-manager", "cluster-manager")
+# The OpenID Provider block's key per layout manager: helm-mcp-lib v0.5.0
+# (model-manager 2.0.0-rc.2) renamed upstream to openIDProvider.
+OPENID_PROVIDER_KEY = {"model-manager": "openIDProvider"}
+
+
+def openid_provider_key(name: str) -> str:
+    return OPENID_PROVIDER_KEY.get(name, "upstream")
 
 
 def filled(o: dict, name: str) -> dict:
     """The login inputs a manager's oauth block carries, read from the layout the meta chart fills for it."""
     if name in LAYOUT:
         authz = o.get("authorizationServer", {})
-        upstream = authz.get("upstream", {})
-        client = upstream.get("client", {})
+        provider = authz.get(openid_provider_key(name), {})
+        client = provider.get("client", {})
         ref = client.get("secretKeyRef", {})
-        return {"issuer": upstream.get("issuer"), "client": client.get("id"), "secret": ref.get("name"),
+        return {"issuer": provider.get("issuer"), "client": client.get("id"), "secret": ref.get("name"),
                 "secretKey": ref.get("key"), "audiences": o.get("trustedAudiences"), "base": authz.get("issuer")}
     dex = o.get("dex", {})
     return {"issuer": dex.get("issuerURL"), "client": dex.get("clientID"), "secret": o.get("existingSecret"),
@@ -314,11 +322,11 @@ def main() -> None:
     expect("agent-manager requiredAudiences (its own wins)", required_audiences(rels, "agent-manager"), ["own"])
     expect("cluster-manager requiredAudiences (its own empty list wins)", required_audiences(rels, "cluster-manager"), [])
     expect("skill-manager requiredAudiences (not filled)", required_audiences(rels, "skill-manager"), ["dex-k8s-authenticator"])
-    rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets("global.identity.type=google", "model-manager.oauth.authorizationServer.upstream.issuer=https://own.ci.example.com")])
+    rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets("global.identity.type=google", "model-manager.oauth.authorizationServer.openIDProvider.issuer=https://own.ci.example.com")])
     expect("agent-manager oauth.provider left unset with global.identity.type google", oauth(rels, "agent-manager").get("provider"), None)
     expect("agent-manager no Dex fill with global.identity.type google", "upstream" in oauth(rels, "agent-manager").get("authorizationServer", {}), False)
     expect("agent-manager authorizationServer.issuer with global.identity.type google", filled(oauth(rels, "agent-manager"), "agent-manager")["base"], "https://agentgateway.ci.example.com/agent-manager")
-    expect("model-manager upstream issuer (its own wins)", oauth(rels, "model-manager")["authorizationServer"]["upstream"]["issuer"], "https://own.ci.example.com")
+    expect("model-manager openIDProvider issuer (its own wins)", oauth(rels, "model-manager")["authorizationServer"]["openIDProvider"]["issuer"], "https://own.ci.example.com")
     print("ok: global.identity")
 
     print("--> identity-provider egress: every manager's pods reach the login by name and through the in-cluster Gateway's proxy pods on 443 and 10443, not the cluster entity")
@@ -469,16 +477,16 @@ def main() -> None:
 
     print("--> explicit values: model-manager's own OAuth settings stand and the rest is filled")
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
-        "model-manager.oauth.authorizationServer.upstream.client.id=own-client",
-        "model-manager.oauth.authorizationServer.upstream.client.secretKeyRef.name=own-secret",
-        "model-manager.oauth.authorizationServer.upstream.client.secretKeyRef.key=client-secret",
+        "model-manager.oauth.authorizationServer.openIDProvider.client.id=own-client",
+        "model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.name=own-secret",
+        "model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.key=client-secret",
         "model-manager.oauth.authorizationServer.issuer=https://mm.example.com",
     )])
     f = filled(oauth(rels, "model-manager"), "model-manager")
-    expect("model-manager upstream.client.id", f["client"], "own-client")
-    expect("model-manager upstream.client.secretKeyRef", (f["secret"], f["secretKey"]), ("own-secret", "client-secret"))
+    expect("model-manager openIDProvider.client.id", f["client"], "own-client")
+    expect("model-manager openIDProvider.client.secretKeyRef", (f["secret"], f["secretKey"]), ("own-secret", "client-secret"))
     expect("model-manager authorizationServer.issuer", f["base"], "https://mm.example.com")
-    expect("model-manager upstream.issuer (still derived)", f["issuer"], ISSUER)
+    expect("model-manager openIDProvider.issuer (still derived)", f["issuer"], ISSUER)
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
         "cluster-manager.oauth.authorizationServer.upstream.client.id=own-client",
         "cluster-manager.oauth.authorizationServer.issuer=https://cm.example.com",
@@ -522,13 +530,13 @@ def main() -> None:
         sys.exit(f"FAIL: one login: the differing client did not fail the render by that guard\n{result.stderr}")
     print("ok: one login")
 
-    print("--> model-manager's OAuth settings: the connectivity guard names the upstream key that differs")
+    print("--> model-manager's OAuth settings: the connectivity guard names the openIDProvider key that differs")
     agreed = sets(f"global.identity.issuerUrl={ISSUER}", f"global.identity.clientId={CLIENT}", f"global.identity.existingSecret={SECRET}")
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *agreed])
     for key, layout, global_key, value in (
-        ("authorizationServer.upstream.issuer", {"authorizationServer": {"upstream": {"issuer": "https://other.example.com"}}}, "issuerUrl", ISSUER),
-        ("authorizationServer.upstream.client.id", {"authorizationServer": {"upstream": {"client": {"id": "other"}}}}, "clientId", CLIENT),
-        ("authorizationServer.upstream.client.secretKeyRef.name", {"authorizationServer": {"upstream": {"client": {"secretKeyRef": {"name": "other"}}}}}, "existingSecret", SECRET),
+        ("authorizationServer.openIDProvider.issuer", {"authorizationServer": {"openIDProvider": {"issuer": "https://other.example.com"}}}, "issuerUrl", ISSUER),
+        ("authorizationServer.openIDProvider.client.id", {"authorizationServer": {"openIDProvider": {"client": {"id": "other"}}}}, "clientId", CLIENT),
+        ("authorizationServer.openIDProvider.client.secretKeyRef.name", {"authorizationServer": {"openIDProvider": {"client": {"secretKeyRef": {"name": "other"}}}}}, "existingSecret", SECRET),
     ):
         values = copy.deepcopy(rels["agent-platform-connectivity"])
         merge(values["model-manager"]["oauth"], layout)
@@ -544,7 +552,7 @@ def main() -> None:
     flags = [*base, *LOGIN, *absent, *sets("components.kagent.enabled=true", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "components.agentgateway.enabled=true")]
     rels = releases(meta, flags)
     values = copy.deepcopy(rels["agent-platform-connectivity"])
-    merge(values["model-manager"]["oauth"], {"authorizationServer": {"issuer": "https://mm.example.com", "upstream": {"client": {"id": CLIENT, "secretKeyRef": {"name": SECRET}}}}})
+    merge(values["model-manager"]["oauth"], {"authorizationServer": {"issuer": "https://mm.example.com", "openIDProvider": {"client": {"id": CLIENT, "secretKeyRef": {"name": SECRET}}}}})
     result = connectivity(conn, values, base)
     if result.returncode != 0:
         sys.exit(f"FAIL: values layout, absence: the new keys did not satisfy the guard\n{result.stderr}")
@@ -555,16 +563,16 @@ def main() -> None:
     result = connectivity(conn, values, base)
     if result.returncode != 0:
         sys.exit(f"FAIL: values layout, global.identity.type google: the Dex absence guard fired\n{result.stderr}")
-    merge(values["model-manager"]["oauth"], {"authorizationServer": {"upstream": {"type": "dex"}}})
+    merge(values["model-manager"]["oauth"], {"authorizationServer": {"openIDProvider": {"type": "dex"}}})
     result = connectivity(conn, values, base)
-    if result.returncode == 0 or "model-manager.oauth.authorizationServer.upstream.client.id is empty" not in result.stderr:
-        sys.exit(f"FAIL: values layout, upstream.type dex over global.identity.type google: the Dex absence guard did not fire\n{result.stderr}")
-    print("ok: values layout, provider: oauth.authorizationServer.upstream.type, else global.identity.type")
+    if result.returncode == 0 or "model-manager.oauth.authorizationServer.openIDProvider.client.id is empty" not in result.stderr:
+        sys.exit(f"FAIL: values layout, openIDProvider.type dex over global.identity.type google: the Dex absence guard did not fire\n{result.stderr}")
+    print("ok: values layout, provider: oauth.authorizationServer.openIDProvider.type, else global.identity.type")
 
     print("--> absent: what cannot be derived fails the connectivity render naming the key")
     for what, extra, fragments in (
-        ("no Secret", sets("muster.muster.oauth.server.existingSecret="), ("none of model-manager.oauth.authorizationServer.upstream.client.secretKeyRef.name", "set muster.muster.oauth.server.existingSecret")),
-        ("no client", sets("muster.muster.oauth.server.dex.clientId="), ("model-manager.oauth.authorizationServer.upstream.client.id is empty", "set muster.muster.oauth.server.dex.clientId")),
+        ("no Secret", sets("muster.muster.oauth.server.existingSecret="), ("none of model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.name", "set muster.muster.oauth.server.existingSecret")),
+        ("no client", sets("muster.muster.oauth.server.dex.clientId="), ("model-manager.oauth.authorizationServer.openIDProvider.client.id is empty", "set muster.muster.oauth.server.dex.clientId")),
         ("no base URL (no domain)", sets("global.domain="), ("model-manager.oauth.authorizationServer.issuer is empty", "set global.domain")),
     ):
         flags = [*base, *LOGIN, *sets("components.kagent.enabled=true", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "global.domain=ci.example.com", "components.agentgateway.enabled=true"), *extra]

@@ -196,13 +196,13 @@
 
 {{- define "agent-platform.modelManager.openIDProviderType" -}}
 {{- $chart := include "agent-platform.modelManager.chartValues" . | fromJson -}}
-{{- dig "oauth" "authorizationServer" "upstream" "type" "" $chart | default .Values.global.identity.type | default "dex" -}}
+{{- dig "oauth" "authorizationServer" "openIDProvider" "type" "" $chart | default .Values.global.identity.type | default "dex" -}}
 {{- end -}}
 
 {{- define "agent-platform.modelManager.openIDProviderIssuer" -}}
 {{- $chart := include "agent-platform.modelManager.chartValues" . | fromJson -}}
 {{- if eq (include "agent-platform.modelManager.openIDProviderType" .) "dex" -}}
-{{- dig "oauth" "authorizationServer" "upstream" "issuer" "" $chart | default .Values.global.identity.issuerUrl -}}
+{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $chart | default .Values.global.identity.issuerUrl -}}
 {{- end -}}
 {{- end -}}
 

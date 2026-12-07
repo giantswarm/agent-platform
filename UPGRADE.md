@@ -24,7 +24,7 @@ The platform Valkey no longer copies data from the PVC `muster-valkey`: the init
 
 ## \<current\> → \<next\> (model-manager 2.0 uses the shared MCP chart)
 
-The platform selects model-manager 2.0 prereleases with `>=2.0.0-0 <3.0.0-0`. model-manager renders its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Connectivity retains its existing policies to keep running pods protected while the releases reconcile independently. Their grants remain additive, so stricter native ingress and egress, including collector-only metrics, take full effect after the staged cleanup. The removal is tracked in giantswarm/giantswarm#39788 and requires upgrade and rollback proof with the new policy active in both flavors.
+The platform selects model-manager 2.0 prereleases from 2.0.0-rc.2, the first on helm-mcp-lib v0.5.0, with `>=2.0.0-rc.2 <3.0.0-0`. model-manager renders its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Connectivity retains its existing policies to keep running pods protected while the releases reconcile independently. Their grants remain additive, so stricter native ingress and egress, including collector-only metrics, take full effect after the staged cleanup. The removal is tracked in giantswarm/giantswarm#39788 and requires upgrade and rollback proof with the new policy active in both flavors.
 
 ### Operator action
 

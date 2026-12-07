@@ -259,17 +259,17 @@ identity provider.
 
 {{/*
 The identity provider the component validates tokens with: dex or google, as
-the chart resolves it (model-manager.oauth.authorizationServer.upstream.type,
+the chart resolves it (model-manager.oauth.authorizationServer.openIDProvider.type,
 else global.identity.type, else dex).
 */}}
 {{- define "agent-platform.modelManager.openIDProviderType" -}}
 {{- $chart := include "agent-platform.modelManager.chartValues" . | fromJson -}}
-{{- dig "oauth" "authorizationServer" "upstream" "type" "" $chart | default .Values.global.identity.type | default "dex" -}}
+{{- dig "oauth" "authorizationServer" "openIDProvider" "type" "" $chart | default .Values.global.identity.type | default "dex" -}}
 {{- end -}}
 
 {{/*
 The issuer URL the component validates tokens against: the dex provider's
-model-manager.oauth.authorizationServer.upstream.issuer, else
+model-manager.oauth.authorizationServer.openIDProvider.issuer, else
 global.identity.issuerUrl (the chart's
 own fallbacks). Empty for the google provider (whose public endpoints
 agent-platform.openIDProviderHosts names from the provider alone) and when neither is set.
@@ -277,7 +277,7 @@ agent-platform.openIDProviderHosts names from the provider alone) and when neith
 {{- define "agent-platform.modelManager.openIDProviderIssuer" -}}
 {{- $chart := include "agent-platform.modelManager.chartValues" . | fromJson -}}
 {{- if eq (include "agent-platform.modelManager.openIDProviderType" .) "dex" -}}
-{{- dig "oauth" "authorizationServer" "upstream" "issuer" "" $chart | default .Values.global.identity.issuerUrl -}}
+{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $chart | default .Values.global.identity.issuerUrl -}}
 {{- end -}}
 {{- end -}}
 
