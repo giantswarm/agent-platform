@@ -9,7 +9,9 @@ installation. A components.<name>.versionRange that carries a prerelease itself
 evaluates prereleases for the whole AND group as soon as ONE comparator carries
 one, so every installation on the release follows the component's candidates.
 The customer BOM pins each component at its floor, so an rc floor is an rc pin
-there as well.
+there as well; every versionRange in it is read whatever its YAML form, and one
+the gate cannot read fails the gate. A range or pin that is no constraint the
+gate can read fails it too.
 
 On a release tag without a prerelease this FAILS naming every such range and
 BOM pin, unless gitops.prereleases is true in the chart's values.yaml. A
@@ -28,7 +30,8 @@ import floors  # noqa: E402
 import fluxsemver  # noqa: E402
 
 _PRERELEASES = re.compile(r"^  prereleases:\s*(\S+)")
-_BOM_PIN = re.compile(r'^\s*([A-Za-z0-9_.-]+):\s*\{\s*versionRange:\s*"([^"]+)"\s*\}', re.M)
+_BOM_KEY = re.compile(r"""^(\s*)(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_.-]+))\s*:""")
+_BOM_PIN = re.compile(r"""["']?versionRange["']?\s*:\s*(?:"([^"]*)"|'([^']*)'|([^,}#'"]*?))\s*(?=,|}|\s#|$)""")
 
 
 def gitops_prereleases(chart: str) -> bool:
@@ -46,6 +49,39 @@ def gitops_prereleases(chart: str) -> bool:
     return False
 
 
+def bom_pins(path: str) -> tuple[list[tuple[str, str]], list[str]]:
+    """Every versionRange in the customer BOM, whatever YAML form it takes
+    (flow or block mapping, double-, single- or unquoted), as (component, pin),
+    and every line naming a versionRange this reader cannot take apart. The
+    gate fails closed on the latter: a pin it cannot read is a pin it cannot
+    clear. Stdlib-only, so line by line; the component is the key the pin sits
+    under (on its line for a flow mapping, the nearest less indented key for a
+    block one)."""
+    pins, unread, parents = [], [], []
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            body = line.split(" #", 1)[0].rstrip()
+            if not body.strip() or body.lstrip().startswith("#"):
+                continue
+            indent = len(body) - len(body.lstrip())
+            key = None
+            if m := _BOM_KEY.match(body):
+                key = next(g for g in m.groups()[1:] if g is not None)
+                if key != "versionRange":
+                    parents = [p for p in parents if p[0] < indent] + [(indent, key)]
+            if "versionRange" not in body:
+                continue
+            owner = key if key and key != "versionRange" else next(
+                (k for i, k in reversed(parents) if i < indent), "?")
+            found = list(_BOM_PIN.finditer(body))
+            values = [next(g for g in m.groups() if g is not None).strip() for m in found]
+            if len(found) != body.count("versionRange") or not all(values):
+                unread.append(f"{floors.BOM}:{n} ({owner}): {line.strip()!r}")
+                continue
+            pins += [(owner, v) for v in values]
+    return pins, unread
+
+
 def admits_prereleases(rng: str) -> bool:
     """Whether Flux would consider any prerelease for `rng`: one of its AND
     groups has a comparator that carries a prerelease."""
@@ -57,13 +93,24 @@ def admits_prereleases(rng: str) -> bool:
 
 
 def offenders(chart: str) -> list[str]:
-    out = [f"components.{name}.versionRange {rng!r}"
-           for name, rng in sorted(floors.ranges(chart).items()) if admits_prereleases(rng)]
+    out = []
+    for name, rng in sorted(floors.ranges(chart).items()):
+        try:
+            if admits_prereleases(rng):
+                out.append(f"components.{name}.versionRange {rng!r}")
+        except ValueError:
+            out.append(f"components.{name}.versionRange {rng!r} is no constraint this gate can read")
     bom = f"{chart}/{floors.BOM}"
     if os.path.exists(bom):
-        with open(bom, encoding="utf-8") as f:
-            out += [f"{floors.BOM} pins {name} at {pin!r}"
-                    for name, pin in _BOM_PIN.findall(f.read()) if admits_prereleases(pin)]
+        pins, unread = bom_pins(bom)
+        for name, pin in pins:
+            try:
+                if admits_prereleases(pin):
+                    out.append(f"{floors.BOM} pins {name} at {pin!r}")
+            except ValueError:
+                unread.append(f"{floors.BOM} pins {name} at {pin!r}, which is no constraint this gate can read")
+        out += [f"cannot read the pin at {u}; write it `<name>: {{ versionRange: \"<version>\" }}`"
+                if u.startswith(floors.BOM + ":") else u for u in unread]
     return out
 
 

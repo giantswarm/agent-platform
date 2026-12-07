@@ -1602,7 +1602,7 @@ verify-release-stable: ## Assert, on a release tag (RELEASE_TAG, default CIRCLE_
 	@python3 tests/verify-stable-release.py $(CHART_DIR) --tag "$(RELEASE_TAG)"
 
 .PHONY: verify-stable-release-gate
-verify-stable-release-gate: ## Assert the stable release gate (tests/verify-stable-release.py) both ways on scratch charts: a stable tag refused on an rc floor, a `-0` bound, an rc pin, an OR alternative or an rc BOM pin, each named; passed on stable ranges, with gitops.prereleases true, on a release candidate tag and without a tag. Offline.
+verify-stable-release-gate: ## Assert the stable release gate (tests/verify-stable-release.py) both ways on scratch charts: a stable tag refused on an rc floor, a `-0` bound, an rc pin, a `*-0` or `x-0` wildcard, an OR alternative or an rc BOM pin in any YAML form, each named, and on a BOM pin it cannot read; passed on stable ranges, with gitops.prereleases true, on a release candidate tag and without a tag. Offline.
 	@echo "====> $@"
 	@python3 tests/verify-stable-release-gate.py
 
