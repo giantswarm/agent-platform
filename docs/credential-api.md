@@ -32,7 +32,7 @@ A value set under `credential-api` wins over the derived one.
 
 - An OAuth client `credential-api` at the identity provider, with the exact redirect URI `https://credentials.<domain>/credentials/callback`. On Dex, add `credential-api` to the Kubernetes audience client's `trustedPeers`.
 - The Secret named by `existingSecret`, in `agent-platform-credential-api`, with `client-secret` (the OAuth client's), `session-key` (a random 32-byte base64 key) and the Valkey user name and password: `valkey-username` and `valkey-password`, or `valkey-url` (an authenticated URL, whose host credential-api does not use). The chart passes the platform Valkey's address as `credential-api.valkey.address` (`<valkey Service>.<namespace>.svc:6379`) while the valkey component is on; an installation's own address stands. Provision it through the installation's secret management, never through chart values or command arguments.
-- DNS and a TLS certificate for `credentials.<domain>`. The listener the route attaches to must accept routes from `agent-platform-credential-api`.
+- DNS and a TLS certificate for `credentials.<domain>`. The listener the route attaches to must accept routes from `agent-platform-credential-api`: the chart-owned edge Gateway's `https` listener does while the component is on (`gatewayApi.gateway.create`); another Gateway's listener needs it allowed.
 
 The page, sign-in and API are all under `/credentials` on that host, routed straight to the service. The portal opens the page in a popup; the service is not routed on the portal's origin.
 

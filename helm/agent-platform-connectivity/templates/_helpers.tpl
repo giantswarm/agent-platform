@@ -411,7 +411,8 @@ agentgateway Service are not rendered: the data plane would proxy to itself.
 {{/*
 The namespaces whose routes the edge's HTTPS listener admits, as a JSON list:
 the release namespace, the kagent namespace while kagent.uiRoute renders its
-route there (templates/kagent/ui-httproute.yaml), and
+route there (templates/kagent/ui-httproute.yaml), credential-api's namespace
+while the component is on (its chart routes its page to this listener), and
 gatewayApi.gateway.routeNamespaces.
 Usage: include "agent-platform.edgeRouteNamespaces" .
 */}}
@@ -419,6 +420,9 @@ Usage: include "agent-platform.edgeRouteNamespaces" .
 {{- $namespaces := list .Release.Namespace -}}
 {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) .Values.kagent.uiRoute.enabled -}}
 {{- $namespaces = append $namespaces (.Values.kagent.namespaceOverride | default .Release.Namespace) -}}
+{{- end -}}
+{{- if include "agent-platform.optionalComponentEnabled" (dict "root" . "name" "credential-api") -}}
+{{- $namespaces = append $namespaces .Values.credentialApi.namespace -}}
 {{- end -}}
 {{- range $i, $ns := .Values.gatewayApi.gateway.routeNamespaces | default list -}}
 {{- if not (and (kindIs "string" $ns) $ns) -}}

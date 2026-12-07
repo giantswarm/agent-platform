@@ -91,3 +91,29 @@ for flavor in cilium kubernetes; do
   fi
 done
 echo 'credential-api: opt-in component, dedicated namespace, host and identity derivation verified'
+# The chart-owned edge Gateway admits credential-api's route while the component is on, and only then.
+connectivity_directory=${CONNECTIVITY_DIR:-helm/agent-platform-connectivity}
+edge_namespaces() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "Gateway":
+        for listener in doc["spec"]["listeners"]:
+            if listener["name"] == "https":
+                print(json.dumps(listener["allowedRoutes"]["namespaces"]["selector"]["matchExpressions"][0]["values"]))
+PY
+}
+for enabled in true false; do
+  "$helm_binary" template credential-test "$connectivity_directory" --kube-context credential-api-validation \
+    -f "$connectivity_directory/ci/test-edge-gateway-values.yaml" \
+    --set components.credential-api.enabled="$enabled" > "$test_directory/edge-$enabled.yaml"
+  admitted=$(edge_namespaces "$test_directory/edge-$enabled.yaml")
+  if [ "$enabled" = true ] && ! grep -q '"agent-platform-credential-api"' <<<"$admitted"; then
+    echo "the edge listener must admit credential-api's route while it is on, got $admitted" >&2
+    exit 1
+  fi
+  if [ "$enabled" = false ] && grep -q '"agent-platform-credential-api"' <<<"$admitted"; then
+    echo "the edge listener must not admit credential-api's namespace while it is off, got $admitted" >&2
+    exit 1
+  fi
+done
