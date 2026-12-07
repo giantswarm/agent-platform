@@ -10,6 +10,7 @@ klaus-gateway's range floor is 4.23.0, the first release that runs several Slack
 
 - Nothing on an installation that uses `klaus-gateway:*` keys through the platform Valkey's default user, which the chart wires. A Valkey user scoped to prefixes needs `klaus-gateway:elicitation:*` and `klaus-gateway:lock:*` besides `route:`, `review:` and `dedup:`, with `GET`, `SET`, `DEL`, `EVAL`, `EVALSHA` and `PEXPIREAT`.
 - To keep one replica, set `klausGateway.replicaCount: 1`.
+- Deployments with more than one gateway replica carry `downscaler/exclude: "true"`, so scheduled downscaling preserves their availability.
 
 ## \<current\> → \<next\> (the one-time copy from `muster-valkey` is dropped)
 

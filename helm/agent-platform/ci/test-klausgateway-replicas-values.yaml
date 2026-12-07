@@ -3,6 +3,11 @@
 components:
   klaus-gateway:
     enabled: true
+    postRenderers:
+    - kustomize:
+        images:
+        - name: fixture
+          newTag: preserved
 klausGateway:
   slack:
     enabled: true

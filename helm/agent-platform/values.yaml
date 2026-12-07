@@ -4825,6 +4825,7 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
   # klaus-gateway chart rolls with RollingUpdate; a rollout or a node drain
   # then keeps a gateway up. Set klausGateway.replicaCount to choose another
   # count. On any other store the gateway stays at 1 and uses Recreate.
+  # With more than one replica, the Deployment is excluded from kube-downscaler.
   routing:
     store: memory
     # valkey:

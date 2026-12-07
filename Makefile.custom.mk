@@ -1782,6 +1782,9 @@ verify-klausgateway-valkey: ## Assert the gateway's Valkey routing-store default
 	@echo "--> an own replicaCount wins"
 	@$(HELM) template t $(CHART_DIR) $(VM) -f $(CHART_DIR)/ci/test-klausgateway-replicas-values.yaml --set klausGateway.replicaCount=3 >$(VERIFY_TMP)/vkv-replicas-own.out 2>&1 || { cat $(VERIFY_TMP)/vkv-replicas-own.out; exit 1; }
 	@python3 tests/verify-klausgateway-valkey.py --replicas-3 $(VERIFY_TMP)/vkv-replicas-own.out
+	@echo "--> an own single replica keeps scheduled downscaling"
+	@$(HELM) template t $(CHART_DIR) $(VM) -f $(CHART_DIR)/ci/test-klausgateway-replicas-values.yaml --set klausGateway.replicaCount=1 >$(VERIFY_TMP)/vkv-replicas-one.out 2>&1 || { cat $(VERIFY_TMP)/vkv-replicas-one.out; exit 1; }
+	@python3 tests/verify-klausgateway-valkey.py --replicas-1 $(VERIFY_TMP)/vkv-replicas-one.out
 	@echo "--> the memory store, the bolt link store and a mounted link-store claim: no replicaCount forwarded"
 	@$(HELM) template t $(CHART_DIR) $(VM) -f $(CHART_DIR)/ci/test-klausgateway-replicas-values.yaml --set klausGateway.routing.store=memory >$(VERIFY_TMP)/vkv-replicas-memory.out 2>&1 || { cat $(VERIFY_TMP)/vkv-replicas-memory.out; exit 1; }
 	@python3 tests/verify-klausgateway-valkey.py --replicas-none $(VERIFY_TMP)/vkv-replicas-memory.out
