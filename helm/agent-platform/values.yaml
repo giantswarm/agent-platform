@@ -1068,7 +1068,11 @@ components:  # @schema additionalProperties: true
     # agent is answered invalid_request.
     # The floor is 4.20.0: tool approval, approvals bound to the calling
     # client and returned to Slack (giantswarm/giantswarm#38902).
-    versionRange: ">=4.20.0 <5.0.0"
+    # The floor is 4.23.0: the chart runs several Slack replicas on the Valkey
+    # routing store with the Secret link store (giantswarm/klaus-gateway#651),
+    # which this chart then derives as klausGateway.replicaCount: 2; an earlier
+    # chart refuses more than one Slack replica.
+    versionRange: ">=4.23.0 <5.0.0"
     valuesFrom: klausGateway
     # klausGateway.observability.enabled is this chart's knob (auto | true |
     # false, resolved by agent-platform.shape.apply); the klaus-gateway chart's
@@ -4816,6 +4820,11 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
   # these keys (templates/klausgateway/netpol.yaml, -klausgateway-store-egress):
   # the platform's Valkey pods on 6379 with store: valkey; the kube-apiserver
   # for the Secret link store (obo.store: secret).
+  # Replicas: with Slack on store: valkey and obo.store: secret (no
+  # obo.persistence claim) the chart derives replicaCount: 2, which the
+  # klaus-gateway chart rolls with RollingUpdate; a rollout or a node drain
+  # then keeps a gateway up. Set klausGateway.replicaCount to choose another
+  # count. On any other store the gateway stays at 1 and uses Recreate.
   routing:
     store: memory
     # valkey:
