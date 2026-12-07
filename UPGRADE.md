@@ -2,6 +2,15 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (klaus-gateway runs two replicas on the shared stores)
+
+klaus-gateway's range floor is 4.23.0, the first release that runs several Slack replicas (giantswarm/klaus-gateway#651). Where the gateway runs Slack on `klausGateway.routing.store: valkey` with `klausGateway.obo.store: secret`, and no `klausGateway.obo.persistence` claim, the chart now sets `klausGateway.replicaCount: 2`, and the klaus-gateway chart rolls the pods with RollingUpdate instead of Recreate. A rollout or a node drain then keeps one gateway up. Any other store keeps one replica with Recreate.
+
+### Operator action
+
+- Nothing on an installation that uses `klaus-gateway:*` keys through the platform Valkey's default user, which the chart wires. A Valkey user scoped to prefixes needs `klaus-gateway:elicitation:*` and `klaus-gateway:lock:*` besides `route:`, `review:` and `dedup:`, with `GET`, `SET`, `DEL`, `EVAL`, `EVALSHA` and `PEXPIREAT`.
+- To keep one replica, set `klausGateway.replicaCount: 1`.
+
 ## \<current\> → \<next\> (the one-time copy from `muster-valkey` is dropped)
 
 The platform Valkey no longer copies data from the PVC `muster-valkey`: the init container `copy-from-muster-valkey`, its read-only volume, its required anti-affinity and `valkey.copyFromMusterValkey` are gone (giantswarm/giantswarm#39636). The Valkey pod rolls once.

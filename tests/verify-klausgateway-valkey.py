@@ -11,6 +11,11 @@ chart of an installation still on 1.5.x would refuse the key).
 Reads a rendered meta-package manifest (stdout of `helm template`, PyYAML).
 Modes: --memory (no routing.valkey forwarded), --defaults (all three filled),
 --own (the operator's url and Secret kept, the key filled).
+
+With Slack on the Valkey routing store and the Secret link store, the pods
+share their state, and the meta chart derives replicaCount: 2
+(giantswarm/klaus-gateway#651). Modes: --replicas-2 (derived), --replicas-3
+(an own replicaCount kept), --replicas-none (no replicaCount forwarded).
 """
 
 import sys
@@ -30,6 +35,13 @@ def gateway_values(path: str) -> dict:
 
 def main() -> None:
     mode, path = sys.argv[1], sys.argv[2]
+    if mode.startswith("--replicas-"):
+        got = gateway_values(path).get("replicaCount")
+        want = {"--replicas-2": 2, "--replicas-3": 3, "--replicas-none": None}[mode]
+        if got != want:
+            sys.exit(f"FAIL: replicaCount {got!r}, want {want!r}")
+        print(f"ok: replicaCount = {got!r}")
+        return
     routing = gateway_values(path).get("routing", {})
     valkey = routing.get("valkey")
     if mode == "--memory":

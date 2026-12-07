@@ -1346,6 +1346,16 @@ value that differs fails the render. */ -}}
 {{- end -}}
 {{- if $valkey -}}{{- $_ := set $derived "routing" (dict "valkey" $valkey) -}}{{- end -}}
 {{- end -}}
+{{- /* Two replicas where the Slack pods share their state: the Valkey routing
+store and the Secret link store, with no link-store claim mounted for the
+import from bolt (klaus-gateway 4.23.0, giantswarm/klaus-gateway#651). The
+chart then rolls them with RollingUpdate, so a rollout or a node drain keeps
+a gateway up. On any other store the klaus-gateway chart refuses more than
+one Slack replica, so the default stays its own 1. An own
+klausGateway.replicaCount wins. */ -}}
+{{- if and (dig "slack" "enabled" false $kg) (eq (dig "routing" "store" "" $kg) "valkey") (dig "obo" "enabled" false $kg) (eq (dig "obo" "store" "" $kg) "secret") (not (dig "obo" "persistence" "enabled" false $kg)) (not (hasKey $kg "replicaCount")) -}}
+{{- $_ := set $derived "replicaCount" 2 -}}
+{{- end -}}
 {{- /* The workspace-manager's tools by the name muster gives them, while
 workspaces are on: x_<the manager's MCPServer name>_, which the gateway calls
 as the person. Only while the floor of components.klaus-gateway.versionRange

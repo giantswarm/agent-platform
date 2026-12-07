@@ -1765,7 +1765,7 @@ verify-valkey: ## Assert valkey's memory bound (giantswarm/agent-platform#446): 
 	@echo "ok: muster is upgraded only once the valkey release is Ready, and waits for nothing without it"
 	@echo "$@: all passed"
 
-verify-klausgateway-valkey: ## Assert the gateway's Valkey routing-store defaults (giantswarm/klaus-gateway#252): with klausGateway.routing.store: valkey the klaus-gateway release's routing.valkey url, existingSecret and passwordKey are filled from the valkey release (Service name, auth Secret, default user's key); an operator's own value wins; any other store forwards nothing about Valkey.
+verify-klausgateway-valkey: ## Assert the gateway's Valkey routing-store defaults (giantswarm/klaus-gateway#252): with klausGateway.routing.store: valkey the klaus-gateway release's routing.valkey url, existingSecret and passwordKey are filled from the valkey release (Service name, auth Secret, default user's key); an operator's own value wins; any other store forwards nothing about Valkey. With Slack on Valkey and the Secret link store the release gets replicaCount: 2 (giantswarm/klaus-gateway#651); an own replicaCount wins, and the memory store, the bolt link store or a mounted link-store claim forward none.
 	@echo "====> $@ ($(CHART_DIR))"
 	@echo "--> routing.store memory (the default): no routing.valkey forwarded"
 	@$(HELM) template t $(CHART_DIR) $(VM) --set components.klaus-gateway.enabled=true >$(VERIFY_TMP)/vkv-memory.out 2>&1 || { cat $(VERIFY_TMP)/vkv-memory.out; exit 1; }
@@ -1776,6 +1776,19 @@ verify-klausgateway-valkey: ## Assert the gateway's Valkey routing-store default
 	@echo "--> an operator's own url and Secret win; the key is still filled"
 	@$(HELM) template t $(CHART_DIR) $(VM) -f $(CHART_DIR)/ci/test-klausgateway-valkey-values.yaml --set klausGateway.routing.valkey.url=cache.example.internal:6380 --set klausGateway.routing.valkey.existingSecret=my-valkey >$(VERIFY_TMP)/vkv-own.out 2>&1 || { cat $(VERIFY_TMP)/vkv-own.out; exit 1; }
 	@python3 tests/verify-klausgateway-valkey.py --own $(VERIFY_TMP)/vkv-own.out
+	@echo "--> Slack on Valkey with the Secret link store: two replicas"
+	@$(HELM) template t $(CHART_DIR) $(VM) -f $(CHART_DIR)/ci/test-klausgateway-replicas-values.yaml >$(VERIFY_TMP)/vkv-replicas.out 2>&1 || { cat $(VERIFY_TMP)/vkv-replicas.out; exit 1; }
+	@python3 tests/verify-klausgateway-valkey.py --replicas-2 $(VERIFY_TMP)/vkv-replicas.out
+	@echo "--> an own replicaCount wins"
+	@$(HELM) template t $(CHART_DIR) $(VM) -f $(CHART_DIR)/ci/test-klausgateway-replicas-values.yaml --set klausGateway.replicaCount=3 >$(VERIFY_TMP)/vkv-replicas-own.out 2>&1 || { cat $(VERIFY_TMP)/vkv-replicas-own.out; exit 1; }
+	@python3 tests/verify-klausgateway-valkey.py --replicas-3 $(VERIFY_TMP)/vkv-replicas-own.out
+	@echo "--> the memory store, the bolt link store and a mounted link-store claim: no replicaCount forwarded"
+	@$(HELM) template t $(CHART_DIR) $(VM) -f $(CHART_DIR)/ci/test-klausgateway-replicas-values.yaml --set klausGateway.routing.store=memory >$(VERIFY_TMP)/vkv-replicas-memory.out 2>&1 || { cat $(VERIFY_TMP)/vkv-replicas-memory.out; exit 1; }
+	@python3 tests/verify-klausgateway-valkey.py --replicas-none $(VERIFY_TMP)/vkv-replicas-memory.out
+	@$(HELM) template t $(CHART_DIR) $(VM) -f $(CHART_DIR)/ci/test-klausgateway-replicas-values.yaml --set klausGateway.obo.store=bolt >$(VERIFY_TMP)/vkv-replicas-bolt.out 2>&1 || { cat $(VERIFY_TMP)/vkv-replicas-bolt.out; exit 1; }
+	@python3 tests/verify-klausgateway-valkey.py --replicas-none $(VERIFY_TMP)/vkv-replicas-bolt.out
+	@$(HELM) template t $(CHART_DIR) $(VM) -f $(CHART_DIR)/ci/test-klausgateway-replicas-values.yaml --set klausGateway.obo.persistence.enabled=true >$(VERIFY_TMP)/vkv-replicas-claim.out 2>&1 || { cat $(VERIFY_TMP)/vkv-replicas-claim.out; exit 1; }
+	@python3 tests/verify-klausgateway-valkey.py --replicas-none $(VERIFY_TMP)/vkv-replicas-claim.out
 	@echo "$@: all passed"
 
 KG_A2A_CONN := $(VM) --namespace agent-platform -f $(CONNECTIVITY_DIR)/ci/test-klausgateway-a2a-values.yaml
