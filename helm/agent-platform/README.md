@@ -532,7 +532,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.valkey.valuesFrom | string | `"valkey"` |  |
 | components.valkey.enabled | bool | `true` |  |
 | components.valkey.omitKeys[0] | string | `"podDisruptionBudget"` |  |
-| components.valkey.omitKeys[1] | string | `"copyFromMusterValkey"` |  |
 | components.agent-platform-mcps.chart | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
 | components.agent-platform-mcps.versionRange | string | `">=0.13.0 <0.14.0"` |  |
@@ -1022,7 +1021,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | valkey.podDisruptionBudget.minAvailable | string | `nil` |  |
 | valkey.podDisruptionBudget.maxUnavailable | int | `1` |  |
 | valkey.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
-| valkey.copyFromMusterValkey | string | `"auto"` |  |
 | valkey.valkey.fullnameOverride | string | `"valkey"` |  |
 | valkey.valkey.replicaCount | int | `1` |  |
 | valkey.valkey.deploymentStrategy | string | `"Recreate"` |  |

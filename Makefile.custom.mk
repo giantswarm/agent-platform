@@ -173,10 +173,8 @@ endef
 # and minAvailable: 1 on a golden from before; both sides render it the same.
 # Drop the valkey pair once GOLDEN_REF carries #697. The data plane's image tag
 # moves on every agentgateway bump; both sides render it as golden, as in
-# KYVERNO_GOLDEN. The platform Valkey is named valkey here and muster-valkey on
-# a golden from before (giantswarm/giantswarm#39636); both sides render it as
-# muster-valkey. Drop that hold once GOLDEN_REF carries the rename.
-WIRING_PG_GOLDEN_HOLD := --set components.model-manager.enabled=false --set valkey.podDisruptionBudget.minAvailable=null --set valkey.podDisruptionBudget.maxUnavailable=1 --set agentgateway.proxy.image.tag=golden --set valkey.valkey.fullnameOverride=muster-valkey
+# KYVERNO_GOLDEN.
+WIRING_PG_GOLDEN_HOLD := --set components.model-manager.enabled=false --set valkey.podDisruptionBudget.minAvailable=null --set valkey.podDisruptionBudget.maxUnavailable=1 --set agentgateway.proxy.image.tag=golden
 # Keys this side's schema declares and a golden from before refuses (held null,
 # which renders nothing): the golden's render tries them first and falls back to
 # a render without them where its schema refuses them, so the hold is applied on
@@ -1765,14 +1763,6 @@ verify-valkey: ## Assert valkey's memory bound (giantswarm/agent-platform#446): 
 	@$(HELM) template t $(CHART_DIR) $(VM) --set components.valkey.enabled=false >$(VERIFY_TMP)/vv-off.out 2>&1 || { cat $(VERIFY_TMP)/vv-off.out; exit 1; }
 	@! awk '/^  name: muster$$/{f=1} f&&/- name: valkey$$/{print} /^---/{f=0}' $(VERIFY_TMP)/vv-off.out | grep -q . || { echo "FAIL: muster dependsOn valkey while components.valkey is off"; exit 1; }
 	@echo "ok: muster is upgraded only once the valkey release is Ready, and waits for nothing without it"
-	@echo "--> the one-time copy from the PVC muster-valkey (giantswarm/giantswarm#39636): auto finds no PVC offline, true copies, false never"
-	@python3 tests/verify-valkey.py --no-copy $(VERIFY_TMP)/vv-meta.out
-	@$(HELM) template t $(CHART_DIR) $(VM) --set valkey.copyFromMusterValkey=true >$(VERIFY_TMP)/vv-copy.out 2>&1 || { cat $(VERIFY_TMP)/vv-copy.out; exit 1; }
-	@python3 tests/verify-valkey.py --copy $(VERIFY_TMP)/vv-copy.out
-	@$(HELM) template t $(CHART_DIR) $(VM) --set valkey.copyFromMusterValkey=false >$(VERIFY_TMP)/vv-nocopy.out 2>&1 || { cat $(VERIFY_TMP)/vv-nocopy.out; exit 1; }
-	@python3 tests/verify-valkey.py --no-copy $(VERIFY_TMP)/vv-nocopy.out
-	@$(HELM) template t $(CHART_DIR) $(VM) --set valkey.copyFromMusterValkey=true --set-json 'valkey.valkey.affinity={"podAntiAffinity":{"preferredDuringSchedulingIgnoredDuringExecution":[]}}' >$(VERIFY_TMP)/vv-copy-own.out 2>&1 && { echo "FAIL: an own podAntiAffinity beside the copy must fail the render"; exit 1; } || grep -q 'copyFromMusterValkey' $(VERIFY_TMP)/vv-copy-own.out || { cat $(VERIFY_TMP)/vv-copy-own.out; exit 1; }
-	@echo "ok: the copy follows valkey.copyFromMusterValkey, and an own podAntiAffinity beside it is refused"
 	@echo "$@: all passed"
 
 verify-klausgateway-valkey: ## Assert the gateway's Valkey routing-store defaults (giantswarm/klaus-gateway#252): with klausGateway.routing.store: valkey the klaus-gateway release's routing.valkey url, existingSecret and passwordKey are filled from the valkey release (Service name, auth Secret, default user's key); an operator's own value wins; any other store forwards nothing about Valkey.

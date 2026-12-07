@@ -2,6 +2,16 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (the one-time copy from `muster-valkey` is dropped)
+
+The platform Valkey no longer copies data from the PVC `muster-valkey`: the init container `copy-from-muster-valkey`, its read-only volume, its required anti-affinity and `valkey.copyFromMusterValkey` are gone (giantswarm/giantswarm#39636). The Valkey pod rolls once.
+
+### Operator action
+
+- The installation must have run the rename release (4.194.0) first, so its data is already in the PVC `valkey`. Check it: `kubectl -n <namespace> logs deploy/valkey -c copy-from-muster-valkey` before upgrading names the copy, or `get pvc valkey` exists and Valkey reports its keys loaded.
+- After the upgrade, delete the PVC `muster-valkey`, which nothing mounts any more: `kubectl -n <namespace> delete pvc muster-valkey`. Its `helm.sh/resource-policy: keep` kept it out of Helm's hands.
+- An installation that set `valkey.copyFromMusterValkey` drops it; the key is ignored.
+
 ## \<current\> → \<next\> (the platform Valkey is renamed to `valkey`)
 
 The platform Valkey's Deployment, Service, PVC and PodDisruptionBudget are now named `valkey` instead of `muster-valkey` (giantswarm/giantswarm#39636). muster, klaus-gateway, mcp-kubernetes and credential-api reach it at `valkey`; network policies select it by its pod labels, which do not change.
