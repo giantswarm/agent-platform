@@ -5734,16 +5734,16 @@ Usage: include "agent-platform.identity.validate" (dict "name" "skill-manager" "
 {{- $own := index $pair 1 -}}
 {{- $want := dig (index $pair 2) "" $identity -}}
 {{- if and $own $want (ne (toString $own) (toString $want)) -}}
-{{- fail (printf "%s.oauth.%s (%s) differs from global.identity.%s (%s); the platform has one login provider" $name (index $pair 0) $own (index $pair 2) $want) -}}
+{{- fail (printf "%s.oauth.%s (%s) differs from global.identity.%s (%s); the platform has one OpenID Provider" $name (index $pair 0) $own (index $pair 2) $want) -}}
 {{- end -}}
 {{- end -}}
 {{- $login := include "agent-platform.identity.musterLogin" $v | fromJson -}}
 {{- if $login.issuerURL -}}
 {{- if and (not (dig "clientID" "" $dex)) (not (dig "clientId" "" $identity)) -}}
-{{- fail (printf "%s.oauth.dex.clientID is empty and global.identity.clientId is not set: %s validates tokens for the platform's login client — set muster.muster.oauth.server.dex.clientId, which the meta chart fills %s.oauth.dex.clientID from (or set global.identity.clientId)" $name $name $name) -}}
+{{- fail (printf "%s.oauth.dex.clientID is empty and global.identity.clientId is not set: %s signs users in as its client at the OpenID Provider — set muster.muster.oauth.server.dex.clientId, which the meta chart fills %s.oauth.dex.clientID from (or set global.identity.clientId)" $name $name $name) -}}
 {{- end -}}
 {{- if and (not (dig "existingSecret" "" $oauth)) (not (dig "clientSecret" "" $dex)) (not (dig "existingSecret" "" $identity)) -}}
-{{- fail (printf "none of %s.oauth.existingSecret, %s.oauth.dex.clientSecret or global.identity.existingSecret is set: %s needs the login client's secret — set muster.muster.oauth.server.existingSecret (a Secret with key dex-client-secret), which the meta chart fills %s.oauth.existingSecret from (or set global.identity.existingSecret)" $name $name $name $name) -}}
+{{- fail (printf "none of %s.oauth.existingSecret, %s.oauth.dex.clientSecret or global.identity.existingSecret is set: %s needs its client secret at the OpenID Provider — set muster.muster.oauth.server.existingSecret (a Secret with key dex-client-secret), which the meta chart fills %s.oauth.existingSecret from (or set global.identity.existingSecret)" $name $name $name $name) -}}
 {{- end -}}
 {{- if and (not (dig "baseURL" "" $oauth)) (not (dig "domain" "" $global)) -}}
 {{- fail (printf "%s.oauth.baseURL is empty and global.domain is not set: the resource server needs its public base URL — its chart derives https://<fullname>.<global.domain>; set global.domain, or %s.oauth.baseURL" $name $name) -}}
@@ -6948,7 +6948,7 @@ Usage: include "agent-platform.skillManager.mcpBackend" . | fromJson
 egress policy only adds to it, and alone it would deny the pods' other egress
 (GitHub, the registries, OTLP). */ -}}
 {{- if dig "networkPolicy" "enabled" true $sm -}}
-{{- with include "agent-platform.skillManager.issuerUrl" . -}}
+{{- with include "agent-platform.skillManager.openIDProviderIssuer" . -}}
 {{- $_ := set $out "identityProvider" (dict "provider" "dex" "issuerUrl" .) -}}
 {{- end -}}
 {{- end -}}
@@ -6974,14 +6974,14 @@ own oauth.dex.issuerURL, else global.identity.issuerUrl, else muster's login
 provider) — the order its chart and agent-platform.identity.apply resolve it
 in. Its MCP backend entry carries it (identityProvider), so the connectivity
 chart opens the pods' egress to it as it does for the other managers
-(agent-platform.idpEgress.cilium): by name, and the in-cluster peers
+(agent-platform.openIDProviderEgress.cilium): by name, and the in-cluster peers
 (networkPolicy.identityProvider.inClusterPeers) for an issuer served through an
 in-cluster Gateway — on Cilium the
 chart's own NetworkPolicy, an ipBlock on 443, matches no in-cluster endpoint.
 Empty with its OAuth off or no issuer named.
-Usage: include "agent-platform.skillManager.issuerUrl" .
+Usage: include "agent-platform.skillManager.openIDProviderIssuer" .
 */}}
-{{- define "agent-platform.skillManager.issuerUrl" -}}
+{{- define "agent-platform.skillManager.openIDProviderIssuer" -}}
 {{- $sm := index .Values "skill-manager" | default dict -}}
 {{- if dig "oauth" "enabled" false $sm -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
@@ -6993,7 +6993,7 @@ Usage: include "agent-platform.skillManager.issuerUrl" .
 muster's login, the platform's one login, as the managers take it: the
 issuer, client and Secret of muster.muster.oauth.server while that server is on
 with the dex provider; {} otherwise. Read by agent-platform.identity.apply and
-agent-platform.skillManager.issuerUrl, so the issuer a manager runs with and the
+agent-platform.skillManager.openIDProviderIssuer, so the issuer a manager runs with and the
 one its egress opens follow one rule.
 Usage: include "agent-platform.identity.musterLogin" $values | fromJson
 */}}

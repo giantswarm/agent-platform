@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assert the identity provider egress of the services that validate tokens themselves (giantswarm/agent-platform#1169).
 
-Every caller of agent-platform.idpEgress.cilium (the workspace-, cluster-, agent-,
+Every caller of agent-platform.openIDProviderEgress.cilium (the workspace-, cluster-, agent-,
 vm- and model-manager egress policies and the portal's) opens the hosts its
 identity provider serves discovery, JWKS, userinfo and the token endpoint from.
 The issuer decides the list, never a provider value that defaults to dex:

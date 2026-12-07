@@ -59,7 +59,7 @@ the chart resolves it (cluster-manager.oauth.authorizationServer.upstream.type,
 else the deprecated cluster-manager.oauth.provider, else global.identity.type,
 else dex).
 */}}
-{{- define "agent-platform.clusterManager.oauthProvider" -}}
+{{- define "agent-platform.clusterManager.openIDProviderType" -}}
 {{- $chart := include "agent-platform.clusterManager.chartValues" . | fromJson -}}
 {{- dig "oauth" "authorizationServer" "upstream" "type" "" $chart | default (dig "oauth" "provider" "" $chart) | default .Values.global.identity.type | default "dex" -}}
 {{- end -}}
@@ -69,11 +69,11 @@ The issuer URL the component validates tokens against: the dex provider's
 cluster-manager.oauth.authorizationServer.upstream.issuer, else the deprecated
 cluster-manager.oauth.dex.issuerURL, else global.identity.issuerUrl (the
 chart's own fallbacks). Empty for the google provider (whose public endpoints
-agent-platform.idpHosts names from the provider alone) and when neither is set.
+agent-platform.openIDProviderHosts names from the provider alone) and when neither is set.
 */}}
-{{- define "agent-platform.clusterManager.issuerUrl" -}}
+{{- define "agent-platform.clusterManager.openIDProviderIssuer" -}}
 {{- $chart := include "agent-platform.clusterManager.chartValues" . | fromJson -}}
-{{- if eq (include "agent-platform.clusterManager.oauthProvider" .) "dex" -}}
+{{- if eq (include "agent-platform.clusterManager.openIDProviderType" .) "dex" -}}
 {{- dig "oauth" "authorizationServer" "upstream" "issuer" "" $chart | default (dig "oauth" "dex" "issuerURL" "" $chart) | default .Values.global.identity.issuerUrl -}}
 {{- end -}}
 {{- end -}}

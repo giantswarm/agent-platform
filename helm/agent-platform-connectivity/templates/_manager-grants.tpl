@@ -1,4 +1,4 @@
-{{- define "agent-platform.managerGrantBroker" -}}
+{{- define "agent-platform.tokenExchangeEndpoint" -}}
 {{- $broker := dict -}}
 {{- $url := dig "github" "tokenExchange" "tokenEndpoint" "" .chart -}}
 {{- if and .oauthOn $url -}}
@@ -20,7 +20,7 @@
 {{- $broker | toJson -}}
 {{- end -}}
 
-{{- define "agent-platform.managerGrantBroker.egress" -}}
+{{- define "agent-platform.tokenExchangeEndpoint.egress" -}}
 {{- $root := .root -}}
 {{- $cidrs := .cidrs | default list -}}
 {{- with .broker -}}

@@ -8,9 +8,9 @@ provider peers supply backend ports when Service port translation needs them.
 {{- $component := .component -}}
 {{- $flavor := .flavor -}}
 {{- $chart := index $ctx.Values $component | default dict -}}
-{{- $main := include "agent-platform.idpHosts" (dict "provider" .provider "issuerUrl" .issuerUrl) | fromJsonArray -}}
+{{- $main := include "agent-platform.openIDProviderHosts" (dict "provider" .provider "issuerUrl" .issuerUrl) | fromJsonArray -}}
 {{- $mainPort := 443 -}}
-{{- if and (eq .provider "dex") (not (include "agent-platform.idp.googleIssuer" .issuerUrl)) -}}
+{{- if and (eq .provider "dex") (not (include "agent-platform.openIDProvider.isGoogle" .issuerUrl)) -}}
 {{- $mainURL := urlParse (toString (.issuerUrl | default "")) -}}
 {{- $mainPort = regexFind ":[0-9]+$" ($mainURL.host | default "") | trimPrefix ":" | default "443" | int -}}
 {{- end -}}

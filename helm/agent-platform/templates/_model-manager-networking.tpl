@@ -37,7 +37,7 @@
 {{- if dig "oauth" "enabled" false $chart }}true{{ end -}}
 {{- end -}}
 
-{{- define "agent-platform.managerGrantBroker" -}}
+{{- define "agent-platform.tokenExchangeEndpoint" -}}
 {{- $broker := dict -}}
 {{- $url := dig "github" "tokenExchange" "tokenEndpoint" "" .chart -}}
 {{- if and .oauthOn $url -}}
@@ -97,7 +97,7 @@
 {{- include "agent-platform.shape.networkPolicyFlavor" . -}}
 {{- end -}}
 
-{{- define "agent-platform.managerGrantBroker.egress" -}}
+{{- define "agent-platform.tokenExchangeEndpoint.egress" -}}
 {{- $root := .root -}}
 {{- $cidrs := .cidrs | default list -}}
 {{- with .broker -}}
@@ -155,13 +155,13 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "agent-platform.idpEgress.cilium" -}}
+{{- define "agent-platform.openIDProviderEgress.cilium" -}}
 {{- $port := "443" -}}
-{{- if and (eq .provider "dex") (not (include "agent-platform.idp.googleIssuer" .issuerUrl)) -}}
+{{- if and (eq .provider "dex") (not (include "agent-platform.openIDProvider.isGoogle" .issuerUrl)) -}}
 {{- $url := urlParse (toString (.issuerUrl | default "")) -}}
 {{- $port = regexFind ":[0-9]+$" ($url.host | default "") | trimPrefix ":" | default "443" -}}
 {{- end -}}
-{{- with (include "agent-platform.idpHosts" . | fromJsonArray) }}
+{{- with (include "agent-platform.openIDProviderHosts" . | fromJsonArray) }}
 - toFQDNs:
     {{- range . }}
     - matchName: {{ . }}
@@ -171,7 +171,7 @@
         - port: {{ $port | quote }}
           protocol: TCP
 {{- end }}
-{{- range (include "agent-platform.idpEgress.inClusterPeers" . | fromJsonArray) }}
+{{- range (include "agent-platform.openIDProviderEgress.inClusterPeers" . | fromJsonArray) }}
 {{- if .serviceName }}
 - toServices:
     - k8sService:
@@ -194,14 +194,14 @@
 {{- end }}
 {{- end -}}
 
-{{- define "agent-platform.modelManager.upstreamProviderType" -}}
+{{- define "agent-platform.modelManager.openIDProviderType" -}}
 {{- $chart := include "agent-platform.modelManager.chartValues" . | fromJson -}}
 {{- dig "oauth" "authorizationServer" "upstream" "type" "" $chart | default .Values.global.identity.type | default "dex" -}}
 {{- end -}}
 
-{{- define "agent-platform.modelManager.upstreamIssuer" -}}
+{{- define "agent-platform.modelManager.openIDProviderIssuer" -}}
 {{- $chart := include "agent-platform.modelManager.chartValues" . | fromJson -}}
-{{- if eq (include "agent-platform.modelManager.upstreamProviderType" .) "dex" -}}
+{{- if eq (include "agent-platform.modelManager.openIDProviderType" .) "dex" -}}
 {{- dig "oauth" "authorizationServer" "upstream" "issuer" "" $chart | default .Values.global.identity.issuerUrl -}}
 {{- end -}}
 {{- end -}}
@@ -211,9 +211,9 @@
 {{- $component := .component -}}
 {{- $flavor := .flavor -}}
 {{- $chart := index $ctx.Values $component | default dict -}}
-{{- $main := include "agent-platform.idpHosts" (dict "provider" .provider "issuerUrl" .issuerUrl) | fromJsonArray -}}
+{{- $main := include "agent-platform.openIDProviderHosts" (dict "provider" .provider "issuerUrl" .issuerUrl) | fromJsonArray -}}
 {{- $mainPort := 443 -}}
-{{- if and (eq .provider "dex") (not (include "agent-platform.idp.googleIssuer" .issuerUrl)) -}}
+{{- if and (eq .provider "dex") (not (include "agent-platform.openIDProvider.isGoogle" .issuerUrl)) -}}
 {{- $mainURL := urlParse (toString (.issuerUrl | default "")) -}}
 {{- $mainPort = regexFind ":[0-9]+$" ($mainURL.host | default "") | trimPrefix ":" | default "443" | int -}}
 {{- end -}}
@@ -271,7 +271,7 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "agent-platform.idpEgress.kubernetes" -}}
+{{- define "agent-platform.openIDProviderEgress.kubernetes" -}}
 {{- range dig "identityProvider" "inClusterPeers" list .Values.networkPolicy }}
 - to:
     - namespaceSelector:
@@ -401,12 +401,12 @@
           protocol: TCP
 {{- end -}}
 
-{{- define "agent-platform.idp.googleIssuer" -}}
+{{- define "agent-platform.openIDProvider.isGoogle" -}}
 {{- if eq (include "agent-platform.urlHost" . | lower) "accounts.google.com" -}}true{{- end -}}
 {{- end -}}
 
-{{- define "agent-platform.idpHosts" -}}
-{{- if or (eq (.provider | default "dex") "google") (include "agent-platform.idp.googleIssuer" .issuerUrl) -}}
+{{- define "agent-platform.openIDProviderHosts" -}}
+{{- if or (eq (.provider | default "dex") "google") (include "agent-platform.openIDProvider.isGoogle" .issuerUrl) -}}
 {{- list "accounts.google.com" "www.googleapis.com" "openidconnect.googleapis.com" "oauth2.googleapis.com" | toJson -}}
 {{- else -}}
 {{- $hosts := list -}}
@@ -415,7 +415,7 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "agent-platform.idpEgress.inClusterPeers" -}}
+{{- define "agent-platform.openIDProviderEgress.inClusterPeers" -}}
 {{- $ctx := .ctx -}}
 {{- $set := dig "identityProvider" "inClusterPeers" nil ($ctx.Values.networkPolicy | default dict) -}}
 {{- $peers := list -}}
@@ -502,7 +502,7 @@
 {{- $kserveOn := include "agent-platform.modelManager.kserveOn" . }}
 {{- $wc := include "agent-platform.modelManager.workloadClusters" . | fromJson }}
 {{- $oauthOn := include "agent-platform.modelManager.oauthEnabled" . }}
-{{- $broker := include "agent-platform.managerGrantBroker" (dict "chart" $chart "oauthOn" $oauthOn "component" "model-manager") | fromJson }}
+{{- $broker := include "agent-platform.tokenExchangeEndpoint" (dict "chart" $chart "oauthOn" $oauthOn "component" "model-manager") | fromJson }}
 
 {{- $commitOn := dig "github" "enabled" false $chart }}
 
@@ -545,7 +545,7 @@ ciliumNetworkPolicy:
   enabled: true
   egress:
     {{- with $broker }}
-    {{- include "agent-platform.managerGrantBroker.egress" (dict "root" $ "broker" . "cidrs" $egress.cidrs) | nindent 4 }}
+    {{- include "agent-platform.tokenExchangeEndpoint.egress" (dict "root" $ "broker" . "cidrs" $egress.cidrs) | nindent 4 }}
     {{- end }}
     {{- with include "agent-platform.componentOtlpEgress" (dict "chart" $chart "who" "model-manager's traces go to" "flavor" "cilium") }}
     {{- . | nindent 4 }}
@@ -553,8 +553,8 @@ ciliumNetworkPolicy:
     - toEntities:
         - kube-apiserver
     {{- if $oauthOn }}
-    {{- include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.modelManager.upstreamProviderType" .) "issuerUrl" (include "agent-platform.modelManager.upstreamIssuer" .)) | trim | nindent 4 }}
-    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "model-manager" "provider" (include "agent-platform.modelManager.upstreamProviderType" .) "issuerUrl" (include "agent-platform.modelManager.upstreamIssuer" .)) | nindent 4 }}
+    {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
+    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "model-manager" "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | nindent 4 }}
     {{- end }}
     {{- if $kserveOn }}
     {{- with $hf.fqdns }}
@@ -716,7 +716,7 @@ networkPolicy:
   enabled: true
   egress:
     {{- with $broker }}
-    {{- include "agent-platform.managerGrantBroker.egress" (dict "root" $ "broker" . "cidrs" $egress.cidrs) | nindent 4 }}
+    {{- include "agent-platform.tokenExchangeEndpoint.egress" (dict "root" $ "broker" . "cidrs" $egress.cidrs) | nindent 4 }}
     {{- end }}
     {{- with include "agent-platform.componentOtlpEgress" (dict "chart" $chart "who" "model-manager's traces go to" "flavor" "kubernetes") }}
     {{- . | nindent 4 }}
@@ -788,8 +788,8 @@ networkPolicy:
           protocol: TCP
     {{- end }}
     {{- if $oauthOn }}
-    {{- include "agent-platform.idpEgress.kubernetes" . | nindent 4 }}
-    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "kubernetes" "component" "model-manager" "provider" (include "agent-platform.modelManager.upstreamProviderType" .) "issuerUrl" (include "agent-platform.modelManager.upstreamIssuer" .)) | nindent 4 }}
+    {{- include "agent-platform.openIDProviderEgress.kubernetes" . | nindent 4 }}
+    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "kubernetes" "component" "model-manager" "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | nindent 4 }}
     {{- end }}
     {{- with $egress.cidrs }}
     - to:

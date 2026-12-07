@@ -48,7 +48,7 @@ ROUTED = {"model-manager": "/model-manager", "agent-manager": "/agent-manager"}
 ISSUER = "https://dex.ci.example.com"
 CLIENT = "muster-acme"
 SECRET = "muster-oauth"
-# agent-platform.idpEgress.cilium for a Dex issuer: its host by name, and the proxy pods of the
+# agent-platform.openIDProviderEgress.cilium for a Dex issuer: its host by name, and the proxy pods of the
 # Gateway muster's route attaches to (ingress.parentRefs, x in the release namespace) on the ports
 # that Gateway serves it on (a private installation's Dex resolves there), never the cluster entity.
 IDP_EGRESS = [
