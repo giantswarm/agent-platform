@@ -625,7 +625,6 @@ components:  # @schema additionalProperties: true
     # key silently and read nothing.
     omitKeys:
       - podDisruptionBudget
-      - copyFromMusterValkey
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
@@ -3189,15 +3188,6 @@ valkey:  # @schema skipProperties: true; additionalProperties: true
     minAvailable: null
     maxUnavailable: 1
     unhealthyPodEvictionPolicy: AlwaysAllow
-  # The platform Valkey was named muster-valkey before (giantswarm/giantswarm#39636).
-  # While the PVC muster-valkey exists, the pod mounts it read-only and an init
-  # container copies its data into the empty PVC valkey once, before the
-  # append-only conversion; a required anti-affinity keeps the new pod off the
-  # old pod's node, so the volume is attached only after the old pod stopped and
-  # wrote its last data. `auto` looks the PVC up in the valkey release's
-  # namespace (never with gitops.target: set true there); true and false force
-  # it. Never forwarded to the valkey release (components.valkey.omitKeys).
-  copyFromMusterValkey: auto  # @schema enum: [auto, true, false]
   valkey:
     fullnameOverride: valkey
     replicaCount: 1

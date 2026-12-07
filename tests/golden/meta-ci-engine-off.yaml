@@ -1590,7 +1590,6 @@ spec:
           - matchLabels:
               app.kubernetes.io/name: klaus-gateway
             namespace: ""
-      copyFromMusterValkey: auto
       podDisruptionBudget:
         enabled: true
         maxUnavailable: 1
