@@ -1140,7 +1140,7 @@ components:  # @schema additionalProperties: true
     # credential-api:manager (bound per namespace) and takes the platform
     # Valkey's address as valkey.address; commit mode needs
     # credential-api.commit.recipients (empty refuses it).
-    versionRange: ">=0.8.0-rc.2 <0.9.0-0"
+    versionRange: ">=0.8.0 <0.9.0-0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false
