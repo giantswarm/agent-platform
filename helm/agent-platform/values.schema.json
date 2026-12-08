@@ -199,7 +199,7 @@
                 },
                 "approvalReader": {
                     "type": "object",
-                    "description": "agent-manager's entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706): the operator binds agent-manager's ServiceAccount in every organization namespace to a ClusterRole with get on HelmReleases only, so agent-manager reads an agent's tool approval settings for a starter who may not. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
+                    "description": "agent-manager's entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706): the operator binds agent-manager's ServiceAccount in every organization namespace to a ClusterRole with get on HelmReleases only, so agent-manager reads an agent's tool approval settings for a starter who may not. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
                     "additionalProperties": false,
                     "properties": {
                         "clusterRole": {
@@ -223,7 +223,7 @@
                 },
                 "credentialApiManager": {
                     "type": "object",
-                    "description": "agent-manager's credential-api entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.credentialApiManager): the operator binds agent-manager's ServiceAccount in every organization namespace to credential-api:manager, so agent-manager opens credential-api operations there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
+                    "description": "agent-manager's credential-api entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.credentialApiManager): the operator binds agent-manager's ServiceAccount in every organization namespace to credential-api:manager, so agent-manager opens credential-api operations there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
                     "additionalProperties": false,
                     "properties": {
                         "clusterRole": {
@@ -296,7 +296,7 @@
                 },
                 "musterSecretReader": {
                     "type": "object",
-                    "description": "muster's Secret reader entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.musterSecretReader): the operator binds muster's ServiceAccount in every organization namespace to muster-secret-reader (get on Secrets only), so muster reads the key a connector names there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
+                    "description": "muster's Secret reader entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.musterSecretReader): the operator binds muster's ServiceAccount in every organization namespace to muster-secret-reader (get on Secrets only), so muster reads the key a connector names there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
                     "additionalProperties": false,
                     "properties": {
                         "clusterRole": {

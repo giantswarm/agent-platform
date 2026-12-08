@@ -128,7 +128,7 @@ names it from this one place.
 
 {{/*
 The binding map: the ServiceAccounts of other namespaces the operator binds in
-every organization namespace (its serviceAccountBindings, derived by the meta
+every organization namespace (its additionalRoleBindings, derived by the meta
 chart), as a JSON map "<namespace>/<name>" of the ServiceAccount -> the list
 of ClusterRoles it is bound to, each by its own RoleBinding. The operator
 names each RoleBinding after its ClusterRole, and the admission policies
@@ -160,7 +160,7 @@ into organization namespaces:
     Which Secret a connector may name is the admission policies'
     (agent-platform-tenant-credential-refs).
 */}}
-{{- define "agent-platform.organizations.serviceAccountBindings" -}}
+{{- define "agent-platform.organizations.additionalRoleBindings" -}}
 {{- $ns := include "agent-platform.substrate.namespace" . -}}
 {{- $bindings := dict
       (printf "%s/k8s-credential-provider" $ns) (list "k8s-credential-provider-secret-reader")
@@ -175,7 +175,7 @@ into organization namespaces:
 {{- end -}}
 
 {{/*
-A pair of the operator's serviceAccountBindings the meta chart derives onto
+A pair of the operator's additionalRoleBindings the meta chart derives onto
 agentPlatformOrganizations.<key>, as JSON {clusterRole, serviceAccount:
 {namespace, name}}, or {} while unset. Fails the render while it is set in
 part.
@@ -195,23 +195,23 @@ Usage: include "agent-platform.organizations.bindingPair" (dict "root" . "key" "
 {{- end -}}
 
 {{/*
-agent-manager's release reader entry of the operator's serviceAccountBindings
+agent-manager's release reader entry of the operator's additionalRoleBindings
 (agent-platform.organizations.bindingPair): agentPlatformOrganizations.approvalReader,
 which the meta chart derives (agent-platform.operator.approvalReader there),
 so this chart holds no copy of agent-manager's names. Set, the ClusterRole
 renders (organizations/clusterrole.yaml) and the binding map admits the pair
-(agent-platform.organizations.serviceAccountBindings).
+(agent-platform.organizations.additionalRoleBindings).
 */}}
 {{- define "agent-platform.organizations.approvalReader" -}}
 {{- include "agent-platform.organizations.bindingPair" (dict "root" . "key" "approvalReader" "source" "agent-platform.operator.approvalReader") -}}
 {{- end -}}
 
 {{/*
-agent-manager's credential-api entry of the operator's serviceAccountBindings
+agent-manager's credential-api entry of the operator's additionalRoleBindings
 (agent-platform.organizations.bindingPair): agentPlatformOrganizations.credentialApiManager,
 which the meta chart derives (agent-platform.operator.credentialApiManager
 there). Set, the binding map admits the pair
-(agent-platform.organizations.serviceAccountBindings); credential-api's chart renders
+(agent-platform.organizations.additionalRoleBindings); credential-api's chart renders
 the ClusterRole.
 */}}
 {{- define "agent-platform.organizations.credentialApiManager" -}}
@@ -219,12 +219,12 @@ the ClusterRole.
 {{- end -}}
 
 {{/*
-muster's Secret reader entry of the operator's serviceAccountBindings
+muster's Secret reader entry of the operator's additionalRoleBindings
 (agent-platform.organizations.bindingPair): agentPlatformOrganizations.musterSecretReader,
 which the meta chart derives (agent-platform.operator.musterSecretReader
 there), so this chart holds no copy of muster's names. Set, the ClusterRole
 renders (organizations/clusterrole.yaml) and the binding map admits the pair
-(agent-platform.organizations.serviceAccountBindings).
+(agent-platform.organizations.additionalRoleBindings).
 */}}
 {{- define "agent-platform.organizations.musterSecretReader" -}}
 {{- include "agent-platform.organizations.bindingPair" (dict "root" . "key" "musterSecretReader" "source" "agent-platform.operator.musterSecretReader") -}}
