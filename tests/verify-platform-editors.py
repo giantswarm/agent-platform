@@ -17,6 +17,11 @@ Render checks, on the meta chart with the CI shape (agent-manager on):
   them as --platform-editors when AGENT_MANAGER_CHART names it;
 - absent with both lists empty (the API server alone decides), and below the
   floor (an earlier chart's schema refuses the key);
+- the floor compares the full version, prerelease included
+  (agent-platform.componentFloorAtLeastPrerelease): on a copy of the chart
+  whose floor is TEST_FLOOR, a range from an earlier release candidate or from
+  X.Y.Z-0, and >=X.Y.Z widened by gitops.prereleases, get none; ranges from the
+  floor's release candidate, a later one and the stable release get them;
 - an own agent-manager.platformEditors that differs fails the render naming
   the key; one that agrees renders.
 
@@ -27,6 +32,8 @@ Usage: verify-platform-editors.py META_CHART
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,6 +44,10 @@ HELM = os.environ.get("HELM", "helm")
 RELEASE_NS = "agent-platform"
 EDITOR = {"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "name": "oidc:team-platform"}
 TEAM = [{"kind": "Group", "name": "oidc:customer-platform"}, dict(EDITOR), {"kind": "ServiceAccount", "name": "deployer"}]
+
+# A release-candidate floor, set on a copy of the chart: the define has no
+# user-facing value, so the test rewrites it as verify-tool-approval.py does.
+TEST_FLOOR = "5.0.0-rc.7"
 
 failures = []
 
@@ -73,6 +84,47 @@ def floor_of(chart):
             if 'define "agent-platform.agentManager.platformEditorsFloor"' in line:
                 return line.split("-}}")[1].split("{{")[0]
     sys.exit("FAIL: agent-platform.agentManager.platformEditorsFloor is not defined")
+
+
+def with_floor(chart, dst, floor):
+    """A copy of the meta chart with platformEditorsFloor set to floor."""
+    copy = os.path.join(dst, "agent-platform")
+    shutil.copytree(chart, copy)
+    path = os.path.join(copy, "templates", "_helpers.tpl")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    text, n = re.subn(r'(\{\{- define "agent-platform\.agentManager\.platformEditorsFloor" -\}\})[^{]*(\{\{- end -\}\})',
+                      r"\g<1>" + floor + r"\g<2>", text)
+    if n != 1:
+        sys.exit("FAIL: agent-platform.agentManager.platformEditorsFloor: no one-line define")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    return copy
+
+
+def check_full_version(chart):
+    """The floor counts the prerelease: earlier release candidates and -0 ranges stay below it."""
+    with tempfile.TemporaryDirectory() as dst:
+        copy = with_floor(chart, dst, TEST_FLOOR)
+        cases = [
+            (">=5.0.0-rc.1 <99.0.0", [], False, "an earlier release candidate"),
+            (">=5.0.0-0 <99.0.0", [], False, "5.0.0-0, below every release candidate"),
+            (">=5.0.0 <99.0.0", ["--set", "gitops.prereleases=true"], False, "5.0.0 widened to 5.0.0-0 by gitops.prereleases"),
+            (f">={TEST_FLOOR} <99.0.0", [], True, "the floor's release candidate"),
+            (f">={TEST_FLOOR} <99.0.0", ["--set", "gitops.prereleases=true"], True, "the floor's release candidate with gitops.prereleases"),
+            (">=5.0.0-rc.12 <99.0.0", [], True, "a later release candidate (rc.12 sorts above rc.7)"),
+            (">=5.0.0 <99.0.0", [], True, "the stable release"),
+        ]
+        for rng, extra, want, what in cases:
+            values = agent_manager(meta(copy, "--set", f"components.agent-manager.versionRange={rng}", *extra, *lists([EDITOR], TEAM)), what)
+            got = "platformEditors" in values
+            check(got == want, f"floor {TEST_FLOOR}, range {rng}{' ' + ' '.join(extra[1::2]) if extra else ''} ({what}): "
+                               f"{'platformEditors' if want else 'no platformEditors'}")
+    # The chart's own floor: no release candidate of it counts.
+    floor = floor_of(chart)
+    if "-" not in floor:
+        values = agent_manager(meta(chart, "--set", f"components.agent-manager.versionRange=>={floor}-rc.99 <99.0.0", *lists([EDITOR], TEAM)), "rc of the floor")
+        check("platformEditors" not in values, f"the chart's floor {floor}: its release candidate {floor}-rc.99 gets no platformEditors")
 
 
 def lists(editors, team):
@@ -114,6 +166,8 @@ def main():
           "an own agent-manager.platformEditors that differs fails the render naming the key")
     r = meta(chart, *at_floor, *lists([EDITOR], []), "--set-json", f"agent-manager.platformEditors={json.dumps([EDITOR])}")
     check(r.returncode == 0, f"an own agent-manager.platformEditors that agrees renders ({r.stderr.strip()[:200]})")
+
+    check_full_version(chart)
 
     if failures:
         sys.exit(f"{len(failures)} check(s) failed")

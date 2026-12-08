@@ -969,7 +969,7 @@ the same. */ -}}
 {{- /* The platform editors (agent-platform.agentManager.platformEditors):
 the only callers agent-manager lets write agents in the platform namespaces.
 Single source: an own list that differs fails the render. */ -}}
-{{- if include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.platformEditorsFloor" .root)) -}}
+{{- if include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.platformEditorsFloor" .root)) -}}
 {{- $editors := include "agent-platform.agentManager.platformEditors" .root | fromJsonArray -}}
 {{- $ownEditors := dig "platformEditors" list (index .root.Values "agent-manager" | default dict) | default list -}}
 {{- if and $ownEditors (ne (toJson $ownEditors) (toJson $editors)) -}}
@@ -2376,6 +2376,28 @@ Usage: include "agent-platform.componentFloorAtLeast" (dict "root" $root "name" 
 {{- end -}}
 
 {{/*
+Whether the floor of components.<name>.versionRange, as Flux reads it, is at
+least version by semver's full precedence, prerelease included: "true", else
+empty. For a floor whose earlier release candidates refuse what it gates,
+where componentFloorAtLeast would let >=5.0.0-rc.1 pass for 5.0.0-rc.7: here
+it does not, and a stable version admits no release candidate of it.
+gitops.prereleases widens the range first, as components.yaml does, so
+>=5.0.0 is >=5.0.0-0 there and sorts below every release candidate. A branch
+build's floor (X.Y.Z-r<hash>t<time>h<sha>) never counts: its prerelease sorts
+by the hash. Empty for a range without a floor and for an empty version.
+Usage: include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" $root "name" "<component>" "version" "X.Y.Z[-rc.N]")
+*/}}
+{{- define "agent-platform.componentFloorAtLeastPrerelease" -}}
+{{- $entry := index .root.Values.components .name | default dict -}}
+{{- $range := toString ($entry.versionRange | default "") -}}
+{{- if and $range (dig "prereleases" false (.root.Values.gitops | default dict)) (not $entry.semverFilter) (ne (toString $entry.prereleases) "false") -}}
+{{- $range = (include "agent-platform.admitPrereleases" (dict "range" $range "key" (printf "components.%s.versionRange" .name)) | fromJson).range -}}
+{{- end -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $range -}}
+{{- if and $floor .version (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $floor).Prerelease))) (ge ((semver $floor).Compare (semver .version)) 0) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
 The metrics port a manager's chart block serves (observability.metrics.port,
 9464 by default, while observability.metrics.enabled, which the managers'
 charts default to true), so its MCP backend entry admits the metrics
@@ -2830,9 +2852,11 @@ no comment inside the define.
 (trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
 {{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
 {{- /* The first agent-manager taking platformEditors (--platform-editors,
-giantswarm/agent-manager#611): 5.0.0, so #611 merges before 5.0.0 is cut. An
-earlier chart's schema refuses the key; a release candidate below 5.0.0 gets
-no platformEditors. */ -}}
+giantswarm/agent-manager#611); an earlier chart's schema refuses the key.
+Compared with its prerelease (componentFloorAtLeastPrerelease), so the stable
+5.0.0 admits no release candidate. #611 is not released yet: lower this to the
+exact first release candidate carrying it once that exists, and only together
+with an installation range that starts at that release candidate. */ -}}
 {{- define "agent-platform.agentManager.platformEditorsFloor" -}}5.0.0{{- end -}}
 
 {{/*
