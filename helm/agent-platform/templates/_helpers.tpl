@@ -239,19 +239,31 @@ entry has a written reason (below) and read rights on one kind only, so it
 never becomes a general door into organization namespaces (the
 agent-platform-organizations plan, "Management-cluster profile", item 7). The
 connectivity chart's admission policies admit these pairs and no other
-(agent-platform.organizations.secretReaders there):
+(agent-platform.organizations.serviceAccountBindings there):
   - Substrate's credential providers, each with its Secret reader
     (agent-platform.operator.secretReaderBindings): they read the Secret an
     actor's credential names in the actor's own organization namespace;
+  - muster, with get on Secrets, while muster is on
+    (agent-platform.operator.musterSecretReader): it reads the key a
+    connector of the organization names, to send it to the connector;
   - agent-manager, with get on HelmReleases, while its tool approval is on
     (agent-platform.operator.approvalReader): it reads the agent's tool
-    approval settings in the agent's release before it starts a Session.
+    approval settings in the agent's release before it starts a Session;
+  - agent-manager, with credential-api:manager, while credential-api is on
+    (agent-platform.operator.credentialApiManager): it opens credential-api
+    operations for the organization's models and egress policies.
 Empty while the operator keeps no bindings (agent-platform.operator.keepsBindings).
 Usage: include "agent-platform.operator.serviceAccountBindings" . | fromJsonArray
 */}}
 {{- define "agent-platform.operator.serviceAccountBindings" -}}
 {{- $out := include "agent-platform.operator.secretReaderBindings" . | fromJsonArray -}}
+{{- with include "agent-platform.operator.musterSecretReader" . | fromJson -}}
+{{- $out = append $out . -}}
+{{- end -}}
 {{- with include "agent-platform.operator.approvalReader" . | fromJson -}}
+{{- $out = append $out . -}}
+{{- end -}}
+{{- with include "agent-platform.operator.credentialApiManager" . | fromJson -}}
 {{- $out = append $out . -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -505,6 +517,71 @@ Usage: include "agent-platform.operator.approvalReader" . | fromJson
 {{- end -}}
 
 {{/*
+agent-manager's credential-api entry of the operator's serviceAccountBindings,
+as JSON {clusterRole, serviceAccount: {namespace, name}}, or {} while off. The
+reason: agent-manager opens a credential-api operation when a model or egress
+policy write needs a key, and credential-api opens it only where a
+SubjectAccessReview grants agent-manager's ServiceAccount create on
+operations.credential.giantswarm.io in the target namespace. The ClusterRole
+credential-api:manager, which credential-api's chart ships bound to no one,
+holds that rule and nothing else; the API server serves no such resource, so
+the binding grants no Kubernetes access. The operator binds it in every
+organization namespace, never cluster-wide, so agent-manager cannot open an
+operation for a Secret anywhere else (the platform namespace's binding is the
+connectivity chart's, agent-manager/credential-api-manager.yaml there).
+People get no new right: the person still writes the Secret with their own
+RBAC. The connectivity release gets the same pair
+(agentPlatformOrganizations.credentialApiManager) and admits the binding. On
+only while:
+  - the operator keeps serviceAccountBindings (agent-platform.operator.keepsBindings);
+  - agent-manager and credential-api are on;
+  - no remote target (agent-platform.targetSecretName), as the release reader
+    (agent-platform.operator.approvalReader): the organizations are not
+    proven on a target.
+Usage: include "agent-platform.operator.credentialApiManager" . | fromJson
+*/}}
+{{- define "agent-platform.operator.credentialApiManager" -}}
+{{- $out := dict -}}
+{{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (not (include "agent-platform.targetSecretName" .)) -}}
+{{- $out = dict "clusterRole" "credential-api:manager" "serviceAccount" (include "agent-platform.agentManager.serviceAccount" . | fromJson) -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
+muster's Secret reader entry of the operator's serviceAccountBindings, as
+JSON {clusterRole, serviceAccount: {namespace, name}}, or {} while off. The
+reason: muster reads the Secret a connector (an MCPServer of an organization
+namespace) names in headersFrom or a clientCredentialsSecretRef with its own
+ServiceAccount and sends it to the connector's endpoints; its chart grants
+that read in its own namespace only (rbac.additionalSecretNamespaces), so
+without this binding a connector's key is admitted and never sent. The
+operator binds muster's ServiceAccount in every organization namespace,
+never cluster-wide, to muster-secret-reader: get on Secrets, no list or
+watch, so muster reads a Secret by its name only. Which Secrets a connector
+may name stays the admission policies' (agent-platform-tenant-credential-refs:
+a tenant-credential- Secret of its own namespace; muster's
+mcpserver-secret-references: the MCPServer's namespace is the trust
+boundary), and muster itself refuses typed Secrets (service account tokens,
+Helm releases, TLS, registry credentials). The connectivity release gets the
+same pair (agentPlatformOrganizations.musterSecretReader), renders the
+ClusterRole and admits the binding. On only while:
+  - the operator keeps serviceAccountBindings (agent-platform.operator.keepsBindings);
+  - muster is on;
+  - no remote target (agent-platform.targetSecretName), as the release reader
+    (agent-platform.operator.approvalReader): the organizations are not
+    proven on a target.
+Usage: include "agent-platform.operator.musterSecretReader" . | fromJson
+*/}}
+{{- define "agent-platform.operator.musterSecretReader" -}}
+{{- $out := dict -}}
+{{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (not (include "agent-platform.targetSecretName" .)) -}}
+{{- $out = dict "clusterRole" "muster-secret-reader" "serviceAccount" (include "agent-platform.muster.serviceAccount" . | fromJson) -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
 agent-manager's Kustomization reader in the Flux namespace
 (giantswarm/giantswarm#39600), as JSON {serviceAccount: {namespace, name}},
 or {} while off. The reason: in commit mode agent-manager takes the target of
@@ -732,8 +809,11 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- $audiences := dig "global" "identity" "kubernetes" "audiences" list $configuration -}}
 {{- if and $audiences (not (dig "oauth" "kubernetesAudience" "" $values)) }}{{ $_ := set $oauth "kubernetesAudience" (first $audiences) }}{{ end -}}
 {{- $_ := set $derived "oauth" $oauth -}}
-{{- $_ := set $derived "tenancy" (dig "agentPlatformOrganizations" "enabled" false $configuration) -}}
-{{- $_ := set $derived "platformNamespace" (include "agent-platform.kagent.namespace" .root) -}}
+{{- range $removed := list "managers" "tenancy" "platformNamespace" "ownerLabels" "listingAccess" "namespaceSelector" "destinationList" "auditCapacity" "auditRetention" -}}
+{{- if hasKey $values $removed -}}
+{{- fail (printf "credential-api.%s is gone: credential-api takes credential values only, and Kubernetes RBAC decides where a manager may open operations (ClusterRole credential-api:manager, bound per namespace); see docs/credential-api.md" $removed) -}}
+{{- end -}}
+{{- end -}}
 {{- if and (not (dig "valkey" "address" "" $values)) (eq (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) "true") -}}
 {{- $_ := set $derived "valkey" (dict "address" (include "agent-platform.valkeyServiceAddress" .root)) -}}
 {{- end -}}
@@ -821,6 +901,21 @@ schema refuses the key. An installation's own rbac.namespaces stays. */ -}}
 {{- fail (printf "agent-manager.flux.helmReleaseServiceAccount (%s) differs from kagent.fluxServiceAccountName (%s): the agents' HelmReleases have one tenant identity — set kagent.fluxServiceAccountName and leave agent-manager.flux.helmReleaseServiceAccount unset" $own $sa) -}}
 {{- end -}}
 {{- $_ := set $derived "flux" (dict "helmReleaseServiceAccount" $sa) -}}
+{{- /* agent-manager opens credential-api operations at credential-api's
+in-cluster Service, with a projected token for credential-api's audience, while
+credential-api is on and the agent-manager floor takes the key
+(agent-platform.agentManager.credentialApiFloor). Own values stand. */ -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api")) (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.credentialApiFloor" .root))) -}}
+{{- $ownCredentials := dig "credentials" dict (index .root.Values "agent-manager" | default dict) -}}
+{{- $credentials := dict -}}
+{{- if not $ownCredentials.apiURL -}}
+{{- $_ := set $credentials "apiURL" (printf "http://credential-api.%s.svc:8080" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
+{{- end -}}
+{{- if not $ownCredentials.audience -}}
+{{- $_ := set $credentials "audience" (dig "audience" "credential-api" (index .root.Values "credential-api" | default dict)) -}}
+{{- end -}}
+{{- $_ := set $derived "credentials" $credentials -}}
+{{- end -}}
 {{- $url := include "agent-platform.musterMcpUrl" .root -}}
 {{- $ownUrl := dig "muster" "url" "" (index .root.Values "agent-manager" | default dict) -}}
 {{- if and $ownUrl (ne $ownUrl $url) -}}
@@ -1001,7 +1096,7 @@ agent-manager sets it, from the same release. */ -}}
 {{- $_ := set $derived "kagent" (dict "controller" (dict "auth" (dict "audiences" .audiences))) -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "serviceAccountName" (dig "serviceAccount" "name" "credential-api" (index .root.Values "credential-api" | default dict))) -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -1083,6 +1178,19 @@ chart renders its ClusterRole and its admission policies admit the operator's
 binding of it, from this pair and no copy of agent-manager's names. */ -}}
 {{- with include "agent-platform.operator.approvalReader" .root | fromJson -}}
 {{- $_ := set $orgs "approvalReader" . -}}
+{{- end -}}
+{{- /* And agent-manager's credential-api entry of them, while it is on
+(agent-platform.operator.credentialApiManager): the connectivity chart's
+admission policies admit the operator's binding of it from this pair. */ -}}
+{{- with include "agent-platform.operator.credentialApiManager" .root | fromJson -}}
+{{- $_ := set $orgs "credentialApiManager" . -}}
+{{- end -}}
+{{- /* And muster's Secret reader entry of them, while it is on
+(agent-platform.operator.musterSecretReader): the connectivity chart renders
+its ClusterRole and its admission policies admit the operator's binding of
+it from this pair. */ -}}
+{{- with include "agent-platform.operator.musterSecretReader" .root | fromJson -}}
+{{- $_ := set $orgs "musterSecretReader" . -}}
 {{- end -}}
 {{- /* And agent-manager's ServiceAccount for the Kustomization reader in
 the Flux namespace, while it is on
@@ -2815,6 +2923,9 @@ no comment inside the define.
 {{- /* The first agent-manager taking muster.toolApproval.releaseNamespaces
 (trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
 {{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
+{{- /* The first agent-manager taking credentials.apiURL, which opens credential-api
+operations (giantswarm/agent-manager#594); empty until it is released. */ -}}
+{{- define "agent-platform.agentManager.credentialApiFloor" -}}{{- end -}}
 {{- /* The first agent-manager that reads the RemoteMCPServer of an agent
 whose release names a valuesFrom with the first reader that may
 (giantswarm/agent-manager#526): an earlier one reads it with the reader that
@@ -6284,6 +6395,27 @@ Usage: include "agent-platform.agentManager.serviceAccount" $root | fromJson
 {{- end -}}
 
 {{/*
+muster's ServiceAccount, as JSON {namespace, name}: muster's chart names it
+muster.serviceAccount.name or its fullname (agent-platform.musterFullname),
+in muster's namespace (agent-platform.muster.namespace). Fails the render
+while muster.serviceAccount.create is false without a name: a grant to
+muster would bind the namespace's default ServiceAccount.
+Usage: include "agent-platform.muster.serviceAccount" . | fromJson
+*/}}
+{{- define "agent-platform.muster.serviceAccount" -}}
+{{- $m := .Values.muster | default dict -}}
+{{- $name := dig "serviceAccount" "name" "" $m -}}
+{{- if not (dig "serviceAccount" "create" true $m) -}}
+{{- if not $name -}}
+{{- fail "muster.serviceAccount.create is false without muster.serviceAccount.name: the organizations' Secret reader (agent-platform.operator.musterSecretReader) would bind the namespace's default ServiceAccount, which every pod there may run as; name muster's ServiceAccount" -}}
+{{- end -}}
+{{- else -}}
+{{- $name = $name | default (include "agent-platform.musterFullname" .) -}}
+{{- end -}}
+{{- dict "name" $name "namespace" (include "agent-platform.muster.namespace" .) | toJson -}}
+{{- end -}}
+
+{{/*
 muster's approval-binder subjects (muster.rbac.approvalBinder.subjects): the
 muster chart ships the Role muster-approval-binder and binds it, in muster's
 namespace where muster's sender review asks, to these subjects. The platform
@@ -8016,7 +8148,9 @@ Fail the render for an organizations setup that cannot work
     with the switch, or a targetNamespace other than the connectivity
     release's (the policies there name the operator's ServiceAccount in it);
   - an own agentPlatformOrganizations.operator,
-    agentPlatformOrganizations.approvalReader or
+    agentPlatformOrganizations.approvalReader,
+    agentPlatformOrganizations.credentialApiManager,
+    agentPlatformOrganizations.musterSecretReader or
     agentPlatformOrganizations.kustomizationReader value: the chart derives
     them, and the connectivity chart's admission policies admit and its
     bindings grant what they name;
@@ -8045,6 +8179,14 @@ Fail the render for an organizations setup that cannot work
 {{- $ownReader := dig "approvalReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownReader.clusterRole (dig "serviceAccount" "namespace" "" $ownReader) (dig "serviceAccount" "name" "" $ownReader) -}}
 {{- fail "agentPlatformOrganizations.approvalReader is set: the chart derives agent-manager's entry of the operator's serviceAccountBindings (agent-platform.operator.approvalReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace — leave agentPlatformOrganizations.approvalReader unset" -}}
+{{- end -}}
+{{- $ownManager := dig "credentialApiManager" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
+{{- if or $ownManager.clusterRole (dig "serviceAccount" "namespace" "" $ownManager) (dig "serviceAccount" "name" "" $ownManager) -}}
+{{- fail "agentPlatformOrganizations.credentialApiManager is set: the chart derives agent-manager's credential-api entry of the operator's serviceAccountBindings (agent-platform.operator.credentialApiManager), and the connectivity chart's admission policies admit the pair it names in every organization namespace; leave agentPlatformOrganizations.credentialApiManager unset" -}}
+{{- end -}}
+{{- $ownMusterReader := dig "musterSecretReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
+{{- if or $ownMusterReader.clusterRole (dig "serviceAccount" "namespace" "" $ownMusterReader) (dig "serviceAccount" "name" "" $ownMusterReader) -}}
+{{- fail "agentPlatformOrganizations.musterSecretReader is set: the chart derives muster's Secret reader entry of the operator's serviceAccountBindings (agent-platform.operator.musterSecretReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace; leave agentPlatformOrganizations.musterSecretReader unset" -}}
 {{- end -}}
 {{- $ownKustomizationReader := dig "kustomizationReader" "serviceAccount" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownKustomizationReader.namespace $ownKustomizationReader.name -}}

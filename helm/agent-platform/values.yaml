@@ -510,7 +510,11 @@ components:  # @schema additionalProperties: true
     # connectors from this release (giantswarm/giantswarm#39603), so
     # agentPlatformOrganizations.enabled refuses a lower floor
     # (agent-platform.muster.outboundSafetyFloor).
-    versionRange: ">=5.68.0-rc.1 <6.0.0-0"
+    # Floor 5.71.0: outside muster's namespace an MCPServer names Secrets of
+    # its own namespace without get (giantswarm/muster#2067), so organization
+    # admins, who may update but not get Secrets, write connectors with a key;
+    # muster reads them through the operator's muster-secret-reader binding.
+    versionRange: ">=5.71.0 <6.0.0-0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -1135,12 +1139,12 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The values below are proven against the 0.7 line, which writes each
-    # organization namespace's credential-destinations list (the list
-    # credentialDestinations checks) and takes the platform Valkey's address
-    # as valkey.address; commit mode needs credential-api.commit.recipients
-    # (empty refuses it).
-    versionRange: ">=0.7.0 <0.8.0-0"
+    # The values below are for the 0.8 line: it takes credential values only,
+    # opens an operation where a manager's ServiceAccount holds
+    # credential-api:manager (bound per namespace) and takes the platform
+    # Valkey's address as valkey.address; commit mode needs
+    # credential-api.commit.recipients (empty refuses it).
+    versionRange: ">=0.8.0 <0.9.0-0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false
@@ -1524,7 +1528,7 @@ components:  # @schema additionalProperties: true
     # (agent-platform-operator#2, #3, #7, #21) and the serviceAccountBindings
     # the meta chart derives (agent-platform.operator.serviceAccountBindings),
     # ServiceAccounts of other namespaces bound in every organization
-    # namespace, each to its one reader ClusterRole: the credential providers
+    # namespace, each to its own ClusterRoles: the credential providers
     # with their Secret readers (agent-platform-operator#23,
     # giantswarm/agent-platform#1269) and, with tool approval on,
     # agent-manager with its HelmRelease reader (giantswarm/giantswarm#39706).
@@ -1977,6 +1981,12 @@ components:  # @schema additionalProperties: true
       # And agent-manager's entry of the operator's bindings
       # (agent-platform.operator.approvalReader).
       - agentPlatformOrganizations.approvalReader
+      # And agent-manager's credential-api entry of them
+      # (agent-platform.operator.credentialApiManager).
+      - agentPlatformOrganizations.credentialApiManager
+      # And muster's Secret reader entry of them
+      # (agent-platform.operator.musterSecretReader).
+      - agentPlatformOrganizations.musterSecretReader
       # And agent-manager's ServiceAccount for the Kustomization reader in
       # the Flux namespace (agent-platform.agentManager.kustomizationReader).
       - agentPlatformOrganizations.kustomizationReader
@@ -5206,18 +5216,14 @@ agentSandbox:  # @schema skipProperties: true; additionalProperties: true
 # agent-sandbox: {}
 
 # The credential-api component's values (docs/credential-api.md). Origin,
-# issuer, Kubernetes audience, tenancy, platform namespace and Gateway parents
-# are derived from global.* when left empty. The service refuses to start when
-# auditCapacity + 6 x operationCapacity + 16 exceeds its namespace's ConfigMap
-# quota of 4096; these defaults use 3552.
+# issuer, Kubernetes audience and Gateway parents are derived from global.*
+# when left empty.
 credential-api:  # @schema skipProperties: true; additionalProperties: true
   installation: ""
   credentialOrigin: ""
   audience: credential-api
   existingSecret: credential-api
-  managers: {}
   operationCapacity: 256
-  auditCapacity: 2000
   cleanupInterval: 1m
   oauth:
     issuer: ""
@@ -5229,7 +5235,6 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
 
 credentialApi:
   namespace: ""
-  serviceAccountName: ""
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release
@@ -6186,37 +6191,6 @@ governanceExempt:  # @schema additionalProperties: {type: string}
   prometheus: "agent-platform-mcps' prometheus family (mcp-prometheus): every tool reads"
   capi: "agent-platform-mcps' capi family (mcp-kubernetes' CAPI tools): every tool reads"
 
-# === Where a credential may be sent (giantswarm/giantswarm#39475) ===
-# Each organization namespace holds the ConfigMap credential-destinations: one
-# key per credential Secret, its value the destinations the Secret may be
-# sent to (https origins, provider:<Name>, endpoint:<org>), comma-separated,
-# and no value. The ValidatingAdmissionPolicy
-# agent-platform-credential-destinations (templates/tenants/
-# credential-destinations-admission.yaml in the connectivity chart) checks
-# every muster MCPServer (with muster on), kagent EgressPolicy (with kagent
-# on) and ModelConfig (with kagent and agentPlatformOrganizations.enabled,
-# where agent-platform-tenant-model-routing holds listener providers to llm;
-# native Vertex providers use their direct path) of an organization namespace
-# that names a Secret against it: a Secret missing from the list, or a destination missing
-# from its entry, fails. agent-platform-credential-destinations-writers lets
-# only credential-api and the organization's Flux write the list. One switch
-# acts on both policies.
-credentialDestinations:
-  # -- Render both policies and their bindings (with muster or kagent on).
-  # ModelConfigs are held only with agentPlatformOrganizations.enabled, where
-  # listener providers are pinned to llm and matching routes must agree with
-  # spec.provider. Native Vertex providers use their direct path.
-  enabled: true
-  # -- Both bindings' validationActions: Warn (the writer gets a warning),
-  # Audit (the API server's audit log records the failure) and Deny (the write
-  # is refused; then a namespace without the list refuses every write of the
-  # three kinds, so turn it on only where credential-api keeps the lists). The
-  # Kubernetes API refuses Deny together with Warn. The default refuses
-  # nothing.
-  validationActions:  # @schema item: string; itemEnum: [Deny, Warn, Audit]; minItems: 1; uniqueItems: true
-    - Warn
-    - Audit
-
 tenants:
   platform:
     # -- Every signed-in person: bound to agent-platform:platform-user in the
@@ -6458,6 +6432,36 @@ agentPlatformOrganizations:
     # -- Derived: the ClusterRole.
     clusterRole: ""
     # -- Derived: agent-manager's ServiceAccount.
+    serviceAccount:
+      namespace: ""
+      name: ""
+  # -- agent-manager's credential-api entry of the operator's
+  # serviceAccountBindings, which this chart derives onto the connectivity
+  # release while it is on (agent-platform.operator.credentialApiManager): the
+  # operator binds agent-manager's ServiceAccount in every organization
+  # namespace to credential-api:manager, so agent-manager opens credential-api
+  # operations there. Declared for the connectivity chart's schema only: never
+  # forwarded as set here (components.agent-platform-connectivity.omitKeys),
+  # and an own value fails the render. Leave it unset.
+  credentialApiManager:
+    # -- Derived: the ClusterRole.
+    clusterRole: ""
+    # -- Derived: agent-manager's ServiceAccount.
+    serviceAccount:
+      namespace: ""
+      name: ""
+  # -- muster's Secret reader entry of the operator's serviceAccountBindings,
+  # which this chart derives onto the connectivity release while it is on
+  # (agent-platform.operator.musterSecretReader): the operator binds muster's
+  # ServiceAccount in every organization namespace to muster-secret-reader
+  # (get on Secrets only), so muster reads the key a connector names there.
+  # Declared for the connectivity chart's schema only: never forwarded as set
+  # here (components.agent-platform-connectivity.omitKeys), and an own value
+  # fails the render. Leave it unset.
+  musterSecretReader:
+    # -- Derived: the ClusterRole.
+    clusterRole: ""
+    # -- Derived: muster's ServiceAccount.
     serviceAccount:
       namespace: ""
       name: ""

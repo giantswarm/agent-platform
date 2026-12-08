@@ -127,13 +127,14 @@ names it from this one place.
 {{- end -}}
 
 {{/*
-The reader map: the ServiceAccounts of other namespaces the operator binds in
+The binding map: the ServiceAccounts of other namespaces the operator binds in
 every organization namespace (its serviceAccountBindings, derived by the meta
-chart), as a JSON map "<namespace>/<name>" of the ServiceAccount -> its one
-reader ClusterRole. The operator names each RoleBinding after its
-ClusterRole, and the admission policies admit these bindings from the
-operator alone. Every entry has a written reason and read rights on one kind
-only, so the map never becomes a general door into organization namespaces:
+chart), as a JSON map "<namespace>/<name>" of the ServiceAccount -> the list
+of ClusterRoles it is bound to, each by its own RoleBinding. The operator
+names each RoleBinding after its ClusterRole, and the admission policies
+admit these bindings from the operator alone. Every entry has a written
+reason and rights on one kind only, so the map never becomes a general door
+into organization namespaces:
   - Substrate's bundled provider (release substrate) and the Google
     access-token plugin (release google-access-token-credential-provider),
     both in Substrate's namespace, each with its Secret reader
@@ -146,39 +147,87 @@ only, so the map never becomes a general door into organization namespaces:
     (giantswarm/giantswarm#39706): with tool approval on it reads an agent's
     tool approval settings in the agent's release before it starts a Session,
     which the starter may not read.
-Named for its first entries, the Secret readers.
+  - agent-manager, while agentPlatformOrganizations.credentialApiManager is
+    set (agent-platform.organizations.credentialApiManager), with
+    credential-api:manager: create on operations.credential.giantswarm.io,
+    which credential-api reviews before it opens an operation in the
+    namespace; the API server serves no such resource, so the role grants no
+    Kubernetes access.
+  - muster, while agentPlatformOrganizations.musterSecretReader is set
+    (agent-platform.organizations.musterSecretReader), with get on Secrets:
+    it reads the Secret a connector of the namespace names in headersFrom or
+    a clientCredentialsSecretRef and sends it to the connector's endpoints.
+    Which Secret a connector may name is the admission policies'
+    (agent-platform-tenant-credential-refs).
 */}}
-{{- define "agent-platform.organizations.secretReaders" -}}
+{{- define "agent-platform.organizations.serviceAccountBindings" -}}
 {{- $ns := include "agent-platform.substrate.namespace" . -}}
-{{- $readers := dict
-      (printf "%s/k8s-credential-provider" $ns) "k8s-credential-provider-secret-reader"
-      (printf "%s/google-access-token-credential-provider" $ns) "google-access-token-credential-provider-secret-reader" -}}
-{{- with include "agent-platform.organizations.approvalReader" . | fromJson -}}
-{{- $_ := set $readers (printf "%s/%s" .serviceAccount.namespace .serviceAccount.name) .clusterRole -}}
+{{- $bindings := dict
+      (printf "%s/k8s-credential-provider" $ns) (list "k8s-credential-provider-secret-reader")
+      (printf "%s/google-access-token-credential-provider" $ns) (list "google-access-token-credential-provider-secret-reader") -}}
+{{- range $pair := list (include "agent-platform.organizations.approvalReader" . | fromJson) (include "agent-platform.organizations.credentialApiManager" . | fromJson) (include "agent-platform.organizations.musterSecretReader" . | fromJson) -}}
+{{- with $pair -}}
+{{- $key := printf "%s/%s" .serviceAccount.namespace .serviceAccount.name -}}
+{{- $_ := set $bindings $key (append (get $bindings $key | default list) .clusterRole) -}}
 {{- end -}}
-{{- $readers | toJson -}}
+{{- end -}}
+{{- $bindings | toJson -}}
 {{- end -}}
 
 {{/*
-agent-manager's entry of the operator's serviceAccountBindings, as JSON
-{clusterRole, serviceAccount: {namespace, name}}, or {} while unset:
-agentPlatformOrganizations.approvalReader, which the meta chart derives
-(agent-platform.operator.approvalReader there), so this chart holds no copy of
-agent-manager's names. Set, the ClusterRole renders (organizations/clusterrole.yaml)
-and the reader map admits the pair (agent-platform.organizations.secretReaders).
-Fails the render while it is set in part.
+A pair of the operator's serviceAccountBindings the meta chart derives onto
+agentPlatformOrganizations.<key>, as JSON {clusterRole, serviceAccount:
+{namespace, name}}, or {} while unset. Fails the render while it is set in
+part.
+Usage: include "agent-platform.organizations.bindingPair" (dict "root" . "key" "approvalReader" "source" "agent-platform.operator.approvalReader")
 */}}
-{{- define "agent-platform.organizations.approvalReader" -}}
-{{- $r := dig "approvalReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
+{{- define "agent-platform.organizations.bindingPair" -}}
+{{- $r := dig .key dict (.root.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- $sa := $r.serviceAccount | default dict -}}
 {{- if or $r.clusterRole $sa.namespace $sa.name -}}
 {{- if not (and $r.clusterRole $sa.namespace $sa.name) -}}
-{{- fail "agentPlatformOrganizations.approvalReader needs clusterRole, serviceAccount.namespace and serviceAccount.name together: the meta chart derives them (agent-platform.operator.approvalReader)" -}}
+{{- fail (printf "agentPlatformOrganizations.%s needs clusterRole, serviceAccount.namespace and serviceAccount.name together: the meta chart derives them (%s)" .key .source) -}}
 {{- end -}}
 {{- dict "clusterRole" $r.clusterRole "serviceAccount" (dict "namespace" $sa.namespace "name" $sa.name) | toJson -}}
 {{- else -}}
 {{- dict | toJson -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+agent-manager's release reader entry of the operator's serviceAccountBindings
+(agent-platform.organizations.bindingPair): agentPlatformOrganizations.approvalReader,
+which the meta chart derives (agent-platform.operator.approvalReader there),
+so this chart holds no copy of agent-manager's names. Set, the ClusterRole
+renders (organizations/clusterrole.yaml) and the binding map admits the pair
+(agent-platform.organizations.serviceAccountBindings).
+*/}}
+{{- define "agent-platform.organizations.approvalReader" -}}
+{{- include "agent-platform.organizations.bindingPair" (dict "root" . "key" "approvalReader" "source" "agent-platform.operator.approvalReader") -}}
+{{- end -}}
+
+{{/*
+agent-manager's credential-api entry of the operator's serviceAccountBindings
+(agent-platform.organizations.bindingPair): agentPlatformOrganizations.credentialApiManager,
+which the meta chart derives (agent-platform.operator.credentialApiManager
+there). Set, the binding map admits the pair
+(agent-platform.organizations.serviceAccountBindings); credential-api's chart renders
+the ClusterRole.
+*/}}
+{{- define "agent-platform.organizations.credentialApiManager" -}}
+{{- include "agent-platform.organizations.bindingPair" (dict "root" . "key" "credentialApiManager" "source" "agent-platform.operator.credentialApiManager") -}}
+{{- end -}}
+
+{{/*
+muster's Secret reader entry of the operator's serviceAccountBindings
+(agent-platform.organizations.bindingPair): agentPlatformOrganizations.musterSecretReader,
+which the meta chart derives (agent-platform.operator.musterSecretReader
+there), so this chart holds no copy of muster's names. Set, the ClusterRole
+renders (organizations/clusterrole.yaml) and the binding map admits the pair
+(agent-platform.organizations.serviceAccountBindings).
+*/}}
+{{- define "agent-platform.organizations.musterSecretReader" -}}
+{{- include "agent-platform.organizations.bindingPair" (dict "root" . "key" "musterSecretReader" "source" "agent-platform.operator.musterSecretReader") -}}
 {{- end -}}
 
 {{/*

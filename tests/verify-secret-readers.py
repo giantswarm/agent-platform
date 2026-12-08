@@ -86,6 +86,9 @@ READERS = [
     {"clusterRole": "k8s-credential-provider-secret-reader", "serviceAccount": {"name": "k8s-credential-provider", "namespace": ATE}},
     {"clusterRole": f"{PLUGIN}-secret-reader", "serviceAccount": {"name": PLUGIN, "namespace": ATE}},
 ]
+# muster's Secret reader (agent-platform.operator.musterSecretReader): bound
+# with muster on, whatever the providers' readers do.
+MUSTER_READER = {"clusterRole": "muster-secret-reader", "serviceAccount": {"name": "muster", "namespace": "agent-platform"}}
 
 BASE = [
     "--namespace", "agent-platform",
@@ -139,7 +142,7 @@ def bound(rel):
 
 def render_checks(meta, tmp):
     on = releases(meta, *ON, *PINS)
-    check(bound(on) == ({"namespaces": [KAGENT, PUBLIC]}, {"namespaces": [KAGENT, PUBLIC]}, READERS),
+    check(bound(on) == ({"namespaces": [KAGENT, PUBLIC]}, {"namespaces": [KAGENT, PUBLIC]}, [*READERS, MUSTER_READER]),
           f"on: substrate and plugin readers in {KAGENT} and {PUBLIC}, the operator binds both in every organization namespace: {bound(on)}")
     off = releases(meta, *PINS)
     check(bound(off) == ({"namespaces": [KAGENT]}, {"namespaces": [KAGENT]}, None),
@@ -178,14 +181,16 @@ def render_checks(meta, tmp):
     check(r.returncode != 0 and "components.substrate.targetNamespace: Agent Substrate installs into substrate, not ate-system" in r.stderr,
           f"on, Substrate outside ate-system: the render fails naming components.substrate.targetNamespace: {r.stderr.strip()[-300:]}")
     moved = releases(meta, *ON, *PINS, "--set", f"components.{PLUGIN}.targetNamespace=substrate")
-    check(bound(moved) == (None, None, None),
+    check(bound(moved) == (None, None, [MUSTER_READER]),
           f"the plugin outside ate-system: no binding the admission policy would refuse, the readers stay cluster-wide: {bound(moved)}")
     # agent-manager's entry (its release reader with tool approval on,
     # giantswarm/giantswarm#39706) binds no Secret reader: alone in the
     # operator's list, it leaves the providers' readers cluster-wide.
     moved = releases(meta, *ON, *PINS, "--set", f"components.{PLUGIN}.targetNamespace=substrate", "--set", "components.agent-manager.enabled=true")
-    check(bound(moved)[:2] == (None, None) and [b["clusterRole"] for b in bound(moved)[2] or []] == ["agent-manager-helmrelease-reader"],
+    check(bound(moved)[:2] == (None, None) and [b["clusterRole"] for b in bound(moved)[2] or []] == ["muster-secret-reader", "agent-manager-helmrelease-reader"],
           f"the plugin outside ate-system, agent-manager's entry alone: the readers stay cluster-wide: {bound(moved)}")
+    no_muster = releases(meta, *ON, *PINS, "--set", "components.muster.enabled=false")
+    check(bound(no_muster)[2] == READERS, f"on, muster off: the operator binds the providers' readers only: {bound(no_muster)[2]}")
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump({"substrate": {"credentialProvider": {"namespacePolicies": [
             {"atespace": "team-a", "allowedNamespaces": ["team-a", KAGENT]}]}}}, f)
