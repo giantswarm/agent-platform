@@ -71,6 +71,13 @@ def hooks(chart: str, flags: list[str]) -> list[dict]:
 
 
 def main(src: str) -> int:
+    for constraint, expected in (
+        (">=2.0.0-0 <3.0.0", "2.0.0-rc.1"),
+        (">=2.0.0-rc.2 <3.0.0", "2.0.0-rc.2"),
+        (">=2.0.0 <3.0.0", "2.0.0"),
+    ):
+        if cc.floor(constraint) != expected:
+            fail(f"{constraint} waits for {cc.floor(constraint)}, expected {expected}")
     waits = {COMPONENT: {"versionRange": RANGE, "waitsFor": WAITS_FOR}}
     with tempfile.TemporaryDirectory() as tmp:
         chart = f"{tmp}/agent-platform"

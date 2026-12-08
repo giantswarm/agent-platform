@@ -769,7 +769,7 @@ untouched. */ -}}
 {{- if and ($server.enabled | default false) .Values.global.identity.issuerUrl -}}
 {{- $dex := $server.dex | default dict -}}
 {{- if and $dex.issuerUrl (ne $dex.issuerUrl .Values.global.identity.issuerUrl) -}}
-{{- fail (printf "muster.muster.oauth.server.dex.issuerUrl (%s) differs from global.identity.issuerUrl (%s); the platform has one login provider" $dex.issuerUrl .Values.global.identity.issuerUrl) -}}
+{{- fail (printf "muster.muster.oauth.server.dex.issuerUrl (%s) differs from global.identity.issuerUrl (%s); the platform has one OpenID Provider" $dex.issuerUrl .Values.global.identity.issuerUrl) -}}
 {{- end -}}
 {{- if and $dex.clientId .Values.global.identity.clientId (ne $dex.clientId .Values.global.identity.clientId) -}}
 {{- fail (printf "muster.muster.oauth.server.dex.clientId (%s) differs from global.identity.clientId (%s)" $dex.clientId .Values.global.identity.clientId) -}}
@@ -1231,9 +1231,9 @@ empty or has no host. Usage: include "agent-platform.urlHost" $url
 
 {{/*
 Truthy ("true") when an issuer URL is Google's: its host is accounts.google.com
-in any case. Usage: include "agent-platform.idp.googleIssuer" $url
+in any case. Usage: include "agent-platform.openIDProvider.isGoogle" $url
 */}}
-{{- define "agent-platform.idp.googleIssuer" -}}
+{{- define "agent-platform.openIDProvider.isGoogle" -}}
 {{- if eq (include "agent-platform.urlHost" . | lower) "accounts.google.com" -}}true{{- end -}}
 {{- end -}}
 
@@ -1244,10 +1244,10 @@ unset or has no host. Google serves its key set on www.googleapis.com:443 at
 /oauth2/v3/certs, not on the issuer host. Every other issuer (Dex) serves it
 from its own host and port (the URL's port, else 443); path is then empty and
 the caller keeps its own (Dex's /keys).
-Usage: include "agent-platform.idp.jwks" $url | fromJson
+Usage: include "agent-platform.openIDProvider.jwks" $url | fromJson
 */}}
-{{- define "agent-platform.idp.jwks" -}}
-{{- if include "agent-platform.idp.googleIssuer" . -}}
+{{- define "agent-platform.openIDProvider.jwks" -}}
+{{- if include "agent-platform.openIDProvider.isGoogle" . -}}
 {{- dict "host" "www.googleapis.com" "port" 443 "path" "/oauth2/v3/certs" | toJson -}}
 {{- else if . -}}
 {{- $u := urlParse . -}}
@@ -1271,10 +1271,10 @@ list applies to the google provider and to any issuer on accounts.google.com,
 whatever provider the caller names: the issuer is what the service validates
 against, and a provider that defaults to dex must not narrow Google's egress
 to the issuer host. Empty for the dex provider without an issuer.
-Usage: include "agent-platform.idpHosts" (dict "provider" "dex" "issuerUrl" $url)
+Usage: include "agent-platform.openIDProviderHosts" (dict "provider" "dex" "issuerUrl" $url)
 */}}
-{{- define "agent-platform.idpHosts" -}}
-{{- if or (eq (.provider | default "dex") "google") (include "agent-platform.idp.googleIssuer" .issuerUrl) -}}
+{{- define "agent-platform.openIDProviderHosts" -}}
+{{- if or (eq (.provider | default "dex") "google") (include "agent-platform.openIDProvider.isGoogle" .issuerUrl) -}}
 {{- list "accounts.google.com" "www.googleapis.com" "openidconnect.googleapis.com" "oauth2.googleapis.com" | toJson -}}
 {{- else -}}
 {{- $hosts := list -}}
@@ -1465,9 +1465,9 @@ pods. networkPolicy.identityProvider.inClusterPeers, when set, is the list
 - for an issuer host that names an in-cluster Service
   (<service>.<namespace>.svc[.cluster.local], agent-platform.jwks.inCluster),
   that Service's backends on the URL's port (443 for https, 80 for http).
-Usage: include "agent-platform.idpEgress.inClusterPeers" (dict "ctx" $ "issuerUrl" $url) | fromJsonArray
+Usage: include "agent-platform.openIDProviderEgress.inClusterPeers" (dict "ctx" $ "issuerUrl" $url) | fromJsonArray
 */}}
-{{- define "agent-platform.idpEgress.inClusterPeers" -}}
+{{- define "agent-platform.openIDProviderEgress.inClusterPeers" -}}
 {{- $ctx := .ctx -}}
 {{- $set := dig "identityProvider" "inClusterPeers" nil ($ctx.Values.networkPolicy | default dict) -}}
 {{- $peers := list -}}
@@ -1491,20 +1491,20 @@ Usage: include "agent-platform.idpEgress.inClusterPeers" (dict "ctx" $ "issuerUr
 
 {{/*
 Cilium egress rules from a platform service to the login identity provider:
-the hosts of agent-platform.idpHosts (discovery, JWKS, userinfo, token) by
+the hosts of agent-platform.openIDProviderHosts (discovery, JWKS, userinfo, token) by
 name on the issuer URL's port (Google endpoints use 443), plus the in-cluster
-peers of agent-platform.idpEgress.inClusterPeers, selected by Service or
+peers of agent-platform.openIDProviderEgress.inClusterPeers, selected by Service or
 namespace and optional pod labels on their backend ports.
 Rendered as YAML list items; the caller provides `egress:` and the indentation.
-Usage: include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" "dex" "issuerUrl" $url)
+Usage: include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" "dex" "issuerUrl" $url)
 */}}
-{{- define "agent-platform.idpEgress.cilium" -}}
+{{- define "agent-platform.openIDProviderEgress.cilium" -}}
 {{- $port := "443" -}}
-{{- if and (eq .provider "dex") (not (include "agent-platform.idp.googleIssuer" .issuerUrl)) -}}
+{{- if and (eq .provider "dex") (not (include "agent-platform.openIDProvider.isGoogle" .issuerUrl)) -}}
 {{- $url := urlParse (toString (.issuerUrl | default "")) -}}
 {{- $port = regexFind ":[0-9]+$" ($url.host | default "") | trimPrefix ":" | default "443" -}}
 {{- end -}}
-{{- with (include "agent-platform.idpHosts" . | fromJsonArray) }}
+{{- with (include "agent-platform.openIDProviderHosts" . | fromJsonArray) }}
 - toFQDNs:
     {{- range . }}
     - matchName: {{ . }}
@@ -1514,7 +1514,7 @@ Usage: include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" "dex" 
         - port: {{ $port | quote }}
           protocol: TCP
 {{- end }}
-{{- range (include "agent-platform.idpEgress.inClusterPeers" . | fromJsonArray) }}
+{{- range (include "agent-platform.openIDProviderEgress.inClusterPeers" . | fromJsonArray) }}
 {{- if .serviceName }}
 - toServices:
     - k8sService:
@@ -1715,13 +1715,13 @@ aside. */ -}}
 {{/*
 The platform's identity provider as a JWKS target, { "host": "<host>", "port":
 <int> }: the JWKS endpoint global.identity.issuerUrl publishes
-(agent-platform.idp.jwks — www.googleapis.com:443 for Google, else the issuer's
+(agent-platform.openIDProvider.jwks — www.googleapis.com:443 for Google, else the issuer's
 host on the URL's port or 443, the port the models Gateway's default JWKS
 source dials); empty while the URL is unset.
 Usage: include "agent-platform.jwks.issuerTarget" .
 */}}
 {{- define "agent-platform.jwks.issuerTarget" -}}
-{{- with (include "agent-platform.idp.jwks" .Values.global.identity.issuerUrl) -}}
+{{- with (include "agent-platform.openIDProvider.jwks" .Values.global.identity.issuerUrl) -}}
 {{- $jwks := . | fromJson -}}
 {{- dict "host" $jwks.host "port" $jwks.port | toJson -}}
 {{- end -}}

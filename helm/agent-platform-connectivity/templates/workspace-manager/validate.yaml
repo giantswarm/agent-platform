@@ -26,7 +26,7 @@ provider's hosts.
       {{- fail "workspace-manager.oauth.enabled is true but workspace-manager.oauth.baseURL is empty and global.domain is not set: the resource server needs its public base URL" }}
     {{- end }}
     {{- if eq (dig "provider" "dex" $oauth) "dex" }}
-      {{- if not (include "agent-platform.workspaceManager.issuerUrl" .) }}
+      {{- if not (include "agent-platform.workspaceManager.openIDProviderIssuer" .) }}
         {{- fail "workspace-manager.oauth.enabled is true but workspace-manager.oauth.dex.issuerURL is empty and global.identity.issuerUrl is not set: the resource server needs the login issuer" }}
       {{- end }}
       {{- if and (not (dig "dex" "clientID" "" $oauth)) (not .Values.global.identity.clientId) }}

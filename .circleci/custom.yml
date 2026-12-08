@@ -69,8 +69,8 @@ jobs:
           timeout 300 python3 -m pip install --no-cache-dir --disable-pip-version-check --retries 5 --timeout 30 --require-hashes -r tests/requirements.txt
           command -v make && python3 -c 'import yaml'
           # Pinned (not `main`) so a mid-queue Helm minor can't change behaviour;
-          # 3.17.x is well past OCI dependency GA (3.8). Avoids the curl|bash pattern.
-          curl -fsSL --connect-timeout 20 --max-time 180 --retry 5 --retry-delay 10 --retry-all-errors https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz | tar xz -C /tmp
+          # 3.18.5 validates unevaluatedProperties in bundled component schemas.
+          curl -fsSL --connect-timeout 20 --max-time 180 --retry 5 --retry-delay 10 --retry-all-errors https://get.helm.sh/helm-v3.18.5-linux-amd64.tar.gz | tar xz -C /tmp
           sudo mv /tmp/linux-amd64/helm /usr/local/bin/helm
           helm version
           # The kyverno CLI, pinned: tests/verify-model-serving-policies.py runs
@@ -124,7 +124,7 @@ jobs:
           set -x
           timeout 300 python3 -m pip install --no-cache-dir --disable-pip-version-check --retries 5 --timeout 30 --require-hashes -r tests/requirements.txt
           command -v make && python3 -c 'import yaml'
-          curl -fsSL --connect-timeout 20 --max-time 180 --retry 5 --retry-delay 10 --retry-all-errors https://get.helm.sh/helm-v3.17.3-linux-amd64.tar.gz | tar xz -C /tmp
+          curl -fsSL --connect-timeout 20 --max-time 180 --retry 5 --retry-delay 10 --retry-all-errors https://get.helm.sh/helm-v3.18.5-linux-amd64.tar.gz | tar xz -C /tmp
           sudo mv /tmp/linux-amd64/helm /usr/local/bin/helm
           helm version
     - run:

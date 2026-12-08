@@ -196,8 +196,8 @@ spec:
               protocol: TCP
     {{- end }}
     {{- if $oauthOn }}
-    {{- include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.agentManager.oauthProvider" .) "issuerUrl" (include "agent-platform.agentManager.issuerUrl" .)) | trim | nindent 4 }}
-    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "agent-manager" "provider" (include "agent-platform.agentManager.oauthProvider" .) "issuerUrl" (include "agent-platform.agentManager.issuerUrl" .)) | nindent 4 }}
+    {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.agentManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.agentManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
+    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "agent-manager" "provider" (include "agent-platform.agentManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.agentManager.openIDProviderIssuer" .)) | nindent 4 }}
     {{- end }}
     {{- with $broker }}
     # The HTTPS grant broker needs an explicit origin rule even when it
@@ -462,8 +462,8 @@ spec:
           protocol: TCP
     {{- end }}
     {{- if $oauthOn }}
-    {{- include "agent-platform.idpEgress.kubernetes" . | nindent 4 }}
-    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "kubernetes" "component" "agent-manager" "provider" (include "agent-platform.agentManager.oauthProvider" .) "issuerUrl" (include "agent-platform.agentManager.issuerUrl" .)) | nindent 4 }}
+    {{- include "agent-platform.openIDProviderEgress.kubernetes" . | nindent 4 }}
+    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "kubernetes" "component" "agent-manager" "provider" (include "agent-platform.agentManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.agentManager.openIDProviderIssuer" .)) | nindent 4 }}
     {{- end }}
     {{- with .Values.networkPolicy.additionalEgressCIDRs }}
     - to:

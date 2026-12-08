@@ -6,7 +6,7 @@
 {{- $musterOn := include "agent-platform.componentEnabled" (dict "root" . "name" "muster") }}
 {{- $mcpOn := and $musterOn (dig "muster" "mcpServer" "enabled" false $chart) }}
 {{- $oauthOn := include "agent-platform.clusterManager.oauthEnabled" . }}
-{{- $broker := include "agent-platform.managerGrantBroker" (dict "chart" $chart "oauthOn" $oauthOn "component" "cluster-manager") | fromJson }}
+{{- $broker := include "agent-platform.tokenExchangeEndpoint" (dict "chart" $chart "oauthOn" $oauthOn "component" "cluster-manager") | fromJson }}
 {{- /* Extra same-namespace callers admitted on the Service port
 (clusterManager.networkPolicy.ingress.additionalPeers): pod label maps, each
 rendered as one more ingress peer in the flavor's own dialect. */ -}}
@@ -103,7 +103,7 @@ spec:
   egress:
     {{- include "agent-platform.dnsEgressWithProxy" . | nindent 4 }}
     {{- with $broker }}
-    {{- include "agent-platform.managerGrantBroker.egress" (dict "root" $ "broker" . "cidrs" $egress.cidrs) | nindent 4 }}
+    {{- include "agent-platform.tokenExchangeEndpoint.egress" (dict "root" $ "broker" . "cidrs" $egress.cidrs) | nindent 4 }}
     {{- end }}
     {{- with include "agent-platform.componentOtlpEgress" (dict "chart" $chart "who" "cluster-manager's traces go to" "flavor" "cilium") }}
     {{- . | nindent 4 }}
@@ -111,8 +111,8 @@ spec:
     - toEntities:
         - kube-apiserver
     {{- if $oauthOn }}
-    {{- include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.clusterManager.oauthProvider" .) "issuerUrl" (include "agent-platform.clusterManager.issuerUrl" .)) | trim | nindent 4 }}
-    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "cluster-manager" "provider" (include "agent-platform.clusterManager.oauthProvider" .) "issuerUrl" (include "agent-platform.clusterManager.issuerUrl" .)) | nindent 4 }}
+    {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.clusterManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.clusterManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
+    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "cluster-manager" "provider" (include "agent-platform.clusterManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.clusterManager.openIDProviderIssuer" .)) | nindent 4 }}
     {{- end }}
     {{- with $wcFQDNs }}
     # The workload clusters' API servers by name.
@@ -254,7 +254,7 @@ spec:
   policyTypes: [Egress]
   egress:
     {{- with $broker }}
-    {{- include "agent-platform.managerGrantBroker.egress" (dict "root" $ "broker" . "cidrs" $egress.cidrs) | nindent 4 }}
+    {{- include "agent-platform.tokenExchangeEndpoint.egress" (dict "root" $ "broker" . "cidrs" $egress.cidrs) | nindent 4 }}
     {{- end }}
     {{- with include "agent-platform.componentOtlpEgress" (dict "chart" $chart "who" "cluster-manager's traces go to" "flavor" "kubernetes") }}
     {{- . | nindent 4 }}
@@ -312,8 +312,8 @@ spec:
       ports:
         - port: 443
           protocol: TCP
-    {{- include "agent-platform.idpEgress.kubernetes" . | nindent 4 }}
-    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "kubernetes" "component" "cluster-manager" "provider" (include "agent-platform.clusterManager.oauthProvider" .) "issuerUrl" (include "agent-platform.clusterManager.issuerUrl" .)) | nindent 4 }}
+    {{- include "agent-platform.openIDProviderEgress.kubernetes" . | nindent 4 }}
+    {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "kubernetes" "component" "cluster-manager" "provider" (include "agent-platform.clusterManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.clusterManager.openIDProviderIssuer" .)) | nindent 4 }}
     {{- end }}
     {{- with concat ($egress.cidrs | default list) (.Values.networkPolicy.additionalEgressCIDRs | default list) }}
     - to:
