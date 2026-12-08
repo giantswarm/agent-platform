@@ -2829,11 +2829,11 @@ no comment inside the define.
 {{- /* The first agent-manager taking muster.toolApproval.releaseNamespaces
 (trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
 {{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
-{{- /* PLACEHOLDER (giantswarm/agent-manager#611, unreleased): the first
-agent-manager taking platformEditors (--platform-editors); an earlier chart's
-schema refuses the key. Set it to the release that carries #611 before
-raising components.agent-manager.versionRange to it. */ -}}
-{{- define "agent-platform.agentManager.platformEditorsFloor" -}}5.0.0-rc.5{{- end -}}
+{{- /* The first agent-manager taking platformEditors (--platform-editors,
+giantswarm/agent-manager#611): 5.0.0, so #611 merges before 5.0.0 is cut. An
+earlier chart's schema refuses the key; a release candidate below 5.0.0 gets
+no platformEditors. */ -}}
+{{- define "agent-platform.agentManager.platformEditorsFloor" -}}5.0.0{{- end -}}
 
 {{/*
 The platform editors agent-manager is given (platformEditors), as a JSON list
