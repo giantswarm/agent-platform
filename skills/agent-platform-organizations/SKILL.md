@@ -224,8 +224,9 @@ The optional credential-api component provides person-bound browser submission o
   credential operation declares `scope: platform`; it is not an organization.
   This also works with organizations disabled: organization and installation
   models share the one `agent-manager.credentials.uiURL` form.
-- **An organization**: its admins, on the organization's **Models** and **Egress** tabs (or
-  `x_agent-manager_set_organization_model`, `x_agent-manager_set_organization_egress_policy`). A
+- **An organization**: its admins, on **Customize** → **Models** (a model's page) and
+  **Customize** → **Network policies** (Replace credential), or with
+  `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`. A
   model key or credential goes into the portal's credential form and is never shown back, nor passed
   through a tool or chat.
   When the key already exists, Add model completes at once: a live save closes its dialog, a save
