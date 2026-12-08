@@ -40,7 +40,7 @@ one property of that:
 - the schema refuses a non-boolean toggle;
 - examples/customer-bom.yaml pins the exact version and the pin reaches the OCIRepository.
 
-Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
+Needs PyYAML. HELM selects the binary.
 """
 
 import json
@@ -49,7 +49,11 @@ import re
 import subprocess
 import sys
 
+import yaml
+
 import floors
+
+from render_model_manager_policy import run as render_with_component_policy
 
 HELM = os.environ.get("HELM", "helm")
 NAME = "cluster-manager"
@@ -85,7 +89,7 @@ def helm(chart: str, flags: list, expect_fail: bool = False, ci_values: bool = T
     if ci_values:
         cmd += ["-f", f"{chart}/ci/ci-values.yaml", *CI]
     cmd += flags
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = render_with_component_policy(cmd, capture_output=True, text=True)
     if expect_fail:
         if r.returncode == 0:
             fail(f"the render passed but had to fail: {' '.join(flags)}")
@@ -179,6 +183,10 @@ def main(meta: str, connectivity: str) -> int:
         if key == ("HelmRelease", "agent-platform-connectivity"):
             continue
         on_doc = on_docs[key]
+        if key == ("HelmRelease", "model-manager"):
+            policies = re.compile(r"^    (?:ciliumNetworkPolicy|networkPolicy):\n(?:      .*\n|\n)*", re.M)
+            doc = policies.sub("", doc)
+            on_doc = policies.sub("", on_doc)
         if key == ("HelmRelease", "muster"):
             if len(governed.findall(on_doc)) != 1 or governed.search(doc):
                 fail("switching the component on must add one governedServers entry for its server to muster's release")
@@ -252,7 +260,7 @@ def main(meta: str, connectivity: str) -> int:
     # --- the provider preset of the workload clusters' API servers (#487) ----------------------
     aws = documents(helm(connectivity, [*CONN, "--set", "networkPolicy.flavor=cilium",
                                         "--set", f"{WIRING}.networkPolicy.workloadClusters.provider=aws"], ci_values=False))
-    for pol in (f"{prefix}-egress", "agent-platform-connectivity-model-manager-egress"):
+    for pol in (f"{prefix}-egress", "model-manager"):
         must_have(aws[("CiliumNetworkPolicy", pol)], ("matchPattern: '*.*.elb.amazonaws.com'\n", '- port: "6443"\n'), f"{pol} with provider aws")
     if "elb.amazonaws.com" in cilium[("CiliumNetworkPolicy", f"{prefix}-egress")]:
         fail("without a provider the egress names the AWS load balancers")
@@ -280,11 +288,11 @@ def main(meta: str, connectivity: str) -> int:
     ok(f"the prewarm placeholder's PriorityClass {PRIORITY_CLASS[1]}: -1000, Never, not the global default, the component label, the pool chart's value named; the only PriorityClass; enabled: false renders none; name and value reach the object")
 
     # --- model-manager reaches the Hugging Face Hub for the kserve backend cluster-manager registers (#494) ---
-    mm_egress = cilium.get(("CiliumNetworkPolicy", "agent-platform-connectivity-model-manager-egress"))
+    mm_egress = cilium.get(("CiliumNetworkPolicy", "model-manager"))
     if not mm_egress:
         fail("cilium: model-manager's egress policy missing")
     must_have(mm_egress, ("matchName: huggingface.co\n",), "model-manager's egress with cluster-manager on (the runtime-registered kserve backend needs the hub)")
-    mm_off = documents(conn_off).get(("CiliumNetworkPolicy", "agent-platform-connectivity-model-manager-egress"), "")
+    mm_off = documents(conn_off).get(("CiliumNetworkPolicy", "model-manager"), "")
     if "huggingface.co" in mm_off:
         fail("model-manager's egress opens the Hugging Face Hub with neither a static kserve backend nor cluster-manager")
     ok("model-manager's egress: the Hugging Face Hub by name with cluster-manager on, not without a kserve backend")
@@ -298,7 +306,7 @@ def main(meta: str, connectivity: str) -> int:
                                            "--set", "modelManager.networkPolicy.registry.fqdns[0].matchName=registry.mirror.example",
                                            "--set", "modelManager.networkPolicy.registry.cidrs[0]=203.0.113.0/24",
                                            "--set", "modelManager.networkPolicy.registry.ports={5000}"], ci_values=False))
-    mm_mirror = mirror[("CiliumNetworkPolicy", "agent-platform-connectivity-model-manager-egress")]
+    mm_mirror = mirror[("CiliumNetworkPolicy", "model-manager")]
     must_have(mm_mirror, ("matchName: registry.mirror.example\n", "- 203.0.113.0/24\n"), "model-manager's egress with a registry mirror")
     # registry.ports: the mirror's own port on both the names and the blocks (gitops.mirror host:port).
     reg_rules = re.findall(r"(?:matchName: registry\.mirror\.example|- 203\.0\.113\.0/24)\n(?:.*\n)*?\s+- port: \"(\d+)\"", mm_mirror)
@@ -319,7 +327,7 @@ def main(meta: str, connectivity: str) -> int:
                                         "--set", f"{WIRING}.networkPolicy.workloadClusters.fqdns[0].matchPattern=api.*.example.com",
                                         "--set", "modelManager.networkPolicy.workloadClusters.fqdns[0].matchName=api.override.example",
                                         "--set", "modelManager.networkPolicy.workloadClusters.ports[0]=8443"], ci_values=False))
-    mm_own = own[("CiliumNetworkPolicy", "agent-platform-connectivity-model-manager-egress")]
+    mm_own = own[("CiliumNetworkPolicy", "model-manager")]
     must_have(mm_own, ("matchName: api.override.example\n", '- port: "8443"\n'), "model-manager's egress with its own workloadClusters")
     if "api.*.example.com" in mm_own:
         fail("an explicit modelManager.networkPolicy.workloadClusters does not replace cluster-manager's value")
@@ -343,23 +351,26 @@ def main(meta: str, connectivity: str) -> int:
     if narrowed.count("cidr: 0.0.0.0/0") != 1:
         fail("kubernetes egress with workload cidrs: the workload rule still opens every public destination")
     mm_narrowed = documents(helm(connectivity, [*CONN, "--set", "networkPolicy.flavor=kubernetes",
-                                                "--set", f"{WIRING}.networkPolicy.workloadClusters.cidrs[0]=198.51.100.0/24"], ci_values=False))[("NetworkPolicy", "agent-platform-connectivity-model-manager-egress")]
-    must_have(mm_narrowed, ('cidr: "198.51.100.0/24"\n', "- port: 6443\n"), "model-manager's kubernetes egress with cluster-manager's workload cidrs")
+                                                "--set", f"{WIRING}.networkPolicy.workloadClusters.cidrs[0]=198.51.100.0/24"], ci_values=False))[("NetworkPolicy", "model-manager")]
+    must_have(mm_narrowed, ('cidr: 198.51.100.0/24\n', "- port: 6443\n"), "model-manager's kubernetes egress with cluster-manager's workload cidrs")
     # The registry follows the Hugging Face cidrs convention (#871): the world on 443 stays open until both
     # lists narrow it; with registry.cidrs set its blocks render on 443.
     def mm_k8s(*flags: str) -> str:
         return documents(helm(connectivity, [*CONN, "--set", "networkPolicy.flavor=kubernetes", "--set", "model-manager.oauth.enabled=false", *flags],
-                              ci_values=False))[("NetworkPolicy", "agent-platform-connectivity-model-manager-egress")]
+                              ci_values=False))[("NetworkPolicy", "model-manager")]
     # The world rule on 443 is the unquoted 0.0.0.0/0 (the workload clusters' rule quotes its block); without
     # oauth only the hub and the registry hold it open.
-    world = "cidr: 0.0.0.0/0\n"
+    def public_hub_access(policy):
+        return any(any(peer.get("ipBlock", {}).get("cidr") == "0.0.0.0/0" for peer in rule.get("to", []))
+                   and {port["port"] for port in rule.get("ports", [])} == {443}
+                   for rule in yaml.safe_load(policy)["spec"]["egress"])
     hf_only = mm_k8s("--set", "modelManager.networkPolicy.huggingFace.cidrs[0]=192.0.2.0/24")
-    if world not in hf_only:
+    if not public_hub_access(hf_only):
         fail("kubernetes: model-manager's egress with only huggingFace.cidrs no longer opens every public destination on 443 for the registry")
     both = mm_k8s("--set", "modelManager.networkPolicy.huggingFace.cidrs[0]=192.0.2.0/24",
                   "--set", "modelManager.networkPolicy.registry.cidrs[0]=203.0.113.0/24")
-    must_have(both, ('cidr: "203.0.113.0/24"\n', 'cidr: "192.0.2.0/24"\n'), "model-manager's kubernetes egress with hub and registry cidrs")
-    if world in both:
+    must_have(both, ('cidr: 203.0.113.0/24\n', 'cidr: 192.0.2.0/24\n'), "model-manager's kubernetes egress with hub and registry cidrs")
+    if public_hub_access(both):
         fail("kubernetes: model-manager's egress with hub and registry cidrs still opens every public destination on 443")
     ok("kubernetes: model-manager's registry egress is every public destination on 443 until registry.cidrs and huggingFace.cidrs both narrow it")
     ok("kubernetes: the three policies; the apiserver CIDR; every public destination on the workload ports, narrowed by cidrs; the IdP on 443; model-manager follows the workload cidrs")

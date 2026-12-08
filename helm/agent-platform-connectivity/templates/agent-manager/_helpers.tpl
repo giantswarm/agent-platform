@@ -79,7 +79,7 @@ the chart resolves it (agent-manager.oauth.authorizationServer.upstream.type,
 else the deprecated agent-manager.oauth.provider, else global.identity.type,
 else dex).
 */}}
-{{- define "agent-platform.agentManager.oauthProvider" -}}
+{{- define "agent-platform.agentManager.openIDProviderType" -}}
 {{- $chart := include "agent-platform.agentManager.chartValues" . | fromJson -}}
 {{- dig "oauth" "authorizationServer" "upstream" "type" "" $chart | default (dig "oauth" "provider" "" $chart) | default .Values.global.identity.type | default "dex" -}}
 {{- end -}}
@@ -89,11 +89,11 @@ The issuer URL the component validates tokens against: the dex provider's
 agent-manager.oauth.authorizationServer.upstream.issuer, else the deprecated
 agent-manager.oauth.dex.issuerURL, else global.identity.issuerUrl (the chart's
 own fallbacks). Empty for the google provider (whose public endpoints
-agent-platform.idpHosts names from the provider alone) and when neither is set.
+agent-platform.openIDProviderHosts names from the provider alone) and when neither is set.
 */}}
-{{- define "agent-platform.agentManager.issuerUrl" -}}
+{{- define "agent-platform.agentManager.openIDProviderIssuer" -}}
 {{- $chart := include "agent-platform.agentManager.chartValues" . | fromJson -}}
-{{- if eq (include "agent-platform.agentManager.oauthProvider" .) "dex" -}}
+{{- if eq (include "agent-platform.agentManager.openIDProviderType" .) "dex" -}}
 {{- dig "oauth" "authorizationServer" "upstream" "issuer" "" $chart | default (dig "oauth" "dex" "issuerURL" "" $chart) | default .Values.global.identity.issuerUrl -}}
 {{- end -}}
 {{- end -}}

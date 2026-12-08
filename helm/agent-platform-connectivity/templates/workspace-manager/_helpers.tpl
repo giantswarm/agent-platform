@@ -56,7 +56,7 @@ Truthy when the component validates the caller's identity itself
 {{/*
 The identity provider the component validates tokens with: dex (the default) or google.
 */}}
-{{- define "agent-platform.workspaceManager.oauthProvider" -}}
+{{- define "agent-platform.workspaceManager.openIDProviderType" -}}
 {{- $chart := include "agent-platform.workspaceManager.chartValues" . | fromJson -}}
 {{- dig "oauth" "provider" "dex" $chart -}}
 {{- end -}}
@@ -65,9 +65,9 @@ The identity provider the component validates tokens with: dex (the default) or 
 The issuer URL the component validates tokens against: the dex provider's
 workspace-manager.oauth.dex.issuerURL, else global.identity.issuerUrl.
 */}}
-{{- define "agent-platform.workspaceManager.issuerUrl" -}}
+{{- define "agent-platform.workspaceManager.openIDProviderIssuer" -}}
 {{- $chart := include "agent-platform.workspaceManager.chartValues" . | fromJson -}}
-{{- if eq (include "agent-platform.workspaceManager.oauthProvider" .) "dex" -}}
+{{- if eq (include "agent-platform.workspaceManager.openIDProviderType" .) "dex" -}}
 {{- dig "oauth" "dex" "issuerURL" "" $chart | default .Values.global.identity.issuerUrl -}}
 {{- end -}}
 {{- end -}}

@@ -1,4 +1,4 @@
-{{- define "agent-platform.idpEgress.kubernetes" -}}
+{{- define "agent-platform.openIDProviderEgress.kubernetes" -}}
 {{- range dig "identityProvider" "inClusterPeers" list .Values.networkPolicy }}
 - to:
     - namespaceSelector:

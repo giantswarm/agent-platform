@@ -32,7 +32,7 @@ CRD, or an image directory named twice.
     {{- fail "vm-manager.oauth.baseURL is empty and global.domain is not set: vm-manager, an OAuth resource server, needs its public base URL" }}
   {{- end }}
   {{- if eq (dig "provider" "dex" $oauth) "dex" }}
-    {{- if not (include "agent-platform.vmManager.issuerUrl" .) }}
+    {{- if not (include "agent-platform.vmManager.openIDProviderIssuer" .) }}
       {{- fail "vm-manager.oauth.dex.issuerURL is empty and global.identity.issuerUrl is not set: vm-manager, an OAuth resource server, needs the login issuer" }}
     {{- end }}
     {{- if and (not (dig "dex" "clientID" "" $oauth)) (not .Values.global.identity.clientId) }}

@@ -678,14 +678,14 @@ modelServing.modelsGateway.enabled.
 
 {{/*
 The models Gateway's JWKS block with the host resolved (JSON): the block's own
-host, else the JWKS endpoint the issuer publishes (agent-platform.idp.jwks) —
+host, else the JWKS endpoint the issuer publishes (agent-platform.openIDProvider.jwks) —
 the public issuer's host on the block's port for Dex, and for Google
 www.googleapis.com:443 at /oauth2/v3/certs, its host, port and path together.
 */}}
 {{- define "agent-platform.modelServing.modelsGateway.jwks" -}}
 {{- $jwks := deepCopy .Values.modelServing.modelsGateway.jwtAuthentication.jwks -}}
 {{- if not $jwks.host -}}
-{{- $published := include "agent-platform.idp.jwks" (include "agent-platform.modelServing.modelsGateway.issuer" .) | fromJson -}}
+{{- $published := include "agent-platform.openIDProvider.jwks" (include "agent-platform.modelServing.modelsGateway.issuer" .) | fromJson -}}
 {{- $_ := set $jwks "host" ($published.host | default "") -}}
 {{- if $published.path -}}
 {{- $_ := set $jwks "port" $published.port -}}

@@ -70,7 +70,7 @@ spec:
         - kube-apiserver
     # The login identity provider: OIDC discovery, JWKS, userinfo and token.
     # The backend exits when discovery times out.
-    {{- include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" "dex" "issuerUrl" (include "agent-platform.issuerUrl" (dict "ctx" . "for" "the Backstage network policy"))) | trim | nindent 4 }}
+    {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" "dex" "issuerUrl" (include "agent-platform.issuerUrl" (dict "ctx" . "for" "the Backstage network policy"))) | trim | nindent 4 }}
     {{- if eq (dig "database" "engine" "" $backstage) "postgresql" }}
     # The portal's own CNPG cluster (backstage.database.engine=postgresql). The
     # backend holds the catalog and every session there; without this leg it

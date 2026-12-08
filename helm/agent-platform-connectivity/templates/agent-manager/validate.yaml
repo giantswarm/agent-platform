@@ -52,7 +52,7 @@ callers, a route the API server rejects, or an MCPServer CR without its CRD.
     {{- $dex := dig "dex" dict $oauth }}
     {{- /* agent-manager's shared values layout first, then its deprecated
            keys. */}}
-    {{- $upstream := dig "authorizationServer" "upstream" dict $oauth }}
+    {{- $openIDProvider := dig "authorizationServer" "upstream" dict $oauth }}
     {{- if and (not (dig "authorizationServer" "issuer" "" $oauth)) (not (dig "baseURL" "" $oauth)) (not .Values.global.domain) }}
       {{- fail "agent-manager.oauth.enabled is true but agent-manager.oauth.authorizationServer.issuer (or its deprecated agent-manager.oauth.baseURL) is empty and global.domain is not set: the resource server needs its public base URL (the gateway route, e.g. https://agentgateway.<domain>/agent-manager)" }}
     {{- end }}
@@ -60,14 +60,14 @@ callers, a route the API server rejects, or an MCPServer CR without its CRD.
       {{- if or (not (dig "resourceServer" "trustedIssuers" list $oauth)) (not (dig "resourceServer" "authorizationServers" list $oauth)) }}
         {{- fail "agent-manager resource-server-only mode requires oauth.resourceServer.trustedIssuers and oauth.resourceServer.authorizationServers" }}
       {{- end }}
-    {{- else if eq (include "agent-platform.agentManager.oauthProvider" .) "dex" }}
-      {{- if not (include "agent-platform.agentManager.issuerUrl" .) }}
+    {{- else if eq (include "agent-platform.agentManager.openIDProviderType" .) "dex" }}
+      {{- if not (include "agent-platform.agentManager.openIDProviderIssuer" .) }}
         {{- fail "agent-manager.oauth.enabled is true but agent-manager.oauth.authorizationServer.upstream.issuer (or its deprecated agent-manager.oauth.dex.issuerURL) is empty and global.identity.issuerUrl is not set: the resource server needs the login issuer — the meta chart fills it from muster.muster.oauth.server.dex.issuerUrl" }}
       {{- end }}
-      {{- if and (not (dig "client" "id" "" $upstream)) (not (dig "clientID" "" $dex)) (not .Values.global.identity.clientId) }}
+      {{- if and (not (dig "client" "id" "" $openIDProvider)) (not (dig "clientID" "" $dex)) (not .Values.global.identity.clientId) }}
         {{- fail "agent-manager.oauth.enabled is true but agent-manager.oauth.authorizationServer.upstream.client.id (or its deprecated agent-manager.oauth.dex.clientID) is empty and global.identity.clientId is not set: the resource server needs the platform OAuth client — set muster.muster.oauth.server.dex.clientId, which the meta chart fills it from" }}
       {{- end }}
-      {{- if and (not (dig "client" "secretKeyRef" "name" "" $upstream)) (not (dig "existingSecret" "" $oauth)) (not (dig "clientSecret" "" $dex)) (not .Values.global.identity.existingSecret) }}
+      {{- if and (not (dig "client" "secretKeyRef" "name" "" $openIDProvider)) (not (dig "existingSecret" "" $oauth)) (not (dig "clientSecret" "" $dex)) (not .Values.global.identity.existingSecret) }}
         {{- fail "agent-manager.oauth.enabled is true but none of agent-manager.oauth.authorizationServer.upstream.client.secretKeyRef.name, its deprecated agent-manager.oauth.existingSecret or agent-manager.oauth.dex.clientSecret, or global.identity.existingSecret is set: the resource server needs the platform client's secret — set muster.muster.oauth.server.existingSecret (a Secret with key dex-client-secret), which the meta chart fills it from" }}
       {{- end }}
     {{- end }}
