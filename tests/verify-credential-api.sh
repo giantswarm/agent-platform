@@ -212,6 +212,59 @@ if out=$(meta_orgs --set components.credential-api.enabled=true --set agentPlatf
 fi
 grep -q 'agentPlatformOrganizations.credentialApiManager is set' <<<"$out"
 
+# muster reads the key a connector names with its own ServiceAccount: with the organizations and muster
+# on, the operator binds muster's ServiceAccount to muster-secret-reader (get on Secrets only) in every
+# organization namespace, and the connectivity release gets the pair, renders the ClusterRole and admits
+# the binding. Never cluster-wide.
+muster_reader() {
+  python3 -I - "$1" "$2" <<'PY'
+import sys, yaml
+pair = {"clusterRole": "muster-secret-reader", "serviceAccount": {"namespace": "agent-platform", "name": "muster"}}
+bound = forwarded = False
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "HelmRelease":
+        values = doc["spec"].get("values") or {}
+        if doc["metadata"]["name"] == "agent-platform-operator":
+            bound = pair in (values.get("serviceAccountBindings") or [])
+        if doc["metadata"]["name"] == "agent-platform-connectivity":
+            forwarded = (values.get("agentPlatformOrganizations") or {}).get("musterSecretReader") == pair
+role = None
+cluster_wide = False
+if sys.argv[2]:
+    for doc in yaml.safe_load_all(open(sys.argv[2], encoding="utf-8")):
+        if not doc:
+            continue
+        if doc.get("kind") == "ClusterRole" and doc["metadata"]["name"] == "muster-secret-reader":
+            role = doc["rules"]
+        if doc.get("kind") == "ClusterRoleBinding" and doc["roleRef"]["name"] == "muster-secret-reader":
+            cluster_wide = True
+expected = [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["get"]}]
+print(f"{bound} {forwarded} {role == expected if sys.argv[2] else '-'} {cluster_wide}")
+PY
+}
+connectivity --set components.credential-api.enabled=true -f tests/fixtures/organizations-operator-values.yaml \
+  --set agentPlatformOrganizations.enabled=true --set llmRouting.enabled=true --set kagent.fluxServiceAccountName=kagent-flux \
+  --set-json 'agentPlatformOrganizations.musterSecretReader={"clusterRole":"muster-secret-reader","serviceAccount":{"namespace":"agent-platform","name":"muster"}}' \
+  --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy > "$test_directory/connectivity-orgs-reader.yaml"
+if grep -Eq 'name: muster-secret-reader' "$test_directory/connectivity-orgs.yaml"; then
+  echo 'without agentPlatformOrganizations.musterSecretReader the connectivity chart must render no muster-secret-reader' >&2
+  exit 1
+fi
+if [ "$(muster_reader "$test_directory/meta-orgs.yaml" "$test_directory/connectivity-orgs-reader.yaml")" != "True True True False" ]; then
+  echo "with the organizations and muster on, the operator must bind muster to muster-secret-reader (get on Secrets only, never cluster-wide) and the connectivity release must get the pair, got $(muster_reader "$test_directory/meta-orgs.yaml" "$test_directory/connectivity-orgs-reader.yaml")" >&2
+  exit 1
+fi
+meta_orgs --set components.credential-api.enabled=true --set components.muster.enabled=false > "$test_directory/meta-orgs-no-muster.yaml"
+if [ "$(muster_reader "$test_directory/meta-orgs-no-muster.yaml" "")" != "False False - False" ]; then
+  echo "without muster the operator must not bind muster-secret-reader, got $(muster_reader "$test_directory/meta-orgs-no-muster.yaml" "")" >&2
+  exit 1
+fi
+if out=$(meta_orgs --set components.credential-api.enabled=true --set agentPlatformOrganizations.musterSecretReader.clusterRole=x 2>&1); then
+  echo 'an own agentPlatformOrganizations.musterSecretReader must fail the render' >&2
+  exit 1
+fi
+grep -q 'agentPlatformOrganizations.musterSecretReader is set' <<<"$out"
+
 # agent-manager gets credential-api's URL only from agent-platform.agentManager.credentialApiFloor on;
 # below it the agent-manager chart's schema refuses the key.
 agent_manager_credentials() {

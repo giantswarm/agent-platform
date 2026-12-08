@@ -872,6 +872,11 @@ value only, and opens an operation where a manager's ServiceAccount is bound to
 binds agent-manager's in `public-agents` with the organizations on, in the
 kagent namespace without them; agent-platform-operator binds it in every
 organization namespace, `agentPlatformOrganizations.credentialApiManager`).
+muster reads the key a connector names with its own ServiceAccount:
+agent-platform-operator binds it in every organization namespace to
+`muster-secret-reader` (get on Secrets only, rendered in
+`templates/organizations/clusterrole.yaml`,
+`agentPlatformOrganizations.musterSecretReader`).
 `make verify-credential-api` asserts the bindings and
 `make verify-organization-admission` the operator's binding on a local API
 server.

@@ -813,8 +813,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[15] | string | `"agentPlatformOrganizations.operator"` |  |
 | components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.approvalReader"` |  |
 | components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.credentialApiManager"` |  |
-| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
-| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
+| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
+| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1666,6 +1667,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentPlatformOrganizations.credentialApiManager | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's credential-api entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.credentialApiManager): the operator binds agent-manager's ServiceAccount in every organization namespace to credential-api:manager, so agent-manager opens credential-api operations there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
 | agentPlatformOrganizations.credentialApiManager.clusterRole | string | `""` | Derived: the ClusterRole. |
 | agentPlatformOrganizations.credentialApiManager.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
+| agentPlatformOrganizations.musterSecretReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | muster's Secret reader entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.musterSecretReader): the operator binds muster's ServiceAccount in every organization namespace to muster-secret-reader (get on Secrets only), so muster reads the key a connector names there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
+| agentPlatformOrganizations.musterSecretReader.clusterRole | string | `""` | Derived: the ClusterRole. |
+| agentPlatformOrganizations.musterSecretReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: muster's ServiceAccount. |
 | agentPlatformOrganizations.kustomizationReader | object | `{"serviceAccount":{"name":"","namespace":""}}` | agent-manager's ServiceAccount, which this chart derives onto the connectivity release while the organizations and agent-manager are on, fluxNamespace is set and no remote target is (agent-platform.agentManager.kustomizationReader, giantswarm/giantswarm#39600): the connectivity chart binds it in fluxNamespace to a Role with get on Kustomizations only, so agent-manager reads an organization's own Kustomization (agents-<name>, public-agents-<name>) for a member who may not; the migrate run reads the organizations' Kustomizations in fluxNamespace only while it is derived. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
 | agentPlatformOrganizations.kustomizationReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
 | agent-platform-operator | object | `{}` |  |

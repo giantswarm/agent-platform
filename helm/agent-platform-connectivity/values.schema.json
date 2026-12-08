@@ -258,6 +258,30 @@
                         }
                     }
                 },
+                "musterSecretReader": {
+                    "type": "object",
+                    "description": "muster's Secret reader entry of the operator's serviceAccountBindings, derived by the meta chart while the organizations and muster are on (agent-platform.operator.musterSecretReader there): agent-platform-operator binds muster's ServiceAccount to the ClusterRole in every organization namespace, so muster reads the Secret a connector there names and sends it to the connector. Set, this chart renders the ClusterRole (get on Secrets, no list or watch) and its admission policies admit that binding by the operator alone. Unset: neither. Never set it yourself.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "clusterRole": {
+                            "type": "string",
+                            "description": "The ClusterRole."
+                        },
+                        "serviceAccount": {
+                            "type": "object",
+                            "description": "muster's ServiceAccount.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "namespace": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
                 "operator": {
                     "type": "object",
                     "description": "agent-platform-operator's names, derived by the meta chart while the organizations are on (agent-platform.organizations.operator there): the meta chart installs the operator and tells it the same names, so this chart holds no copy of them (giantswarm/agent-platform#1278). Never set them yourself.",

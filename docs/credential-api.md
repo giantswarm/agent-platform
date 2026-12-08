@@ -54,6 +54,12 @@ The chart binds no other manager. Where a key may be sent is not credential-api'
 
 From the agent-manager version `agent-platform.agentManager.credentialApiFloor` names, and while `components.agent-manager.versionRange` starts at or above it, the chart derives `agent-manager.credentials.apiURL` (credential-api's in-cluster Service, `http://credential-api.<namespace>.svc:8080`) and `agent-manager.credentials.audience` (`credential-api.audience`); own values stand. agent-manager then opens credential-api operations for models and egress policies with a projected token for that audience. The floor is empty until that agent-manager is released, so nothing is derived before.
 
+## Connectors
+
+A connector is a muster `MCPServer`. Its key is a Secret it names in `headersFrom` or an `auth.authorizationServer.clientCredentialsSecretRef`, and muster reads that Secret with its own ServiceAccount to send it to the connector. muster's chart grants that read in its own namespace only, so while the organizations and muster are on (not on a remote target) agent-platform-operator binds muster's ServiceAccount in every organization namespace to `muster-secret-reader`, `get` on Secrets only (its `serviceAccountBindings`, which the chart derives: `agent-platform.operator.musterSecretReader`). The connectivity chart renders the ClusterRole and its admission policies admit that binding from the operator alone. Which Secret a connector may name stays with admission: a `tenant-credential-*` Secret of its own namespace (`agent-platform-tenant-credential-refs`).
+
+connector-manager opens credential-api operations for a connector's new key. It is not a component of this chart yet (giantswarm/giantswarm#39282), so this chart derives none of its credential-api settings and binds it to `credential-api:manager` nowhere.
+
 ## Network permissions
 
 While the component is on, the agentgateway data-plane policy admits credential-api's pods in the selected namespace on port 8080, in both policy flavors, and the Valkey policy admits them as a client. Both are absent while it is off.

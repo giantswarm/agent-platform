@@ -66,8 +66,9 @@ these.
     The operator binds a ServiceAccount of fluxNamespace to
     agent-platform:organization-flux only, and a ServiceAccount of its
     bindings (the reader map, agent-platform.organizations.secretReaders:
-    Substrate's credential providers, each with its Secret reader, and
-    agent-manager with its release reader and credential-api:manager) alone
+    Substrate's credential providers, each with its Secret reader,
+    agent-manager with its release reader and credential-api:manager, and
+    muster with its Secret reader) alone
     to one of its own ClusterRoles, by a RoleBinding named after that
     ClusterRole; a ClusterRole of the map it binds to its own ServiceAccount
     only. In the
@@ -112,7 +113,7 @@ these.
     binding's namespace (the organization's Flux ServiceAccount), and a
     ServiceAccount of the reader map (Substrate's credential providers, and
     agent-manager while agentPlatformOrganizations.approvalReader or
-    credentialApiManager is set). One
+    credentialApiManager is set, muster while musterSecretReader is set). One
     exception: the operator's RoleBinding agent-platform:everyone, to the
     ClusterRole agent-platform:platform-user, with exactly the installation's
     "everyone" (tenants.platform.users, system:authenticated by default), in

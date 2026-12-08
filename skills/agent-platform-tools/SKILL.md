@@ -116,17 +116,26 @@ of those names select by it; no label means an installation or a person register
   token or access — sign in to the platform again, then check `status.conditions`.
 - **`Failed`** is the outage; `status.lastError` says why.
 
-When a muster `MCPServer` write is refused with "may name only Secrets they may get",
-check the writer's permission on the Secret in the namespace that the reference resolves to.
+When a muster `MCPServer` write is refused with "may name a Secret of muster's namespace or of
+another namespace only when they may get it", the reference resolves to a Secret of muster's own
+namespace or of another namespace than the MCPServer's, and the writer may not `get` it there.
 `clientCredentialsSecretRef.namespace` selects that namespace; omitted or empty means the
-MCPServer's namespace. A permission on a same-named Secret elsewhere does not apply, and a
-`tenant-credential-` name grants no exemption. Report the refusal to the platform operator;
-do not grant Secret read access to bypass the restriction on credentials that are write-only
-for the person. The refusal is Kubernetes authorization, so another OAuth sign-in will not fix it.
+MCPServer's namespace. Outside muster's namespace a Secret of the MCPServer's own namespace needs no
+`get`: the namespace is the trust boundary. Report the refusal to the platform operator; do not
+grant Secret read access to bypass it. The refusal is Kubernetes authorization, so another OAuth
+sign-in will not fix it.
 
 In an organization namespace a muster `MCPServer` names only `tenant-credential-*` Secrets of its
-own namespace ("may name only tenant credentials"): pick or add the credential through
-credential-api instead.
+own namespace ("may name only tenant credentials"): pick an existing one or add a new key.
+
+With connector-manager (`x_connector-manager_create_connector`, `update_connector`), a connector's
+key is a Secret reference in its spec: `headersFrom` (a header muster sends) or
+`auth.authorizationServer.clientCredentialsSecretRef` (an OAuth client registered with the server).
+A reference with a `name` uses that Secret. A reference without a `name` asks for a new key: the
+answer is a URL elicitation of credential-api's page, where the person enters the value; repeat the
+call after the save and the connector is written naming the new Secret. Never put a value in a call
+or a plain `headers` entry. connector-manager does not change a key's value (that is the keys page,
+for every model, egress and connector key), and deleting a connector leaves its key Secret.
 
 An organization's connector with a credential (`x_agent-manager_set_organization_connector`,
 organization admin): create it with a credential field — `credentialHeader` (default

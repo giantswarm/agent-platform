@@ -70,6 +70,39 @@ rules:
 {{- end }}
 {{- end }}
 {{- /*
+muster's Secret reader, named by agentPlatformOrganizations.musterSecretReader,
+which the meta chart derives while the organizations and muster are on: get
+on Secrets, and nothing else. muster reads the Secret a connector (an
+MCPServer of an organization namespace) names in headersFrom or a
+clientCredentialsSecretRef with its own ServiceAccount and sends it to the
+connector's endpoints; its chart grants that read in muster's namespace only.
+agent-platform-operator binds muster's ServiceAccount to this role in every
+organization namespace (its serviceAccountBindings), and the admission
+policies admit that binding from the operator alone (the reader map,
+agent-platform.organizations.secretReaders). get only: list or watch would
+read every Secret of the namespace at once, while muster reads one Secret by
+the name the connector gives. Which Secrets a connector may name is held by
+agent-platform-tenant-credential-refs (a tenant-credential- Secret of its own
+namespace) and muster's mcpserver-secret-references policy. This release
+rolls before the operator's (its dependsOn), so the role exists before the
+operator binds it.
+*/ -}}
+{{- if include "agent-platform.organizations.enabled" . }}
+{{- with include "agent-platform.organizations.musterSecretReader" . | fromJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .clusterRole }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+{{- end }}
+{{- end }}
+{{- /*
 agent-platform:organization-flux (giantswarm/giantswarm#38989): what an
 organization's Flux ServiceAccount applies from the organization's path in
 git (commit mode). agent-platform-operator keeps one ServiceAccount per

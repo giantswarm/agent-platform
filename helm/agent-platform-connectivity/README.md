@@ -881,6 +881,11 @@ value only, and opens an operation where a manager's ServiceAccount is bound to
 binds agent-manager's in `public-agents` with the organizations on, in the
 kagent namespace without them; agent-platform-operator binds it in every
 organization namespace, `agentPlatformOrganizations.credentialApiManager`).
+muster reads the key a connector names with its own ServiceAccount:
+agent-platform-operator binds it in every organization namespace to
+`muster-secret-reader` (get on Secrets only, rendered in
+`templates/organizations/clusterrole.yaml`,
+`agentPlatformOrganizations.musterSecretReader`).
 `make verify-credential-api` asserts the bindings and
 `make verify-organization-admission` the operator's binding on a local API
 server.
@@ -1899,6 +1904,9 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentPlatformOrganizations.credentialApiManager | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's credential-api entry of the operator's serviceAccountBindings, derived by the meta chart while the organizations, agent-manager and credential-api are on (agent-platform.operator.credentialApiManager there): agent-platform-operator binds the ServiceAccount to credential-api:manager in every organization namespace, so agent-manager opens credential-api operations there and in no namespace it is not bound in. Set, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Unset: no binding is admitted. Never set it yourself. |
 | agentPlatformOrganizations.credentialApiManager.clusterRole | string | `""` | The ClusterRole. |
 | agentPlatformOrganizations.credentialApiManager.serviceAccount | object | `{"name":"","namespace":""}` | agent-manager's ServiceAccount. |
+| agentPlatformOrganizations.musterSecretReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | muster's Secret reader entry of the operator's serviceAccountBindings, derived by the meta chart while the organizations and muster are on (agent-platform.operator.musterSecretReader there): agent-platform-operator binds muster's ServiceAccount to the ClusterRole in every organization namespace, so muster reads the Secret a connector there names and sends it to the connector. Set, this chart renders the ClusterRole (get on Secrets, no list or watch) and its admission policies admit that binding by the operator alone. Unset: neither. Never set it yourself. |
+| agentPlatformOrganizations.musterSecretReader.clusterRole | string | `""` | The ClusterRole. |
+| agentPlatformOrganizations.musterSecretReader.serviceAccount | object | `{"name":"","namespace":""}` | muster's ServiceAccount. |
 | agentPlatformOrganizations.kustomizationReader | object | `{"serviceAccount":{"name":"","namespace":""}}` | agent-manager's ServiceAccount, derived by the meta chart while the organizations and agent-manager are on, fluxNamespace is set and no remote target is (agent-platform.agentManager.kustomizationReader there, giantswarm/giantswarm#39600). Set, with fluxNamespace, this chart binds it in fluxNamespace to the Role agent-manager-kustomization-reader (get on Kustomizations, nothing else), so agent-manager reads an organization's own Kustomization (agents-<name>, public-agents-<name>) for a member who may not; the migrate run reads the organizations' Kustomizations in fluxNamespace only while it is set (not on a remote target). Unset: neither. Never set it yourself. |
 | agentPlatformOrganizations.kustomizationReader.serviceAccount | object | `{"name":"","namespace":""}` | agent-manager's ServiceAccount. |
 | platformPublicNamespace.changeOver | bool | `false` | The change-over to public-agents as the platform's shared place (giantswarm/giantswarm#39703, agent-platform.platformNamespace): every person (tenants.platform.users) is bound there (agent-platform:everyone) and the kagent namespace keeps no binding for people; the workers' PodDisruptionBudget, kagent.remoteMcpServers, the portal's meta agents and agent-manager migrate's default namespace move there; agent-manager's and model-manager's kagent.namespace must name it. Needs agentPlatformOrganizations.enabled. The meta chart sets it from its own platformPublicNamespace.changeOver, only while that is on. |
