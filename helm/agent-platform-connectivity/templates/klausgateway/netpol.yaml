@@ -120,7 +120,7 @@ spec:
 {{- end }}
 {{- if and (include "agent-platform.klausGateway.a2aServerEgressOn" .) .Values.networkPolicy.enabled }}
 {{- $targets := include "agent-platform.klausGateway.a2aServerEgressTargets" . | fromJsonArray }}
-{{- $peers := include "agent-platform.idpEgress.inClusterPeers" (dict "ctx" . "issuerUrl" "") | fromJsonArray }}
+{{- $peers := include "agent-platform.openIDProviderEgress.inClusterPeers" (dict "ctx" . "issuerUrl" "") | fromJsonArray }}
 {{- if eq (include "agent-platform.networkPolicyFlavor" .) "cilium" }}
 ---
 apiVersion: cilium.io/v2

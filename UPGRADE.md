@@ -2,6 +2,36 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (klaus-gateway runs two replicas on the shared stores)
+
+klaus-gateway's range floor is 4.23.0, the first release that runs several Slack replicas (giantswarm/klaus-gateway#651). Where the gateway runs Slack on `klausGateway.routing.store: valkey` with `klausGateway.obo.store: secret`, and no `klausGateway.obo.persistence` claim, the chart now sets `klausGateway.replicaCount: 2`, and the klaus-gateway chart rolls the pods with RollingUpdate instead of Recreate. A rollout or a node drain then keeps one gateway up. Any other store keeps one replica with Recreate.
+
+### Operator action
+
+- Nothing on an installation that uses `klaus-gateway:*` keys through the platform Valkey's default user, which the chart wires. A Valkey user scoped to prefixes needs `klaus-gateway:elicitation:*` and `klaus-gateway:lock:*` besides `route:`, `review:` and `dedup:`, with `GET`, `SET`, `DEL`, `EVAL`, `EVALSHA` and `PEXPIREAT`.
+- To keep one replica, set `klausGateway.replicaCount: 1`.
+- Deployments with more than one gateway replica carry `downscaler/exclude: "true"`, so scheduled downscaling preserves their availability.
+
+## \<current\> → \<next\> (the one-time copy from `muster-valkey` is dropped)
+
+The platform Valkey no longer copies data from the PVC `muster-valkey`: the init container `copy-from-muster-valkey`, its read-only volume, its required anti-affinity and `valkey.copyFromMusterValkey` are gone (giantswarm/giantswarm#39636). The Valkey pod rolls once.
+
+### Operator action
+
+- The installation must have run the rename release (4.194.0) first, so its data is already in the PVC `valkey`. Check it: `kubectl -n <namespace> logs deploy/valkey -c copy-from-muster-valkey` before upgrading names the copy, or `get pvc valkey` exists and Valkey reports its keys loaded.
+- After the upgrade, delete the PVC `muster-valkey`, which nothing mounts any more: `kubectl -n <namespace> delete pvc muster-valkey`. Its `helm.sh/resource-policy: keep` kept it out of Helm's hands.
+- An installation that set `valkey.copyFromMusterValkey` drops it; the key is ignored.
+
+## \<current\> → \<next\> (model-manager 2.0 uses the shared MCP chart)
+
+The platform selects model-manager 2.x with `>=2.0.0 <3.0.0`. model-manager renders its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Connectivity retains its existing policies to keep running pods protected while the releases reconcile independently. Their grants remain additive, so stricter native ingress and egress, including collector-only metrics, take full effect after the staged cleanup. The removal is tracked in giantswarm/giantswarm#39788 and requires upgrade and rollback proof with the new policy active in both flavors.
+
+### Operator action
+
+- Move `model-manager.serviceMonitor` to `model-manager.observability.metrics.serviceMonitor`. Remove `model-manager.mcp.enabled` and `model-manager.oauth.downstream`; MCP is always on and OAuth Kubernetes writes use the caller.
+- Replace deprecated OAuth keys with `oauth.authorizationServer` and `oauth.resourceServer`, following [model-manager's upgrade guide](https://github.com/giantswarm/model-manager/blob/main/UPGRADE.md). Use native `model-manager.networkPolicy` or `model-manager.ciliumNetworkPolicy` rules for component policy overrides.
+- Backend discovery keeps a namespace-scoped ServiceAccount ConfigMap read role. Registration requires the caller's ConfigMap write permissions. Organization isolation is tracked in giantswarm/giantswarm#39787.
+
 ## \<current\> → \<next\> (the platform Valkey is renamed to `valkey`)
 
 The platform Valkey's Deployment, Service, PVC and PodDisruptionBudget are now named `valkey` instead of `muster-valkey` (giantswarm/giantswarm#39636). muster, klaus-gateway, mcp-kubernetes and credential-api reach it at `valkey`; network policies select it by its pod labels, which do not change.

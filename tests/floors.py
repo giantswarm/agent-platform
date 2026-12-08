@@ -9,7 +9,8 @@ the customer BOM's pins). A range without a `>=` bound (an x-range such as
 0.x) has no floor: the BOM pins such a component by hand.
 
 The customer BOM (examples/customer-bom.yaml) pins every floored component at
-its floor: `bom` FAILS on a pin that differs, `bom --write` rewrites the pins.
+its floor. The prerelease-admitting sentinel -0 pins the first release
+candidate, -rc.1. `bom` FAILS on a pin that differs, `bom --write` rewrites the pins.
 
 Usage (CHART defaults to helm/agent-platform):
   floors.py [--chart CHART] range <name>                print the range
@@ -91,6 +92,11 @@ def floors(chart: str = CHART) -> dict[str, str]:
     return {n: f for n, r in ranges(chart).items() if (f := floor_of_range(r))}
 
 
+def release_floor(version: str) -> str:
+    """The publishable floor; Giant Swarm prereleases start at rc.1."""
+    return version.removesuffix("-0") + "-rc.1" if version.endswith("-0") else version
+
+
 def _pin_line(name: str) -> re.Pattern:
     return re.compile(rf'^(\s*{re.escape(name)}:\s*\{{\s*versionRange:\s*")([^"]+)("\s*\}})', re.M)
 
@@ -101,6 +107,7 @@ def bom(chart: str = CHART, write: bool = False) -> None:
         text = f.read()
     stale = []
     for name, want in floors(chart).items():
+        want = release_floor(want)
         pin = _pin_line(name)
         m = pin.search(text)
         if not m:

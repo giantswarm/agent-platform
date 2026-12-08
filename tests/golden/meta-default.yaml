@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/instance: "t"
     app.kubernetes.io/managed-by: "Helm"
     app.kubernetes.io/part-of: agent-platform
-    app.kubernetes.io/version: "v0.64.0"
+    app.kubernetes.io/version: "v0.64.1"
     application.giantswarm.io/team: "bumblebee"
     helm.sh/chart: "flux-engine-0.1.0"
   annotations:
@@ -28,7 +28,7 @@ metadata:
     app.kubernetes.io/instance: "t"
     app.kubernetes.io/managed-by: "Helm"
     app.kubernetes.io/part-of: agent-platform
-    app.kubernetes.io/version: "v0.64.0"
+    app.kubernetes.io/version: "v0.64.1"
     application.giantswarm.io/team: "bumblebee"
     helm.sh/chart: "flux-engine-0.1.0"
 automountServiceAccountToken: false
@@ -59,7 +59,7 @@ metadata:
     app.kubernetes.io/instance: "t"
     app.kubernetes.io/managed-by: "Helm"
     app.kubernetes.io/part-of: agent-platform
-    app.kubernetes.io/version: "v0.64.0"
+    app.kubernetes.io/version: "v0.64.1"
     application.giantswarm.io/team: "bumblebee"
     helm.sh/chart: "flux-engine-0.1.0"
   annotations:
@@ -83,7 +83,7 @@ metadata:
     app.kubernetes.io/instance: "t"
     app.kubernetes.io/managed-by: "Helm"
     app.kubernetes.io/part-of: agent-platform
-    app.kubernetes.io/version: "v0.64.0"
+    app.kubernetes.io/version: "v0.64.1"
     application.giantswarm.io/team: "bumblebee"
     helm.sh/chart: "flux-engine-0.1.0"
 roleRef:
@@ -159,7 +159,7 @@ metadata:
     app.kubernetes.io/instance: "t"
     app.kubernetes.io/managed-by: "Helm"
     app.kubernetes.io/part-of: agent-platform
-    app.kubernetes.io/version: "v0.64.0"
+    app.kubernetes.io/version: "v0.64.1"
     application.giantswarm.io/team: "bumblebee"
     helm.sh/chart: "flux-engine-0.1.0"
 spec:
@@ -183,7 +183,7 @@ metadata:
     app.kubernetes.io/instance: "t"
     app.kubernetes.io/managed-by: "Helm"
     app.kubernetes.io/part-of: agent-platform
-    app.kubernetes.io/version: "v0.64.0"
+    app.kubernetes.io/version: "v0.64.1"
     application.giantswarm.io/team: "bumblebee"
     helm.sh/chart: "flux-engine-0.1.0"
   annotations:
@@ -204,7 +204,7 @@ spec:
         app.kubernetes.io/instance: "t"
         app.kubernetes.io/managed-by: "Helm"
         app.kubernetes.io/part-of: agent-platform
-        app.kubernetes.io/version: "v0.64.0"
+        app.kubernetes.io/version: "v0.64.1"
         application.giantswarm.io/team: "bumblebee"
         helm.sh/chart: "flux-engine-0.1.0"
     spec:
@@ -215,7 +215,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: manager
-          image: "gsoci.azurecr.io/giantswarm/flux-operator:v0.64.0"
+          image: "gsoci.azurecr.io/giantswarm/flux-operator:v0.64.1"
           imagePullPolicy: IfNotPresent
           args:
             - --log-level=info
@@ -291,7 +291,7 @@ metadata:
     app.kubernetes.io/instance: "t"
     app.kubernetes.io/managed-by: "Helm"
     app.kubernetes.io/part-of: agent-platform
-    app.kubernetes.io/version: "v0.64.0"
+    app.kubernetes.io/version: "v0.64.1"
     application.giantswarm.io/team: "bumblebee"
     helm.sh/chart: "flux-engine-0.1.0"
   annotations:
@@ -1322,22 +1322,20 @@ spec:
       lmstudio:
         agentHost: ""
         endpoint: ""
-      mcp:
-        enabled: true
       muster:
         mcpServer:
           auth:
             forwardToken: true
-            requiredAudiences:
-            - dex-k8s-authenticator
           enabled: true
-      networkPolicy:
-        enabled: false
       oauth:
-        downstream:
-          enabled: true
         enabled: true
       observability:
+        metrics:
+          serviceMonitor:
+            enabled: false
+            interval: 60s
+            labels:
+              observability.giantswarm.io/tenant: giantswarm
         otel:
           endpoint: http://otlp-gateway.kube-system.svc:4317
           headers: X-Scope-OrgID=giantswarm
@@ -1345,11 +1343,6 @@ spec:
       ollama:
         agentHost: ""
         endpoint: ""
-      serviceMonitor:
-        enabled: false
-        interval: 60s
-        labels:
-          observability.giantswarm.io/tenant: giantswarm
     modelManager:
       kserve:
         requireApi: true
@@ -1739,7 +1732,6 @@ spec:
           - matchLabels:
               app.kubernetes.io/name: klaus-gateway
             namespace: ""
-      copyFromMusterValkey: auto
       podDisruptionBudget:
         enabled: true
         maxUnavailable: 1
@@ -2040,6 +2032,8 @@ spec:
   dependsOn:
     - name: muster
   values:
+    ciliumNetworkPolicy:
+      enabled: false
     fullnameOverride: model-manager
     global:
       domain: ""
@@ -2077,22 +2071,49 @@ spec:
     lmstudio:
       agentHost: ""
       endpoint: ""
-    mcp:
-      enabled: true
     muster:
       mcpServer:
         auth:
           forwardToken: true
-          requiredAudiences:
-          - dex-k8s-authenticator
         enabled: true
     networkPolicy:
-      enabled: false
+      egress:
+      - ports:
+        - port: 4317
+          protocol: TCP
+        to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      - ports:
+        - port: 443
+          protocol: TCP
+        - port: 6443
+          protocol: TCP
+        to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      - ports:
+        - port: 443
+          protocol: TCP
+        to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
+            - 169.254.0.0/16
+      enabled: true
     oauth:
-      downstream:
-        enabled: true
       enabled: true
     observability:
+      metrics:
+        serviceMonitor:
+          enabled: false
+          interval: 60s
+          labels:
+            observability.giantswarm.io/tenant: giantswarm
       otel:
         endpoint: http://otlp-gateway.kube-system.svc:4317
         headers: X-Scope-OrgID=giantswarm
@@ -2100,11 +2121,6 @@ spec:
     ollama:
       agentHost: ""
       endpoint: ""
-    serviceMonitor:
-      enabled: false
-      interval: 60s
-      labels:
-        observability.giantswarm.io/tenant: giantswarm
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -2642,7 +2658,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.26.0 <2.0.0"
+    semver: ">=2.0.0 <3.0.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -2858,7 +2874,7 @@ metadata:
 data:
   flux-operator.yaml: |
     # The four CustomResourceDefinitions of the Flux Operator, rendered from the
-    # upstream chart controlplaneio-fluxcd/flux-operator 0.64.0 (templates/crds.yaml
+    # upstream chart controlplaneio-fluxcd/flux-operator 0.64.1 (templates/crds.yaml
     # with installCRDs=true, the labels app.kubernetes.io/instance,
     # app.kubernetes.io/managed-by and helm.sh/chart removed). They live in
     # crds/ so Helm installs them before the FluxInstance template is validated.
@@ -2880,7 +2896,7 @@ data:
         helm.sh/resource-policy: keep
       labels:
         app.kubernetes.io/name: 'flux-operator'
-        app.kubernetes.io/version: 'v0.64.0'
+        app.kubernetes.io/version: 'v0.64.1'
       name: fluxinstances.fluxcd.controlplane.io
     spec:
       group: fluxcd.controlplane.io
@@ -3761,7 +3777,7 @@ data:
         helm.sh/resource-policy: keep
       labels:
         app.kubernetes.io/name: 'flux-operator'
-        app.kubernetes.io/version: 'v0.64.0'
+        app.kubernetes.io/version: 'v0.64.1'
       name: fluxreports.fluxcd.controlplane.io
     spec:
       group: fluxcd.controlplane.io
@@ -4063,7 +4079,7 @@ data:
         helm.sh/resource-policy: keep
       labels:
         app.kubernetes.io/name: 'flux-operator'
-        app.kubernetes.io/version: 'v0.64.0'
+        app.kubernetes.io/version: 'v0.64.1'
       name: resourcesetinputproviders.fluxcd.controlplane.io
     spec:
       group: fluxcd.controlplane.io
@@ -4619,7 +4635,7 @@ data:
         helm.sh/resource-policy: keep
       labels:
         app.kubernetes.io/name: 'flux-operator'
-        app.kubernetes.io/version: 'v0.64.0'
+        app.kubernetes.io/version: 'v0.64.1'
       name: resourcesets.fluxcd.controlplane.io
     spec:
       group: fluxcd.controlplane.io

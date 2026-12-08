@@ -1,0 +1,27 @@
+# Two Slack replicas where the pods share their state (giantswarm/klaus-gateway#651):
+# the platform's Valkey as the routing store and the Secret link store.
+components:
+  klaus-gateway:
+    enabled: true
+    postRenderers:
+    - kustomize:
+        images:
+        - name: fixture
+          newTag: preserved
+klausGateway:
+  slack:
+    enabled: true
+  routing:
+    store: valkey
+  obo:
+    enabled: true
+    store: secret
+    musterUrl: https://muster.example.com
+    callbackBaseUrl: https://agentgateway.example.com
+valkey:
+  valkey:
+    auth:
+      usersExistingSecret: platform-secrets
+      aclUsers:
+        default:
+          passwordKey: valkey-password

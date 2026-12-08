@@ -1346,6 +1346,16 @@ value that differs fails the render. */ -}}
 {{- end -}}
 {{- if $valkey -}}{{- $_ := set $derived "routing" (dict "valkey" $valkey) -}}{{- end -}}
 {{- end -}}
+{{- /* Two replicas where the Slack pods share their state: the Valkey routing
+store and the Secret link store, with no link-store claim mounted for the
+import from bolt (klaus-gateway 4.23.0, giantswarm/klaus-gateway#651). The
+chart then rolls them with RollingUpdate, so a rollout or a node drain keeps
+a gateway up. On any other store the klaus-gateway chart refuses more than
+one Slack replica, so the default stays its own 1. An own
+klausGateway.replicaCount wins. */ -}}
+{{- if and (dig "slack" "enabled" false $kg) (eq (dig "routing" "store" "" $kg) "valkey") (dig "obo" "enabled" false $kg) (eq (dig "obo" "store" "" $kg) "secret") (not (dig "obo" "persistence" "enabled" false $kg)) (not (hasKey $kg "replicaCount")) -}}
+{{- $_ := set $derived "replicaCount" 2 -}}
+{{- end -}}
 {{- /* The workspace-manager's tools by the name muster gives them, while
 workspaces are on: x_<the manager's MCPServer name>_, which the gateway calls
 as the person. Only while the floor of components.klaus-gateway.versionRange
@@ -1430,24 +1440,11 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- $valkeyDerived := dict -}}
 {{- if $out -}}{{- $_ := set $valkeyDerived "auth" $out -}}{{- end -}}
 {{- $conversion := include "agent-platform.valkey.appendOnlyConversion" .root | fromJson -}}
-{{- $copy := include "agent-platform.valkey.copyFromMusterValkey" .root | fromJson -}}
-{{- if or $conversion.container $copy.container -}}
+{{- if $conversion.container -}}
 {{- $own := dig "valkey" "extraInitContainers" list (.root.Values.valkey | default dict) -}}
 {{- $containers := list -}}
-{{- range $own -}}{{- if not (has .name (list "append-only-conversion" "copy-from-muster-valkey")) -}}{{- $containers = append $containers . -}}{{- end -}}{{- end -}}
-{{- with $copy.container -}}{{- $containers = append $containers . -}}{{- end -}}
-{{- with $conversion.container -}}{{- $containers = append $containers . -}}{{- end -}}
-{{- $_ := set $valkeyDerived "extraInitContainers" $containers -}}
-{{- end -}}
-{{- if $copy.container -}}
-{{- $volumes := list -}}
-{{- range dig "valkey" "extraVolumes" list (.root.Values.valkey | default dict) -}}{{- if ne .name $copy.volume.name -}}{{- $volumes = append $volumes . -}}{{- end -}}{{- end -}}
-{{- $_ := set $valkeyDerived "extraVolumes" (append $volumes $copy.volume) -}}
-{{- $affinity := dig "valkey" "affinity" dict (.root.Values.valkey | default dict) -}}
-{{- if $affinity.podAntiAffinity -}}
-{{- fail "valkey.valkey.affinity.podAntiAffinity is set while valkey.copyFromMusterValkey copies the muster-valkey PVC: the copy needs its own required anti-affinity against the old pod; drop the entry until the copy is done (giantswarm/giantswarm#39636)" -}}
-{{- end -}}
-{{- $_ := set $valkeyDerived "affinity" (merge (dict "podAntiAffinity" $copy.podAntiAffinity) $affinity) -}}
+{{- range $own -}}{{- if ne .name "append-only-conversion" -}}{{- $containers = append $containers . -}}{{- end -}}{{- end -}}
+{{- $_ := set $valkeyDerived "extraInitContainers" (append $containers $conversion.container) -}}
 {{- end -}}
 {{- if $valkeyDerived -}}{{- $_ := set $derived "valkey" $valkeyDerived -}}{{- end -}}
 {{- $kubernetes := index .root.Values "mcp-kubernetes" | default dict -}}
@@ -5156,7 +5153,7 @@ answers, but only where the leaf is left at `auto`:
                                klausGateway.serviceMonitor.enabled (the chart's
                                own monitor; the chart takes a boolean),
                                vm-manager.serviceMonitor.enabled,
-                               model-manager.serviceMonitor.enabled,
+                               model-manager.observability.metrics.serviceMonitor.enabled,
                                agent-manager.serviceMonitor.enabled,
                                cluster-manager.serviceMonitor.enabled,
                                workspace-manager.serviceMonitor.enabled,
@@ -5252,7 +5249,7 @@ release opens the gateway's refusal egress exactly while the notices run. */ -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "kagent" "otel" $signal "enabled") "value" (and $monitors (ne $endpoint ""))) -}}
 {{- end -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "vm-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
-{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "model-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
+{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "model-manager" "observability" "metrics" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "agent-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "cluster-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "workspace-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
@@ -5576,7 +5573,7 @@ Usage: include "agent-platform.identity.defaults" (dict "values" $shaped)
 {{- $v := .values -}}
 {{- $identity := dig "global" "identity" dict $v -}}
 {{- $audiences := dig "kubernetes" "audiences" list $identity -}}
-{{- range $name := list "model-manager" "agent-manager" "cluster-manager" -}}
+{{- range $name := list "agent-manager" "cluster-manager" -}}
 {{- $block := index $v $name -}}
 {{- if kindIs "map" $block -}}
 {{- if $audiences -}}
@@ -5636,7 +5633,7 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
-{{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer) -}}
+{{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer "openIDProviderKey" "openIDProvider") -}}
 {{- else if eq $name "agent-manager" -}}
 {{- $route := dig "agentManager" "route" dict $v -}}
 {{- $host := $route.hostname -}}
@@ -5678,28 +5675,32 @@ unset, so an installation's own value in either layout stands. The client's
 audiences need no fill: the chart derives the trusted issuer's audiences from
 upstream.client.id. Only for the dex provider (upstream.type, else the
 deprecated provider, else global.identity.type, else dex). Emits nothing.
-Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer)
+The OpenID Provider block is authorizationServer.<openIDProviderKey>:
+openIDProvider for model-manager from 2.0.0-rc.2 (helm-mcp-lib v0.5.0),
+upstream for the managers still on the earlier layout.
+Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer "openIDProviderKey" "openIDProvider")
 */}}
 {{- define "agent-platform.identity.applyLayout" -}}
 {{- $oauth := .oauth -}}
+{{- $key := .openIDProviderKey | default "upstream" -}}
 {{- $identity := .identity -}}
 {{- $login := .login -}}
 {{- if not (kindIs "map" (index $oauth "authorizationServer")) }}{{ $_ := set $oauth "authorizationServer" dict }}{{ end -}}
 {{- $as := index $oauth "authorizationServer" -}}
 {{- $dex := dig "dex" dict $oauth -}}
-{{- $provider := dig "upstream" "type" "" $as | default (dig "provider" "" $oauth) | default (dig "type" "" $identity) | default "dex" -}}
+{{- $provider := dig $key "type" "" $as | default (dig "provider" "" $oauth) | default (dig "type" "" $identity) | default "dex" -}}
 {{- if and $login (eq (toString $provider) "dex") -}}
-{{- if not (kindIs "map" (index $as "upstream")) }}{{ $_ := set $as "upstream" dict }}{{ end -}}
-{{- $up := index $as "upstream" -}}
-{{- if not (kindIs "map" (index $up "client")) }}{{ $_ := set $up "client" dict }}{{ end -}}
-{{- $client := index $up "client" -}}
-{{- if and $login.issuerURL (not $up.issuer) (not $dex.issuerURL) (not $identity.issuerUrl) }}{{ $_ := set $up "issuer" $login.issuerURL }}{{ end -}}
+{{- if not (kindIs "map" (index $as $key)) }}{{ $_ := set $as $key dict }}{{ end -}}
+{{- $openIDProvider := index $as $key -}}
+{{- if not (kindIs "map" (index $openIDProvider "client")) }}{{ $_ := set $openIDProvider "client" dict }}{{ end -}}
+{{- $client := index $openIDProvider "client" -}}
+{{- if and $login.issuerURL (not $openIDProvider.issuer) (not $dex.issuerURL) (not $identity.issuerUrl) }}{{ $_ := set $openIDProvider "issuer" $login.issuerURL }}{{ end -}}
 {{- if and $login.clientID (not $client.id) (not $dex.clientID) (not $identity.clientId) }}{{ $_ := set $client "id" $login.clientID }}{{ end -}}
 {{- if and $login.existingSecret (not (dig "secretKeyRef" "name" "" $client)) (not $oauth.existingSecret) (not $dex.clientSecret) (not $identity.existingSecret) -}}
 {{- $_ := set $client "secretKeyRef" (dict "name" $login.existingSecret "key" "dex-client-secret") -}}
 {{- end -}}
-{{- if not $client }}{{ $_ := unset $up "client" }}{{ end -}}
-{{- if not $up }}{{ $_ := unset $as "upstream" }}{{ end -}}
+{{- if not $client }}{{ $_ := unset $openIDProvider "client" }}{{ end -}}
+{{- if not $openIDProvider }}{{ $_ := unset $as $key }}{{ end -}}
 {{- end -}}
 {{- if and .issuer (not $as.issuer) (not $oauth.baseURL) }}{{ $_ := set $as "issuer" .issuer }}{{ end -}}
 {{- if not $as }}{{ $_ := unset $oauth "authorizationServer" }}{{ end -}}
@@ -5737,16 +5738,16 @@ Usage: include "agent-platform.identity.validate" (dict "name" "skill-manager" "
 {{- $own := index $pair 1 -}}
 {{- $want := dig (index $pair 2) "" $identity -}}
 {{- if and $own $want (ne (toString $own) (toString $want)) -}}
-{{- fail (printf "%s.oauth.%s (%s) differs from global.identity.%s (%s); the platform has one login provider" $name (index $pair 0) $own (index $pair 2) $want) -}}
+{{- fail (printf "%s.oauth.%s (%s) differs from global.identity.%s (%s); the platform has one OpenID Provider" $name (index $pair 0) $own (index $pair 2) $want) -}}
 {{- end -}}
 {{- end -}}
 {{- $login := include "agent-platform.identity.musterLogin" $v | fromJson -}}
 {{- if $login.issuerURL -}}
 {{- if and (not (dig "clientID" "" $dex)) (not (dig "clientId" "" $identity)) -}}
-{{- fail (printf "%s.oauth.dex.clientID is empty and global.identity.clientId is not set: %s validates tokens for the platform's login client — set muster.muster.oauth.server.dex.clientId, which the meta chart fills %s.oauth.dex.clientID from (or set global.identity.clientId)" $name $name $name) -}}
+{{- fail (printf "%s.oauth.dex.clientID is empty and global.identity.clientId is not set: %s signs users in as its client at the OpenID Provider — set muster.muster.oauth.server.dex.clientId, which the meta chart fills %s.oauth.dex.clientID from (or set global.identity.clientId)" $name $name $name) -}}
 {{- end -}}
 {{- if and (not (dig "existingSecret" "" $oauth)) (not (dig "clientSecret" "" $dex)) (not (dig "existingSecret" "" $identity)) -}}
-{{- fail (printf "none of %s.oauth.existingSecret, %s.oauth.dex.clientSecret or global.identity.existingSecret is set: %s needs the login client's secret — set muster.muster.oauth.server.existingSecret (a Secret with key dex-client-secret), which the meta chart fills %s.oauth.existingSecret from (or set global.identity.existingSecret)" $name $name $name $name) -}}
+{{- fail (printf "none of %s.oauth.existingSecret, %s.oauth.dex.clientSecret or global.identity.existingSecret is set: %s needs its client secret at the OpenID Provider — set muster.muster.oauth.server.existingSecret (a Secret with key dex-client-secret), which the meta chart fills %s.oauth.existingSecret from (or set global.identity.existingSecret)" $name $name $name $name) -}}
 {{- end -}}
 {{- if and (not (dig "baseURL" "" $oauth)) (not (dig "domain" "" $global)) -}}
 {{- fail (printf "%s.oauth.baseURL is empty and global.domain is not set: the resource server needs its public base URL — its chart derives https://<fullname>.<global.domain>; set global.domain, or %s.oauth.baseURL" $name $name) -}}
@@ -6951,7 +6952,7 @@ Usage: include "agent-platform.skillManager.mcpBackend" . | fromJson
 egress policy only adds to it, and alone it would deny the pods' other egress
 (GitHub, the registries, OTLP). */ -}}
 {{- if dig "networkPolicy" "enabled" true $sm -}}
-{{- with include "agent-platform.skillManager.issuerUrl" . -}}
+{{- with include "agent-platform.skillManager.openIDProviderIssuer" . -}}
 {{- $_ := set $out "identityProvider" (dict "provider" "dex" "issuerUrl" .) -}}
 {{- end -}}
 {{- end -}}
@@ -6977,14 +6978,14 @@ own oauth.dex.issuerURL, else global.identity.issuerUrl, else muster's login
 provider) — the order its chart and agent-platform.identity.apply resolve it
 in. Its MCP backend entry carries it (identityProvider), so the connectivity
 chart opens the pods' egress to it as it does for the other managers
-(agent-platform.idpEgress.cilium): by name, and the in-cluster peers
+(agent-platform.openIDProviderEgress.cilium): by name, and the in-cluster peers
 (networkPolicy.identityProvider.inClusterPeers) for an issuer served through an
 in-cluster Gateway — on Cilium the
 chart's own NetworkPolicy, an ipBlock on 443, matches no in-cluster endpoint.
 Empty with its OAuth off or no issuer named.
-Usage: include "agent-platform.skillManager.issuerUrl" .
+Usage: include "agent-platform.skillManager.openIDProviderIssuer" .
 */}}
-{{- define "agent-platform.skillManager.issuerUrl" -}}
+{{- define "agent-platform.skillManager.openIDProviderIssuer" -}}
 {{- $sm := index .Values "skill-manager" | default dict -}}
 {{- if dig "oauth" "enabled" false $sm -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
@@ -6996,7 +6997,7 @@ Usage: include "agent-platform.skillManager.issuerUrl" .
 muster's login, the platform's one login, as the managers take it: the
 issuer, client and Secret of muster.muster.oauth.server while that server is on
 with the dex provider; {} otherwise. Read by agent-platform.identity.apply and
-agent-platform.skillManager.issuerUrl, so the issuer a manager runs with and the
+agent-platform.skillManager.openIDProviderIssuer, so the issuer a manager runs with and the
 one its egress opens follow one rule.
 Usage: include "agent-platform.identity.musterLogin" $values | fromJson
 */}}
@@ -8400,63 +8401,6 @@ Emits JSON, {"container": …} or {}.
 {{- with $v.resources -}}{{- $_ := set $container "resources" . -}}{{- end -}}
 {{- dict "container" $container | toJson -}}
 {{- end -}}
-{{- end -}}
-
-{{/*
-The one-time copy of the platform Valkey's data from the PVC muster-valkey, its
-name before giantswarm/giantswarm#39636, into the release's own PVC: while
-valkey.copyFromMusterValkey is true, or auto and the PVC exists in the valkey
-release's namespace (auto copies nothing with gitops.target, where the lookup
-would read the wrong cluster). The init container runs before the append-only
-conversion, copies appendonlydir and dump.rdb only while the new volume has
-neither, through a staging directory so a failed copy is retried whole, and
-mounts the old PVC read-only. A required anti-affinity against the release's
-own pods keeps the new pod off the old pod's node, so the RWO volume attaches
-only after the old pod stopped. Emits JSON, {"container", "volume",
-"podAntiAffinity"} or {}.
-*/}}
-{{- define "agent-platform.valkey.copyFromMusterValkey" -}}
-{{- $mode := toString (dig "copyFromMusterValkey" "auto" (.Values.valkey | default dict)) -}}
-{{- $copy := eq $mode "true" -}}
-{{- if and (eq $mode "auto") (not (include "agent-platform.targetSecretName" .)) -}}
-{{- $copy = not (empty (lookup "v1" "PersistentVolumeClaim" (include "agent-platform.componentNamespace" (dict "root" . "name" "valkey")) "muster-valkey")) -}}
-{{- end -}}
-{{- if not $copy -}}{}
-{{- else -}}
-{{- $v := dig "valkey" dict (.Values.valkey | default dict) -}}
-{{- $image := dig "image" dict $v -}}
-{{- if not $image.tag -}}
-{{- fail "valkey.copyFromMusterValkey copies the muster-valkey PVC but valkey.valkey.image.tag is unset: the copy runs the server's own image, so pin the tag" -}}
-{{- end -}}
-{{- $container := dict
-  "name" "copy-from-muster-valkey"
-  "image" (printf "%s/%s:%s" $image.registry $image.repository $image.tag)
-  "command" (list "sh" "-c" (include "agent-platform.valkey.copyFromMusterValkeyScript" .))
-  "volumeMounts" (list (dict "name" "valkey-data" "mountPath" "/data") (dict "name" "muster-valkey-data" "mountPath" "/old" "readOnly" true)) -}}
-{{- with $v.securityContext -}}{{- $_ := set $container "securityContext" . -}}{{- end -}}
-{{- with $v.resources -}}{{- $_ := set $container "resources" . -}}{{- end -}}
-{{- $volume := dict "name" "muster-valkey-data" "persistentVolumeClaim" (dict "claimName" "muster-valkey" "readOnly" true) -}}
-{{- $selector := dict "matchLabels" (dict "app.kubernetes.io/name" "valkey" "app.kubernetes.io/instance" (include "agent-platform.childName" (dict "root" . "name" "valkey"))) -}}
-{{- $antiAffinity := dict "requiredDuringSchedulingIgnoredDuringExecution" (list (dict "labelSelector" $selector "topologyKey" "kubernetes.io/hostname")) -}}
-{{- dict "container" $container "volume" $volume "podAntiAffinity" $antiAffinity | toJson -}}
-{{- end -}}
-{{- end -}}
-
-{{- define "agent-platform.valkey.copyFromMusterValkeyScript" -}}
-set -eu
-if [ -e /data/appendonlydir ] || [ -e /data/dump.rdb ]; then echo "the valkey volume holds data: nothing to copy"; exit 0; fi
-if [ ! -e /old/appendonlydir ] && [ ! -e /old/dump.rdb ]; then echo "the muster-valkey volume holds no data: nothing to copy"; exit 0; fi
-stage=/data/.copy-from-muster-valkey
-rm -rf "$stage"
-mkdir "$stage"
-for item in appendonlydir dump.rdb; do
-  if [ -e "/old/$item" ]; then cp -a "/old/$item" "$stage/$item"; fi
-done
-for item in appendonlydir dump.rdb; do
-  if [ -e "$stage/$item" ]; then mv "$stage/$item" "/data/$item"; fi
-done
-rmdir "$stage"
-echo "copied the muster-valkey data: $(ls /data | tr '\n' ' ')"
 {{- end -}}
 
 {{- define "agent-platform.valkey.appendOnlyConversionScript" -}}

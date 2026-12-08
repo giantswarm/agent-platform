@@ -117,7 +117,7 @@ EXPLICIT_FLEET_COPIES = [
     "--set", "kagent.oauth2-proxy.metrics.serviceMonitor.enabled=true",
     "--set", "agentgateway.monitoring.enabled=true",
     "--set", "vm-manager.serviceMonitor.enabled=true",
-    "--set", "model-manager.serviceMonitor.enabled=true",
+    "--set", "model-manager.observability.metrics.serviceMonitor.enabled=true",
     "--set", "agent-manager.serviceMonitor.enabled=true",
     "--set", "cluster-manager.serviceMonitor.enabled=true",
     "--set", "kserve-llmisvc-resources.kserve.llmisvc.controller.serviceMonitor.enabled=true",
@@ -290,7 +290,7 @@ def check_shape(meta: str, connectivity: str, ci: list[str], name: str, served: 
     expect(got == yes(envoy), f"{where} dicebear route.enabled = {got!r}, want {yes(envoy)!r}")
 
     for component in MANAGER_MONITORS:
-        got = leaf(hr[component], ["serviceMonitor", "enabled"])
+        got = leaf(hr[component], (["observability", "metrics"] if component == "model-manager" else []) + ["serviceMonitor", "enabled"])
         expect(got == yes(monitors), f"{where} {component} values serviceMonitor.enabled = {got!r}, want {yes(monitors)!r}")
 
     got = leaf(hr["kserve-llmisvc-resources"], KSERVE_MONITOR)
@@ -371,7 +371,7 @@ def main(meta: str, connectivity: str) -> int:
            and OTLP_HEADER not in "\n".join(m["kagent"])
            and leaf(m["agentgateway"], ["monitoring", "enabled"]) == "false"
            and leaf(m["valkey"], ["valkey", "metrics", "podMonitor", "enabled"]) == "false"
-           and all(leaf(m[c], ["serviceMonitor", "enabled"]) == "false" for c in MANAGER_MONITORS)
+           and all(leaf(m[c], (["observability", "metrics"] if c == "model-manager" else []) + ["serviceMonitor", "enabled"]) == "false" for c in MANAGER_MONITORS)
            and leaf(m["kserve-llmisvc-resources"], KSERVE_MONITOR) == "false",
            "global.observability.metrics.serviceMonitor.enabled=false with monitoring served did not reach every copy")
     rendered = render(connectivity, [*PARENT_REF, *ON, *fleet, "--set", "global.observability.metrics.serviceMonitor.enabled=false"])
