@@ -510,7 +510,11 @@ components:  # @schema additionalProperties: true
     # connectors from this release (giantswarm/giantswarm#39603), so
     # agentPlatformOrganizations.enabled refuses a lower floor
     # (agent-platform.muster.outboundSafetyFloor).
-    versionRange: ">=5.68.0-rc.1 <6.0.0-0"
+    # Floor 5.71.0: outside muster's namespace an MCPServer names Secrets of
+    # its own namespace without get (giantswarm/muster#2067), so organization
+    # admins, who may update but not get Secrets, write connectors with a key;
+    # muster reads them through the operator's muster-secret-reader binding.
+    versionRange: ">=5.71.0 <6.0.0-0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
