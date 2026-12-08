@@ -418,9 +418,9 @@ def agreement(m, c):
     out.append((bool(copied) and not set(copied) - policies(c, kagent_ns),
                 f"the workers' policies the operator copies ({copied}) render in {kagent_ns}"))
 
-    readers = next((v["expression"] for v in vaps.get("agent-platform-organization-operator-objects", {}).get("spec", {}).get("variables", [])
-                    if v["name"] == "readers"), "")
-    admitted = {sa: re.findall(r"'([^']+)'", roles) for sa, roles in re.findall(r"'([^']+)':\s*\[([^\]]*)\]", readers)}
+    bindings = next((v["expression"] for v in vaps.get("agent-platform-organization-operator-objects", {}).get("spec", {}).get("variables", [])
+                    if v["name"] == "bindings"), "")
+    admitted = {sa: re.findall(r"'([^']+)'", roles) for sa, roles in re.findall(r"'([^']+)':\s*\[([^\]]*)\]", bindings)}
     for b in ov.get("serviceAccountBindings") or []:
         pair = f"{b['serviceAccount']['namespace']}/{b['serviceAccount']['name']}"
         out.append((b["clusterRole"] in admitted.get(pair, []), f"the admission policy admits the operator's binding {pair} -> {b['clusterRole']}"))
@@ -509,9 +509,9 @@ def check_teeth(m, c):
     def ate_ingress_namespace(objs):
         find(objs, "NetworkPolicy", "agent-platform-connectivity-operator-to-ate-api")["metadata"]["namespace"] = "ate-x"
 
-    def swapped_readers(objs):
+    def swapped_bindings(objs):
         for v in find(objs, "ValidatingAdmissionPolicy", "agent-platform-organization-operator-objects")["spec"]["variables"]:
-            if v["name"] == "readers":
+            if v["name"] == "bindings":
                 roles = re.findall(r":\s*\[([^\]]*)\]", v["expression"])
                 v["expression"] = re.sub(r":\s*\[([^\]]*)\]", lambda mt, it=iter(reversed(roles)): f": [{next(it)}]", v["expression"])
 
@@ -536,7 +536,7 @@ def check_teeth(m, c):
                 v["expression"] = json.dumps(json.loads(v["expression"]) + ["Group/customer:other"])
 
     for what, edit in (("ate-api-server's egress port", ate_egress_port), ("ate-api-server's ingress namespace", ate_ingress_namespace),
-                       ("the Secret readers' roles swapped", swapped_readers), ("a worker policy renamed", renamed_worker_policy),
+                       ("the bindings' ClusterRoles swapped", swapped_bindings), ("a worker policy renamed", renamed_worker_policy),
                        ("the operator egress policy's pod labels", other_pod_labels), ("commit mode's source", other_source),
                        ("the everyone admission admits", other_everyone),
                        ("the platform public namespace the connectivity chart makes", other_public_namespace)):
