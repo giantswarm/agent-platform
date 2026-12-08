@@ -23,13 +23,6 @@ RoleBindings.
 - apiGroups: ["rbac.authorization.k8s.io"]
   resources: ["rolebindings"]
   verbs: ["get", "list"]
-{{- /* Where the organization's credentials may be sent: names and
-destinations, no value (credential-destinations-admission.yaml). agent-manager
-reads it as the person to reuse a credential. */}}
-- apiGroups: [""]
-  resources: ["configmaps"]
-  resourceNames: ["credential-destinations"]
-  verbs: ["get"]
 {{- end -}}
 
 {{/*

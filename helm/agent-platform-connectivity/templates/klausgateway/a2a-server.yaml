@@ -3,12 +3,17 @@ The A2A server's entry for outside A2A clients (docs/authentication.md):
 agentgateway checks the client's token against its issuer, exchanges it at
 Dex (RFC 8693) and sends klaus-gateway the Dex token. The Agent Card route
 carries no policy: a client reads it before it has a token.
+The data plane's routes also answer on the gateway Service's in-cluster names,
+so a client in the cluster reaches the same entry, with the same token check,
+without leaving it; on those names only the hostless MCP route would match.
 */ -}}
 {{- if include "agent-platform.klausGateway.a2aServerOn" . }}
 {{- $a2a := include "agent-platform.klausGateway.a2aServer" . | fromJson }}
 {{- $exchange := $a2a.exchange }}
 {{- $ns := include "agent-platform.klausGateway.namespace" . }}
 {{- $fullname := include "agent-platform.klausGateway.fullname" . }}
+{{- $gw := printf "%s.%s" .Values.gateway.name .Release.Namespace }}
+{{- $inCluster := list $gw (printf "%s.svc" $gw) (printf "%s.svc.cluster.local" $gw) }}
 {{- $routes := list (dict "name" "klausgateway-a2a-card" "type" "Exact" "path" "/.well-known/agent-card.json") (dict "name" "klausgateway-a2a" "type" "PathPrefix" "path" "/a2a") }}
 # JSON-RPC calls use the A2A backend for protocol metrics and method tracing.
 ---
@@ -52,6 +57,9 @@ spec:
       kind: Gateway
   hostnames:
     - {{ $a2a.hostname | quote }}
+    {{- range $inCluster }}
+    - {{ . | quote }}
+    {{- end }}
   rules:
     {{- if eq .name "klausgateway-a2a" }}
     - matches:

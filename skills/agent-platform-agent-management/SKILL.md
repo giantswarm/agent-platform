@@ -230,10 +230,7 @@ stored credentials; do not replace it to repair a retry. See
   `public: true` for the public namespace's own model and key, or cluster admin without it for the
   installation's models; the key goes into the credential form it links). Native Vertex models also take nonsecret `projectID` and `location`;
   upload their JSON only in that credential form. Direct Vertex calls are
-  unmetered by the LLM gateway. Credential destination policy is platform policy,
-  not OAuth resource or audience validation. With credential destinations enforced,
-  a ModelConfig model name may match only provider routes that agree with its
-  declared provider; organization endpoint names must not match provider routes. A local or Hugging Face model is model-manager (`agent-platform-tools`); a
+  unmetered by the LLM gateway. A local or Hugging Face model is model-manager (`agent-platform-tools`); a
   subscription (OAuth) model — `openAI.credentialType: chatgptOAuth`, `apiFormat: responses` — is the
   platform's configuration in git, which no tool writes.
 - **Toolset**: the smallest that does the job; `preset:none` for chat only; the broadest preset only
