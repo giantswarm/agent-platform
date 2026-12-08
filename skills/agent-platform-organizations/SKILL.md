@@ -92,6 +92,9 @@ A role bound in the agent's namespace:
   lets write there (a cluster-admin): agent-manager refuses anybody else's create, change, move or
   delete there with `forbidden`, and `get_info` `namespaces.managed` leaves both namespaces out
   for them. Send such a person to their team's organization, or its public namespace.
+  agent-manager enforces this, so it covers the portal and agent-manager's tools; a cluster-admin
+  still writes there directly through Kubernetes (kubectl, Flux, Teleport). Neither RBAC nor this
+  rule stops that; an admission policy would.
 - **Organization**: its admins add users and editors (portal: **Organizations** → the organization →
   **Members**; `x_agent-manager_add_organization_member` and `x_agent-manager_remove_organization_member`
   with `role` `editor` or `user`, a `group` first). The admins themselves are the organization's

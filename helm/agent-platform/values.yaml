@@ -6248,7 +6248,11 @@ tenants:
     # With `platformTeam` they are agent-manager's platformEditors, the only
     # callers it lets write agents in the platform namespaces, a
     # cluster-admin's write refused too (from
-    # agent-platform.agentManager.platformEditorsFloor).
+    # agent-platform.agentManager.platformEditorsFloor). agent-manager
+    # enforces it, so it covers the Dev Portal and agent-manager's MCP and
+    # REST tools; a cluster-admin's direct Kubernetes writes (kubectl, Flux,
+    # Teleport) are not stopped. RBAC cannot take that right away; an
+    # admission policy would be the place for it.
     editors:  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
       - apiGroup: rbac.authorization.k8s.io
         kind: Group
