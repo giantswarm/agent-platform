@@ -48,7 +48,7 @@ must agree on:
   (eks.amazonaws.com/role-arn) is the IAM Role the connectivity chart renders;
 - the workers' network policies it copies (networkPolicy.names) are policies
   the connectivity chart renders in the kagent namespace, of its flavor;
-- the ServiceAccounts it binds to their readers (serviceAccountBindings: the
+- the ServiceAccounts it binds to their readers (additionalRoleBindings: the
   credential providers' Secret readers and, with tool approval on in the CI
   shape, agent-manager's release reader) are the pairs the admission policy
   admits;
@@ -156,6 +156,13 @@ PUBLIC_FLOOR = "0.7.0-rc.2"
 HARNESSES = ["--set-json", 'kagent.harnesses=[{"name":"claude","runtime":"claude","snapshotLocation":"s3://ci-agent-snapshots/claude"},'
              '{"name":"codex","runtime":"codex","snapshotLocation":"s3://ci-agent-snapshots/codex"}]',
              "--set", "platformPublicNamespace.workers.replicas=2"]
+
+
+def grants(bindings):
+    """The operator's additionalRoleBindings, {clusterRoleName, subjects}, as one
+    {clusterRole, serviceAccount} grant per ServiceAccount subject."""
+    return [{"clusterRole": b["clusterRoleName"], "serviceAccount": {"name": s["name"], "namespace": s["namespace"]}}
+            for b in bindings for s in b["subjects"] if s["kind"] == "ServiceAccount"]
 
 
 def fail(msg):
@@ -421,7 +428,7 @@ def agreement(m, c):
     bindings = next((v["expression"] for v in vaps.get("agent-platform-organization-operator-objects", {}).get("spec", {}).get("variables", [])
                     if v["name"] == "bindings"), "")
     admitted = {sa: re.findall(r"'([^']+)'", roles) for sa, roles in re.findall(r"'([^']+)':\s*\[([^\]]*)\]", bindings)}
-    for b in ov.get("serviceAccountBindings") or []:
+    for b in grants(ov.get("additionalRoleBindings") or []):
         pair = f"{b['serviceAccount']['namespace']}/{b['serviceAccount']['name']}"
         out.append((b["clusterRole"] in admitted.get(pair, []), f"the admission policy admits the operator's binding {pair} -> {b['clusterRole']}"))
 

@@ -3431,7 +3431,7 @@ agentPlatformOrganizations:
     snapshotSecret: ""
     # -- Its IRSA role. Required with the Crossplane AWS snapshot store.
     awsRoleName: ""
-  # -- agent-manager's entry of the operator's serviceAccountBindings, derived
+  # -- agent-manager's entry of the operator's additionalRoleBindings, derived
   # by the meta chart while the organizations, agent-manager and its tool
   # approval are on (agent-platform.operator.approvalReader there,
   # giantswarm/giantswarm#39706): agent-platform-operator binds the
@@ -3448,7 +3448,7 @@ agentPlatformOrganizations:
       namespace: ""
       name: ""
   # -- agent-manager's credential-api entry of the operator's
-  # serviceAccountBindings, derived by the meta chart while the organizations,
+  # additionalRoleBindings, derived by the meta chart while the organizations,
   # agent-manager and credential-api are on
   # (agent-platform.operator.credentialApiManager there): agent-platform-operator
   # binds the ServiceAccount to credential-api:manager in every organization
@@ -3463,7 +3463,7 @@ agentPlatformOrganizations:
     serviceAccount:
       namespace: ""
       name: ""
-  # -- muster's Secret reader entry of the operator's serviceAccountBindings,
+  # -- muster's Secret reader entry of the operator's additionalRoleBindings,
   # derived by the meta chart while the organizations and muster are on
   # (agent-platform.operator.musterSecretReader there): agent-platform-operator
   # binds muster's ServiceAccount to the ClusterRole in every organization

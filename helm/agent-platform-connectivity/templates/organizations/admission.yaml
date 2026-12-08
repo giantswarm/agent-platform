@@ -65,7 +65,7 @@ these.
     parent's list); nothing checks either.
     The operator binds a ServiceAccount of fluxNamespace to
     agent-platform:organization-flux only, and a ServiceAccount of its
-    bindings (the binding map, agent-platform.organizations.serviceAccountBindings:
+    bindings (the binding map, agent-platform.organizations.additionalRoleBindings:
     Substrate's credential providers, each with its Secret reader,
     agent-manager with its release reader and credential-api:manager, and
     muster with its Secret reader) alone
@@ -216,7 +216,7 @@ controllers) is the same pair of policies as a tenant's
 {{- $uidLabel := include "agent-platform.organizations.uidLabel" . }}
 {{- $objectLabel := include "agent-platform.organizations.objectLabel" . }}
 {{- $copiedFrom := include "agent-platform.organizations.copiedFromAnnotation" . }}
-{{- $bindings := include "agent-platform.organizations.serviceAccountBindings" . | fromJson }}
+{{- $bindings := include "agent-platform.organizations.additionalRoleBindings" . | fromJson }}
 {{- $bindingEntries := list }}
 {{- range $sa, $roles := $bindings }}{{- $bindingEntries = append $bindingEntries (printf "'%s': ['%s']" $sa (join "', '" $roles)) }}{{- end }}
 {{- $bindingMap := printf "{%s}" (join ", " $bindingEntries) }}
@@ -429,7 +429,7 @@ spec:
   variables:
     - name: organizationNamespace
       expression: {{ printf "has(namespaceObject.metadata.labels) && '%s' in namespaceObject.metadata.labels" $label | quote }}
-    # The binding map (agent-platform.organizations.serviceAccountBindings): each
+    # The binding map (agent-platform.organizations.additionalRoleBindings): each
     # ServiceAccount of the operator's bindings, <namespace>/<name>, -> the
     # ClusterRoles the operator binds it to, each by its own RoleBinding.
     - name: bindings

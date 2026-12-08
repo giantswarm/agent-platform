@@ -1525,8 +1525,8 @@ components:  # @schema additionalProperties: true
     # of this chart is a minor release, 0.8.0, outside the range. 0.1.0
     # carries the CRD, the curated
     # copies, organization cleanup, the ate-api CA projected from ClusterTrustBundles
-    # (agent-platform-operator#2, #3, #7, #21) and the serviceAccountBindings
-    # the meta chart derives (agent-platform.operator.serviceAccountBindings),
+    # (agent-platform-operator#2, #3, #7, #21) and the additionalRoleBindings
+    # the meta chart derives (agent-platform.operator.additionalRoleBindings),
     # ServiceAccounts of other namespaces bound in every organization
     # namespace, each to its own ClusterRoles: the credential providers
     # with their Secret readers (agent-platform-operator#23,
@@ -1582,7 +1582,7 @@ components:  # @schema additionalProperties: true
     # rule, and the agent chart's source (platformPublicNamespace,
     # giantswarm/agent-platform-operator#84, giantswarm/giantswarm#39700);
     # this chart forwards it only from that floor.
-    versionRange: ">=0.7.0 <0.8.0"
+    versionRange: ">=0.8.0 <0.9.0-0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
@@ -6419,7 +6419,7 @@ agentPlatformOrganizations:
     snapshotSecret: ""
     # -- Derived, with the Crossplane AWS snapshot store: its IRSA role.
     awsRoleName: ""
-  # -- agent-manager's entry of the operator's serviceAccountBindings, which
+  # -- agent-manager's entry of the operator's additionalRoleBindings, which
   # this chart derives onto the connectivity release while it is on
   # (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706):
   # the operator binds agent-manager's ServiceAccount in every organization
@@ -6436,7 +6436,7 @@ agentPlatformOrganizations:
       namespace: ""
       name: ""
   # -- agent-manager's credential-api entry of the operator's
-  # serviceAccountBindings, which this chart derives onto the connectivity
+  # additionalRoleBindings, which this chart derives onto the connectivity
   # release while it is on (agent-platform.operator.credentialApiManager): the
   # operator binds agent-manager's ServiceAccount in every organization
   # namespace to credential-api:manager, so agent-manager opens credential-api
@@ -6450,7 +6450,7 @@ agentPlatformOrganizations:
     serviceAccount:
       namespace: ""
       name: ""
-  # -- muster's Secret reader entry of the operator's serviceAccountBindings,
+  # -- muster's Secret reader entry of the operator's additionalRoleBindings,
   # which this chart derives onto the connectivity release while it is on
   # (agent-platform.operator.musterSecretReader): the operator binds muster's
   # ServiceAccount in every organization namespace to muster-secret-reader

@@ -8,7 +8,7 @@ approval settings, and without them the start fails closed. In an
 organization namespace a member with agent-platform:user only, and an A2A
 caller, may not read the release, so agent-platform-operator binds
 agent-manager's ServiceAccount there to a ClusterRole with get on
-HelmReleases alone: one more entry of its serviceAccountBindings, which the
+HelmReleases alone: one more entry of its additionalRoleBindings, which the
 meta chart derives (agent-platform.operator.approvalReader). The meta chart
 hands the connectivity release the same pair
 (agentPlatformOrganizations.approvalReader); that chart renders the
@@ -93,9 +93,16 @@ def releases(r, what, prefix=""):
             if isinstance(d, dict) and d.get("kind") == "HelmRelease"}
 
 
+def grants(bindings):
+    """The operator's additionalRoleBindings, {clusterRoleName, subjects}, as one
+    {clusterRole, serviceAccount} grant per ServiceAccount subject."""
+    return [{"clusterRole": b["clusterRoleName"], "serviceAccount": {"name": s["name"], "namespace": s["namespace"]}}
+            for b in bindings for s in b["subjects"] if s["kind"] == "ServiceAccount"]
+
+
 def pair_of(rel):
     """(agent-manager's entry of the operator's list, the pair the connectivity release carries)."""
-    bindings = ((rel.get("agent-platform-operator") or {}).get("values") or {}).get("serviceAccountBindings") or []
+    bindings = grants(((rel.get("agent-platform-operator") or {}).get("values") or {}).get("additionalRoleBindings") or [])
     entry = [b for b in bindings if b["clusterRole"] == ROLE]
     derived = (rel["agent-platform-connectivity"]["values"].get("agentPlatformOrganizations") or {}).get("approvalReader")
     return (entry[0] if len(entry) == 1 else entry or None), derived
@@ -124,7 +131,7 @@ def main():
 
     on = releases(meta(chart, *ON), "on")
     entry, derived = pair_of(on)
-    bindings = on["agent-platform-operator"]["values"]["serviceAccountBindings"]
+    bindings = grants(on["agent-platform-operator"]["values"]["additionalRoleBindings"])
     check(entry == PAIR and bindings[-1] == PAIR and derived == PAIR and tool_approval(on) is True,
           f"tool approval on, floor 4.1.6: the operator binds agent-manager's ServiceAccount to {ROLE} after the Secret readers, "
           f"and the connectivity release carries the same pair ({[b['clusterRole'] for b in bindings]}, {derived})")
