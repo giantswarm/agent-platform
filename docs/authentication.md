@@ -116,7 +116,7 @@ Authorization: Bearer <id_token>
 
 ## 7. klaus-gateway's A2A server
 
-Outside A2A clients, such as an application's backend, reach agents through klaus-gateway's A2A server. Its entry is `klausGateway.agentgatewayRoute.a2aServer`, off by default, on its own hostname (`hostname`, else `klausGateway.agentgatewayRoute.hostname`). agentgateway checks the client's token and exchanges it at the installation's Dex. klaus-gateway receives only the Dex token, checks it again, and starts each Session through agent-manager as the caller ([klaus-gateway's `docs/a2a-server.md`](https://github.com/giantswarm/klaus-gateway/blob/main/docs/a2a-server.md)).
+Outside A2A clients, such as an application's backend, reach agents through klaus-gateway's A2A server. Its entry is `klausGateway.agentgatewayRoute.a2aServer`, off by default, on its own hostname (`hostname`, else `klausGateway.agentgatewayRoute.hostname`). A client in the cluster reaches the same routes, and the same token check, at the data plane's Service (`http://<gateway.name>.<release namespace>:8080`, also with `.svc` or `.svc.cluster.local`); there the token crosses the pod network without TLS. agentgateway checks the client's token and exchanges it at the installation's Dex. klaus-gateway receives only the Dex token, checks it again, and starts each Session through agent-manager as the caller ([klaus-gateway's `docs/a2a-server.md`](https://github.com/giantswarm/klaus-gateway/blob/main/docs/a2a-server.md)).
 
 | Path | Route | Policy |
 |---|---|---|

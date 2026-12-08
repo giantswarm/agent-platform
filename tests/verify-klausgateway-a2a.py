@@ -23,6 +23,14 @@ CLIENT = (
     '(type(jwt.aud) == string ? jwt.aud : (size(jwt.aud) == 1 ? jwt.aud[0] : ""))))'
 )
 
+# The data plane's Service in the release namespace (KG_A2A_CONN), by every
+# name a client in the cluster resolves.
+IN_CLUSTER = [
+    "agentgateway.agent-platform",
+    "agentgateway.agent-platform.svc",
+    "agentgateway.agent-platform.svc.cluster.local",
+]
+
 
 def load(path):
     with open(path, encoding="utf-8") as f:
@@ -52,10 +60,13 @@ def connectivity(docs):
         if not route:
             fail(f"no HTTPRoute {name}")
         match = route["spec"]["rules"][0]["matches"][0]["path"]
-        if match != {"type": kind, "value": path} or route["spec"]["hostnames"] != ["a2a.ci.example.com"]:
+        if match != {"type": kind, "value": path} or route["spec"]["hostnames"] != ["a2a.ci.example.com", *IN_CLUSTER]:
             fail(f"HTTPRoute {name} matches {match!r} on {route['spec']['hostnames']!r}")
-        if not find(docs, "HTTPRoute", f"agentgateway-{name}"):
+        edge = find(docs, "HTTPRoute", f"agentgateway-{name}")
+        if not edge:
             fail(f"no layer-1 HTTPRoute agentgateway-{name}")
+        if edge["spec"]["hostnames"] != ["a2a.ci.example.com"]:
+            fail(f"the layer-1 HTTPRoute agentgateway-{name} must serve the public hostname only, got {edge['spec']['hostnames']!r}")
         rules = route["spec"]["rules"]
         if name == "klausgateway-a2a":
             if rules[0]["matches"][0].get("method") != "GET" or rules[0]["backendRefs"][0]["name"] != "klausgateway-a2a-cards":
