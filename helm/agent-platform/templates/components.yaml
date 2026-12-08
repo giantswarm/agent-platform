@@ -629,6 +629,11 @@ spec:
   (see valuesSourceObjects above). Not on a target: they land on the target
   cluster, where no HelmRelease reads them. */ -}}
   {{- $postRenderers := $c.postRenderers | default list }}
+  {{- if and (eq $key "klaus-gateway") (gt (int ($vals.replicaCount | default 1)) 1) }}
+  {{- $target := dict "group" "apps" "version" "v1" "kind" "Deployment" "labelSelector" (printf "app.kubernetes.io/instance=%s" $name) }}
+  {{- $patch := dict "apiVersion" "apps/v1" "kind" "Deployment" "metadata" (dict "name" $name "annotations" (dict "downscaler/exclude" "true")) }}
+  {{- $postRenderers = append $postRenderers (dict "kustomize" (dict "patches" (list (dict "target" $target "patch" (toYaml $patch))))) }}
+  {{- end }}
   {{- $releaseNs := $c.targetNamespace | default $targetNs }}
   {{- if and $c.valuesSourceObjects (ne $releaseNs $ns) (not $target) }}
   {{- $patches := list }}

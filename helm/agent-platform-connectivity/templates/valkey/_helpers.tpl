@@ -1,6 +1,6 @@
 {{/* vim: set filetype=mustache: */}}
 {{/*
-Helpers of the valkey component's wiring (templates/valkey/): the muster-valkey
+Helpers of the valkey component's wiring (templates/valkey/): the valkey
 budget (giantswarm/agent-platform#439). The values block is `valkey` — the
 wrapper chart's values as the meta chart forwards them (valkey.valkey.* is the
 upstream subchart's block) plus valkey.podDisruptionBudget, which is this
@@ -28,7 +28,7 @@ valkey
 {{- end -}}
 
 {{/*
-The muster-valkey Deployment's name. Single source of truth: the umbrella pins
+The valkey Deployment's name. Single source of truth: the umbrella pins
 valkey.valkey.fullnameOverride (values.yaml), which the subchart uses verbatim
 for its Deployment and Service (muster's storage URL names it) — a
 misconfiguration fails the render instead of leaving a budget on nothing.
@@ -46,7 +46,7 @@ app.kubernetes.io/component: valkey
 {{- end -}}
 
 {{/*
-The selector labels of the muster-valkey pod, as the upstream subchart stamps
+The selector labels of the valkey pod, as the upstream subchart stamps
 them (valkey.selectorLabels: the chart name and the release name). Rendered
 as YAML mapping entries; the caller provides the indentation.
 */}}

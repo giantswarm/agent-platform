@@ -1346,6 +1346,16 @@ value that differs fails the render. */ -}}
 {{- end -}}
 {{- if $valkey -}}{{- $_ := set $derived "routing" (dict "valkey" $valkey) -}}{{- end -}}
 {{- end -}}
+{{- /* Two replicas where the Slack pods share their state: the Valkey routing
+store and the Secret link store, with no link-store claim mounted for the
+import from bolt (klaus-gateway 4.23.0, giantswarm/klaus-gateway#651). The
+chart then rolls them with RollingUpdate, so a rollout or a node drain keeps
+a gateway up. On any other store the klaus-gateway chart refuses more than
+one Slack replica, so the default stays its own 1. An own
+klausGateway.replicaCount wins. */ -}}
+{{- if and (dig "slack" "enabled" false $kg) (eq (dig "routing" "store" "" $kg) "valkey") (dig "obo" "enabled" false $kg) (eq (dig "obo" "store" "" $kg) "secret") (not (dig "obo" "persistence" "enabled" false $kg)) (not (hasKey $kg "replicaCount")) -}}
+{{- $_ := set $derived "replicaCount" 2 -}}
+{{- end -}}
 {{- /* The workspace-manager's tools by the name muster gives them, while
 workspaces are on: x_<the manager's MCPServer name>_, which the gateway calls
 as the person. Only while the floor of components.klaus-gateway.versionRange
@@ -1433,7 +1443,7 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- if $conversion.container -}}
 {{- $own := dig "valkey" "extraInitContainers" list (.root.Values.valkey | default dict) -}}
 {{- $containers := list -}}
-{{- range $own -}}{{- if ne .name $conversion.container.name -}}{{- $containers = append $containers . -}}{{- end -}}{{- end -}}
+{{- range $own -}}{{- if ne .name "append-only-conversion" -}}{{- $containers = append $containers . -}}{{- end -}}{{- end -}}
 {{- $_ := set $valkeyDerived "extraInitContainers" (append $containers $conversion.container) -}}
 {{- end -}}
 {{- if $valkeyDerived -}}{{- $_ := set $derived "valkey" $valkeyDerived -}}{{- end -}}
@@ -4738,7 +4748,7 @@ own storage.valkey.url uses. Usage: include "agent-platform.valkeyAddress" .
 */}}
 {{- define "agent-platform.valkeyAddress" -}}
 {{- $v := .Values.valkey | default dict -}}
-{{- printf "%s:%v" (dig "valkey" "fullnameOverride" "muster-valkey" $v) (dig "valkey" "service" "port" 6379 $v) -}}
+{{- printf "%s:%v" (dig "valkey" "fullnameOverride" "valkey" $v) (dig "valkey" "service" "port" 6379 $v) -}}
 {{- end -}}
 
 {{/*
@@ -4748,7 +4758,7 @@ Usage: include "agent-platform.valkeyServiceAddress" .
 */}}
 {{- define "agent-platform.valkeyServiceAddress" -}}
 {{- $v := .Values.valkey | default dict -}}
-{{- printf "%s.%s.svc:%v" (dig "valkey" "fullnameOverride" "muster-valkey" $v) (include "agent-platform.componentNamespace" (dict "root" . "name" "valkey")) (dig "valkey" "service" "port" 6379 $v) -}}
+{{- printf "%s.%s.svc:%v" (dig "valkey" "fullnameOverride" "valkey" $v) (include "agent-platform.componentNamespace" (dict "root" . "name" "valkey")) (dig "valkey" "service" "port" 6379 $v) -}}
 {{- end -}}
 
 {{/*
@@ -5518,7 +5528,7 @@ Placement of the stateful singletons (giantswarm/agent-platform#439): merge
 scheduling.singletons.nodeSelector into, and append scheduling.singletons.tolerations
 to, the scheduling knobs of the four single-replica stateful components on the
 shaped values tree — muster (the muster chart's nodeSelector / tolerations),
-muster-valkey (valkey.valkey.*, the upstream subchart's), the kagent controller
+valkey (valkey.valkey.*, the upstream subchart's), the kagent controller
 (kagent.controller.*) and klaus-gateway (klausGateway.*). A key a component's
 own nodeSelector already holds wins (sprig merge: the destination's keys stay);
 the component's own tolerations come first. Empty knobs write nothing, so the

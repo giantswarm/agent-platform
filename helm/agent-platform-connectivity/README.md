@@ -1141,11 +1141,11 @@ Every `emptyDir` KServe composes into a model pod carries a `sizeLimit` after ad
 
 ## Voluntary disruption
 
-Two objects of this chart guard the platform's single-replica pods against Karpenter consolidation and node drains (giantswarm/agent-platform#431), a third the muster-valkey pod (#439) and a fourth the Substrate worker pool (#472); the other components' guards travel on their own charts' knobs through the meta chart. The four budgets share one spec helper (`agent-platform.podDisruptionBudget.spec`) and its guards.
+Two objects of this chart guard the platform's single-replica pods against Karpenter consolidation and node drains (giantswarm/agent-platform#431), a third the valkey pod (#439) and a fourth the Substrate worker pool (#472); the other components' guards travel on their own charts' knobs through the meta chart. The four budgets share one spec helper (`agent-platform.podDisruptionBudget.spec`) and its guards.
 
 - `gateway.parameters.podAnnotations` (default `karpenter.sh/do-not-disrupt: "true"`) is merged onto the agentgateway data-plane pod template through `AgentgatewayParameters` `deployment.spec.template.metadata` (strategic merge). Every MCP call, every A2A stream and — with `llmRouting` on — every model stream crosses those pods. Set the value to `"false"` or the map to `{}` to opt out.
 - `agentManager.podDisruptionBudget` (default `enabled: true`, `minAvailable: 1`, `unhealthyPodEvictionPolicy: AlwaysAllow`) renders a `PodDisruptionBudget agent-manager` in the release namespace, selecting the agent-manager pods by name the way the component's network policies do — the agent-manager chart has no knob of its own. Exactly one of `minAvailable` / `maxUnavailable` (int or percentage); the render refuses both, neither, and a policy outside the API's enum. Inert while `components.agent-manager.enabled` is false.
-- `valkey.podDisruptionBudget` (same defaults and guards; giantswarm/agent-platform#439) renders a `PodDisruptionBudget muster-valkey` — named after `valkey.valkey.fullnameOverride`, which the render requires — selecting the pod the way the valkey subchart labels it (`app.kubernetes.io/name: valkey` and the component's release name, `valkey`). muster's OAuth token store is that one pod on an RWO volume; neither the wrapper nor the upstream subchart has a budget knob. Inert while `components.valkey.enabled` is false; the meta chart never forwards the key to the valkey release.
+- `valkey.podDisruptionBudget` (same defaults and guards; giantswarm/agent-platform#439) renders a `PodDisruptionBudget valkey` — named after `valkey.valkey.fullnameOverride`, which the render requires — selecting the pod the way the valkey subchart labels it (`app.kubernetes.io/name: valkey` and the component's release name, `valkey`). muster's OAuth token store is that one pod on an RWO volume; neither the wrapper nor the upstream subchart has a budget knob. Inert while `components.valkey.enabled` is false; the meta chart never forwards the key to the valkey release.
 - `kagent.substrateWorkerPool.podDisruptionBudget` (default `enabled: true`, `maxUnavailable: 1`, `unhealthyPodEvictionPolicy: AlwaysAllow`; giantswarm/agent-platform#472) renders a `PodDisruptionBudget` named after the pool (`kagent.substrateWorkerPool.name`, which the render requires) in the **kagent namespace**, selecting the worker pods by the label Substrate's ate-controller puts on them, `ate.dev/worker-pool: <name>` — the same label the `substrate-workers` network policy selects. The kagent chart renders the `WorkerPool` and has no budget template. Four workers each host many actors (up to `--max-actors`, default 1000), so `maxUnavailable: 1` lets a voluntary drain move one worker at a time instead of the pool. Inert while `components.kagent.enabled` is false; the meta chart never forwards the key to the kagent release.
 - `kagent.substrateWorkerPool.priorityClass` (default `enabled: true`, `name: agent-platform-worker-pool`, `value: 1000000`; giantswarm/agent-platform#999) renders the cluster-scoped `PriorityClass` the worker pods run at: the meta chart names it in the pool's `template.priorityClassName` unless an installation names its own. Above the default priority 0, so atelet's `ate-node-critical` (`PreemptLowerPriority`) evicts the ordinary workloads of a full node before a worker; below the cluster's own classes and atelet's `1000000000`. `preemptionPolicy: Never`, never the global default. The render refuses a value outside 1..999999999 and a `system-` name. Inert while `components.kagent.enabled` is false; the meta chart never forwards the block to the kagent release.
 
@@ -1153,7 +1153,7 @@ With one replica, `minAvailable: 1` refuses every voluntary eviction — Karpent
 
 ## The kagent controller's VerticalPodAutoscaler
 
-The kagent chart has no VPA knob, so this chart renders one for the controller the way it renders the muster-valkey budget (giantswarm/agent-platform#455): `VerticalPodAutoscaler kagent-controller` in the kagent namespace, on the Deployment and the container the kagent chart names (`templates/kagent/controller-vpa.yaml`; `make verify-kagent-netpol` ties both names to the kagent chart the range resolves to). The knob is `kagent.controller.vpa`:
+The kagent chart has no VPA knob, so this chart renders one for the controller the way it renders the valkey budget (giantswarm/agent-platform#455): `VerticalPodAutoscaler kagent-controller` in the kagent namespace, on the Deployment and the container the kagent chart names (`templates/kagent/controller-vpa.yaml`; `make verify-kagent-netpol` ties both names to the kagent chart the range resolves to). The knob is `kagent.controller.vpa`:
 
 - `enabled: auto` — the object renders where the cluster serves `autoscaling.k8s.io/v1`; the VPA CRD is not part of Kubernetes conformance. An explicit `true` / `false` wins. Under the meta chart the knob is resolved once with the other cluster-shape knobs and arrives here as a boolean.
 - `updateMode: InPlaceOrRecreate` (VPA 1.5+ on Kubernetes 1.33+ with in-place pod resize). The controller is one replica behind a `PodDisruptionBudget minAvailable: 1`, so an evicting mode (`Auto`, `Recreate`) could never apply. In place, the running pod's requests change with no eviction and no roll; a resize the cluster cannot apply in place falls back to an eviction the budget refuses, and the pod keeps its requests until its next roll. `minReplicas: 1` keeps the single replica eligible whatever the updater's `--min-replicas` says.
@@ -1346,7 +1346,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | hooks.kubectlImage.tag | string | `"1.37.3"` |  |
 | hooks.opensslImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.opensslImage.repository | string | `"giantswarm/alpine-openssl"` |  |
-| hooks.opensslImage.tag | string | `"3.5.9"` |  |
+| hooks.opensslImage.tag | string | `"3.5.10"` |  |
 | extraObjects | list | `[]` |  |
 | dashboards.enabled | bool | `true` |  |
 | dashboards.namespace | string | `""` |  |
@@ -1368,7 +1368,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | muster.muster.oauth.server.dex.clientId | string | `""` |  |
 | muster.muster.oauth.server.existingSecret | string | `""` |  |
 | muster.muster.oauth.server.storage.type | string | `"valkey"` |  |
-| muster.muster.oauth.server.storage.valkey.url | string | `"muster-valkey:6379"` |  |
+| muster.muster.oauth.server.storage.valkey.url | string | `"valkey:6379"` |  |
 | muster.muster.oauth.server.storage.valkey.secretKeyPassword | string | `"valkey-password"` |  |
 | muster.muster.observability.metrics.prometheus.serviceMonitor.enabled | string | `"auto"` |  |
 | muster.muster.observability.metrics.prometheus.serviceMonitor.interval | string | `"60s"` |  |
@@ -1379,7 +1379,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | valkey.podDisruptionBudget.minAvailable | string | `nil` |  |
 | valkey.podDisruptionBudget.maxUnavailable | int | `1` |  |
 | valkey.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
-| valkey.valkey.fullnameOverride | string | `"muster-valkey"` |  |
+| valkey.valkey.fullnameOverride | string | `"valkey"` |  |
 | valkey.valkey.replicaCount | int | `1` |  |
 | valkey.valkey.podAnnotations."karpenter.sh/do-not-disrupt" | string | `"true"` |  |
 | valkey.valkey.auth.enabled | bool | `true` |  |

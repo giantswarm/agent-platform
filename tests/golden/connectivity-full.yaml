@@ -65,7 +65,7 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: muster-valkey
+  name: valkey
   namespace: default
   labels:
     app: "agent-platform-connectivity"
@@ -16744,7 +16744,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: openssl
-          image: "gsoci.azurecr.io/giantswarm/alpine-openssl:3.5.9"
+          image: "gsoci.azurecr.io/giantswarm/alpine-openssl:3.5.10"
           command: ["/bin/sh", "-eu", "-c"]
           args:
             - |

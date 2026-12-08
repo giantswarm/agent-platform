@@ -123,7 +123,7 @@ def main() -> None:
     oauth = releases["mcp-kubernetes"]["spec"]["values"]["mcpKubernetes"]["oauth"]
     if oauth.get("encryptionKey") is not True or oauth.get("storage", {}).get("type") != "valkey":
         fail("OAuth must default to encrypted shared storage")
-    if oauth["storage"]["valkey"].get("url") != "muster-valkey:6379":
+    if oauth["storage"]["valkey"].get("url") != "valkey:6379":
         fail("OAuth must reuse the platform Valkey")
     if oauth.get("dex", {}).get("kubernetesAuthenticatorClientID") != "dex-k8s-authenticator":
         fail("OAuth must request the configured Kubernetes audience upstream")

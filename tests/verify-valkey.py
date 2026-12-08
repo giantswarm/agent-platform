@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Assert muster-valkey's memory bound (giantswarm/agent-platform#446) and its
+"""Assert valkey's memory bound (giantswarm/agent-platform#446) and its
 readers (giantswarm/agent-platform#851).
 
 The meta chart forwards valkey.valkey.* to the valkey release, where the
@@ -164,7 +164,7 @@ def check_clients(release: dict) -> None:
     clients = release.get("ciliumNetworkPolicy", {}).get("ingress", {}).get("clients")
     if clients != CLIENTS:
         sys.exit(f"FAIL: valkey.ciliumNetworkPolicy.ingress.clients is {clients!r}, expected muster and klaus-gateway only: {CLIENTS!r}")
-    print("ok: muster-valkey admits muster and klaus-gateway on the Valkey port (host entity and metricsScrapers stay the wrapper's)")
+    print("ok: valkey admits muster and klaus-gateway on the Valkey port (host entity and metricsScrapers stay the wrapper's)")
 
 
 def check_selectors(manifest: str) -> None:
@@ -180,7 +180,7 @@ def check_selectors(manifest: str) -> None:
             continue
         labels = doc["spec"]["endpointSelector"]["matchLabels"]
         if labels != want[key]:
-            sys.exit(f"FAIL: {name} selects {labels!r}, but muster-valkey's client list names {want[key]!r}")
+            sys.exit(f"FAIL: {name} selects {labels!r}, but valkey's client list names {want[key]!r}")
         seen.setdefault(key, []).append(name)
     missing = set(want) - set(seen)
     if missing:
