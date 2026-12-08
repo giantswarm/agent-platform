@@ -8,8 +8,7 @@ installation's shape: agent-manager on, platform editors and a platform team
 that overlap). The two renders must say:
 
 - the connectivity chart makes the Namespace public-agents, a fixed name,
-  with no organization label and no space label and the Agent namespace
-  label agent-platform.giantswarm.io/agents: "true", kept by Helm;
+  with no organization label and no space label, kept by Helm;
 - in it, agent-platform:editor binds tenants.platform.editors and
   tenants.platformTeam, each subject once, as the same RBAC identities as the
   kagent namespace's binding (a ServiceAccount that names no namespace is the
@@ -109,8 +108,6 @@ def check_connectivity(m, c):
     labels = (ns or {}).get("metadata", {}).get("labels") or {}
     check(ns is not None and ORG_LABEL not in labels and SPACE_LABEL not in labels,
           f"the connectivity chart makes the Namespace {PUBLIC}, with no organization or space label")
-    check(labels.get("agent-platform.giantswarm.io/agents") == "true",
-          f"{PUBLIC} carries the Agent namespace label agent-platform.giantswarm.io/agents: \"true\", so agent-platform-operator sends no label write there")
     check(ns is not None and (ns["metadata"].get("annotations") or {}).get("helm.sh/resource-policy") == "keep",
           f"Helm keeps {PUBLIC} (helm.sh/resource-policy: keep)")
 

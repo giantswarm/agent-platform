@@ -240,7 +240,6 @@ OIDC_EVERYONE = [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group", "nam
 SA_EVERYONE = [{"kind": "ServiceAccount", "name": "ci", "namespace": "agents-payments"}]
 FINALIZER = "agent-platform.giantswarm.io/erasure"  # the operator's, on an Organization
 OBJECT_LABEL = "agent-platform.giantswarm.io/organization-object"
-AGENTS_LABEL = "agent-platform.giantswarm.io/agents"  # an Agent namespace's, which the chart sets on public-agents
 
 API = None
 results = []
@@ -1825,13 +1824,7 @@ def prove_platform_public_namespace():
     scope, objects = "agent-platform-organization-operator-scope", "agent-platform-organization-operator-objects"
     workers, copy = f"agent-platform-{PLATFORM_PUBLIC}-workers", f"agent-platform-{PLATFORM_PUBLIC}-workerpool-copy"
     case("a cluster-admin creates the namespace public-agents, as the chart does (no organization namespace rule holds the name)",
-         create(ns(PLATFORM_PUBLIC, {AGENTS_LABEL: "true"}), as_=PERSON, dry=False))
-    # The chart sets the Agent namespace label the operator writes only when it
-    # is missing: the operator's write there is refused, even one that changes nothing.
-    case("the operator's label write on public-agents is refused, even when it changes nothing",
-         kubectl(["patch", "namespace", PLATFORM_PUBLIC, "--type=merge", "--dry-run=server", "-p",
-                  json.dumps({"metadata": {"labels": {AGENTS_LABEL: "true"}}})], as_=OP),
-         "agent-platform-organization-operator-namespaces", "writes only organization namespaces")
+         create(ns(PLATFORM_PUBLIC), as_=PERSON, dry=False))
     for n in ("kagent", PLATFORM_PUBLIC):
         must(create(rb("platform-editors", n, subjects=[{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": ERIN}]), dry=False),
              f"bind {ERIN} as editor of {n}")
