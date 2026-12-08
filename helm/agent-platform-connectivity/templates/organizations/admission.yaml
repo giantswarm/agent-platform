@@ -65,7 +65,7 @@ these.
     parent's list); nothing checks either.
     The operator binds a ServiceAccount of fluxNamespace to
     agent-platform:organization-flux only, and a ServiceAccount of its
-    bindings (the reader map, agent-platform.organizations.secretReaders:
+    bindings (the binding map, agent-platform.organizations.serviceAccountBindings:
     Substrate's credential providers, each with its Secret reader,
     agent-manager with its release reader and credential-api:manager, and
     muster with its Secret reader) alone
@@ -111,7 +111,7 @@ these.
     ServiceAccount of another namespace, whoever writes it; only the operator
     binds a ServiceAccount of fluxNamespace, and only the one named after the
     binding's namespace (the organization's Flux ServiceAccount), and a
-    ServiceAccount of the reader map (Substrate's credential providers, and
+    ServiceAccount of the binding map (Substrate's credential providers, and
     agent-manager while agentPlatformOrganizations.approvalReader or
     credentialApiManager is set, muster while musterSecretReader is set). One
     exception: the operator's RoleBinding agent-platform:everyone, to the
@@ -216,10 +216,10 @@ controllers) is the same pair of policies as a tenant's
 {{- $uidLabel := include "agent-platform.organizations.uidLabel" . }}
 {{- $objectLabel := include "agent-platform.organizations.objectLabel" . }}
 {{- $copiedFrom := include "agent-platform.organizations.copiedFromAnnotation" . }}
-{{- $readers := include "agent-platform.organizations.secretReaders" . | fromJson }}
-{{- $readerEntries := list }}
-{{- range $sa, $roles := $readers }}{{- $readerEntries = append $readerEntries (printf "'%s': ['%s']" $sa (join "', '" $roles)) }}{{- end }}
-{{- $readerMap := printf "{%s}" (join ", " $readerEntries) }}
+{{- $bindings := include "agent-platform.organizations.serviceAccountBindings" . | fromJson }}
+{{- $bindingEntries := list }}
+{{- range $sa, $roles := $bindings }}{{- $bindingEntries = append $bindingEntries (printf "'%s': ['%s']" $sa (join "', '" $roles)) }}{{- end }}
+{{- $bindingMap := printf "{%s}" (join ", " $bindingEntries) }}
 {{- $fluxNs := $values.fluxNamespace | default "" }}
 {{- $fluxSource := $values.fluxSource | default dict }}
 {{- $fluxSourceKind := $fluxSource.kind | default "GitRepository" }}
@@ -429,11 +429,11 @@ spec:
   variables:
     - name: organizationNamespace
       expression: {{ printf "has(namespaceObject.metadata.labels) && '%s' in namespaceObject.metadata.labels" $label | quote }}
-    # The reader map (agent-platform.organizations.secretReaders): each
+    # The binding map (agent-platform.organizations.serviceAccountBindings): each
     # ServiceAccount of the operator's bindings, <namespace>/<name>, -> the
     # ClusterRoles the operator binds it to, each by its own RoleBinding.
-    - name: readers
-      expression: {{ $readerMap | quote }}
+    - name: bindings
+      expression: {{ $bindingMap | quote }}
     # The one ServiceAccount the operator writes in the platform public
     # namespace: the platform WorkerPool's, which it copies there with the pool.
     - name: platformPublicServiceAccount
@@ -452,42 +452,42 @@ spec:
     {{- if $fluxNs }}
     # The organization's Flux ServiceAccount gets agent-platform:organization-flux
     # and nothing else: every merged file runs with what it is bound to. A
-    # ServiceAccount of the reader map that runs in the Flux namespace
+    # ServiceAccount of the binding map that runs in the Flux namespace
     # (agent-manager's, where it installs there) is held by the reader rules
     # below instead: alone, to one of its own ClusterRoles.
     - expression: >-
         request.resource.resource != 'rolebindings' || request.operation == 'DELETE' ||
         !(has(object.subjects) ? object.subjects : []).exists(s, s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace == {{ squote $fluxNs }} &&
-        !((s.namespace + '/' + s.name) in variables.readers)) ||
+        !((s.namespace + '/' + s.name) in variables.bindings)) ||
         (object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'agent-platform:organization-flux')
       reason: Forbidden
       messageExpression: >-
         {{ printf "'the agent-platform-operator binds a ServiceAccount of %s to the ClusterRole agent-platform:organization-flux only; refused: '" $fluxNs }} +
         request.namespace + '/' + object.metadata.name + ' to ' + object.roleRef.kind + ' ' + object.roleRef.name
     {{- end }}
-    # A ServiceAccount of the reader map is bound to one of its own reader
+    # A ServiceAccount of the binding map is bound to one of its own reader
     # ClusterRoles only, alone, by a RoleBinding named after that ClusterRole;
-    # and a reader ClusterRole of the map binds its own ServiceAccount only:
+    # and a ClusterRole of the map binds its own ServiceAccount only:
     # the operator's `bind` on those roles grants their rights to no one else.
     - expression: >-
         request.resource.resource != 'rolebindings' || request.operation == 'DELETE' ||
-        !(has(object.subjects) ? object.subjects : []).exists(s, s.kind == 'ServiceAccount' && has(s.namespace) && (s.namespace + '/' + s.name) in variables.readers) ||
+        !(has(object.subjects) ? object.subjects : []).exists(s, s.kind == 'ServiceAccount' && has(s.namespace) && (s.namespace + '/' + s.name) in variables.bindings) ||
         (size(object.subjects) == 1 && object.roleRef.kind == 'ClusterRole' &&
-        object.roleRef.name in variables.readers[object.subjects[0].namespace + '/' + object.subjects[0].name] &&
+        object.roleRef.name in variables.bindings[object.subjects[0].namespace + '/' + object.subjects[0].name] &&
         object.metadata.name == object.roleRef.name)
       reason: Forbidden
       messageExpression: >-
-        'the agent-platform-operator binds a ServiceAccount of its bindings alone to its own reader ClusterRole, by a RoleBinding named after it; refused: ' +
+        'the agent-platform-operator binds a ServiceAccount of its bindings alone to one of its own ClusterRoles, by a RoleBinding named after it; refused: ' +
         request.namespace + '/' + object.metadata.name + ' to ' + object.roleRef.kind + ' ' + object.roleRef.name
     - expression: >-
         request.resource.resource != 'rolebindings' || request.operation == 'DELETE' ||
-        !(object.roleRef.kind == 'ClusterRole' && variables.readers.exists(k, object.roleRef.name in variables.readers[k])) ||
+        !(object.roleRef.kind == 'ClusterRole' && variables.bindings.exists(k, object.roleRef.name in variables.bindings[k])) ||
         (has(object.subjects) && size(object.subjects) == 1 && object.subjects[0].kind == 'ServiceAccount' && has(object.subjects[0].namespace) &&
-        (object.subjects[0].namespace + '/' + object.subjects[0].name) in variables.readers &&
-        object.roleRef.name in variables.readers[object.subjects[0].namespace + '/' + object.subjects[0].name])
+        (object.subjects[0].namespace + '/' + object.subjects[0].name) in variables.bindings &&
+        object.roleRef.name in variables.bindings[object.subjects[0].namespace + '/' + object.subjects[0].name])
       reason: Forbidden
       messageExpression: >-
-        'the agent-platform-operator binds a reader ClusterRole of its bindings to its own ServiceAccount only; refused: ' +
+        'the agent-platform-operator binds a ClusterRole of its bindings to its own ServiceAccount only; refused: ' +
         request.namespace + '/' + object.metadata.name + ' to ' + object.roleRef.name
     # In the platform public namespace: the WorkerPool's ServiceAccount, by
     # name, which the operator copies there with the pool; and the delete of
@@ -795,14 +795,14 @@ spec:
     # this namespace, or a ServiceAccount of another namespace: for the
     # operator, but the one of the Flux namespace named after this
     # namespace, the organization's Flux ServiceAccount, and a ServiceAccount
-    # of the reader map (agent-platform-organization-operator-objects holds
+    # of the binding map (agent-platform-organization-operator-objects holds
     # it to its own ClusterRoles).
     - name: refused
       expression: >-
         (has(object.subjects) ? object.subjects : []).filter(s,
         (s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace != request.namespace{{ if $fluxNs }} &&
         !(request.userInfo.username == {{ squote $operator }} && s.namespace == {{ squote $fluxNs }} && s.name == request.namespace){{ end }} &&
-        !(request.userInfo.username == {{ squote $operator }} && (s.namespace + '/' + s.name) in {{ $readerMap }})) ||
+        !(request.userInfo.username == {{ squote $operator }} && (s.namespace + '/' + s.name) in {{ $bindingMap }})) ||
         (s.kind != 'ServiceAccount' && s.name.startsWith('system:') &&
         !(s.kind == 'User' && s.name.startsWith('system:serviceaccount:' + request.namespace + ':'))))
   validations:

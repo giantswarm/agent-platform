@@ -239,7 +239,7 @@ entry has a written reason (below) and read rights on one kind only, so it
 never becomes a general door into organization namespaces (the
 agent-platform-organizations plan, "Management-cluster profile", item 7). The
 connectivity chart's admission policies admit these pairs and no other
-(agent-platform.organizations.secretReaders there):
+(agent-platform.organizations.serviceAccountBindings there):
   - Substrate's credential providers, each with its Secret reader
     (agent-platform.operator.secretReaderBindings): they read the Secret an
     actor's credential names in the actor's own organization namespace;

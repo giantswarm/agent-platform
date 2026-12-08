@@ -128,7 +128,7 @@ sign-in will not fix it.
 In an organization namespace a muster `MCPServer` names only `tenant-credential-*` Secrets of its
 own namespace ("may name only tenant credentials"): pick an existing one or add a new key.
 
-With connector-manager (`x_connector-manager_create_connector`, `update_connector`), a connector's
+Where connector-manager is installed (`x_connector-manager_create_connector`, `update_connector`), a connector's
 key is a Secret reference in its spec: `headersFrom` (a header muster sends) or
 `auth.authorizationServer.clientCredentialsSecretRef` (an OAuth client registered with the server).
 A reference with a `name` uses that Secret. A reference without a `name` asks for a new key: the

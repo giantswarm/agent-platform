@@ -40,7 +40,7 @@ The page, sign-in and API are all under `/credentials` on that host, routed stra
 
 ## Who may open operations
 
-credential-api opens an operation only for a manager whose ServiceAccount holds `create` on `operations` in group `credential.giantswarm.io` in the namespace the operation targets, named after the Secret; it checks that by a SubjectAccessReview on every call. Its chart ships the ClusterRole `credential-api:manager` with that rule, bound to no one. The binding is the only scope credential-api has, so the platform binds it per namespace and never cluster-wide; a Role with `resourceNames` scopes a manager to named Secrets. The person still writes the Secret with their own rights.
+credential-api opens an operation only for a manager whose ServiceAccount holds `create` on `operations` in group `credential.giantswarm.io` in the namespace the operation targets, with the resource name set to the Secret's `name` (or its `generateName` for a new Secret); it checks that by a SubjectAccessReview on every call. Its chart ships the ClusterRole `credential-api:manager` with that rule, bound to no one. The binding is the only scope credential-api has, so the platform binds it per namespace and never cluster-wide. The person still writes the Secret with their own rights.
 
 While agent-manager and credential-api both run, agent-manager's ServiceAccount is bound to `credential-api:manager`:
 

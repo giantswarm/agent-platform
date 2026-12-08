@@ -1524,7 +1524,7 @@ components:  # @schema additionalProperties: true
     # (agent-platform-operator#2, #3, #7, #21) and the serviceAccountBindings
     # the meta chart derives (agent-platform.operator.serviceAccountBindings),
     # ServiceAccounts of other namespaces bound in every organization
-    # namespace, each to its one reader ClusterRole: the credential providers
+    # namespace, each to its own ClusterRoles: the credential providers
     # with their Secret readers (agent-platform-operator#23,
     # giantswarm/agent-platform#1269) and, with tool approval on,
     # agent-manager with its HelmRelease reader (giantswarm/giantswarm#39706).

@@ -127,7 +127,7 @@ names it from this one place.
 {{- end -}}
 
 {{/*
-The reader map: the ServiceAccounts of other namespaces the operator binds in
+The binding map: the ServiceAccounts of other namespaces the operator binds in
 every organization namespace (its serviceAccountBindings, derived by the meta
 chart), as a JSON map "<namespace>/<name>" of the ServiceAccount -> the list
 of ClusterRoles it is bound to, each by its own RoleBinding. The operator
@@ -159,20 +159,19 @@ into organization namespaces:
     a clientCredentialsSecretRef and sends it to the connector's endpoints.
     Which Secret a connector may name is the admission policies'
     (agent-platform-tenant-credential-refs).
-Named for its first entries, the Secret readers.
 */}}
-{{- define "agent-platform.organizations.secretReaders" -}}
+{{- define "agent-platform.organizations.serviceAccountBindings" -}}
 {{- $ns := include "agent-platform.substrate.namespace" . -}}
-{{- $readers := dict
+{{- $bindings := dict
       (printf "%s/k8s-credential-provider" $ns) (list "k8s-credential-provider-secret-reader")
       (printf "%s/google-access-token-credential-provider" $ns) (list "google-access-token-credential-provider-secret-reader") -}}
 {{- range $pair := list (include "agent-platform.organizations.approvalReader" . | fromJson) (include "agent-platform.organizations.credentialApiManager" . | fromJson) (include "agent-platform.organizations.musterSecretReader" . | fromJson) -}}
 {{- with $pair -}}
 {{- $key := printf "%s/%s" .serviceAccount.namespace .serviceAccount.name -}}
-{{- $_ := set $readers $key (append (get $readers $key | default list) .clusterRole) -}}
+{{- $_ := set $bindings $key (append (get $bindings $key | default list) .clusterRole) -}}
 {{- end -}}
 {{- end -}}
-{{- $readers | toJson -}}
+{{- $bindings | toJson -}}
 {{- end -}}
 
 {{/*
@@ -200,8 +199,8 @@ agent-manager's release reader entry of the operator's serviceAccountBindings
 (agent-platform.organizations.bindingPair): agentPlatformOrganizations.approvalReader,
 which the meta chart derives (agent-platform.operator.approvalReader there),
 so this chart holds no copy of agent-manager's names. Set, the ClusterRole
-renders (organizations/clusterrole.yaml) and the reader map admits the pair
-(agent-platform.organizations.secretReaders).
+renders (organizations/clusterrole.yaml) and the binding map admits the pair
+(agent-platform.organizations.serviceAccountBindings).
 */}}
 {{- define "agent-platform.organizations.approvalReader" -}}
 {{- include "agent-platform.organizations.bindingPair" (dict "root" . "key" "approvalReader" "source" "agent-platform.operator.approvalReader") -}}
@@ -211,8 +210,8 @@ renders (organizations/clusterrole.yaml) and the reader map admits the pair
 agent-manager's credential-api entry of the operator's serviceAccountBindings
 (agent-platform.organizations.bindingPair): agentPlatformOrganizations.credentialApiManager,
 which the meta chart derives (agent-platform.operator.credentialApiManager
-there). Set, the reader map admits the pair
-(agent-platform.organizations.secretReaders); credential-api's chart renders
+there). Set, the binding map admits the pair
+(agent-platform.organizations.serviceAccountBindings); credential-api's chart renders
 the ClusterRole.
 */}}
 {{- define "agent-platform.organizations.credentialApiManager" -}}
@@ -224,8 +223,8 @@ muster's Secret reader entry of the operator's serviceAccountBindings
 (agent-platform.organizations.bindingPair): agentPlatformOrganizations.musterSecretReader,
 which the meta chart derives (agent-platform.operator.musterSecretReader
 there), so this chart holds no copy of muster's names. Set, the ClusterRole
-renders (organizations/clusterrole.yaml) and the reader map admits the pair
-(agent-platform.organizations.secretReaders).
+renders (organizations/clusterrole.yaml) and the binding map admits the pair
+(agent-platform.organizations.serviceAccountBindings).
 */}}
 {{- define "agent-platform.organizations.musterSecretReader" -}}
 {{- include "agent-platform.organizations.bindingPair" (dict "root" . "key" "musterSecretReader" "source" "agent-platform.operator.musterSecretReader") -}}
