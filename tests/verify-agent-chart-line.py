@@ -106,9 +106,9 @@ PLACEHOLDERS = list(LAST_WITHOUT)
 # are exercised while the chart itself keeps them unset.
 # They sit above the default component ranges, so the default render is below
 # every one of them.
-TEST_FLOORS = {"muster.agentApprovalFloor": "5.69.0", "agentManager.agentChartV3Floor": "4.6.0",
-               "agentManager.toolApprovalFloor": "4.6.0", "muster.governanceFloor": "5.69.0",
-               "muster.sessionBindingsPortFloor": "5.69.0"}
+TEST_FLOORS = {"muster.agentApprovalFloor": "5.89.0", "agentManager.agentChartV3Floor": "4.6.0",
+               "agentManager.toolApprovalFloor": "4.6.0", "muster.governanceFloor": "5.89.0",
+               "muster.sessionBindingsPortFloor": "5.89.0"}
 # agent-manager and muster below the chart's own floors (the last lines
 # without the feature).
 BELOW = ["--set", "components.agent-manager.versionRange=>=4.0.0 <4.1.0-0", "--set", "components.muster.versionRange=>=5.66.0 <5.67.0-0"]
@@ -199,9 +199,9 @@ with tempfile.TemporaryDirectory() as tmp:
         fail(f"the 3.x line reaches {out.count(V3)} places; want agent-manager's release, the connectivity release and the default agent's source")
     for r in ["~3.2", "3.1.x", ">=3.1.0 <3.6.0"]:
         renders(f"{r} with its floors", "--set", f"agent-manager.agentChart.semver={r}", *am, *muster, "--set", f"components.default-agent.versionRange={r}")
-        refused(f"{r}, muster below its floor", "admits a release below 5.69.0", "--set", f"agent-manager.agentChart.semver={r}", *am, "--set", f"components.default-agent.versionRange={r}")
+        refused(f"{r}, muster below its floor", "admits a release below 5.89.0", "--set", f"agent-manager.agentChart.semver={r}", *am, "--set", f"components.default-agent.versionRange={r}")
     refused("3.x line, agent-manager below its floor", f"admits a release below {TEST_FLOORS['agentManager.agentChartV3Floor']}", *LINE, *muster, *DEFAULT_AGENT)
-    refused("3.x line, muster below its floor", "admits a release below 5.69.0", *LINE, *am, *DEFAULT_AGENT)
+    refused("3.x line, muster below its floor", "admits a release below 5.89.0", *LINE, *am, *DEFAULT_AGENT)
     refused("3.x line, tool approval off", "agent-manager.muster.toolApproval.enabled is false",
             *LINE, *am, *muster, *DEFAULT_AGENT, "--set", "agent-manager.muster.toolApproval.enabled=false")
     refused("3.x line, default agent on 2.x", "select different agent chart majors", *LINE, *am, *muster)
@@ -421,8 +421,8 @@ with tempfile.TemporaryDirectory() as tmp:
     META = with_floors(tmp)
     am = [a.replace("{floor}", TEST_FLOORS["agentManager.agentChartV3Floor"]) for a in AM]
     muster = [a.replace("{floor}", TEST_FLOORS["muster.agentApprovalFloor"]) for a in MUSTER]
-    for what, args in (("muster", ["--set", "components.muster.versionRange=>=5.69.0 <6.0.0 || >=5.0.0", *am]),
-                       ("muster, exact alternatives", ["--set", "components.muster.versionRange=5.69.0 || 5.66.2", *am]),
+    for what, args in (("muster", ["--set", "components.muster.versionRange=>=5.89.0 <6.0.0 || >=5.0.0", *am]),
+                       ("muster, exact alternatives", ["--set", "components.muster.versionRange=5.89.0 || 5.66.2", *am]),
                        ("agent-manager", ["--set", "components.agent-manager.versionRange=>=4.6.0 || >=4.5.0", *muster])):
         refused(f"|| range of {what} below its floor", "admits a release below", *LINE, *DEFAULT_AGENT, *args)
 META = META_ORIG
