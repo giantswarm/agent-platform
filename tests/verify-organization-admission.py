@@ -111,6 +111,9 @@ policy holds:
 - the EgressPolicy floor;
 - the operator's copies are the operator's;
 - the sandbox shape holds with a Kyverno PolicyException for agents-* in place;
+- in the kagent namespace the operator creates and updates (adopts) the agent
+  chart's OCIRepository agent, deletes none and writes no other object of its
+  scope's kinds there (another OCIRepository, a network policy);
 - the platform public namespace public-agents (giantswarm/giantswarm#39639),
   which carries no organization label: a cluster-admin creates it (no
   organization namespace rule holds the name); the HelmRelease lock and the
@@ -1773,6 +1776,24 @@ def prove_platform_public_namespace():
     for what, obj in (("a Harness copy", harness(PLATFORM_PUBLIC)), ("the WorkerPool copy", workerpool(PLATFORM_PUBLIC, replicas=4)),
                       ("a network policy copy", netpol), ("the agent chart's OCIRepository", ocirepository(PLATFORM_PUBLIC))):
         case(f"the operator writes {what} in public-agents", create(obj, as_=OP))
+
+    # The kagent namespace: the agent chart's OCIRepository by name, created
+    # or adopted (agent-manager created it with the first agent there) and
+    # updated, never deleted; no other object of the scope's kinds.
+    kagent_scope = "in kagent only the OCIRepository agent (no delete)"
+    case("the operator creates the agent chart's OCIRepository in the kagent namespace", create(ocirepository("kagent"), as_=OP))
+    agent_managers = ocirepository("kagent", labelled=False)
+    agent_managers["metadata"]["labels"] = {"app.kubernetes.io/managed-by": "agent-manager"}
+    must(create(agent_managers, dry=False), "create agent-manager's chart source in the kagent namespace")
+    case("the operator adopts agent-manager's chart source in the kagent namespace",
+         patch("ocirepository", "agent", "kagent", {"metadata": {"labels": {OBJECT_LABEL: "namespace", "app.kubernetes.io/managed-by": "agent-platform-operator"}},
+                                                     "spec": {"interval": "30m"}}, as_=OP))
+    case("the operator deletes no chart source in the kagent namespace", delete("ocirepository", "agent", "kagent", as_=OP), scope, kagent_scope)
+    other_source = ocirepository("kagent", labelled=False)
+    other_source["metadata"]["name"] = "dashboards"
+    case("the operator creates no other OCIRepository in the kagent namespace", create(other_source, as_=OP), scope, kagent_scope)
+    case("the operator writes no network policy in the kagent namespace",
+         create({**netpol, "metadata": {**netpol["metadata"], "namespace": "kagent"}}, as_=OP), scope, kagent_scope)
     quota = {"apiVersion": "v1", "kind": "ResourceQuota", "metadata": {"name": "agent-platform-organization-objects"}, "spec": {"hard": {"pods": "10"}}}
     others = (("a ResourceQuota", quota), ("a HelmRelease", helmrelease("shared", None)),
               ("an Agent", kagent_object("Agent", "a", None, {"templateRef": {"name": "t"}, "harnessRef": {"name": "kagent"}})),
