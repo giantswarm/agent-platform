@@ -185,6 +185,30 @@
                         }
                     }
                 },
+                "credentialApiManager": {
+                    "type": "object",
+                    "description": "agent-manager's credential-api entry of the operator's serviceAccountBindings, derived by the meta chart while the organizations, agent-manager and credential-api are on (agent-platform.operator.credentialApiManager there): agent-platform-operator binds the ServiceAccount to credential-api:manager in every organization namespace, so agent-manager opens credential-api operations there and in no namespace it is not bound in. Set, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Unset: no binding is admitted. Never set it yourself.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "clusterRole": {
+                            "type": "string",
+                            "description": "The ClusterRole."
+                        },
+                        "serviceAccount": {
+                            "type": "object",
+                            "description": "agent-manager's ServiceAccount.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "namespace": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
                 "enabled": {
                     "type": "boolean",
                     "description": "Install agent-platform-operator and render the organizations' role, admission policies and access. Needs kagent (components.kagent.enabled), Agent Substrate, kagent.fluxServiceAccountName, llmRouting.enabled with a model whose provider the listener serves (Anthropic, Mistral or OpenAI) and llmRouting.modelConfigPolicy.enabled on an API server that serves admissionregistration.k8s.io/v1 MutatingAdmissionPolicy, and global.domain or apiHostnames: the render fails without them. The rollout gate: off by default for now (see above)."
@@ -500,34 +524,6 @@
             "properties": {
                 "namespace": {
                     "type": "string"
-                },
-                "serviceAccountName": {
-                    "type": "string",
-                    "description": "credential-api's ServiceAccount: the one writer, with an organization's Flux, of an organization namespace's credential-destinations list."
-                }
-            }
-        },
-        "credentialDestinations": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "enabled": {
-                    "type": "boolean",
-                    "description": "Render both policies and their bindings (with muster or kagent on). ModelConfigs are held only with agentPlatformOrganizations.enabled, where listener providers are pinned to llm and matching routes must agree with spec.provider. Native Vertex providers use their direct path."
-                },
-                "validationActions": {
-                    "type": "array",
-                    "description": "Both bindings' validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused; then a namespace without the list refuses every write of the three kinds, so turn it on only where credential-api keeps the lists). The Kubernetes API refuses Deny together with Warn. The default refuses nothing.",
-                    "items": {
-                        "type": "string",
-                        "enum": [
-                            "Deny",
-                            "Warn",
-                            "Audit"
-                        ]
-                    },
-                    "minItems": 1,
-                    "uniqueItems": true
                 }
             }
         },

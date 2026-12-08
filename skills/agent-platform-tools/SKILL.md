@@ -124,14 +124,6 @@ MCPServer's namespace. A permission on a same-named Secret elsewhere does not ap
 do not grant Secret read access to bypass the restriction on credentials that are write-only
 for the person. The refusal is Kubernetes authorization, so another OAuth sign-in will not fix it.
 
-A warning or refusal from `agent-platform-credential-destinations` ("... sends <Secret> to ...,
-which the namespace's credential-destinations list does not allow") means the `MCPServer`,
-`EgressPolicy` or `ModelConfig` names a credential Secret that the namespace's
-`credential-destinations` ConfigMap does not list, or sends it to a destination missing from its
-entry. Do not edit that ConfigMap (only credential-api and the organization's Flux may): the person
-who owns the credential allows the destination on credential-api's page, or the object names another
-credential.
-
 In an organization namespace a muster `MCPServer` names only `tenant-credential-*` Secrets of its
 own namespace ("may name only tenant credentials"): pick or add the credential through
 credential-api instead.

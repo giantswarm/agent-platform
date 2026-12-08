@@ -157,7 +157,7 @@ COMPONENTS = {
     (META, "templates/_helpers.tpl", "agent-platform.operator.everyone"): (1, "the namespace of a ServiceAccount subject that names none"),
     (META, "templates/_helpers.tpl", "agent-platform.skillManager.callerNamespaces"): (1, "agent-manager migrate's pod"),
     (META, "templates/_helpers.tpl", "agent-platform.changeOver.kagentNamespace"): (1, "a manager block's default before the change-over"),
-    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (2, "workspace-manager's kagent controller, and credential-api's platformNamespace, read only without the organizations"),
+    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (1, "workspace-manager's kagent controller"),
     (CONN, "templates/namespace.yaml", ""): (2, "the kagent namespace itself"),
     (CONN, "templates/kagent/controller-route.yaml", ""): (1, "the kagent controller"),
     (CONN, "templates/kagent/controller-vpa.yaml", ""): (1, "the kagent controller"),
@@ -185,6 +185,7 @@ COMPONENTS = {
     (CONN, "templates/tenants/platform-helmreleases.yaml", ""): (1, "kagent's own release in it"),
     (CONN, "templates/tenants/_helpers.tpl", "agent-platform.orgNamespaces.selector"): (1, "the organizations' policies leave it out"),
     (CONN, "templates/llm/modelconfig-policy.yaml", ""): (1, "the LLM routing holds it"),
+    (CONN, "templates/agent-manager/credential-api-manager.yaml", ""): (1, "agent-manager's credential-api binding without the organizations, which have no change-over"),
 }
 
 results = []

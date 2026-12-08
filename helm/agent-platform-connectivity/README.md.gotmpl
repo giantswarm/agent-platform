@@ -862,26 +862,19 @@ asserts every gate and both flavours.
 
 ## Where a credential may be sent
 
-Each organization namespace holds the ConfigMap `credential-destinations`: one
-key per credential Secret of the namespace, its value the destinations the
-Secret may be sent to, comma-separated (`https://host[:port]` origins,
-`provider:<Name>`, `endpoint:<org>`). It holds no value, so nothing reads or
-patches a Secret to change it. `agent-platform-credential-destinations`
-(`templates/tenants/credential-destinations-admission.yaml`) takes that list as
-its param and holds every write of a muster `MCPServer` (with muster on) and of
-a kagent `EgressPolicy` or `ModelConfig` (with kagent on) in an organization
-namespace that names a Secret: a Secret missing from the list, or a
-destination missing from its entry, fails.
-`agent-platform-credential-destinations-writers` lets only credential-api
-(`credentialApi.serviceAccountName`) and the organization's Flux
-(`agentPlatformOrganizations.fluxNamespace`) write the list.
-`credentialDestinations.validationActions` acts on both bindings: `[Warn, Audit]`
-by default and `[Deny, Audit]` to refuse, which also refuses every write of
-the three kinds in a namespace without the list; turn it on only where
-credential-api keeps them. The Kubernetes API refuses `Deny` with `Warn`.
-[docs/reference.md](../../docs/reference.md) lists the destination of each
-reference. `make verify-credential-destinations` asserts the render and the
-cases on a local API server.
+Kubernetes RBAC decides it: in an organization namespace only
+`agent-platform:admin` and the organization's Flux write kagent's
+`ModelConfig`s and `EgressPolicy`s and muster's `MCPServer`s, the objects that
+send a `tenant-credential-*` Secret to a destination. There is no destination
+list and no policy that compares destinations. credential-api takes a key's
+value only, and opens an operation where a manager's ServiceAccount is bound to
+`credential-api:manager` (`templates/agent-manager/credential-api-manager.yaml`
+binds agent-manager's in `public-agents` with the organizations on, in the
+kagent namespace without them; agent-platform-operator binds it in every
+organization namespace, `agentPlatformOrganizations.credentialApiManager`).
+`make verify-credential-api` asserts the bindings and
+`make verify-organization-admission` the operator's binding on a local API
+server.
 
 ## Who may call an MCP backend
 

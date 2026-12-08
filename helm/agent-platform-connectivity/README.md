@@ -871,26 +871,19 @@ asserts every gate and both flavours.
 
 ## Where a credential may be sent
 
-Each organization namespace holds the ConfigMap `credential-destinations`: one
-key per credential Secret of the namespace, its value the destinations the
-Secret may be sent to, comma-separated (`https://host[:port]` origins,
-`provider:<Name>`, `endpoint:<org>`). It holds no value, so nothing reads or
-patches a Secret to change it. `agent-platform-credential-destinations`
-(`templates/tenants/credential-destinations-admission.yaml`) takes that list as
-its param and holds every write of a muster `MCPServer` (with muster on) and of
-a kagent `EgressPolicy` or `ModelConfig` (with kagent on) in an organization
-namespace that names a Secret: a Secret missing from the list, or a
-destination missing from its entry, fails.
-`agent-platform-credential-destinations-writers` lets only credential-api
-(`credentialApi.serviceAccountName`) and the organization's Flux
-(`agentPlatformOrganizations.fluxNamespace`) write the list.
-`credentialDestinations.validationActions` acts on both bindings: `[Warn, Audit]`
-by default and `[Deny, Audit]` to refuse, which also refuses every write of
-the three kinds in a namespace without the list; turn it on only where
-credential-api keeps them. The Kubernetes API refuses `Deny` with `Warn`.
-[docs/reference.md](../../docs/reference.md) lists the destination of each
-reference. `make verify-credential-destinations` asserts the render and the
-cases on a local API server.
+Kubernetes RBAC decides it: in an organization namespace only
+`agent-platform:admin` and the organization's Flux write kagent's
+`ModelConfig`s and `EgressPolicy`s and muster's `MCPServer`s, the objects that
+send a `tenant-credential-*` Secret to a destination. There is no destination
+list and no policy that compares destinations. credential-api takes a key's
+value only, and opens an operation where a manager's ServiceAccount is bound to
+`credential-api:manager` (`templates/agent-manager/credential-api-manager.yaml`
+binds agent-manager's in `public-agents` with the organizations on, in the
+kagent namespace without them; agent-platform-operator binds it in every
+organization namespace, `agentPlatformOrganizations.credentialApiManager`).
+`make verify-credential-api` asserts the bindings and
+`make verify-organization-admission` the operator's binding on a local API
+server.
 
 ## Who may call an MCP backend
 
@@ -1166,7 +1159,6 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | credentialApi.namespace | string | `"agent-platform-credential-api"` |  |
-| credentialApi.serviceAccountName | string | `"credential-api"` | credential-api's ServiceAccount: the one writer, with an organization's Flux, of an organization namespace's credential-destinations list. |
 | global.registry | string | `"gsoci.azurecr.io"` |  |
 | global.imagePullSecrets | list | `[]` |  |
 | global.domain | string | `""` |  |
@@ -1884,8 +1876,6 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | clusterManager.networkPolicy.workloadClusters.ports[1] | int | `6443` |  |
 | clusterManager.networkPolicy.egress.fqdns | list | `[]` |  |
 | clusterManager.networkPolicy.egress.cidrs | list | `[]` |  |
-| credentialDestinations.enabled | bool | `true` | Render both policies and their bindings (with muster or kagent on). ModelConfigs are held only with agentPlatformOrganizations.enabled, where listener providers are pinned to llm and matching routes must agree with spec.provider. Native Vertex providers use their direct path. |
-| credentialDestinations.validationActions | list | `["Warn","Audit"]` | Both bindings' validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused; then a namespace without the list refuses every write of the three kinds, so turn it on only where credential-api keeps the lists). The Kubernetes API refuses Deny together with Warn. The default refuses nothing. |
 | tenants.platform.users | list | `[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"system:authenticated"}]` | Every signed-in person: agent-platform:platform-user in the platform namespace (the kagent namespace; public-agents, by the RoleBinding agent-platform:everyone, after platformPublicNamespace.changeOver), and, while musterMcpServerViewers is unset, list (get, watch) on muster's MCPServers in muster's namespace. The default, system:authenticated, includes every ServiceAccount: every pod with a token can read the platform tenant's Agents, RemoteMCPServer URLs and muster's MCPServer specs. An installation can set its OIDC "everyone" group instead. With agentPlatformOrganizations.enabled, agent-platform-organization-rolebinding-subjects admits a system: subject of these in an organization namespace only in agent-platform-operator's RoleBinding agent-platform:everyone to agent-platform:platform-user in a public namespace (labelled agent-platform.giantswarm.io/space: public); an OIDC group stays an ordinary group there. |
 | tenants.platform.editors | list | `[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"giantswarm-ad:giantswarm-admins"},{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"giantswarm-github:giantswarm:giantswarm-admins"}]` | The platform's operators: agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents. |
 | tenants.platform.kagentRelease.name | string | `""` | The name of kagent's HelmRelease in the kagent namespace. Empty, the default, admits none. |
@@ -1906,6 +1896,9 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentPlatformOrganizations.approvalReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's entry of the operator's serviceAccountBindings, derived by the meta chart while the organizations, agent-manager and its tool approval are on (agent-platform.operator.approvalReader there, giantswarm/giantswarm#39706): agent-platform-operator binds the ServiceAccount to the ClusterRole in every organization namespace, so agent-manager reads an agent's tool approval settings in its release for a starter who may not. Set, this chart renders the ClusterRole (get on HelmReleases, nothing else) and its admission policies admit that binding by the operator alone. Unset: neither. Never set it yourself. |
 | agentPlatformOrganizations.approvalReader.clusterRole | string | `""` | The ClusterRole. |
 | agentPlatformOrganizations.approvalReader.serviceAccount | object | `{"name":"","namespace":""}` | agent-manager's ServiceAccount. |
+| agentPlatformOrganizations.credentialApiManager | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's credential-api entry of the operator's serviceAccountBindings, derived by the meta chart while the organizations, agent-manager and credential-api are on (agent-platform.operator.credentialApiManager there): agent-platform-operator binds the ServiceAccount to credential-api:manager in every organization namespace, so agent-manager opens credential-api operations there and in no namespace it is not bound in. Set, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Unset: no binding is admitted. Never set it yourself. |
+| agentPlatformOrganizations.credentialApiManager.clusterRole | string | `""` | The ClusterRole. |
+| agentPlatformOrganizations.credentialApiManager.serviceAccount | object | `{"name":"","namespace":""}` | agent-manager's ServiceAccount. |
 | agentPlatformOrganizations.kustomizationReader | object | `{"serviceAccount":{"name":"","namespace":""}}` | agent-manager's ServiceAccount, derived by the meta chart while the organizations and agent-manager are on, fluxNamespace is set and no remote target is (agent-platform.agentManager.kustomizationReader there, giantswarm/giantswarm#39600). Set, with fluxNamespace, this chart binds it in fluxNamespace to the Role agent-manager-kustomization-reader (get on Kustomizations, nothing else), so agent-manager reads an organization's own Kustomization (agents-<name>, public-agents-<name>) for a member who may not; the migrate run reads the organizations' Kustomizations in fluxNamespace only while it is set (not on a remote target). Unset: neither. Never set it yourself. |
 | agentPlatformOrganizations.kustomizationReader.serviceAccount | object | `{"name":"","namespace":""}` | agent-manager's ServiceAccount. |
 | platformPublicNamespace.changeOver | bool | `false` | The change-over to public-agents as the platform's shared place (giantswarm/giantswarm#39703, agent-platform.platformNamespace): every person (tenants.platform.users) is bound there (agent-platform:everyone) and the kagent namespace keeps no binding for people; the workers' PodDisruptionBudget, kagent.remoteMcpServers, the portal's meta agents and agent-manager migrate's default namespace move there; agent-manager's and model-manager's kagent.namespace must name it. Needs agentPlatformOrganizations.enabled. The meta chart sets it from its own platformPublicNamespace.changeOver, only while that is on. |

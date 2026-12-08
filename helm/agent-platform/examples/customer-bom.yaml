@@ -50,7 +50,7 @@ components:
   agent-sandbox:                 { versionRange: "0.2.31" }
   dicebear:                      { versionRange: "0.3.10" }
   model-manager:                 { versionRange: "1.26.0" }
-  credential-api:                { versionRange: "0.7.0" }
+  credential-api:                { versionRange: "0.8.0-rc.2" }
   agent-manager:                 { versionRange: "4.1.6" }
   # The default agent (components.default-agent): the agent chart.
   default-agent:       { versionRange: "2.6.0" }

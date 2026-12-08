@@ -420,10 +420,10 @@ def agreement(m, c):
 
     readers = next((v["expression"] for v in vaps.get("agent-platform-organization-operator-objects", {}).get("spec", {}).get("variables", [])
                     if v["name"] == "readers"), "")
-    admitted = dict(re.findall(r"'([^']+)':\s*'([^']+)'", readers))
+    admitted = {sa: re.findall(r"'([^']+)'", roles) for sa, roles in re.findall(r"'([^']+)':\s*\[([^\]]*)\]", readers)}
     for b in ov.get("serviceAccountBindings") or []:
         pair = f"{b['serviceAccount']['namespace']}/{b['serviceAccount']['name']}"
-        out.append((admitted.get(pair) == b["clusterRole"], f"the admission policy admits the operator's binding {pair} -> {b['clusterRole']}"))
+        out.append((b["clusterRole"] in admitted.get(pair, []), f"the admission policy admits the operator's binding {pair} -> {b['clusterRole']}"))
 
     ctb = ov["erasure"]["substrate"]["caClusterTrustBundle"]
     script = "\n".join(a for d in c if d["kind"] == "Job" and "substrate-bootstrap" in d["metadata"]["name"]
@@ -512,8 +512,8 @@ def check_teeth(m, c):
     def swapped_readers(objs):
         for v in find(objs, "ValidatingAdmissionPolicy", "agent-platform-organization-operator-objects")["spec"]["variables"]:
             if v["name"] == "readers":
-                roles = re.findall(r":\s*'([^']+)'", v["expression"])
-                v["expression"] = re.sub(r":\s*'([^']+)'", lambda mt, it=iter(reversed(roles)): f": '{next(it)}'", v["expression"])
+                roles = re.findall(r":\s*\[([^\]]*)\]", v["expression"])
+                v["expression"] = re.sub(r":\s*\[([^\]]*)\]", lambda mt, it=iter(reversed(roles)): f": [{next(it)}]", v["expression"])
 
     def renamed_worker_policy(objs):
         next(d for d in objs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "substrate-workers-egress")["metadata"]["name"] = "workers-egress"

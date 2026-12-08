@@ -1,8 +1,5 @@
 credentialApi:
   namespace: agent-platform-credential-api
-  # -- credential-api's ServiceAccount: the one writer, with an organization's
-  # Flux, of an organization namespace's credential-destinations list.
-  serviceAccountName: credential-api
 
 global:
   registry: gsoci.azurecr.io
@@ -3273,37 +3270,6 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
       # networkPolicy.kubernetes.worldExcludedCIDRs) goes.
       cidrs: []
 
-# === Where a credential may be sent (giantswarm/giantswarm#39475) ===
-# Each organization namespace holds the ConfigMap credential-destinations: one
-# key per credential Secret, its value the destinations the Secret may be
-# sent to (https origins, provider:<Name>, endpoint:<org>), comma-separated,
-# and no value. The ValidatingAdmissionPolicy
-# agent-platform-credential-destinations (templates/tenants/
-# credential-destinations-admission.yaml in the connectivity chart) checks
-# every muster MCPServer (with muster on), kagent EgressPolicy (with kagent
-# on) and ModelConfig (with kagent and agentPlatformOrganizations.enabled,
-# where agent-platform-tenant-model-routing holds listener providers to llm;
-# native Vertex providers use their direct path) of an organization namespace
-# that names a Secret against it: a Secret missing from the list, or a destination missing
-# from its entry, fails. agent-platform-credential-destinations-writers lets
-# only credential-api and the organization's Flux write the list. One switch
-# acts on both policies.
-credentialDestinations:
-  # -- Render both policies and their bindings (with muster or kagent on).
-  # ModelConfigs are held only with agentPlatformOrganizations.enabled, where
-  # listener providers are pinned to llm and matching routes must agree with
-  # spec.provider. Native Vertex providers use their direct path.
-  enabled: true
-  # -- Both bindings' validationActions: Warn (the writer gets a warning),
-  # Audit (the API server's audit log records the failure) and Deny (the write
-  # is refused; then a namespace without the list refuses every write of the
-  # three kinds, so turn it on only where credential-api keeps the lists). The
-  # Kubernetes API refuses Deny together with Warn. The default refuses
-  # nothing.
-  validationActions:  # @schema item: string; itemEnum: [Deny, Warn, Audit]; minItems: 1; uniqueItems: true
-    - Warn
-    - Audit
-
 # === Agent tenants (giantswarm/agent-platform#706) ===
 # The RBAC of agent tenants: with kagent on, the three ClusterRoles
 # agent-platform:user, agent-platform:editor and agent-platform:admin
@@ -3492,6 +3458,22 @@ agentPlatformOrganizations:
   # HelmReleases, nothing else) and its admission policies admit that binding
   # by the operator alone. Unset: neither. Never set it yourself.
   approvalReader:
+    # -- The ClusterRole.
+    clusterRole: ""
+    # -- agent-manager's ServiceAccount.
+    serviceAccount:
+      namespace: ""
+      name: ""
+  # -- agent-manager's credential-api entry of the operator's
+  # serviceAccountBindings, derived by the meta chart while the organizations,
+  # agent-manager and credential-api are on
+  # (agent-platform.operator.credentialApiManager there): agent-platform-operator
+  # binds the ServiceAccount to credential-api:manager in every organization
+  # namespace, so agent-manager opens credential-api operations there and in
+  # no namespace it is not bound in. Set, this chart's admission policies
+  # admit that binding by the operator alone; credential-api's chart renders
+  # the ClusterRole. Unset: no binding is admitted. Never set it yourself.
+  credentialApiManager:
     # -- The ClusterRole.
     clusterRole: ""
     # -- agent-manager's ServiceAccount.

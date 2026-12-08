@@ -470,11 +470,6 @@ spec:
         enabled: true
       vm-manager:
         enabled: true
-    credentialDestinations:
-      enabled: true
-      validationActions:
-      - Warn
-      - Audit
     dashboards:
       enabled: true
       folder: Agent Platform

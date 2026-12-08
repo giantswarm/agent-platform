@@ -24,7 +24,7 @@ grep -Eq 'credentialOrigin: https://credentials.platform.example.test' "$test_di
 grep -Eq 'issuer: https://dex.example.test' "$test_directory/enabled.yaml"
 grep -Eq 'clientId: credential-api' "$test_directory/enabled.yaml"
 grep -Eq 'kubernetesAudience: dex-k8s-authenticator' "$test_directory/enabled.yaml"
-grep -Eq 'semver: ">=0.7.0 <0.8.0-0"' "$test_directory/enabled.yaml"
+grep -Eq 'semver: ">=0.8.0-rc.2 <0.9.0-0"' "$test_directory/enabled.yaml"
 # The platform Valkey's full Service name: credential-api runs in its own namespace.
 grep -Eq 'address: valkey\.[a-z0-9-]+\.svc:6379' "$test_directory/enabled.yaml"
 "$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
@@ -42,7 +42,31 @@ if grep -Eq 'address: valkey' "$test_directory/no-valkey.yaml"; then
   echo 'credential-api must not be pointed at a platform Valkey that is off' >&2
   exit 1
 fi
-grep -Eq 'auditCapacity: 2000' "$test_directory/enabled.yaml"
+# credential-api takes values only: the meta chart passes none of the keys its chart lacks, and an
+# own one fails the render. RBAC decides where a manager opens operations.
+release_values() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "HelmRelease" and doc["metadata"]["name"] == "credential-api":
+        print(json.dumps(doc["spec"]["values"], sort_keys=True))
+PY
+}
+for removed in managers tenancy platformNamespace ownerLabels listingAccess namespaceSelector destinationList auditCapacity auditRetention; do
+  if release_values "$test_directory/enabled.yaml" | python3 -I -c "import json, sys; sys.exit('$removed' in json.load(sys.stdin))"; then :; else
+    echo "credential-api must not get $removed" >&2
+    exit 1
+  fi
+  if out=$("$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+    -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+    --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+    --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
+    --set "credential-api.$removed.x=y" 2>&1); then
+    echo "credential-api.$removed must fail the render" >&2
+    exit 1
+  fi
+  grep -q "credential-api.$removed is gone" <<<"$out"
+done
 grep -Eq 'operationCapacity: 256' "$test_directory/enabled.yaml"
 if grep -Eq 'portalOrigin' "$test_directory/enabled.yaml"; then
   echo 'credential-api 0.2 has no portal origin' >&2
@@ -90,7 +114,132 @@ for flavor in cilium kubernetes; do
     exit 1
   fi
 done
-echo 'credential-api: opt-in component, dedicated namespace, host and identity derivation verified'
+echo 'credential-api: opt-in component, dedicated namespace, host and identity derivation, removed values verified'
+
+# No role carries a credential-api rule: the chart ships credential-api:manager, bound per namespace below.
+"$helm_binary" template credential-test helm/agent-platform-connectivity --kube-context credential-api-validation \
+  -f helm/agent-platform-connectivity/ci/ci-values.yaml --set components.credential-api.enabled=true \
+  --set components.kagent.enabled=true > "$test_directory/roles.yaml"
+if grep -q 'credential.giantswarm.io' "$test_directory/roles.yaml"; then
+  echo 'no role of the connectivity chart may name credential.giantswarm.io' >&2
+  exit 1
+fi
+# Where a credential may be sent is decided by RBAC on the objects that name it: no destination list, no
+# policy that reads one.
+if grep -Eq 'credential-destinations' "$test_directory/roles.yaml"; then
+  echo 'nothing of the connectivity chart may name a credential-destinations list or its policies' >&2
+  exit 1
+fi
+
+# agent-manager is bound to credential-api:manager while both run, by a RoleBinding in the platform's own
+# Agent namespace only: the kagent namespace without the organizations, public-agents with them (the
+# operator binds the organization namespaces). Never by a ClusterRoleBinding.
+connectivity_directory="$(dirname "$chart_directory")/agent-platform-connectivity"
+connectivity() {
+  "$helm_binary" template credential-test "$connectivity_directory" --kube-context credential-api-validation \
+    -f "$connectivity_directory/ci/test-full-stack-values.yaml" --set components.kagent.enabled=true \
+    --set components.agent-manager.enabled=true --set global.domain=ci.example.com \
+    --set global.identity.issuerUrl=https://dex.ci.example.com --set global.identity.clientId=muster \
+    --set agent-manager.oauth.enabled=false "$@"
+}
+manager_bindings() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") in ("RoleBinding", "ClusterRoleBinding") and doc["roleRef"]["name"] == "credential-api:manager":
+        print(json.dumps([doc["kind"], doc["metadata"].get("namespace"), doc["subjects"]], sort_keys=True))
+PY
+}
+connectivity --set components.credential-api.enabled=true > "$test_directory/connectivity-on.yaml"
+want='["RoleBinding", "kagent", [{"kind": "ServiceAccount", "name": "agent-manager", "namespace": "default"}]]'
+if [ "$(manager_bindings "$test_directory/connectivity-on.yaml")" != "$want" ]; then
+  echo "without the organizations agent-manager must be bound to credential-api:manager in the kagent namespace only, got $(manager_bindings "$test_directory/connectivity-on.yaml")" >&2
+  exit 1
+fi
+connectivity --set components.credential-api.enabled=true -f tests/fixtures/organizations-operator-values.yaml \
+  --set agentPlatformOrganizations.enabled=true --set llmRouting.enabled=true --set kagent.fluxServiceAccountName=kagent-flux \
+  --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy > "$test_directory/connectivity-orgs.yaml"
+want='["RoleBinding", "public-agents", [{"kind": "ServiceAccount", "name": "agent-manager", "namespace": "default"}]]'
+if [ "$(manager_bindings "$test_directory/connectivity-orgs.yaml")" != "$want" ]; then
+  echo "with the organizations agent-manager must be bound to credential-api:manager in public-agents only, got $(manager_bindings "$test_directory/connectivity-orgs.yaml")" >&2
+  exit 1
+fi
+connectivity --set components.credential-api.enabled=false > "$test_directory/connectivity-off.yaml"
+if [ -n "$(manager_bindings "$test_directory/connectivity-off.yaml")" ]; then
+  echo 'no credential-api:manager binding without credential-api' >&2
+  exit 1
+fi
+
+# With the organizations on, the meta chart adds agent-manager's credential-api:manager pair to the
+# operator's serviceAccountBindings and hands the same pair to the connectivity release, whose admission
+# admits that binding (verify-organization-admission proves the admission on an API server).
+meta_pair() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+pair = {"clusterRole": "credential-api:manager", "serviceAccount": {"namespace": "agent-platform", "name": "agent-manager"}}
+bound = forwarded = False
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "HelmRelease":
+        values = doc["spec"].get("values") or {}
+        if doc["metadata"]["name"] == "agent-platform-operator":
+            bound = pair in (values.get("serviceAccountBindings") or [])
+        if doc["metadata"]["name"] == "agent-platform-connectivity":
+            forwarded = (values.get("agentPlatformOrganizations") or {}).get("credentialApiManager") == pair
+print(f"{bound} {forwarded}")
+PY
+}
+meta_orgs() {
+  "$helm_binary" template credential-test "$chart_directory" --namespace agent-platform --kube-context credential-api-validation \
+    -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+    --set global.domain=platform.example.test --set global.identity.issuerUrl=https://dex.example.test \
+    --set credential-api.installation=example --set components.kagent.enabled=true --set agentPlatformOrganizations.enabled=true \
+    --set llmRouting.enabled=true --set kagent.fluxServiceAccountName=kagent-flux \
+    --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy "$@"
+}
+meta_orgs --set components.credential-api.enabled=true > "$test_directory/meta-orgs.yaml"
+if [ "$(meta_pair "$test_directory/meta-orgs.yaml")" != "True True" ]; then
+  echo "with the organizations, agent-manager and credential-api on, the operator must bind agent-manager to credential-api:manager and the connectivity release must get the pair, got $(meta_pair "$test_directory/meta-orgs.yaml")" >&2
+  exit 1
+fi
+meta_orgs --set components.credential-api.enabled=false > "$test_directory/meta-orgs-off.yaml"
+if [ "$(meta_pair "$test_directory/meta-orgs-off.yaml")" != "False False" ]; then
+  echo "without credential-api the operator must not bind credential-api:manager, got $(meta_pair "$test_directory/meta-orgs-off.yaml")" >&2
+  exit 1
+fi
+if out=$(meta_orgs --set components.credential-api.enabled=true --set agentPlatformOrganizations.credentialApiManager.clusterRole=x 2>&1); then
+  echo 'an own agentPlatformOrganizations.credentialApiManager must fail the render' >&2
+  exit 1
+fi
+grep -q 'agentPlatformOrganizations.credentialApiManager is set' <<<"$out"
+
+# agent-manager gets credential-api's URL only from agent-platform.agentManager.credentialApiFloor on;
+# below it the agent-manager chart's schema refuses the key.
+agent_manager_credentials() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "HelmRelease" and doc["metadata"]["name"] == "agent-manager":
+        print(json.dumps((doc["spec"].get("values") or {}).get("credentials", {}).get("apiURL", ""), sort_keys=True))
+PY
+}
+floor=$(sed -n 's/.*define "agent-platform.agentManager.credentialApiFloor" -}}\([^{]*\){{- end.*/\1/p' "$chart_directory/templates/_helpers.tpl")
+if [ -z "$floor" ]; then
+  if [ "$(agent_manager_credentials "$test_directory/enabled.yaml")" != '""' ]; then
+    echo 'agent-manager must not get credentials.apiURL before credentialApiFloor is set' >&2
+    exit 1
+  fi
+else
+  "$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+    -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+    --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+    --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
+    --set "components.agent-manager.versionRange=>=$floor <5.0.0" > "$test_directory/agent-manager-floor.yaml"
+  want='"http://credential-api.agent-platform-credential-api.svc:8080"'
+  if [ "$(agent_manager_credentials "$test_directory/agent-manager-floor.yaml")" != "$want" ]; then
+    echo "agent-manager must call credential-api at its Service from $floor on, got $(agent_manager_credentials "$test_directory/agent-manager-floor.yaml")" >&2
+    exit 1
+  fi
+fi
 # The chart-owned edge Gateway admits credential-api's route while the component is on, and only then.
 connectivity_directory=${CONNECTIVITY_DIR:-helm/agent-platform-connectivity}
 edge_namespaces() {

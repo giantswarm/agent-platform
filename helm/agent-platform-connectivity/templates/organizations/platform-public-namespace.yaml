@@ -8,6 +8,9 @@ them off.
 
   * The Namespace, with no organization label: no organization policy
     selects it, and nobody who writes Organizations can change or delete it.
+    It carries the Agent namespace label agent-platform.giantswarm.io/agents:
+    "true", which agent-platform-operator otherwise patches on it and
+    agent-platform-organization-operator-namespaces refuses there.
     It is KEPT (helm.sh/resource-policy: keep), as the kagent namespace is
     (namespace.yaml): it holds the shared agents, their models and their
     keys, and an install remediation or an uninstall of this release never
@@ -65,6 +68,7 @@ metadata:
     helm.sh/resource-policy: keep
   labels:
     {{- include "labels.common" $ | nindent 4 }}
+    agent-platform.giantswarm.io/agents: "true"
 {{- with $editors }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
