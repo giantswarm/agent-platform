@@ -6247,8 +6247,9 @@ tenants:
     # from before tool approval: replace them with the installation's own.
     # With `platformTeam` they are agent-manager's platformEditors, the only
     # callers it lets write agents in the platform namespaces, a
-    # cluster-admin's write refused too (from
-    # agent-platform.agentManager.platformEditorsFloor). agent-manager
+    # cluster-admin's write refused too (from agent-manager 4.3.0-rc.21 on
+    # 4.x and 5.0.0 on 5.x, agent-platform.agentManager.platformEditorsFloors,
+    # each floor on its own major line). agent-manager
     # enforces it, so it covers the Dev Portal and agent-manager's MCP and
     # REST tools; a cluster-admin's direct Kubernetes writes (kubectl, Flux,
     # Teleport) are not stopped. RBAC cannot take that right away; an

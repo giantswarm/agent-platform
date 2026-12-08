@@ -590,7 +590,9 @@ overwrite would hide a values file that still spells the old key.
   agent-manager: flux.helmReleaseServiceAccount from kagent.fluxServiceAccountName;
                  platformEditors from tenants.platform.editors and
                  tenants.platformTeam (agent-platform.agentManager.platformEditors),
-                 from agent-platform.agentManager.platformEditorsFloor;
+                 from the floor of its major line
+                 (agent-platform.agentManager.platformEditorsFloors:
+                 4.3.0-rc.21 on 4.x, 5.0.0 on 5.x, any later major);
                  tenants.enabled from agentPlatformOrganizations.enabled and,
                  from agent-manager 4.2.0-rc.20 while it reads the
                  organizations' Kustomizations, tenants.fluxNamespace from
@@ -969,7 +971,7 @@ the same. */ -}}
 {{- /* The platform editors (agent-platform.agentManager.platformEditors):
 the only callers agent-manager lets write agents in the platform namespaces.
 Single source: an own list that differs fails the render. */ -}}
-{{- if include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.platformEditorsFloor" .root)) -}}
+{{- if include "agent-platform.componentFloorAtLeastPerMajor" (dict "root" .root "name" "agent-manager" "versions" (include "agent-platform.agentManager.platformEditorsFloors" .root | fromJsonArray)) -}}
 {{- $editors := include "agent-platform.agentManager.platformEditors" .root | fromJsonArray -}}
 {{- $ownEditors := dig "platformEditors" list (index .root.Values "agent-manager" | default dict) | default list -}}
 {{- if and $ownEditors (ne (toJson $ownEditors) (toJson $editors)) -}}
@@ -2398,6 +2400,31 @@ Usage: include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" $ro
 {{- end -}}
 
 {{/*
+Whether the floor of components.<name>.versionRange, as Flux reads it, is at
+least the floor of its own major line: "true", else empty. versions holds one
+floor per major line in ascending order (["4.3.0-rc.21", "5.0.0"]). The range's
+floor passes on a listed major line at or above that line's floor
+(componentFloorAtLeastPrerelease, full precedence after gitops.prereleases),
+and on any major above the highest listed one; below the lowest listed major,
+never. So >=5.0.0-rc.1 does not pass for ["4.3.0-rc.21", "5.0.0"] although it
+is above 4.3.0-rc.21: it is on the 5.x line, below 5.0.0.
+Usage: include "agent-platform.componentFloorAtLeastPerMajor" (dict "root" $root "name" "<component>" "versions" (list "X.Y.Z[-rc.N]" ...))
+*/}}
+{{- define "agent-platform.componentFloorAtLeastPerMajor" -}}
+{{- $root := .root -}}
+{{- $name := .name -}}
+{{- $ok := false -}}
+{{- $last := "" -}}
+{{- range .versions -}}
+{{- $next := printf "%d.0.0-0" (add1 (semver .).Major) -}}
+{{- if and (include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" $root "name" $name "version" .)) (not (include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" $root "name" $name "version" $next))) -}}{{- $ok = true -}}{{- end -}}
+{{- $last = $next -}}
+{{- end -}}
+{{- if and $last (include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" $root "name" $name "version" $last)) -}}{{- $ok = true -}}{{- end -}}
+{{- if $ok -}}true{{- end -}}
+{{- end -}}
+
+{{/*
 The metrics port a manager's chart block serves (observability.metrics.port,
 9464 by default, while observability.metrics.enabled, which the managers'
 charts default to true), so its MCP backend entry admits the metrics
@@ -2851,13 +2878,24 @@ no comment inside the define.
 {{- /* The first agent-manager taking muster.toolApproval.releaseNamespaces
 (trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
 {{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
-{{- /* The first agent-manager taking platformEditors (--platform-editors,
-giantswarm/agent-manager#611); an earlier chart's schema refuses the key.
-Compared with its prerelease (componentFloorAtLeastPrerelease), so the stable
-5.0.0 admits no release candidate. #611 is not released yet: lower this to the
-exact first release candidate carrying it once that exists, and only together
-with an installation range that starts at that release candidate. */ -}}
+{{- /* The first agent-manager taking platformEditors (--platform-editors),
+one floor per major line; an earlier chart's schema refuses the key. Compared
+with their prerelease, each on its own major line
+(componentFloorAtLeastPerMajor, agent-platform.agentManager.platformEditorsFloors).
+4.x: the backport giantswarm/agent-manager#615 into release-v4.x, first
+released as 4.3.0-rc.21. */ -}}
+{{- define "agent-platform.agentManager.platformEditorsFloor4" -}}4.3.0-rc.21{{- end -}}
+{{- /* 5.x: giantswarm/agent-manager#611 on main, not released yet; 5.0.0-rc.1
+to rc.4 do not carry it. The stable 5.0.0 admits no release candidate: lower
+this to the exact first 5.x release candidate carrying #611 once that exists,
+and only together with an installation range that starts at that release
+candidate. */ -}}
 {{- define "agent-platform.agentManager.platformEditorsFloor" -}}5.0.0{{- end -}}
+{{- /* The platformEditors floors as a JSON list, one per major line in
+ascending order; a later major line adds its define here. */ -}}
+{{- define "agent-platform.agentManager.platformEditorsFloors" -}}
+{{- list (include "agent-platform.agentManager.platformEditorsFloor4" .) (include "agent-platform.agentManager.platformEditorsFloor" .) | toJson -}}
+{{- end -}}
 
 {{/*
 The platform editors agent-manager is given (platformEditors), as a JSON list

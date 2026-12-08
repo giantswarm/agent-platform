@@ -9,8 +9,9 @@ connectivity chart binds to agent-platform:editor in those namespaces
 (agent-platform.agentManager.platformEditors).
 
 Render checks, on the meta chart with the CI shape (agent-manager on):
-- from the agent-manager floor that takes the key
-  (agent-platform.agentManager.platformEditorsFloor): platformEditors is
+- from the agent-manager floor that takes the key, one per major line
+  (agent-platform.agentManager.platformEditorsFloor4 for 4.x,
+  agent-platform.agentManager.platformEditorsFloor for 5.x): platformEditors is
   tenants.platform.editors then tenants.platformTeam, each subject once, a
   ServiceAccount without a namespace the kagent namespace's; the
   agent-manager chart, rendered with the values its release carries, passes
@@ -22,6 +23,14 @@ Render checks, on the meta chart with the CI shape (agent-manager on):
   whose floor is TEST_FLOOR, a range from an earlier release candidate or from
   X.Y.Z-0, and >=X.Y.Z widened by gitops.prereleases, get none; ranges from the
   floor's release candidate, a later one and the stable release get them;
+- each floor holds on its own major line
+  (agent-platform.componentFloorAtLeastPerMajor), on a copy of the chart with
+  the floors 4.3.0-rc.21 and 5.0.0 (or 5.0.0-rc.7): the chart default
+  >=4.1.6 <5.0.0, >=4.3.0-rc.20, >=4.3.0 widened by gitops.prereleases,
+  >=5.0.0-rc.1 and >=5.0.0-rc.4 (above the 4.x floor, below the 5.x one) and
+  >=5.0.0-rc.6 below a 5.0.0-rc.7 floor get none; >=4.3.0-rc.21, >=4.3.0,
+  >=5.0.0-rc.7 at a 5.0.0-rc.7 floor, >=5.0.0 and >=6.0.0 (a later major) get
+  them;
 - an own agent-manager.platformEditors that differs fails the render naming
   the key; one that agrees renders.
 
@@ -48,6 +57,8 @@ TEAM = [{"kind": "Group", "name": "oidc:customer-platform"}, dict(EDITOR), {"kin
 # A release-candidate floor, set on a copy of the chart: the define has no
 # user-facing value, so the test rewrites it as verify-tool-approval.py does.
 TEST_FLOOR = "5.0.0-rc.7"
+FLOOR4 = "agent-platform.agentManager.platformEditorsFloor4"
+FLOOR5 = "agent-platform.agentManager.platformEditorsFloor"
 
 failures = []
 
@@ -86,20 +97,52 @@ def floor_of(chart):
     sys.exit("FAIL: agent-platform.agentManager.platformEditorsFloor is not defined")
 
 
-def with_floor(chart, dst, floor):
-    """A copy of the meta chart with platformEditorsFloor set to floor."""
+def with_floor(chart, dst, floor, floor4=None):
+    """A copy of the meta chart with the 5.x floor set to floor (and the 4.x one to floor4)."""
     copy = os.path.join(dst, "agent-platform")
     shutil.copytree(chart, copy)
     path = os.path.join(copy, "templates", "_helpers.tpl")
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    text, n = re.subn(r'(\{\{- define "agent-platform\.agentManager\.platformEditorsFloor" -\}\})[^{]*(\{\{- end -\}\})',
-                      r"\g<1>" + floor + r"\g<2>", text)
-    if n != 1:
-        sys.exit("FAIL: agent-platform.agentManager.platformEditorsFloor: no one-line define")
+    for name, value in ((FLOOR5, floor), (FLOOR4, floor4)):
+        if value is None:
+            continue
+        text, n = re.subn(r'(\{\{- define "' + re.escape(name) + r'" -\}\})[^{]*(\{\{- end -\}\})',
+                          r"\g<1>" + value + r"\g<2>", text)
+        if n != 1:
+            sys.exit(f"FAIL: {name}: no one-line define")
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
     return copy
+
+
+def check_major_lines(chart):
+    """Each floor holds on its own major line; a later major passes."""
+    cases = [
+        (None, [], "5.0.0", False, "the chart default"),
+        (">=4.3.0-rc.20", [], "5.0.0", False, "the release candidate before the 4.x floor"),
+        (">=4.3.0-rc.21", [], "5.0.0", True, "the 4.x floor"),
+        (">=4.3.0", [], "5.0.0", True, "4.3.0 stable"),
+        (">=4.3.0", ["--set", "gitops.prereleases=true"], "5.0.0", False, "4.3.0 widened to 4.3.0-0"),
+        (">=5.0.0-rc.1", [], "5.0.0", False, "5.0.0-rc.1, above the 4.x floor but on the 5.x line"),
+        (">=5.0.0-rc.4", [], "5.0.0", False, "5.0.0-rc.4, the last release candidate without the key"),
+        (">=5.0.0-rc.7", [], TEST_FLOOR, True, f"the 5.x floor {TEST_FLOOR}"),
+        (">=5.0.0-rc.6", [], TEST_FLOOR, False, f"below the 5.x floor {TEST_FLOOR}"),
+        (">=5.0.0", [], "5.0.0", True, "5.0.0 stable"),
+        (">=6.0.0", [], "5.0.0", True, "a major above 5"),
+    ]
+    with tempfile.TemporaryDirectory() as dst:
+        copies = {}
+        for _, _, floor5, _, _ in cases:
+            if floor5 not in copies:
+                copies[floor5] = with_floor(chart, os.path.join(dst, floor5), floor5, "4.3.0-rc.21")
+        for rng, extra, floor5, want, what in cases:
+            args = ["--set", f"components.agent-manager.versionRange={rng}"] if rng else []
+            values = agent_manager(meta(copies[floor5], *args, *extra, *lists([EDITOR], TEAM)), what)
+            got = "platformEditors" in values
+            check(got == want, f"floors 4.3.0-rc.21 and {floor5}, range {rng or 'default'}"
+                               f"{' ' + ' '.join(extra[1::2]) if extra else ''} ({what}): "
+                               f"{'platformEditors' if want else 'no platformEditors'}")
 
 
 def check_full_version(chart):
@@ -168,6 +211,7 @@ def main():
     check(r.returncode == 0, f"an own agent-manager.platformEditors that agrees renders ({r.stderr.strip()[:200]})")
 
     check_full_version(chart)
+    check_major_lines(chart)
 
     if failures:
         sys.exit(f"{len(failures)} check(s) failed")
