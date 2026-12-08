@@ -155,6 +155,7 @@ COMPONENTS = {
     (META, "templates/components.yaml", ""): (2, "components.<name>.inKagentNamespace"),
     (META, "templates/_helpers.tpl", "agent-platform.operator.derived"): (1, "the operator's curated sources (platformNamespace)"),
     (META, "templates/_helpers.tpl", "agent-platform.operator.everyone"): (1, "the namespace of a ServiceAccount subject that names none"),
+    (META, "templates/_helpers.tpl", "agent-platform.agentManager.platformEditors"): (1, "the namespace of a ServiceAccount subject that names none"),
     (META, "templates/_helpers.tpl", "agent-platform.skillManager.callerNamespaces"): (1, "agent-manager migrate's pod"),
     (META, "templates/_helpers.tpl", "agent-platform.changeOver.kagentNamespace"): (1, "a manager block's default before the change-over"),
     (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (2, "workspace-manager's kagent controller, and credential-api's platformNamespace, read only without the organizations"),

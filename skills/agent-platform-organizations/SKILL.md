@@ -88,6 +88,10 @@ A role bound in the agent's namespace:
   platform will share, and a person who asks for an agent there is told it is being prepared.
   With the change-over it becomes the platform namespace (everyone signed in is a user), and in
   `kagent`, which then runs only the platform's own components, no person has a role.
+- **Only the editors write agents in either platform namespace**, even a person whom Kubernetes
+  lets write there (a cluster-admin): agent-manager refuses anybody else's create, change, move or
+  delete there with `forbidden`, and `get_info` `namespaces.managed` leaves both namespaces out
+  for them. Send such a person to their team's organization, or its public namespace.
 - **Organization**: its admins add users and editors (portal: **Organizations** → the organization →
   **Members**; `x_agent-manager_add_organization_member` and `x_agent-manager_remove_organization_member`
   with `role` `editor` or `user`, a `group` first). The admins themselves are the organization's
@@ -122,8 +126,8 @@ Two owners reach every person signed in:
 - **An organization's public namespace**: its admins create the agent with
   `x_agent-manager_create_agent`, `organization: <name>` and `public: true`, or in the portal's
   **New agent** form with **Owner** set to **Public** (below).
-- **The Platform**: the editor role in the platform namespace, usually the platform team. In the
-  **New agent** form, set **Owner** to **Platform**.
+- **The Platform**: the platform's editors only, usually the platform team (above). In the
+  **New agent** form, set **Owner** to **Platform** where the form offers it, which it does to them alone.
 
 Editing never moves an agent. An organization's admin moves its agent between the organization
 namespace and the public namespace with `x_agent-manager_move_agent` (below); to or from the

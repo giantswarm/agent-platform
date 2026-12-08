@@ -588,6 +588,9 @@ overwrite would hide a values file that still spells the old key.
     the shipped presets left without one (agent-platform.muster.presetIcons),
     from the muster floor that takes the key.
   agent-manager: flux.helmReleaseServiceAccount from kagent.fluxServiceAccountName;
+                 platformEditors from tenants.platform.editors and
+                 tenants.platformTeam (agent-platform.agentManager.platformEditors),
+                 from agent-platform.agentManager.platformEditorsFloor;
                  tenants.enabled from agentPlatformOrganizations.enabled and,
                  from agent-manager 4.2.0-rc.20 while it reads the
                  organizations' Kustomizations, tenants.fluxNamespace from
@@ -963,6 +966,17 @@ the same. */ -}}
 {{- $_ := set $derived "kagent" $amKagent -}}
 {{- $orgs := include "agent-platform.agentManager.organizations" .root | fromJson -}}
 {{- $_ := set $derived "tenants" $orgs.tenants -}}
+{{- /* The platform editors (agent-platform.agentManager.platformEditors):
+the only callers agent-manager lets write agents in the platform namespaces.
+Single source: an own list that differs fails the render. */ -}}
+{{- if include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.platformEditorsFloor" .root)) -}}
+{{- $editors := include "agent-platform.agentManager.platformEditors" .root | fromJsonArray -}}
+{{- $ownEditors := dig "platformEditors" list (index .root.Values "agent-manager" | default dict) | default list -}}
+{{- if and $ownEditors (ne (toJson $ownEditors) (toJson $editors)) -}}
+{{- fail (printf "agent-manager.platformEditors (%s) differs from the platform's editors (%s, tenants.platform.editors and tenants.platformTeam): agent-manager lets exactly the subjects bound to agent-platform:editor in the platform namespaces write agents there; leave agent-manager.platformEditors unset" (toJson $ownEditors) (toJson $editors)) -}}
+{{- end -}}
+{{- with $editors -}}{{- $_ := set $derived "platformEditors" . -}}{{- end -}}
+{{- end -}}
 {{- /* Skills: through the skill-manager (skillManager.url) where it pins
 them (agent-platform.agentManager.viaSkillManager), else the deprecated
 in-process list of URLs (agent-platform.skills.repositories). */ -}}
@@ -2815,6 +2829,36 @@ no comment inside the define.
 {{- /* The first agent-manager taking muster.toolApproval.releaseNamespaces
 (trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
 {{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
+{{- /* PLACEHOLDER (giantswarm/agent-manager#611, unreleased): the first
+agent-manager taking platformEditors (--platform-editors); an earlier chart's
+schema refuses the key. Set it to the release that carries #611 before
+raising components.agent-manager.versionRange to it. */ -}}
+{{- define "agent-platform.agentManager.platformEditorsFloor" -}}5.0.0-rc.5{{- end -}}
+
+{{/*
+The platform editors agent-manager is given (platformEditors), as a JSON list
+of RBAC subjects: the subjects bound to agent-platform:editor in the platform
+namespaces, tenants.platform.editors then tenants.platformTeam, each subject
+once, a ServiceAccount without a namespace the kagent namespace's, as the
+connectivity chart binds them (tenants/platform-tenant.yaml,
+organizations/platform-public-namespace.yaml). agent-manager refuses every
+other caller's agent write in the platform namespaces, a cluster-admin's too,
+since RBAC cannot take a right away. [] while both lists are empty, which
+leaves the decision to the API server.
+Usage: include "agent-platform.agentManager.platformEditors" $root | fromJsonArray
+*/}}
+{{- define "agent-platform.agentManager.platformEditors" -}}
+{{- $t := .Values.tenants | default dict -}}
+{{- $p := $t.platform | default dict -}}
+{{- $kagentNs := include "agent-platform.kagent.namespace" . -}}
+{{- $out := list -}}
+{{- range (concat ($p.editors | default list) ($t.platformTeam | default list)) -}}
+{{- $s := deepCopy . -}}
+{{- if and (eq (toString $s.kind) "ServiceAccount") (not $s.namespace) -}}{{- $_ := set $s "namespace" $kagentNs -}}{{- end -}}
+{{- if not (has $s $out) -}}{{- $out = append $out $s -}}{{- end -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
 {{- /* The first agent-manager that reads the RemoteMCPServer of an agent
 whose release names a valuesFrom with the first reader that may
 (giantswarm/agent-manager#526): an earlier one reads it with the reader that

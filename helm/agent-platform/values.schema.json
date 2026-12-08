@@ -3811,7 +3811,7 @@
                     "properties": {
                         "editors": {
                             "type": "array",
-                            "description": "The platform's operators: bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents. RBAC subjects. The default names two admin groups kept from before tool approval: replace them with the installation's own.",
+                            "description": "The platform's operators: bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents. RBAC subjects. The default names two admin groups kept from before tool approval: replace them with the installation's own. With `platformTeam` they are agent-manager's platformEditors, the only callers it lets write agents in the platform namespaces, a cluster-admin's write refused too (from agent-platform.agentManager.platformEditorsFloor).",
                             "items": {
                                 "type": "object",
                                 "required": [
@@ -3903,7 +3903,7 @@
                 },
                 "platformTeam": {
                     "type": "array",
-                    "description": "The customer's platform team, per installation: RBAC subjects bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents beside `platform.editors`, and added to muster's mcpserver-editor and workflow-editor subjects beside muster.rbac.*.subjects (the meta chart appends them to the muster release's values). Empty by default. A group is written as the API server sees it (with the OIDC groups prefix of the installation).",
+                    "description": "The customer's platform team, per installation: RBAC subjects bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents beside `platform.editors`, and added to muster's mcpserver-editor and workflow-editor subjects beside muster.rbac.*.subjects (the meta chart appends them to the muster release's values), and agent-manager's platformEditors beside `platform.editors`. Empty by default. A group is written as the API server sees it (with the OIDC groups prefix of the installation).",
                     "items": {
                         "type": "object",
                         "required": [
