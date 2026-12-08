@@ -49,7 +49,7 @@ components:
   klaus-gateway:                 { versionRange: "4.23.0" }
   agent-sandbox:                 { versionRange: "0.2.31" }
   dicebear:                      { versionRange: "0.3.10" }
-  model-manager:                 { versionRange: "1.26.0" }
+  model-manager:                 { versionRange: "2.0.0" }
   credential-api:                { versionRange: "0.7.0" }
   agent-manager:                 { versionRange: "4.1.6" }
   # The default agent (components.default-agent): the agent chart.

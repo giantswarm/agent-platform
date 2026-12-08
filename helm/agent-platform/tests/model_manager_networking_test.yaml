@@ -1,0 +1,88 @@
+suite: model-manager native policy values
+templates:
+  - components.yaml
+set:
+  components.flux.enabled: false
+  model-manager.oauth.enabled: false
+  networkPolicy.enabled: true
+tests:
+  - it: forwards Cilium egress to the component chart
+    set:
+      networkPolicy.flavor: cilium
+    documentSelector:
+      path: spec.chartRef.name
+      value: model-manager
+      skipEmptyTemplates: true
+    asserts:
+      - equal:
+          path: spec.values.networkPolicy.enabled
+          value: false
+      - equal:
+          path: spec.values.ciliumNetworkPolicy.enabled
+          value: true
+      - contains:
+          path: spec.values.ciliumNetworkPolicy.egress
+          content:
+            toEntities:
+              - kube-apiserver
+      - notExists:
+          path: spec.values.ciliumNetworkPolicy.ingress
+  - it: forwards Kubernetes API access in the Kubernetes flavor
+    set:
+      networkPolicy.flavor: kubernetes
+      networkPolicy.kubernetes.apiServerCIDR: 10.96.0.1/32
+    documentSelector:
+      path: spec.chartRef.name
+      value: model-manager
+      skipEmptyTemplates: true
+    asserts:
+      - equal:
+          path: spec.values.ciliumNetworkPolicy.enabled
+          value: false
+      - equal:
+          path: spec.values.networkPolicy.enabled
+          value: true
+      - contains:
+          path: spec.values.networkPolicy.egress
+          content:
+            to:
+              - ipBlock:
+                  cidr: 10.96.0.1/32
+            ports:
+              - port: 443
+                protocol: TCP
+              - port: 6443
+                protocol: TCP
+  - it: disables both component policies with the platform switch
+    set:
+      networkPolicy.enabled: false
+    documentSelector:
+      path: spec.chartRef.name
+      value: model-manager
+      skipEmptyTemplates: true
+    asserts:
+      - equal:
+          path: spec.values.networkPolicy.enabled
+          value: false
+      - equal:
+          path: spec.values.ciliumNetworkPolicy.enabled
+          value: false
+  - it: follows the installation registry mirror and its port
+    set:
+      networkPolicy.flavor: cilium
+      model-manager.backend: kserve
+      gitops.mirror.registry: registry.ci.example:8443
+    documentSelector:
+      path: spec.chartRef.name
+      value: model-manager
+      skipEmptyTemplates: true
+    asserts:
+      - contains:
+          path: spec.values.ciliumNetworkPolicy.egress
+          content:
+            toFQDNs:
+              - matchName: registry.ci.example
+            toPorts:
+              - ports:
+                  - port: "8443"
+                    protocol: TCP

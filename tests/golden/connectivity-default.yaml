@@ -11362,6 +11362,14 @@ spec:
     matchLabels:
       app.kubernetes.io/name: muster
   egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: model-manager
+            io.kubernetes.pod.namespace: default
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
     - toEntities:
         - cluster
       toPorts:

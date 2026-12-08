@@ -125,7 +125,8 @@ Two owners reach every person signed in:
 
 - **An organization's public namespace**: its admins create the agent with
   `x_agent-manager_create_agent`, `organization: <name>` and `public: true`, or in the portal's
-  **New agent** form with **Owner** set to **Public** (below).
+  **New agent** form with **Owner** set to the organization and **Visibility** to **Public**
+  (below).
 - **The Platform**: the platform's editors only, usually the platform team (above). In the
   **New agent** form, set **Owner** to **Platform** where the form offers it, which it does to them alone.
 
@@ -150,11 +151,12 @@ team's organization.
   what it shares, or by its name.
 - **In the portal**: an organization's agents, public ones included, are on **Customize** →
   **Agents**, with the **Owner** filter; public ones carry the **Public** badge. The organization's
-  page has no **Agents** tab. In the **New agent** form, a person who may create agents in an
-  organization's public namespace (today its admins) chooses **Organization** or **Public** as
-  the **Owner**; **Public** lists those organizations by name. One whose public namespace has no
-  model yet is shown but cannot be picked, with a link to add a public model first. Anybody else
-  sees the **Owner** field as before.
+  page has no **Agents** tab. In the **New agent** form, **Owner** lists the person's organizations
+  by display name, and **Visibility** below it offers **Organization** (preselected) or **Public**,
+  as **New model** does. **Public** can be picked where the person may create agents in the
+  organization's public namespace (today its admins); elsewhere it is off with the reason ("You may
+  not create public agents for <organization>."). Where the public namespace has no model yet it is
+  off with that reason and a link to add a public model first.
 - **Its models**: `x_agent-manager_set_organization_model` with `public: true` sets the public
   namespace's own model and key; `x_agent-manager_list_model_configs` with `public: true` lists them.
   Public agents run on them. In the portal the organization's admins see them as **Public models**
@@ -166,7 +168,7 @@ team's organization.
   `kustomization.yaml` never lists `public`. A public write is refused (`conflict`) while the content
   path has no kustomization file: a person adds a `kustomization.yaml` there that lists its files and
   directories and not `public/`. The portal says this refusal in plain words, with the folder and the
-  repository, on a **New agent** with the **Public** owner, the public model dialogs and the move
+  repository, on a **New agent** with **Public** visibility, the public model dialogs and the move
   dialog. Without the
   organizations commit mode, mode commit refuses a public write (`unsupported`).
 

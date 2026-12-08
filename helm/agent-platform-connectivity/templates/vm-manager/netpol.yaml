@@ -114,7 +114,7 @@ spec:
     {{- with include "agent-platform.componentOtlpEgress" (dict "chart" $chart "who" "vm-manager's traces go to" "flavor" "cilium") }}
     {{- . | nindent 4 }}
     {{- end }}
-    {{- include "agent-platform.idpEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.vmManager.oauthProvider" .) "issuerUrl" (include "agent-platform.vmManager.issuerUrl" .)) | trim | nindent 4 }}
+    {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.vmManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.vmManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
     # The guests' destinations, every port and protocol: every public address.
     - toCIDRSet:
         - cidr: 0.0.0.0/0

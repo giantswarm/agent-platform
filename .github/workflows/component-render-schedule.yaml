@@ -86,7 +86,7 @@ jobs:
         with:
           binary: helm
           # The pin of .circleci/custom.yml's test-ingress-modes.
-          version: "3.17.3"
+          version: "3.18.5"
           download_url: "https://get.helm.sh/helm-v${version}-linux-amd64.tar.gz"
           tarball_binary_path: "linux-amd64/helm"
           smoke_test: "${binary} version --short"

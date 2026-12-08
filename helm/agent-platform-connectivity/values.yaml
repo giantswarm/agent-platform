@@ -2608,19 +2608,10 @@ agentSandbox:  # @schema skipProperties: true; additionalProperties: true
 # sets kagent.disableWiring: true. The MCP endpoint is registered with muster
 # through the chart's own MCPServer CR (tools appear as x_model-manager_<tool>).
 #
-# The user's identity, not a ServiceAccount: oauth.enabled makes model-manager
-# an OAuth 2.1 resource server in front of its MCP endpoint and REST API. The
-# issuer, client and secret fall back to global.identity inside the chart and
-# the OAuth base URL to global.domain — an installation that sets no global.*
-# names them here (oauth.baseURL, oauth.dex.issuerURL, oauth.dex.clientID,
-# oauth.existingSecret with key dex-client-secret — the platform client's, the
-# same Dex client muster logs users in with) and lists that client in
-# oauth.trustedAudiences. muster forwards the session's id_token (the MCPServer
-# CR's auth block) and requests requiredAudiences at login — the cross-client
-# audience the kube-apiserver trusts, so oauth.downstream can present the same
-# token to the API: the user's RBAC governs and the ServiceAccount holds no
-# permissions (the chart renders no RBAC). The chart's own NetworkPolicy stays
-# off; the connectivity chart renders the policies (modelManager below).
+# Request operations use the person's token. The ServiceAccount watches backend
+# configuration; serving and wiring permissions belong to the caller. Shared
+# values follow helm-mcp-lib; the meta chart derives native network-policy rules
+# from modelManager and the platform identity and observability inputs.
 model-manager:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: model-manager
   # No static backend by default (model-manager >= 0.22.0 starts with none;
@@ -2638,21 +2629,13 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
   kagent:
     namespace: kagent
     disableWiring: false
-  mcp:
-    enabled: true
   oauth:
     enabled: true
-    downstream:
-      enabled: true
   muster:
     mcpServer:
       enabled: true
       auth:
         forwardToken: true
-        requiredAudiences:
-          - dex-k8s-authenticator
-  networkPolicy:
-    enabled: false
 
 # The wiring the connectivity chart renders for the model-manager component
 # (it reads this block, not the chart's). Inert while

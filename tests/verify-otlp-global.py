@@ -33,7 +33,7 @@ rendered with the values the meta chart hands its release (the Flux path):
   exporters (kagent's traces and logs included) and the data plane then speak
   http/protobuf and their egress rules open 4318 for an endpoint without a port.
 
-Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
+Needs PyYAML. HELM selects the binary.
 """
 
 import os
@@ -41,6 +41,10 @@ import re
 import subprocess
 import sys
 import tempfile
+
+import yaml
+
+from render_model_manager_policy import run as render_with_component_policy
 
 HELM = os.environ.get("HELM", "helm")
 FLEET_APIS = [
@@ -88,7 +92,7 @@ TRACING_POLICY = "agent-platform-connectivity-tracing"
 # The components whose chart block carries observability.otel (model-manager on
 # by default, the rest turned on above), and their egress policy in each flavour.
 COMPONENTS = ["model-manager", "agent-manager", "vm-manager", "cluster-manager", "backstage"]
-COMPONENT_POLICIES = {c: f"agent-platform-connectivity-{c}-egress" for c in COMPONENTS if c != "backstage"}
+COMPONENT_POLICIES = {c: ("model-manager" if c == "model-manager" else f"agent-platform-connectivity-{c}-egress") for c in COMPONENTS if c != "backstage"}
 COMPONENT_POLICIES_CILIUM = {**COMPONENT_POLICIES, "backstage": "agent-platform-connectivity-backstage"}
 COMPONENT_POLICIES_K8S = {**COMPONENT_POLICIES, "backstage": "agent-platform-connectivity-backstage-egress"}
 
@@ -98,7 +102,7 @@ def fail(msg: str) -> None:
 
 
 def helm(chart: str, flags: list) -> subprocess.CompletedProcess:
-    return subprocess.run([HELM, "template", "t", chart, *flags], capture_output=True, text=True, check=False)
+    return render_with_component_policy([HELM, "template", "t", chart, *flags], capture_output=True, text=True, check=False)
 
 
 def render(chart: str, flags: list) -> str:
@@ -205,6 +209,18 @@ def mcp_kubernetes(values: dict) -> dict:
 def otlp_rules(policy: str) -> list:
     """The (namespace or 'cluster', port) of every OTLP rule in a CiliumNetworkPolicy:
     the rule item that follows each `# The OTLP gateway ...` comment."""
+    document = yaml.safe_load(policy)
+    if document and document.get("metadata", {}).get("name") == "model-manager":
+        found = []
+        for rule in document.get("spec", {}).get("egress", []):
+            namespaces = [peer["matchLabels"]["io.kubernetes.pod.namespace"]
+                          for peer in rule.get("toEndpoints", [])
+                          if set(peer) == {"matchLabels"} and set(peer["matchLabels"]) == {"io.kubernetes.pod.namespace"}]
+            if namespaces or rule.get("toEntities") == ["cluster"]:
+                for entry in rule.get("toPorts", []):
+                    for port in entry.get("ports", []):
+                        found.append((namespaces[0] if namespaces else "cluster", str(port["port"])))
+        return found
     rules = []
     lines = policy.splitlines()
     for i, line in enumerate(lines):
@@ -234,6 +250,17 @@ def k8s_rule(policy: str) -> tuple:
 def k8s_otlp_rules(policy: str) -> list:
     """The (namespace or 'any', port) of every OTLP rule in a kubernetes-flavour
     NetworkPolicy: the rule item that follows each `# The OTLP gateway ...` comment."""
+    document = yaml.safe_load(policy)
+    if document and document.get("metadata", {}).get("name") == "model-manager":
+        found = []
+        for rule in document.get("spec", {}).get("egress", []):
+            for peer in rule.get("to", []):
+                namespace = (peer.get("namespaceSelector", {}).get("matchLabels", {}).get("kubernetes.io/metadata.name")
+                             if "podSelector" not in peer else None)
+                external = peer.get("ipBlock") == {"cidr": "0.0.0.0/0"}
+                if namespace or external:
+                    found.extend((namespace or "any", str(port["port"])) for port in rule.get("ports", []))
+        return found
     rules = []
     lines = policy.splitlines()
     for i, line in enumerate(lines):

@@ -48,7 +48,7 @@ The port the vm-manager Service listens on (vm-manager.service.port, default 808
 The identity provider the component validates tokens with
 (vm-manager.oauth.provider): dex (the default) or google.
 */}}
-{{- define "agent-platform.vmManager.oauthProvider" -}}
+{{- define "agent-platform.vmManager.openIDProviderType" -}}
 {{- $chart := include "agent-platform.vmManager.chartValues" . | fromJson -}}
 {{- dig "oauth" "provider" "dex" $chart -}}
 {{- end -}}
@@ -58,9 +58,9 @@ The issuer URL the component validates tokens against: the dex provider's
 vm-manager.oauth.dex.issuerURL, else global.identity.issuerUrl (the chart's own
 fallback). Empty for the google provider and when neither is set.
 */}}
-{{- define "agent-platform.vmManager.issuerUrl" -}}
+{{- define "agent-platform.vmManager.openIDProviderIssuer" -}}
 {{- $chart := include "agent-platform.vmManager.chartValues" . | fromJson -}}
-{{- if eq (include "agent-platform.vmManager.oauthProvider" .) "dex" -}}
+{{- if eq (include "agent-platform.vmManager.openIDProviderType" .) "dex" -}}
 {{- dig "oauth" "dex" "issuerURL" "" $chart | default .Values.global.identity.issuerUrl -}}
 {{- end -}}
 {{- end -}}
