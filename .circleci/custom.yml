@@ -26,6 +26,11 @@
 #     generator gates the release push on, the way image.preBuildJob gates the
 #     image). A release refused this way is recovered by rerunning the tag's
 #     workflow from failed once the component chart is out, without a new tag.
+#   - verify-release-stable (tags only, a step of the verify-release-floors
+#     job): `make verify-release-stable` refuses a stable vX.Y.Z whose default
+#     component ranges or BOM pins admit release candidates (an rc floor or a
+#     `-0` bound bypasses gitops.prereleases: false), unless gitops.prereleases
+#     is true. A release candidate tag passes.
 #   - stamp-release-commit (tags only): hack/stamp-release-commit.sh writes the
 #     tag's commit into helm/agent-platform/agents/ (the default agent's skill
 #     pins; the agent chart refuses a tag) and persists it to the workspace,
@@ -127,6 +132,12 @@ jobs:
           curl -fsSL --connect-timeout 20 --max-time 180 --retry 5 --retry-delay 10 --retry-all-errors https://get.helm.sh/helm-v3.18.5-linux-amd64.tar.gz | tar xz -C /tmp
           sudo mv /tmp/linux-amd64/helm /usr/local/bin/helm
           helm version
+    - run:
+        name: a stable tag admits no release candidate (make verify-release-stable)
+        # Red here names each default range or BOM pin with an rc floor or a
+        # `-0` bound. Recovery: lift them to stable releases and tag again, or
+        # tag a release candidate (vX.Y.Z-rc.N), which may carry them.
+        command: make verify-release-stable
     - run:
         name: every component floor and BOM pin is published (make verify-release-floors)
         # Red here names the component and the version the release waits for.

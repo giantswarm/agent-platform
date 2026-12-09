@@ -83,7 +83,10 @@ def _comparators(term: str):
         if op not in (None, "=", "=="):
             raise ValueError(f"wildcard with an operator is not supported here: {term!r}")
         if not major.isdigit():
-            return []  # "x" / "*": everything (that is not a prerelease)
+            # "x" / "*": everything that is not a prerelease. With one (*-0,
+            # x-0) Masterminds keeps it, so the whole AND group evaluates
+            # prereleases: ">=0.40.0 *-0" admits 0.41.0-rc.1.
+            return [(">=", Version(f"0.0.0-{pre}"))] if pre else []
         lo = [int(major), 0, 0]
         if minor is not None and minor.isdigit():
             lo[1] = int(minor)

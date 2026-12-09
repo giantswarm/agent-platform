@@ -1621,6 +1621,24 @@ verify-release-floors: ## Assert, on a release tag, that every component range a
 	@python3 tests/verify-components-charts.py $(CHART_DIR) --strict
 	@echo "every component floor and BOM pin is published; the release is installable."
 
+# The stable release gate: a stable tag (vX.Y.Z) of the meta chart is refused
+# when a default component range or BOM pin admits release candidates (an rc
+# floor or a `-0` bound bypasses gitops.prereleases: false), unless
+# gitops.prereleases is true. A release candidate tag may carry them. Tags only,
+# like verify-release-floors: .circleci/custom.yml runs it in that job, before
+# either chart is pushed. RELEASE_TAG defaults to CircleCI's tag; empty (that
+# job's branch builds) passes.
+RELEASE_TAG ?= $(CIRCLE_TAG)
+.PHONY: verify-release-stable
+verify-release-stable: ## Assert, on a release tag (RELEASE_TAG, default CIRCLE_TAG), that a stable vX.Y.Z admits no release candidate: no components.*.versionRange with an rc floor or a `-0` bound and no rc pin in the customer BOM, unless gitops.prereleases is true; a release candidate tag passes. Offline.
+	@echo "====> $@ ($(CHART_DIR), $(RELEASE_TAG))"
+	@python3 tests/verify-stable-release.py $(CHART_DIR) --tag "$(RELEASE_TAG)"
+
+.PHONY: verify-stable-release-gate
+verify-stable-release-gate: ## Assert the stable release gate (tests/verify-stable-release.py) both ways on scratch charts: a stable tag refused on an rc floor, a `-0` bound, an rc pin, a `*-0` or `x-0` wildcard, an OR alternative or an rc BOM pin in any YAML form, each named, and on a BOM pin it cannot read; passed on stable ranges, with gitops.prereleases true, on a release candidate tag and without a tag. Offline.
+	@echo "====> $@"
+	@python3 tests/verify-stable-release-gate.py
+
 .PHONY: verify-components-charts
 verify-components-charts: ## Render every component chart with the values the meta chart forwards to it — the roster is values.yaml's, the BOM must pin all of it (both ways) — at the range's resolution and at the BOM pin, in every shape (vanilla and fleet --api-versions, the CNPG Cluster and the bundled Postgres), resolved the way Flux does (the tag and the layer the OCIRepository selects); a chart released with the meta chart (releasedWithChart) from the working tree. The kagent and agent-manager charts also render the coding-agents block (ci/test-coding-agents-values.yaml): one Harness per kagent.harnesses entry, a claude or codex one carrying its snapshot location and env at the chart's claude-harness or codex-harness digest, a byo one (omp) its own image, command and display-name annotation, every Harness valid against the pinned Harness CRD; agent-manager takes each Harness's egress origins. A forwarded key a closed schema does not declare fails the release on every installation, which a meta-only render cannot see. A range rendered against a fallback (UNRELEASED) must be named in Chart.yaml's agent-platform.giantswarm.io/unreleased, and nothing else (`make sync-unreleased`): a dev build of the branch says what it waits for and refuses its install. Network: gsoci.azurecr.io (ghcr.io for the CloudNativePG chart).
 	@echo "====> $@ ($(CHART_DIR))"
@@ -4904,9 +4922,10 @@ VERIFY_MK := $(lastword $(MAKEFILE_LIST))
 # verify target already chains as a prerequisite.
 VERIFY_ALL_DEFINED := $(sort $(shell sed -n 's/^\(verify-[a-z0-9-]*\):.*/\1/p' $(VERIFY_MK)))
 VERIFY_CHAINED := $(sort $(shell sed -n 's/^verify-[a-z0-9-]*: *\(verify-.*\)$$/\1/p' $(VERIFY_MK)))
-# verify-release-floors is the tag pipeline's, not a branch assertion: a branch
-# renders against UNRELEASED and RENDER_AGAINST by design (giantswarm/agent-platform#624).
-VERIFY_RELEASE_ONLY := verify-release-floors
+# verify-release-floors and verify-release-stable are the tag pipeline's, not
+# branch assertions: a branch renders against UNRELEASED and RENDER_AGAINST by
+# design (giantswarm/agent-platform#624) and may follow release candidates.
+VERIFY_RELEASE_ONLY := verify-release-floors verify-release-stable
 VERIFY_TARGETS := $(filter-out verify-all $(VERIFY_CHAINED) $(VERIFY_RELEASE_ONLY),$(VERIFY_ALL_DEFINED))
 
 # Explicit opt-in: local `make verify-all` always runs the complete set.

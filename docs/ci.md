@@ -3,7 +3,7 @@
 | Pipeline | When | What it runs |
 | --- | --- | --- |
 | CircleCI `test-ingress-modes` | Every pull request | `make verify-all`: every render assertion, including `verify-components-charts` and `verify-examples`. |
-| CircleCI `verify-release-floors` | Every release tag, before the charts are pushed | `make verify-release-floors`: the strict run of `verify-components-charts`, which refuses a range or a BOM pin that resolves to no published chart. |
+| CircleCI `verify-release-floors` | Every release tag, before the charts are pushed | `make verify-release-stable`: a stable `vX.Y.Z` is refused while a default component range or customer BOM pin admits release candidates (an rc floor, a `-0` bound or a `*-0` wildcard bypasses `gitops.prereleases: false`; a BOM pin is read in any YAML form, and one the gate cannot read fails it), unless `gitops.prereleases` is true; a release candidate tag passes. Then `make verify-release-floors`: the strict run of `verify-components-charts`, which refuses a range or a BOM pin that resolves to no published chart. |
 | GitHub Actions `component-render-schedule` | Every six hours, and by hand | The component render below, against `main` and published releases. |
 
 Component renders use Helm 3.18.5 to enforce `unevaluatedProperties` in bundled schemas. Committed golden renders keep Helm 3.17.3, which `make pinned-helm` resolves separately.
