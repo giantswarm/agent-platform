@@ -78,20 +78,20 @@ tenant-credential-
 
 {{/*
 The installation's skills credential, current and earlier names, as a JSON
-list (agent-platform.agentManager.skillsGitAuth, while agent-manager is on;
-empty otherwise): the installation's, never a tenant's credential, whatever
+list (agent-platform.agentManager.skillsGitAuth; empty when agent-manager's
+values name none): the installation's, never a tenant's credential, whatever
 its name. agent-platform-tenant-credential-refs refuses each of them in an
 organization namespace, and agent-platform-platform-tenant-credential-refs
-lets none of them pass by its prefix in the platform public namespace.
+lets none of them pass by its prefix in the platform public namespace. Read
+whether agent-manager is on or off: a Secret of the names outlives the
+component.
 Usage: include "agent-platform.tenants.installationCredentials" . | fromJsonArray
 */}}
 {{- define "agent-platform.tenants.installationCredentials" -}}
 {{- $out := list -}}
-{{- if include "agent-platform.agentManager.enabled" . -}}
 {{- $skillsAuth := include "agent-platform.agentManager.skillsGitAuth" . | fromJson -}}
 {{- range prepend $skillsAuth.previous $skillsAuth.current -}}
 {{- if . -}}{{- $out = append $out . -}}{{- end -}}
-{{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}

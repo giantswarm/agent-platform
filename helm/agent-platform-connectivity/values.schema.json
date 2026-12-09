@@ -310,7 +310,7 @@
                 },
                 "platformPublicAdmins": {
                     "type": "array",
-                    "description": "The admins of the platform public namespace public-agents, RBAC subjects, derived by the meta chart while the organizations are on (giantswarm/giantswarm#39879): the subjects of muster's mcpserver-editor binding, muster's own rbac.mcpServerEditor.subjects with tenants.platformTeam appended, each once, a ServiceAccount that names no namespace given muster's. Set, while the organizations are on, this chart binds them to agent-platform:admin in public-agents (organizations/platform-public-namespace.yaml), and the policies of organizations/platform-public-admission.yaml hold what they write there. Empty: no binding. Never set it yourself.",
+                    "description": "The admins of the platform public namespace public-agents, RBAC subjects, derived by the meta chart while the organizations are on (giantswarm/giantswarm#39879): the subjects of muster's mcpserver-editor binding, muster's own rbac.mcpServerEditor.subjects with tenants.platformTeam appended, each once, a ServiceAccount that names no namespace given muster's own (muster.muster.namespace, else muster's release namespace). Set, while the organizations are on, this chart binds them to agent-platform:admin in public-agents (organizations/platform-public-namespace.yaml), and the policies of organizations/platform-public-admission.yaml hold what they write there. Empty: no binding. Never set it yourself.",
                     "items": {
                         "type": "object",
                         "required": [

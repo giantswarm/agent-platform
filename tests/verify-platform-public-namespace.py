@@ -143,7 +143,7 @@ def check_connectivity(m, c):
 
     # The admins: muster's connector admins, the platform team appended, each
     # once; a ServiceAccount without a namespace is muster's, as RBAC reads it
-    # in muster's binding.
+    # in muster's binding (its release namespace here: no muster.namespace).
     muster_ns = on_.release(m, "muster")["targetNamespace"]
     admin = bindings.get("agent-platform:admin")
     admins = (admin or {}).get("subjects") or []
@@ -216,6 +216,17 @@ def check_off(chart, conn):
     check(got is None, f"organizations off: the connectivity release gets no agentPlatformOrganizations.platformPublicAdmins ({got})")
 
 
+def check_own_namespace(chart, conn):
+    """muster's chart puts its mcpserver-editor binding in muster.namespace,
+    its own namespace, when that differs from the release's."""
+    m, c = renders(chart, conn, "--set", "muster.muster.namespace=connectors")
+    admins = (in_ns(c, "RoleBinding", PUBLIC).get("agent-platform:admin") or {}).get("subjects") or []
+    got = {s["name"]: s.get("namespace") for s in admins if s["kind"] == "ServiceAccount"}
+    check(got == {"connector-bot": "connectors", "builder": "connectors"},
+          f"with muster.muster.namespace connectors, a ServiceAccount without a namespace in agent-platform:admin is of connectors, "
+          f"where muster binds it, not of muster's release namespace {on_.release(m, 'muster')['targetNamespace']} ({got})")
+
+
 def check_own_admins(chart):
     own = [{"apiGroup": RBAC, "kind": "Group", "name": "someone-else"}]
     r = on_.meta(chart, *on_.ON, *SHAPE, "--set-json", f"agentPlatformOrganizations.platformPublicAdmins={json.dumps(own)}")
@@ -229,6 +240,7 @@ def main():
     check_connectivity(m, c)
     check_derived(chart, conn, m)
     check_off(chart, conn)
+    check_own_namespace(chart, conn)
     check_own_admins(chart)
     failed = [w for ok, w in results if not ok]
     print(f"{len(results) - len(failed)}/{len(results)} checks as expected")

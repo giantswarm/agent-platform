@@ -4954,8 +4954,8 @@ The subjects of one of muster's editor bindings (role: mcpServerEditor or
 workflowEditor), as a JSON list: muster's own muster.rbac.<role>.subjects,
 the installation's admin groups, with tenants.platformTeam appended, each
 subject once (giantswarm/agent-platform#706). muster binds them verbatim in
-its namespace (agent-platform.muster.namespace), so a ServiceAccount that
-names no namespace is muster's. The muster release gets them derived while
+its own namespace (agent-platform.muster.ownNamespace), so a ServiceAccount
+that names no namespace is that namespace's. The muster release gets them derived while
 tenants.platformTeam is set; mcpServerEditor's are also the admins of the
 platform public namespace (agentPlatformOrganizations.platformPublicAdmins
 on the connectivity release, giantswarm/giantswarm#39879).
@@ -4973,15 +4973,16 @@ Usage: include "agent-platform.muster.editorSubjects" (dict "root" . "role" "mcp
 The admins of the platform public namespace public-agents
 (giantswarm/giantswarm#39879), as a JSON list of RBAC subjects: the subjects
 of muster's mcpserver-editor binding (agent-platform.muster.editorSubjects),
-a ServiceAccount that names no namespace given muster's namespace, as RBAC
-reads it in muster's binding, each subject once. The connectivity release
+a ServiceAccount that names no namespace given muster's own namespace
+(agent-platform.muster.ownNamespace), as RBAC reads it in muster's binding,
+each subject once. The connectivity release
 gets them as agentPlatformOrganizations.platformPublicAdmins while the
 organizations are on, and binds them to agent-platform:admin in
 public-agents: the connector admins are the shared agents' admins.
 Usage: include "agent-platform.organizations.platformPublicAdmins" . | fromJsonArray
 */}}
 {{- define "agent-platform.organizations.platformPublicAdmins" -}}
-{{- $musterNs := include "agent-platform.muster.namespace" . -}}
+{{- $musterNs := include "agent-platform.muster.ownNamespace" . -}}
 {{- $admins := list -}}
 {{- range (include "agent-platform.muster.editorSubjects" (dict "root" . "role" "mcpServerEditor") | fromJsonArray) -}}
 {{- $s := deepCopy . -}}
@@ -6254,13 +6255,23 @@ Usage: include "agent-platform.componentNamespace" (dict "root" $ "name" "model-
 {{- end -}}
 
 {{/*
+muster's own namespace: muster.muster.namespace, else the muster release's
+(agent-platform.muster.namespace). muster keys the servers there by name, and
+its chart puts its editor bindings (mcpserver-editor, workflow-editor) there.
+Usage: include "agent-platform.muster.ownNamespace" .
+*/}}
+{{- define "agent-platform.muster.ownNamespace" -}}
+{{- dig "muster" "namespace" "" (.Values.muster | default dict) | default (include "agent-platform.muster.namespace" .) -}}
+{{- end -}}
+
+{{/*
 muster's key for an MCPServer (muster's api.MCPServerKey): the name for a
-server in muster's own namespace (muster.muster.namespace, else the muster
-release's), namespace/name for one outside it.
+server in muster's own namespace (agent-platform.muster.ownNamespace),
+namespace/name for one outside it.
 Usage: include "agent-platform.muster.serverKey" (dict "root" $ "namespace" $ns "name" $name)
 */}}
 {{- define "agent-platform.muster.serverKey" -}}
-{{- $musterNs := dig "muster" "namespace" "" (.root.Values.muster | default dict) | default (include "agent-platform.muster.namespace" .root) -}}
+{{- $musterNs := include "agent-platform.muster.ownNamespace" .root -}}
 {{- if or (not .namespace) (eq .namespace $musterNs) -}}{{- .name -}}{{- else -}}{{- printf "%s/%s" .namespace .name -}}{{- end -}}
 {{- end -}}
 

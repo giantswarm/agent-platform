@@ -25,9 +25,10 @@ them off.
     rbac.mcpServerEditor.subjects, the installation's admin groups, with
     tenants.platformTeam appended, each once, which the meta chart derives
     as agentPlatformOrganizations.platformPublicAdmins (a ServiceAccount
-    that names no namespace is muster's, as in muster's binding). The
-    connector admins administer the shared agents' models, egress policies,
-    credentials, connectors and members here. As admins they read no
+    that names no namespace is of muster's own namespace, as in muster's
+    binding). The connector admins administer the shared agents' models,
+    egress policies, credentials and members here (muster serves none of
+    the MCPServers here yet: giantswarm/giantswarm#39882). As admins they read no
     Secret: organizations/platform-public-admission.yaml holds what a writer
     without `get` on Secrets writes here, and
     agent-platform-platform-tenant-credential-refs which Secrets its objects

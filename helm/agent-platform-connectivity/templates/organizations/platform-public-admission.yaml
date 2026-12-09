@@ -11,7 +11,8 @@ type of a tenant credential, each holds only a writer without `get`
 (agent-platform.platformPublic.readsSecrets: the authorizer allows no `get`
 on the namespace's Secrets as a whole). Cluster-admins, Flux, the Helm
 ServiceAccount of the agents' releases, this chart's writer and the
-cluster's controllers read Secrets there and write as before.
+cluster's controllers read Secrets there and write as before. Two platform
+writers that may not are excepted by name for their own Secrets (below).
 
   * agent-platform-platform-public-secrets: a tenant credential
     (agent-platform.tenants.credentialPrefix) is of type Opaque, for every
@@ -19,7 +20,13 @@ cluster's controllers read Secrets there and write as before.
     no policy sends a token the cluster minted. A writer without `get`
     creates or replaces only a tenant credential. Its deletes stay allowed
     (an accepted risk: agent-platform-secret-deletes holds how a Secret is
-    deleted, not which).
+    deleted, not which). Excepted by name: agent-manager's ServiceAccount
+    for the installation's skills credential, which it refreshes with `get`
+    and `update` on those names alone
+    (agent-platform.tenants.installationCredentials), and workspace-manager's
+    for its sync credentials, workspace-<name>-sync-credentials, which it
+    applies with `create` and `patch` alone once public-agents is the
+    workspaces' namespace (from the change-over).
   * agent-platform-platform-public-rolebindings: a writer without `get`
     creates only a RoleBinding to the ClusterRole agent-platform:user or
     agent-platform:editor that binds no system: group or user and no
@@ -28,11 +35,13 @@ cluster's controllers read Secrets there and write as before.
     changes or deletes no other RoleBinding: not one to another role (the
     admins', the Helm ServiceAccount's), and none labelled
     app.kubernetes.io/managed-by: Helm (this chart's agent-platform:editor
-    binding, an agent release's). RBAC alone would let an admin bind
-    agent-platform:admin, whose rules it holds. The namespace controller
-    and the garbage collector are excepted by name for their deletes and
-    their updates that keep what a binding grants, as in an organization
-    namespace, should their roles ever lose `get`.
+    binding, an agent release's). It creates no RoleBinding whose name
+    starts with agent-platform, the names this chart writes there (an own
+    agent-platform:everyone would stop the change-over's). RBAC alone would
+    let an admin bind agent-platform:admin, whose rules it holds. The
+    namespace controller and the garbage collector are excepted by name for
+    their deletes and their updates that keep what a binding grants, as in
+    an organization namespace, should their roles ever lose `get`.
   * agent-platform-platform-public-egress-floor: the egress floor of the
     organization namespaces (agent-platform.organizations.egressFloorVariables):
     no cluster-internal or host-local host, not the installation's API.
@@ -53,6 +62,20 @@ agent-platform-public-agents-, which the workers' policies carry.
 {{- $reads := include "agent-platform.platformPublic.readsSecrets" $ }}
 {{- $collectors := include "agent-platform.organizations.collectors" $ }}
 {{- $where := printf "in the platform public namespace %s" $ns }}
+{{- /* The platform writers excepted by name for their own Secrets. */}}
+{{- $writers := list }}
+{{- if include "agent-platform.agentManager.enabled" $ }}
+{{- $names := list }}
+{{- range include "agent-platform.tenants.installationCredentials" $ | fromJsonArray }}
+{{- $names = append $names (squote .) }}
+{{- end }}
+{{- if $names }}
+{{- $writers = append $writers (printf "(request.userInfo.username == '%s' && object.metadata.name in [%s])" (include "agent-platform.agentManager.serviceAccountUser" $) (join ", " $names)) }}
+{{- end }}
+{{- end }}
+{{- if include "agent-platform.workspaceManager.enabled" $ }}
+{{- $writers = append $writers (printf "(request.userInfo.username == '%s' && object.metadata.name.startsWith('workspace-') && object.metadata.name.endsWith('-sync-credentials'))" (include "agent-platform.workspaceManager.serviceAccountUser" $)) }}
+{{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -75,12 +98,15 @@ spec:
   variables:
     - name: credential
       expression: {{ printf "object.metadata.name.startsWith('%s')" $prefix | quote }}
+    # agent-manager's skills credential, workspace-manager's sync credentials.
+    - name: platformWriter
+      expression: {{ ternary (join " || " $writers) "false" (gt (len $writers) 0) | quote }}
   validations:
     - expression: "!variables.credential || !has(object.type) || object.type == 'Opaque'"
       reason: Forbidden
       messageExpression: >-
         {{ printf "'a tenant credential (a Secret named %s* %s) is of type Opaque, not ' + object.type" $prefix $where }}
-    - expression: {{ printf "variables.credential || %s" $reads | quote }}
+    - expression: {{ printf "variables.credential || variables.platformWriter || %s" $reads | quote }}
       reason: Forbidden
       messageExpression: >-
         {{ printf "'%s a writer who may not read its Secrets creates or replaces only tenant credentials, Secrets named %s<name> of type Opaque. Refused for ' + request.userInfo.username + ': ' + request.operation + ' ' + object.metadata.name" $where $prefix }}
@@ -139,6 +165,10 @@ spec:
         (s.kind != 'ServiceAccount' && s.name.startsWith('system:') &&
         !(s.kind == 'User' && s.name.startsWith('system:serviceaccount:' + request.namespace + ':')))))
         .map(o, o.metadata.name)
+    # A new binding under the names this chart writes here.
+    - name: reserved
+      expression: >-
+        request.operation == 'CREATE' && object.metadata.name.startsWith('agent-platform') ? [object.metadata.name] : []
     # The namespace controller or the garbage collector: a delete, or an
     # update that keeps what the binding grants (the finalizer of a
     # foreground or orphan deletion).
@@ -160,6 +190,10 @@ spec:
       reason: Forbidden
       messageExpression: >-
         {{ printf "'%s a writer who may not read its Secrets binds no system: group or user and no ServiceAccount of another namespace. Refused for ' + request.userInfo.username + ': ' + request.operation + ' ' + variables.foreignSubjects.join(', ')" $where }}
+    - expression: "size(variables.reserved) == 0"
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'%s a writer who may not read its Secrets creates no RoleBinding whose name starts with agent-platform, the names the platform writes there. Refused for ' + request.userInfo.username + ': ' + variables.reserved.join(', ')" $where }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
