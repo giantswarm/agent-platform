@@ -86,19 +86,9 @@ spec:
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
     - name: provider
       expression: "'provider' in variables.spec ? string(variables.spec.provider) : ''"
-    - name: directVertex
-      expression: "variables.provider in ['AnthropicVertexAI', 'GeminiVertexAI']"
-    # kagent builds the Vertex host from location, so both fields are held
-    # to Google's formats before the listener rule is skipped.
-    - name: vertexBlock
-      expression: "variables.provider == 'AnthropicVertexAI' ? 'anthropicVertexAI' : 'geminiVertexAI'"
-    - name: vertex
-      expression: >-
-        variables.directVertex && variables.vertexBlock in variables.spec ? dyn(variables.spec[variables.vertexBlock]) : dyn({})
-    - name: vertexValid
-      expression: >-
-        'location' in variables.vertex && string(variables.vertex.location).matches('^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$') &&
-        'projectID' in variables.vertex && string(variables.vertex.projectID).matches('^[a-z][a-z0-9-]{4,28}[a-z0-9]$')
+    # The Vertex AI providers skip the listener; their projectID and location
+    # are held before the listener rule is skipped.
+    {{- include "agent-platform.tenants.vertexVariables" . | nindent 4 }}
     - name: served
       expression: {{ printf "{%s}" (join ", " $served) | quote }}
     # [block, listener URL] of a served provider, else [].

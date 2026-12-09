@@ -83,7 +83,11 @@ A role bound in the agent's namespace:
 - **Platform namespace**: everyone signed in is a user (the installation can narrow it to a group);
   the platform's operators and the customer's platform team are editors.
 - **The platform public namespace** (`public-agents`, on an installation with organizations): the
-  platform's operators and the customer's platform team are editors there. Before the
+  platform's operators and the customer's platform team are editors there, and the connector admins
+  (muster's mcpserver-editor subjects, the platform team among them) are its admins: they add and
+  remove its members (user and editor only), and write its models, egress policies and
+  `tenant-credential-*` credentials, which they cannot read back. muster does not serve connectors
+  (MCPServers) of `public-agents` yet: they stay in muster's namespace. Before the
   installation's change-over nobody else has a role there: the editors prepare the agents the
   platform will share, and a person who asks for an agent there is told it is being prepared.
   With the change-over it becomes the platform namespace (everyone signed in is a user), and in

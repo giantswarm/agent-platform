@@ -77,6 +77,77 @@ tenant-credential-
 {{- end -}}
 
 {{/*
+The installation's skills credential, current and earlier names, as a JSON
+list (agent-platform.agentManager.skillsGitAuth; empty when agent-manager's
+values name none): the installation's, never a tenant's credential, whatever
+its name. agent-platform-tenant-credential-refs refuses each of them in an
+organization namespace, and agent-platform-platform-tenant-credential-refs
+lets none of them pass by its prefix in the platform public namespace. Read
+whether agent-manager is on or off: a Secret of the names outlives the
+component.
+Usage: include "agent-platform.tenants.installationCredentials" . | fromJsonArray
+*/}}
+{{- define "agent-platform.tenants.installationCredentials" -}}
+{{- $out := list -}}
+{{- $skillsAuth := include "agent-platform.agentManager.skillsGitAuth" . | fromJson -}}
+{{- range prepend $skillsAuth.previous $skillsAuth.current -}}
+{{- if . -}}{{- $out = append $out . -}}{{- end -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
+The Secrets a muster MCPServer names, as the CEL variable musterRefs in YAML
+(it reads variables.spec): its headersFrom Secrets (valueFrom.type Secret, or
+none) and the clientCredentialsSecretRef of its authorization server and of
+its token exchange. A client Secret of another namespace is spelled
+<namespace>/<name>, which no prefix matches. Empty for any other kind. The
+credential-reference rules of the organization namespaces
+(agent-platform-tenant-credential-refs) and of the platform namespaces
+(agent-platform-platform-tenant-credential-refs) read it.
+*/}}
+{{- define "agent-platform.tenants.musterRefsVariable" -}}
+- name: musterRefs
+  expression: >-
+    request.resource.resource != 'mcpservers' ? dyn([]) :
+    ('headersFrom' in variables.spec ?
+      dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && (!has(h.valueFrom.type) || h.valueFrom.type == 'Secret'))
+      .map(h, has(h.valueFrom.name) ? string(h.valueFrom.name) : '') : dyn([])) +
+    ('auth' in variables.spec ?
+      ['authorizationServer', 'tokenExchange'].filter(k, k in variables.spec.auth &&
+        'clientCredentialsSecretRef' in variables.spec.auth[k])
+      .map(k, dyn(variables.spec.auth[k].clientCredentialsSecretRef))
+      .map(r, ('namespace' in r && string(r.namespace) != '' && string(r.namespace) != request.namespace ?
+        string(r.namespace) + '/' : '') + ('name' in r ? string(r.name) : '')) : dyn([]))
+{{- end -}}
+
+{{/*
+The Vertex AI part of a ModelConfig rule, as CEL variables in YAML (they read
+variables.spec and variables.provider): directVertex, the provider is
+AnthropicVertexAI or GeminiVertexAI; vertexBlock and vertex, its spec block;
+vertexValid, the block's projectID is a Google project ID and its location
+global, us, eu or a Google region. kagent builds the Vertex host from
+location. agent-platform-tenant-model-routing (an organization namespace) and
+agent-platform-platform-public-vertex (the platform public namespace) read
+them.
+*/}}
+{{- define "agent-platform.tenants.vertexVariables" -}}
+- name: directVertex
+  expression: "variables.provider in ['AnthropicVertexAI', 'GeminiVertexAI']"
+# kagent builds the Vertex host from location, so both fields are held
+# to Google's formats.
+- name: vertexBlock
+  expression: "variables.provider == 'AnthropicVertexAI' ? 'anthropicVertexAI' : 'geminiVertexAI'"
+- name: vertex
+  expression: >-
+    variables.directVertex && variables.vertexBlock in variables.spec ? dyn(variables.spec[variables.vertexBlock]) : dyn({})
+- name: vertexValid
+  expression: >-
+    'location' in variables.vertex && string(variables.vertex.location).matches('^(global|us|eu|[a-z]+-[a-z]+[0-9]+)$') &&
+    'projectID' in variables.vertex && string(variables.vertex.projectID).matches('^[a-z][a-z0-9-]{4,28}[a-z0-9]$')
+{{- end -}}
+
+{{/*
 "true" when a tenant's own ModelConfigs are admitted under the platform's
 rules (kagent on and agentPlatformOrganizations.enabled;
 giantswarm/agent-platform#759, templates/tenants/modelconfig-admission.yaml),

@@ -35,7 +35,8 @@ Each case pins one property of the render:
   without the prefix, but a write that leaves the spec of an object being
   deleted as it is;
 - agent-platform-platform-tenant-credential-refs (Fail, Deny) selects the
-  kagent namespace only, matches the six kinds of every version on create and
+  kagent namespace only, matches the six kinds of every version and, with
+  muster on (the default), muster's MCPServers on create and
   update, but an update that leaves the spec as it is, also on an object being
   deleted, and asks the authorizer for `get` on each referenced Secret for
   every requester; with kagent off it does not render; kagent.namespaceOverride
@@ -305,9 +306,12 @@ def check_platform_tenant_refs(docs: list, namespace: str) -> None:
         fail(f"{name} does not fail closed and deny")
     if spec["matchConstraints"].get("namespaceSelector") != {"matchLabels": {"kubernetes.io/metadata.name": namespace}}:
         fail(f"{name} selects {spec['matchConstraints'].get('namespaceSelector')}, want the {namespace} namespace only")
+    # With muster on (the default) muster's MCPServers too (giantswarm/giantswarm#39879;
+    # verify-platform-public-admission asserts their cases).
     want_rules = [{"apiGroups": ["api.kagent.dev"], "apiVersions": ["*"], "operations": ["CREATE", "UPDATE"],
                    "resources": ["agents", "agenttemplates", "remotemcpservers", "egresspolicies", "modelconfigs",
-                                 "modelproviderconfigs"]}]
+                                 "modelproviderconfigs"]},
+                  {"apiGroups": ["muster.giantswarm.io"], "apiVersions": ["*"], "operations": ["CREATE", "UPDATE"], "resources": ["mcpservers"]}]
     if spec["matchConstraints"].get("resourceRules") != want_rules:
         fail(f"{name} matches {spec['matchConstraints'].get('resourceRules')}, want {want_rules}")
     cond = " ".join(c["expression"] for c in spec.get("matchConditions", []))

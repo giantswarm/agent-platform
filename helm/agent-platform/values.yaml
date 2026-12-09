@@ -2025,6 +2025,9 @@ components:  # @schema additionalProperties: true
       # And agent-manager's ServiceAccount for the Kustomization reader in
       # the Flux namespace (agent-platform.agentManager.kustomizationReader).
       - agentPlatformOrganizations.kustomizationReader
+      # And the admins of the platform public namespace, muster's connector
+      # admins (agent-platform.organizations.platformPublicAdmins).
+      - agentPlatformOrganizations.platformPublicAdmins
       # The Organization CRD switch is this chart's own
       # (templates/organization-crd.yaml).
       - agentPlatformOrganizations.organizationCRD
@@ -2948,7 +2951,11 @@ muster:  # @schema skipProperties: true; additionalProperties: true
   # is appended to both; an empty list fails muster's render.
   # mcpServerEditor is the connector-admin role: its holders edit connectors,
   # set their tool approval and alone may let an agent skip an Ask. Binding
-  # system:authenticated makes everyone a connector admin. See
+  # system:authenticated makes everyone a connector admin. With
+  # agentPlatformOrganizations.enabled its subjects (tenants.platformTeam
+  # appended) are also agent-platform:admin of the platform public namespace
+  # public-agents: they write its models, egress policies, credentials and
+  # members, and read none of its Secrets. See
   # https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md
   rbac:
     mcpServerEditor:
@@ -6285,7 +6292,10 @@ tenants:
   # public-agents after the change-over) and in public-agents beside `platform.editors`,
   # and added to muster's mcpserver-editor and workflow-editor subjects beside
   # muster.rbac.*.subjects (the meta chart appends them to the muster
-  # release's values). Empty by default. A group is written as the API server
+  # release's values). With agentPlatformOrganizations.enabled, muster's
+  # mcpserver-editor subjects, this team among them, are also bound to
+  # agent-platform:admin in public-agents (agentPlatformOrganizations.platformPublicAdmins).
+  # Empty by default. A group is written as the API server
   # sees it (with the OIDC groups prefix of the installation).
   platformTeam: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
 
@@ -6518,6 +6528,20 @@ agentPlatformOrganizations:
     serviceAccount:
       namespace: ""
       name: ""
+  # -- The admins of the platform public namespace public-agents, which this
+  # chart derives onto the connectivity release while the organizations are
+  # on (agent-platform.organizations.platformPublicAdmins,
+  # giantswarm/giantswarm#39879): the subjects of muster's mcpserver-editor
+  # binding (muster.rbac.mcpServerEditor.subjects with tenants.platformTeam
+  # appended, each once; a ServiceAccount that names no namespace is of
+  # muster's own namespace, muster.muster.namespace, else muster's release
+  # namespace), which the connectivity chart binds to agent-platform:admin
+  # there.
+  # Declared for the connectivity chart's schema only: never forwarded as set
+  # here (components.agent-platform-connectivity.omitKeys), and an own value
+  # fails the render. Leave it unset: set muster.rbac.mcpServerEditor.subjects
+  # and tenants.platformTeam.
+  platformPublicAdmins: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
 
 # === agent-platform-operator (components.agent-platform-operator) ===
 # Values forwarded to the agent-platform-operator release (see its chart's
