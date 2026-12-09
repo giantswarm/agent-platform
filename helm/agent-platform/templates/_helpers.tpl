@@ -1756,8 +1756,8 @@ and muster never turns Ready (giantswarm/agent-platform#309). */ -}}
 {{- $_ := set $muster "extraCaFile" (dict "secret" (dict "name" $ca.secretName "key" ($ca.key | default "ca.crt"))) -}}
 {{- $_ := set $derived "muster" $muster -}}
 {{- end -}}
-{{- /* muster serves the organizations' MCPServers by the namespace label
-(agent-platform.muster.organizations). */ -}}
+{{- /* muster serves the organizations' MCPServers by the namespace label,
+and from its list floor public-agents' too (agent-platform.muster.organizations). */ -}}
 {{- with (include "agent-platform.muster.organizations" .root | fromJson) -}}
 {{- $muster := get $derived "muster" | default dict -}}
 {{- $_ := set $derived "muster" (mergeOverwrite $muster .) -}}
@@ -1796,10 +1796,17 @@ installation keeps its own (agent-platform.chatgpt.personalLogin). */ -}}
 muster's namespace beside the configured editor groups
 (giantswarm/agent-platform#706): tenants.platformTeam is appended to both
 editor bindings' subjects, so an installation names its team without
-repeating the admin groups. */ -}}
+repeating the admin groups. While muster's namespace is closed to the team
+(agent-platform.muster.closesOwnNamespace: the change-over on, and muster
+serving public-agents; giantswarm/giantswarm#39882), mcpServerEditor keeps
+muster's own subjects, the admin groups: muster calls the servers of its own
+namespace without its outbound guard, and the team writes connectors in
+public-agents. workflowEditor still gets the team. */ -}}
 {{- with (.root.Values.tenants | default dict).platformTeam -}}
 {{- $rbac := dict -}}
-{{- range $role := list "mcpServerEditor" "workflowEditor" -}}
+{{- $roles := list "mcpServerEditor" "workflowEditor" -}}
+{{- if include "agent-platform.muster.closesOwnNamespace" $.root -}}{{- $roles = list "workflowEditor" -}}{{- end -}}
+{{- range $role := $roles -}}
 {{- $_ := set $rbac $role (dict "subjects" (include "agent-platform.muster.editorSubjects" (dict "root" $.root "role" $role) | fromJsonArray)) -}}
 {{- end -}}
 {{- $_ := set $derived "rbac" $rbac -}}
@@ -2562,19 +2569,27 @@ Usage: include "agent-platform.connectorManager.issuer" .
 {{- end -}}
 
 {{/*
-The mcpServerNamespaceSelector muster's release gets, as JSON
-{"selector": <selector>}, {} when it gets none (muster then serves its own
-namespace only): with the organizations on the one
-agent-platform.muster.organizations derives, else an own
-muster.muster.mcpServerNamespaceSelector, which reaches muster unchanged.
+The namespace selector connector-manager writes connectors by, beside muster's
+own namespace, as JSON {"selector": <selector>}, {} when it has none (it then
+writes in muster's namespace only). connector-manager takes one LabelSelector:
+  - with the organizations on, the organization selector
+    (agent-platform.muster.organizationSelector), which muster serves as its
+    single mcpServerNamespaceSelector below the muster floor
+    agent-platform.muster.namespaceSelectorsFloor and as the first entry of
+    its derived mcpServerNamespaceSelectors from it. connector-manager writes
+    no connector in public-agents, the list's second entry
+    (giantswarm/giantswarm#39882);
+  - else an own muster.muster.mcpServerNamespaceSelector, which reaches muster
+    unchanged. An own muster.muster.mcpServerNamespaceSelectors list gives
+    none: connector-manager then writes in fewer namespaces than muster serves.
 Only while the muster component is on: agent-platform.muster.organizations
 runs muster's guards.
-Usage: include "agent-platform.muster.mcpServerNamespaceSelector" . | fromJson
+Usage: include "agent-platform.connectorManager.namespaceSelector" . | fromJson
 */}}
-{{- define "agent-platform.muster.mcpServerNamespaceSelector" -}}
+{{- define "agent-platform.connectorManager.namespaceSelector" -}}
 {{- $out := dict -}}
-{{- with (include "agent-platform.muster.organizations" . | fromJson).mcpServerNamespaceSelector -}}
-{{- $out = dict "selector" . -}}
+{{- if include "agent-platform.muster.organizations" . | fromJson -}}
+{{- $out = dict "selector" (include "agent-platform.muster.organizationSelector" . | fromJson) -}}
 {{- else -}}
 {{- $own := dig "muster" "mcpServerNamespaceSelector" nil (.Values.muster | default dict) -}}
 {{- if not (kindIs "invalid" $own) -}}{{- $out = dict "selector" $own -}}{{- end -}}
@@ -2597,10 +2612,11 @@ namespaces excepted:
   ships with it), and nothing below;
 - namespaces.default, muster's namespace (muster.muster.namespace, else its
   release's), where the MCPServer goes and a call that names no namespace
-  acts; namespaces.selector, exactly the mcpServerNamespaceSelector muster's
-  release gets (agent-platform.muster.mcpServerNamespaceSelector), absent
-  while it gets none. An own value that differs fails the render: the manager
-  would write connectors muster does not serve;
+  acts; namespaces.selector, the namespace selector of muster's it writes
+  connectors by (agent-platform.connectorManager.namespaceSelector): with the
+  organizations the organization selector, never public-agents, absent
+  while there is none. An own value that differs fails the render: the
+  manager would write connectors muster does not serve;
 - muster.url and muster.oauthCallbackPath, muster's
   oauth.mcpClient.publicUrl and callbackPath, while mcpClient is on: the
   redirect URI a connector's OAuth client registers;
@@ -2662,10 +2678,10 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- fail (printf "connector-manager.namespaces.default (%s) differs from muster's namespace (%s), where its MCPServer and muster's connectors are: leave connector-manager.namespaces.default unset" $ownNs.default $served) -}}
 {{- end -}}
 {{- $namespaces := dict "default" $served -}}
-{{- $selector := include "agent-platform.muster.mcpServerNamespaceSelector" . | fromJson -}}
+{{- $selector := include "agent-platform.connectorManager.namespaceSelector" . | fromJson -}}
 {{- $ownSelector := dig "selector" nil $ownNs -}}
 {{- if and (not (kindIs "invalid" $ownSelector)) (ne (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
-{{- fail (printf "connector-manager.namespaces.selector (%s) differs from the mcpServerNamespaceSelector muster's release gets (%s): connector-manager writes connectors in exactly the namespaces muster serves; leave connector-manager.namespaces.selector unset" (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
+{{- fail (printf "connector-manager.namespaces.selector (%s) differs from the mcpServerNamespaceSelector the chart takes from muster's for it (%s; with the organizations the organization selector, also when muster serves public-agents beside it): connector-manager writes connectors in exactly those namespaces; leave connector-manager.namespaces.selector unset" (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
 {{- end -}}
 {{- if hasKey $selector "selector" -}}{{- $_ := set $namespaces "selector" $selector.selector -}}{{- end -}}
 {{- $_ := set $out "namespaces" $namespaces -}}
@@ -5207,9 +5223,12 @@ the installation's admin groups, with tenants.platformTeam appended, each
 subject once (giantswarm/agent-platform#706). muster binds them verbatim in
 its own namespace (agent-platform.muster.ownNamespace), so a ServiceAccount
 that names no namespace is that namespace's. The muster release gets them derived while
-tenants.platformTeam is set; mcpServerEditor's are also the admins of the
-platform public namespace (agentPlatformOrganizations.platformPublicAdmins
-on the connectivity release, giantswarm/giantswarm#39879).
+tenants.platformTeam is set, mcpServerEditor's only until muster's namespace
+is closed to the team (agent-platform.muster.closesOwnNamespace: from then on
+mcpserver-editor binds muster's own subjects alone). mcpServerEditor's, the
+team appended, are also the admins of the platform public namespace in either
+case (agentPlatformOrganizations.platformPublicAdmins on the connectivity
+release, giantswarm/giantswarm#39879): the team writes connectors there.
 Usage: include "agent-platform.muster.editorSubjects" (dict "root" . "role" "mcpServerEditor") | fromJsonArray
 */}}
 {{- define "agent-platform.muster.editorSubjects" -}}
@@ -6365,18 +6384,34 @@ a floor below the release. */ -}}
 {{- end -}}
 
 {{/*
-muster's organization values, as JSON: {"mcpServerNamespaceSelector":
-{"matchExpressions": [{"key": <the organizations' label>, "operator":
-"Exists"}]}} while agentPlatformOrganizations.enabled is on, {} while it is
-off. muster then serves the MCPServers of every namespace the operator labels
-as an organization's, next to its own namespace's, each to a person whom
-Kubernetes RBAC lets list mcpservers there (giantswarm/muster#1783). The
-label is the same one the connectivity chart's policies select the
-organization namespaces by, and only the operator sets it
+muster's organization values, as JSON, while agentPlatformOrganizations.enabled
+is on, {} while it is off. muster then serves the MCPServers of every
+namespace the operator labels as an organization's, next to its own
+namespace's, each to a person whom Kubernetes RBAC lets list mcpservers there
+(giantswarm/muster#1783), by the organization selector
+(agent-platform.muster.organizationSelector):
+  * {"mcpServerNamespaceSelector": <the organization selector>} below the
+    muster floor agent-platform.muster.namespaceSelectorsFloor;
+  * {"mcpServerNamespaceSelectors": [<the organization selector>,
+    {"matchLabels": {"kubernetes.io/metadata.name": "public-agents"}}]} from
+    it (agent-platform.muster.servesPlatformPublic,
+    giantswarm/giantswarm#39882): muster's list of selectors, ORed
+    (giantswarm/muster#2092, #2097), so muster serves the platform public
+    namespace public-agents as an organization's namespace too. The API server
+    sets the name label, and nobody can change it. The list replaces the
+    single key: muster refuses both.
+The organizations' label is the same one the connectivity chart's policies
+select the organization namespaces by, and only the operator sets it
 (agent-platform-organization-labels). With the switch off an own
-muster.muster.mcpServerNamespaceSelector travels unchanged. The render fails,
-naming what is missing, when the switch is on and:
-  * an own muster.muster.mcpServerNamespaceSelector differs from the derived one;
+muster.muster.mcpServerNamespaceSelector or mcpServerNamespaceSelectors
+travels unchanged. The render fails, naming what is missing, when the switch
+is on and:
+  * an own muster.muster.mcpServerNamespaceSelector differs from the derived
+    one, or is set at all from the floor: mergeOverwrite cannot remove it, so
+    it would reach muster beside the derived list;
+  * an own muster.muster.mcpServerNamespaceSelectors (an empty list is none)
+    differs from the derived list, or is set at all below the floor, where
+    the chart derives the single selector;
   * the floor of components.muster.versionRange is below
     agent-platform.muster.organizationsFloor, whose chart takes the selector
     (an earlier chart refuses the key);
@@ -6402,10 +6437,29 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- dict | toJson -}}
 {{- else -}}
 {{- $m := dig "muster" dict (.Values.muster | default dict) | default dict -}}
-{{- $selector := dict "matchExpressions" (list (dict "key" (include "agent-platform.orgNamespaces.label" .) "operator" "Exists")) -}}
-{{- with dig "mcpServerNamespaceSelector" nil $m -}}
+{{- $selector := include "agent-platform.muster.organizationSelector" . | fromJson -}}
+{{- $listFloor := include "agent-platform.muster.namespaceSelectorsFloor" . -}}
+{{- $list := list -}}
+{{- if include "agent-platform.muster.servesPlatformPublic" . -}}
+{{- $list = list $selector (dict "matchLabels" (dict "kubernetes.io/metadata.name" (include "agent-platform.platformPublicNamespace" .))) -}}
+{{- end -}}
+{{- $own := dig "mcpServerNamespaceSelector" nil $m -}}
+{{- $ownList := dig "mcpServerNamespaceSelectors" list $m | default list -}}
+{{- if $list -}}
+{{- if not (kindIs "invalid" $own) -}}
+{{- fail (printf "muster.muster.mcpServerNamespaceSelector (%s) is set, but from muster %s agentPlatformOrganizations.enabled derives muster's list muster.mcpServerNamespaceSelectors (%s: the organization namespaces and public-agents), and muster refuses both: leave muster.muster.mcpServerNamespaceSelector unset" (toJson $own) $listFloor (toJson $list)) -}}
+{{- end -}}
+{{- if and $ownList (ne (toJson $ownList) (toJson $list)) -}}
+{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) differs from the list agentPlatformOrganizations.enabled derives (%s): muster serves exactly the namespaces the operator labels as an organization's and public-agents — leave muster.muster.mcpServerNamespaceSelectors unset" (toJson $ownList) (toJson $list)) -}}
+{{- end -}}
+{{- else -}}
+{{- with $own -}}
 {{- if ne (toJson .) (toJson $selector) -}}
 {{- fail (printf "muster.muster.mcpServerNamespaceSelector (%s) differs from the one agentPlatformOrganizations.enabled derives (%s): muster serves exactly the namespaces the operator labels as an organization's — leave muster.muster.mcpServerNamespaceSelector unset" (toJson .) (toJson $selector)) -}}
+{{- end -}}
+{{- end -}}
+{{- if $ownList -}}
+{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s (an installation holds >=%s <6.0.0-0), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor $listFloor) -}}
 {{- end -}}
 {{- end -}}
 {{- $floor := include "agent-platform.muster.organizationsFloor" . -}}
@@ -6426,8 +6480,24 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- if not $viewers -}}
 {{- fail "agentPlatformOrganizations.enabled needs muster's MCP-server viewers, musterMcpServerViewers (or tenants.platform.users while musterMcpServerViewers is unset): muster lists the MCP servers of its own namespace as the person, and with no subject there the connectivity release binds nobody to list them (agent-platform:mcpserver-viewer)" -}}
 {{- end -}}
+{{- if $list -}}
+{{- dict "mcpServerNamespaceSelectors" $list | toJson -}}
+{{- else -}}
 {{- dict "mcpServerNamespaceSelector" $selector | toJson -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The organization selector, as JSON: the namespaces that carry the
+organizations' label (agent-platform.orgNamespaces.label), whatever its value.
+muster serves the organizations' MCPServers by it
+(agent-platform.muster.organizations), and connector-manager writes
+connectors by it (agent-platform.connectorManager.namespaceSelector).
+Usage: include "agent-platform.muster.organizationSelector" . | fromJson
+*/}}
+{{- define "agent-platform.muster.organizationSelector" -}}
+{{- dict "matchExpressions" (list (dict "key" (include "agent-platform.orgNamespaces.label" .) "operator" "Exists")) | toJson -}}
 {{- end -}}
 
 {{/*
@@ -6435,6 +6505,103 @@ The first muster release whose chart takes muster.mcpServerNamespaceSelector
 (giantswarm/muster#1783). One line, no comment inside the define.
 */}}
 {{- define "agent-platform.muster.organizationsFloor" -}}5.58.0{{- end -}}
+
+{{/*
+The first muster release whose chart takes muster.mcpServerNamespaceSelectors,
+a list of namespace selectors, ORed (giantswarm/muster#2092; on the 5.75 line
+by the backport giantswarm/muster#2097, first in 5.75.0-rc.1). The same
+release scopes an entry of outbound.privateHosts to some namespaces
+(giantswarm/muster#2093). One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.muster.namespaceSelectorsFloor" -}}5.75.0-rc.1{{- end -}}
+
+{{/*
+"true" while muster serves the platform public namespace public-agents
+(giantswarm/giantswarm#39882), else empty: the organizations on (the
+namespace exists, agent-platform.platformPublicNamespace), muster on, and the
+floor of components.muster.versionRange at
+agent-platform.muster.namespaceSelectorsFloor or later, a release candidate of
+its version included (agent-platform.componentFloorAtLeast: with
+gitops.prereleases a floor of 5.75.0 widens to 5.75.0-0 and still holds). The
+chart's default range stays below it until a stable muster 5.75.0 is
+released; an installation holds >=5.75.0-rc.1 <6.0.0-0 to get it before.
+It is the one condition of three things that go together, so that nobody
+loses mcpserver-editor in muster's namespace while muster does not serve
+public-agents:
+  - muster's derived mcpServerNamespaceSelectors (agent-platform.muster.organizations);
+  - with the change-over, mcpserver-editor without tenants.platformTeam
+    (agent-platform.muster.closesOwnNamespace);
+  - with the change-over, the guard on muster's own mcpserver-editor subjects
+    (agent-platform.validateMusterConnectorAdmins).
+Below the floor muster keeps the single organization selector and serves no
+MCPServer of public-agents.
+*/}}
+{{- define "agent-platform.muster.servesPlatformPublic" -}}
+{{- if and (include "agent-platform.platformPublicNamespace" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" (include "agent-platform.muster.namespaceSelectorsFloor" .))) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+"true" while muster's own namespace is closed to tenants.platformTeam
+(giantswarm/giantswarm#39882, Q27 of the platform-public-namespace plan),
+else empty: muster serves public-agents
+(agent-platform.muster.servesPlatformPublic) and the change-over is on
+(agent-platform.changeOver). muster calls the servers of its own namespace
+without its outbound guard, so from then on the team writes connectors in
+public-agents only: muster's mcpserver-editor binds muster's own subjects,
+the admin groups (the muster release's derived rbac), and the render fails
+while they name a subject of the team
+(agent-platform.validateMusterConnectorAdmins). The team keeps
+workflow-editor, and agent-platform:admin in public-agents
+(agent-platform.organizations.platformPublicAdmins).
+*/}}
+{{- define "agent-platform.muster.closesOwnNamespace" -}}
+{{- if and (include "agent-platform.muster.servesPlatformPublic" .) (include "agent-platform.changeOver" .) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+An RBAC subject as the identity RBAC grants to, as a string:
+"<kind>/<name>" for a User or a Group, "ServiceAccount/<namespace>/<name>"
+for a ServiceAccount, its namespace else the given one (the namespace RBAC
+reads a missing one as). apiGroup and a User's or Group's namespace change
+nothing.
+Usage: include "agent-platform.rbacIdentity" (dict "subject" $subject "namespace" $ns)
+*/}}
+{{- define "agent-platform.rbacIdentity" -}}
+{{- $s := .subject | default dict -}}
+{{- if eq (toString $s.kind) "ServiceAccount" -}}
+{{- printf "ServiceAccount/%s/%s" (toString ($s.namespace | default .namespace)) (toString $s.name) -}}
+{{- else -}}
+{{- printf "%s/%s" (toString $s.kind) (toString $s.name) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Fail the render while muster's namespace is closed to tenants.platformTeam
+(agent-platform.muster.closesOwnNamespace) and muster's own
+muster.rbac.mcpServerEditor.subjects names a subject of the team (SR15 of the
+platform-public-namespace plan, giantswarm/giantswarm#39882): the chart no
+longer appends the team there, so muster's own list must not name it either.
+Subjects are compared as the RBAC identities muster's binding grants
+(agent-platform.rbacIdentity): a ServiceAccount that names no namespace, in
+either list, is of muster's own namespace (agent-platform.muster.ownNamespace),
+where muster binds it and where the chart appended the team before, so the
+guard refuses exactly an identity the chart no longer appends.
+*/}}
+{{- define "agent-platform.validateMusterConnectorAdmins" -}}
+{{- if include "agent-platform.muster.closesOwnNamespace" . -}}
+{{- $musterNs := include "agent-platform.muster.ownNamespace" . -}}
+{{- $team := dict -}}
+{{- range ((.Values.tenants | default dict).platformTeam | default list) -}}
+{{- $_ := set $team (include "agent-platform.rbacIdentity" (dict "subject" . "namespace" $musterNs)) true -}}
+{{- end -}}
+{{- $floor := include "agent-platform.muster.namespaceSelectorsFloor" . -}}
+{{- range (dig "rbac" "mcpServerEditor" "subjects" list (.Values.muster | default dict) | default list) -}}
+{{- if hasKey $team (include "agent-platform.rbacIdentity" (dict "subject" . "namespace" $musterNs)) -}}
+{{- fail (printf "muster.rbac.mcpServerEditor.subjects names %s, a subject of tenants.platformTeam: with platformPublicNamespace.changeOver and muster %s or later the platform team writes connectors in public-agents only, not in muster's namespace %s, whose servers muster calls without its outbound guard. Remove it from muster.rbac.mcpServerEditor.subjects: the team keeps workflow-editor, and agent-platform:admin in public-agents" (toJson .) $floor $musterNs) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 The first muster release with outbound safety for organizations' connectors
@@ -7076,7 +7243,9 @@ by hand. */ -}}
 {{- $exchange := $a2a.exchange | default dict -}}
 {{- include "agent-platform.klausGateway.validateA2AAudiences" $exchange.audiences -}}
 {{- if include "agent-platform.klausGateway.platformMuster" . -}}
-{{- $visibility := or (include "agent-platform.organizations.on" .) (kindIs "map" (dig "muster" "mcpServerNamespaceSelector" nil (.Values.muster | default dict))) -}}
+{{- /* muster lists as the caller while it serves other namespaces than its
+own: the organizations', or an own selector or list of selectors. */ -}}
+{{- $visibility := or (include "agent-platform.organizations.on" .) (kindIs "map" (dig "muster" "mcpServerNamespaceSelector" nil (.Values.muster | default dict))) (dig "muster" "mcpServerNamespaceSelectors" list (.Values.muster | default dict)) -}}
 {{- $musterAudience := include "agent-platform.muster.kubernetesAudience" . -}}
 {{- if and $visibility (not (has $musterAudience ($exchange.audiences | default list))) -}}
 {{- fail (printf "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences must include %q, required by muster.muster.writesAsCaller.kubernetesAudience for caller visibility and session-start calls" $musterAudience) -}}

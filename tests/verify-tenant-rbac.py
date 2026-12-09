@@ -57,7 +57,8 @@ Each case pins one property of the render:
   its connectivity release (giantswarm/agent-platform#1331);
 - the meta chart appends tenants.platformTeam to muster's mcpserver-editor and
   workflow-editor subjects (each subject once) and leaves them alone while the
-  list is empty.
+  list is empty. With the change-over and muster serving public-agents,
+  mcpserver-editor no longer gets it: verify-platform-public-namespace's.
 
 Needs PyYAML. HELM selects the binary.
 """
