@@ -323,6 +323,19 @@ clients. Procedure and version prerequisites:
   person the link and call again once they signed in.
 - An agent acting for a person never receives the person's GitHub grant: its commit, and its pin or
   read of a private skill, are refused (`forbidden`). The person does it in their own session.
+- Every write except a delete in `mode: commit` is refused, also on a dry run and before the GitHub
+  grant is asked for, when the Flux Kustomization of the commit target sets
+  `spec.postBuild.substituteFrom`: Flux would fill each `${...}` in the written files with values
+  from ConfigMaps or Secrets that the person may not be able to read. The answer names the
+  Kustomization and writes nothing. connector-manager 0.1.0-rc.21 refuses it as `invalid_request`,
+  also for `suspend_connector` and `restart_connector`, but not on a dry run that also gives a new
+  credential (there the real call refuses, giantswarm/connector-manager#44). model-manager 2.0.8
+  refuses it as `invalid_request`. cluster-manager 0.41.0-rc.16 refuses `create_node_pool` and
+  `create_cluster`. For agent-manager, see `agent-platform-agent-management`. Inline
+  `spec.postBuild.substitute` values are allowed. Do not look for another way to write the files:
+  tell the person that the owner of that Kustomization must remove `spec.postBuild.substituteFrom`,
+  or that the objects go where another Kustomization applies them, or use `mode: apply` where the
+  answer offers it.
 - `forbidden` or `Unauthorized` from a backend concerns its authorization; a toolset change cannot
   grant backend permissions. A successful agent-manager read with `releaseWithheld` is a partial
   answer, not an error: use the readable Agent data and explain which release details are unavailable.
