@@ -12,10 +12,14 @@ namespace, selecting its pods (podSelector) or every pod there, admitting:
   - networkPolicy.mcpBackendScrapers on the entry's ports when `metrics: true`;
   - the entry's additionalPeers on its ports.
 
-An entry with ingressPolicy: false gets only the kubelet's probes (cilium:
-the host entity on every port; vanilla: nothing): the backend's own chart
-admits its callers (the connector-manager's admits muster alone, on its MCP
-port), and a vanilla NetworkPolicy cannot name the host.
+An entry with ingressPolicy: false gets, in the cilium flavour, a policy that
+admits muster on the entry's ports and the kubelet's probes (the host entity)
+on every port, not the namespace's pods; in the vanilla flavour none. The
+backend's own chart admits its callers (the connector-manager's admits muster
+alone, on its MCP port), and a vanilla NetworkPolicy cannot name the host.
+Muster is in the policy too: a policy that selects the pods turns Cilium's
+ingress default-deny on, so without it a backend whose own policy is off
+would refuse muster.
 
 The ingress side of networkPolicy.musterInClusterMcpPorts, which opens muster's
 egress to these backends. Gated like every policy of this chart on
@@ -43,6 +47,16 @@ spec:
     {}
     {{- end }}
   ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: muster
+            io.kubernetes.pod.namespace: {{ $.Release.Namespace }}
+      toPorts:
+        - ports:
+            {{- range $b.ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
     # The kubelet's liveness and readiness probes arrive from the host entity,
     # which the backend chart's own NetworkPolicy cannot name.
     - fromEntities:

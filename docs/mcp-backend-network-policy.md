@@ -28,14 +28,16 @@ on; a policy that leaves one out cuts that path.
 Anything else (an ingress controller in front of a legacy `Ingress`, a second
 gateway) goes into `additionalPeers` in either chart.
 
-An entry with `ingressPolicy: false` gets from the connectivity chart only
-the kubelet's probes (the host entity, cilium flavour) and muster's egress to
-it: the backend's own chart admits its callers. The connector-manager's entry
-is one. Its chart admits muster's pods on the MCP port alone
-(`connector-manager.networkPolicy.musterPeers`, which the meta chart derives:
-muster's pods in muster's namespace) and keeps its REST port closed, while its
-own NetworkPolicy is on (`connector-manager.networkPolicy.enabled`, the
-default); with that policy off, nothing fences its ports. The muster of its
+An entry with `ingressPolicy: false` gets from the connectivity chart, in the
+cilium flavour only, a policy that admits muster on the entry's ports and the
+kubelet's probes (the host entity), not the namespace's pods, and muster's
+egress to it: the backend's own chart admits its callers. The
+connector-manager's entry is one. Its chart admits muster's pods on the MCP
+port alone (`connector-manager.networkPolicy.musterPeers`, which the meta
+chart derives: muster's pods in muster's namespace) and keeps its REST port
+closed, while its own NetworkPolicy is on
+(`connector-manager.networkPolicy.enabled`, the default); with that policy
+off, the kubernetes flavour fences nothing. The muster of its
 own cluster is its only caller, because it writes the connectors that this
 muster serves. A further caller goes into
 `connector-manager.networkPolicy.musterPeers`.

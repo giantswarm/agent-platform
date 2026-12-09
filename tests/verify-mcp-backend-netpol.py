@@ -9,8 +9,9 @@ the entry's ports exactly muster from the release namespace, plus the scrapers
 every port; in the cilium flavour the kubelet's probes (the host entity) on
 every port, since a backend may probe on another port than it serves. Nothing renders without entries or with
 networkPolicy.enabled off. The entry with ingressPolicy: false (CLOSED, a backend whose own chart admits its
-callers) renders in the cilium flavour a policy of the same name that admits the kubelet's probes alone (the
-host entity), and nothing in the kubernetes one; with kubernetesAPI its pods' egress to the kube-apiserver
+callers) renders in the cilium flavour a policy of the same name that admits muster on its ports and the
+kubelet's probes (the host entity), not the namespace's pods (a policy that selects the pods turns Cilium's
+ingress default-deny on, so muster must be in it), and nothing in the kubernetes one; with kubernetesAPI its pods' egress to the kube-apiserver
 entity renders in the cilium flavour (-apiserver-egress), and nothing in the kubernetes one.
 
 --cilium also asserts muster's egress there: the union of the policies selecting muster reaches CLOSED on
@@ -260,9 +261,11 @@ def main():
         fail(f"rendered {sorted(pols)}, want {want}")
     if mode == "--cilium":
         pol = pols[probes]
+        muster = {"fromEndpoints": [{"matchLabels": {"app.kubernetes.io/name": "muster", "io.kubernetes.pod.namespace": RELEASE_NS}}],
+                  "toPorts": [{"ports": [{"port": p, "protocol": "TCP"} for p in CLOSED[3]]}]}
         if (pol["metadata"]["namespace"], pol["spec"]["endpointSelector"], pol["spec"]["ingress"]) != (
-                CLOSED[1], {"matchLabels": CLOSED[2]}, [{"fromEntities": ["host"]}]):
-            fail(f"{probes} is {pol['metadata']['namespace']} {pol['spec']}, want the host entity alone into {CLOSED[2]} in {CLOSED[1]}")
+                CLOSED[1], {"matchLabels": CLOSED[2]}, [muster, {"fromEntities": ["host"]}]):
+            fail(f"{probes} is {pol['metadata']['namespace']} {pol['spec']}, want muster on {CLOSED[3]} and the host entity into {CLOSED[2]} in {CLOSED[1]}")
     for key, (ns, selector, ports, callers) in WANT.items():
         name = PREFIX + key
         pol = pols[name]
@@ -273,7 +276,7 @@ def main():
         check(name, pol, ns, selector, ports, callers)
     cilium = mode == "--cilium"
     print(f"OK: {len(WANT)} MCP backends admit only muster, their namespace and their named callers, "
-          f"{CLOSED[0]} {'the kubelet probes alone' if cilium else 'nothing'}; "
+          f"{CLOSED[0]} {'muster and the kubelet probes alone' if cilium else 'nothing'}; "
           f"the kube-apiserver egress {'of ' + CLOSED[0] + ' alone' if cilium else 'none'}"
           f"{f', muster reaches {CLOSED[0]} on its port and the others on 8080 alone' if cilium else ''} ({kind})")
 

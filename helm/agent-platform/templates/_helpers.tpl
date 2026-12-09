@@ -2714,9 +2714,10 @@ its MCP port (service.mcpPort, 8081), which opens muster's egress there.
 ingressPolicy false: the chart's own NetworkPolicy admits muster alone on the
 MCP port, and the connectivity chart's ingress policy would admit every pod of
 the namespace on every port, the REST port (service.port) included; the
-connectivity chart then admits only the kubelet's probes (Cilium). Also with
-the chart's NetworkPolicy off, which leaves the pods unfenced: the entry
-then still keeps muster's Cilium egress to the MCP port. While the
+connectivity chart then admits muster on the MCP port and the kubelet's
+probes alone (Cilium). Also with the chart's NetworkPolicy off: on Cilium
+that policy then fences the pods, on the Kubernetes flavour nothing does.
+While the
 chart's own NetworkPolicy selects the pods (networkPolicy.enabled, its
 default) the entry opens their egress on Cilium too, where that policy's
 ipBlock rules match no in-cluster endpoint: the Kubernetes API

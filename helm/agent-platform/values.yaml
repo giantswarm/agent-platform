@@ -7324,12 +7324,13 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 # credential-api settings (docs/credential-api.md).
 # The connectivity release gets networkPolicy.mcpBackends.connector-manager:
 # muster's egress to the MCP port (service.mcpPort), and on Cilium the pods'
-# egress to the Kubernetes API and the login and the kubelet's probes in. It
-# renders no other ingress policy for the pods: the chart's own
-# (networkPolicy.enabled, its default) admits muster alone, on the MCP port.
-# With connector-manager.networkPolicy.enabled false nothing fences the pods:
-# every pod reaches both ports. The REST port (service.port) stays closed and
-# no HTTPRoute renders until the portal moves to it
+# egress to the Kubernetes API and the login, and a policy that admits muster
+# on the MCP port and the kubelet's probes. It renders no ingress policy that
+# admits other pods: the chart's own (networkPolicy.enabled, its default)
+# admits muster alone, on the MCP port. With
+# connector-manager.networkPolicy.enabled false, the kubernetes flavour fences
+# nothing: every pod reaches both ports. The REST port (service.port) stays
+# closed and no HTTPRoute renders until the portal moves to it
 # (giantswarm/giantswarm#39282).
 connector-manager: {}  # @schema skipProperties: true; additionalProperties: true
 
