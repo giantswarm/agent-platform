@@ -8,7 +8,16 @@ the entry's ports exactly muster from the release namespace, plus the scrapers
 (metrics: true) and the entry's additionalPeers; the namespace's own pods on
 every port; in the cilium flavour the kubelet's probes (the host entity) on
 every port, since a backend may probe on another port than it serves. Nothing renders without entries or with
-networkPolicy.enabled off.
+networkPolicy.enabled off. An entry with ingressPolicy: false (OWN: a backend whose own chart admits its
+callers) renders in the cilium flavour a policy of the same name that admits the kubelet's probes (the host
+entity) and the entry's additionalPeers on its ports, nothing else: not muster (CLOSED admits the probes
+alone, so its own chart's policy stays the only gate for its callers), not the namespace's pods, not the
+scrapers of metrics: true (FENCED); and nothing in the kubernetes one. With kubernetesAPI its pods' egress to
+the kube-apiserver entity renders in the cilium flavour (-apiserver-egress), and nothing in the kubernetes one.
+
+--cilium also asserts muster's egress there: the union of the policies selecting muster reaches each OWN
+entry on its port (8081 and 8082, which musterInClusterMcpPorts does not name), and the other entries on the
+ports musterInClusterMcpPorts names and no other (pro's 9090 stays closed, as it was before OWN's kind existed).
 
 --muster-egress asserts the other direction on a kubernetes-flavour render with
 agent-manager's MCP endpoint on: every NetworkPolicy that selects muster makes
@@ -33,6 +42,12 @@ WANT = {
     "runbooks": ("mcp-runbooks", {"app.kubernetes.io/name": "mcp-runbooks"}, ["8080"], [MUSTER, SCRAPER]),
     "pro": ("mcp-pro", {}, ["8080", "9090"], [MUSTER, ENVOY]),
 }
+# The entries whose own chart admits their callers (ingressPolicy: false): key, namespace, pod selector,
+# ports, additionalPeers (the only callers the connectivity chart admits, beside the kubelet's probes).
+CLOSED = ("closed", "mcp-closed", {"app.kubernetes.io/name": "mcp-closed"}, ["8081"], [])
+FENCED = ("fenced", "mcp-fenced", {"app.kubernetes.io/name": "mcp-fenced"}, ["8082"], [("kagent", {"app.kubernetes.io/name": "muster"})])
+OWN = [CLOSED, FENCED]
+APISERVER = f"{PREFIX}{CLOSED[0]}-apiserver-egress"
 
 
 def fail(msg):
@@ -40,7 +55,8 @@ def fail(msg):
     sys.exit(1)
 
 
-def policies(path):
+def policies(path, egress=False):
+    """The entries' ingress policies by name, or with egress their egress policies."""
     with open(path) as f:
         docs = [d for d in yaml.safe_load_all(f) if d]
     return {
@@ -48,7 +64,60 @@ def policies(path):
         for d in docs
         if d.get("kind") in ("CiliumNetworkPolicy", "NetworkPolicy")
         and d["metadata"]["name"].startswith(PREFIX)
+        and d["metadata"]["name"].endswith("-egress") == egress
     }
+
+
+def cilium_reaches(pols, ns, labels, port):
+    """Whether a cilium egress rule of these policies reaches a pod (ns, labels) on a TCP port."""
+    for pol in pols:
+        for rule in pol["spec"].get("egress") or []:
+            ports = [p["port"] for tp in rule.get("toPorts") or [] for p in tp["ports"] if p.get("protocol", "TCP") == "TCP"]
+            if rule.get("toPorts") and str(port) not in ports:
+                continue
+            if "cluster" in (rule.get("toEntities") or []):
+                return True
+            for sel in rule.get("toEndpoints") or []:
+                want = dict(sel.get("matchLabels") or {})
+                if want.pop("io.kubernetes.pod.namespace", ns) == ns and all(labels.get(k) == v for k, v in want.items()):
+                    return True
+    return False
+
+
+def check_cilium_muster_egress(path):
+    """The union of the CiliumNetworkPolicies selecting muster reaches each OWN entry on its ports, the others on 8080 only."""
+    with open(path) as f:
+        docs = [d for d in yaml.safe_load_all(f) if d]
+    pols = [d for d in docs if d.get("kind") == "CiliumNetworkPolicy" and d["metadata"]["namespace"] == RELEASE_NS
+            and (d["spec"].get("endpointSelector") or {}).get("matchLabels") == {"app.kubernetes.io/name": "muster"}]
+    names = sorted(p["metadata"]["name"] for p in pols)
+    for key, ns, selector, ports, _ in OWN:
+        for port in ports:
+            if not cilium_reaches(pols, ns, selector, port):
+                fail(f"muster's cilium egress ({names}) does not reach the {key} backend in {ns} on {port}")
+        if cilium_reaches(pols, ns, selector, 9999):
+            fail(f"muster's cilium egress ({names}) reaches the {key} backend on a port its entry does not name")
+    for key, (ns, selector, ports, _) in WANT.items():
+        for port in ports:
+            if cilium_reaches(pols, ns, selector, port) != (port == "8080"):
+                fail(f"muster's cilium egress ({names}) {'does not reach' if port == '8080' else 'reaches'} the {key} backend in {ns} on {port}: "
+                     "an entry with its own ingress policy is reached on musterInClusterMcpPorts (8080) alone")
+
+
+def check_apiserver(path, flavor):
+    """kubernetesAPI: the cilium flavour opens the kube-apiserver entity to CLOSED's pods alone; the kubernetes one renders nothing."""
+    pols = policies(path, egress=True)
+    if flavor == "kubernetes":
+        if pols:
+            fail(f"the kubernetes flavour renders {sorted(pols)}, want no egress policy for an entry")
+        return
+    if sorted(pols) != [APISERVER]:
+        fail(f"rendered egress policies {sorted(pols)}, want [{APISERVER}] (kubernetesAPI on {CLOSED[0]} alone)")
+    spec = pols[APISERVER]["spec"]
+    if pols[APISERVER]["metadata"]["namespace"] != CLOSED[1] or spec["endpointSelector"] != {"matchLabels": CLOSED[2]}:
+        fail(f"{APISERVER} selects {spec['endpointSelector']} in {pols[APISERVER]['metadata']['namespace']}, want {CLOSED[2]} in {CLOSED[1]}")
+    if spec["egress"] != [{"toEntities": ["kube-apiserver"]}]:
+        fail(f"{APISERVER} opens {spec['egress']}, want the kube-apiserver entity alone")
 
 
 def cilium_peer(sel):
@@ -163,9 +232,13 @@ def check_muster_egress(path):
     for protocol in ("UDP", "TCP"):
         if not egress_allows(pols, "kube-system", dns, 53, protocol):
             fail(f"muster's egress ({names}) does not reach kube-dns on 53/{protocol}")
+    for key, ns, selector, ports, _ in OWN:
+        for port in ports:
+            if not egress_allows(pols, ns, selector, port):
+                fail(f"muster's egress ({names}) does not reach the {key} backend in {ns} on {port}")
     if egress_allows(pols, "mcp-pagerduty", {}, 9999):
         fail(f"muster's egress ({names}) reaches a backend on a port no entry names")
-    print(f"OK: muster's kubernetes-flavour egress ({len(pols)} policies) reaches agent-manager, {len(WANT)} MCP backends and DNS")
+    print(f"OK: muster's kubernetes-flavour egress ({len(pols)} policies) reaches agent-manager, {len(WANT) + len(OWN)} MCP backends and DNS")
 
 
 def main():
@@ -175,16 +248,33 @@ def main():
         return
     pols = policies(path)
     if mode == "--off":
-        if pols:
-            fail(f"{sorted(pols)} render, want none")
+        if pols or policies(path, egress=True):
+            fail(f"{sorted(pols) + sorted(policies(path, egress=True))} render, want none")
         print("OK: no MCP backend policy renders")
         return
     kind, check = {
         "--cilium": ("CiliumNetworkPolicy", check_cilium),
         "--kubernetes": ("NetworkPolicy", check_kubernetes),
     }[mode]
-    if sorted(pols) != sorted(PREFIX + k for k in WANT):
-        fail(f"rendered {sorted(pols)}, want {sorted(PREFIX + k for k in WANT)}")
+    check_apiserver(path, mode[2:])
+    if mode == "--cilium":
+        check_cilium_muster_egress(path)
+    own = [PREFIX + o[0] for o in OWN]
+    want = sorted([PREFIX + k for k in WANT] + (own if mode == "--cilium" else []))
+    if sorted(pols) != want:
+        fail(f"rendered {sorted(pols)}, want {want}")
+    if mode == "--cilium":
+        for key, ns, selector, ports, peers in OWN:
+            name = PREFIX + key
+            pol = pols[name]
+            rules = []
+            if peers:
+                rules.append({"fromEndpoints": [{"matchLabels": {**labels, "io.kubernetes.pod.namespace": pns}} for pns, labels in peers],
+                              "toPorts": [{"ports": [{"port": p, "protocol": "TCP"} for p in ports]}]})
+            rules.append({"fromEntities": ["host"]})
+            if (pol["metadata"]["namespace"], pol["spec"]["endpointSelector"], pol["spec"]["ingress"]) != (
+                    ns, {"matchLabels": selector}, rules):
+                fail(f"{name} is {pol['metadata']['namespace']} {pol['spec']}, want {peers or 'no caller'} on {ports} and the host entity into {selector} in {ns}")
     for key, (ns, selector, ports, callers) in WANT.items():
         name = PREFIX + key
         pol = pols[name]
@@ -193,7 +283,12 @@ def main():
         if pol["metadata"]["namespace"] != ns:
             fail(f"{name} is in {pol['metadata']['namespace']}, not {ns}")
         check(name, pol, ns, selector, ports, callers)
-    print(f"OK: {len(WANT)} MCP backends admit only muster, their namespace and their named callers ({kind})")
+    cilium = mode == "--cilium"
+    print(f"OK: {len(WANT)} MCP backends admit only muster, their namespace and their named callers, "
+          f"{CLOSED[0]} {'the kubelet probes alone' if cilium else 'nothing'}, "
+          f"{FENCED[0]} {'its additionalPeers and the kubelet probes alone' if cilium else 'nothing'}; "
+          f"the kube-apiserver egress {'of ' + CLOSED[0] + ' alone' if cilium else 'none'}"
+          f"{f', muster reaches {CLOSED[0]} and {FENCED[0]} on their ports and the others on 8080 alone' if cilium else ''} ({kind})")
 
 
 if __name__ == "__main__":

@@ -310,7 +310,7 @@ FLOORS = {
     "toolchainManager": {"approve_source"},
     "modelManager": {"add_backend"},
 }
-MANAGERS = ["agent-manager", "model-manager", "vm-manager", "cluster-manager", "workspace-manager", "toolchain-manager", "skill-manager"]
+MANAGERS = ["agent-manager", "model-manager", "vm-manager", "cluster-manager", "workspace-manager", "toolchain-manager", "skill-manager", "connector-manager"]
 
 
 def values_block(text: str, key: str) -> list[str]:

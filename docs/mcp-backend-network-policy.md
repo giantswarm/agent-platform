@@ -28,6 +28,25 @@ on; a policy that leaves one out cuts that path.
 Anything else (an ingress controller in front of a legacy `Ingress`, a second
 gateway) goes into `additionalPeers` in either chart.
 
+An entry with `ingressPolicy: false` gets from the connectivity chart, in the
+cilium flavour only, a policy that admits the kubelet's probes (the host
+entity) on every port and the entry's `additionalPeers` on its ports, and
+nothing else: not muster, not the namespace's pods, not the scrapers of
+`metrics: true`. It also gets muster's egress to it. The backend's own chart
+admits its callers, and because Cilium's allowances add up, the
+connectivity chart's policy admits no caller that the backend's own policy
+refuses. The connector-manager's entry is one. Its chart admits muster's
+pods on the MCP port alone (`connector-manager.networkPolicy.musterPeers`,
+which the meta chart derives: muster's pods in muster's namespace) and keeps
+its REST port closed, while its own NetworkPolicy is on
+(`connector-manager.networkPolicy.enabled`, the default). With that policy
+off, the meta chart names muster, in muster's namespace, in the entry's
+`additionalPeers`: on Cilium the connectivity chart's policy then fences the
+pods to muster on the MCP port and the probes; the kubernetes flavour fences
+nothing. The muster of its own cluster is its only caller, because it writes
+the connectors that this muster serves. A further caller goes into
+`connector-manager.networkPolicy.musterPeers`.
+
 A muster-only policy is the tempting minimum and the wrong one: it passes every
 local test and drops the Teleport path in production, where a muster on one
 cluster serves backends on others.
