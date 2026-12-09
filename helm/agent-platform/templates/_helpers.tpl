@@ -1161,6 +1161,18 @@ release generates (agent-platform.skillManager.serviceToken). */ -}}
 {{- $_ := set $amd "migration" (dict "image" (dict "tag" .)) -}}
 {{- $_ := set $derived "agentManager" $amd -}}
 {{- end -}}
+{{- /* The namespace the agent-manager release installs into, when it is
+not the connectivity release's own, as workspaceManager.namespace: the
+connectivity release names the manager's ServiceAccount from it
+(agent-platform.agentManager.serviceAccountUser there). */ -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "agent-manager") -}}
+{{- $amNs := include "agent-platform.componentNamespace" (dict "root" .root "name" "agent-manager") -}}
+{{- if ne $amNs (include "agent-platform.componentNamespace" (dict "root" .root "name" "agent-platform-connectivity")) -}}
+{{- $amd := get $derived "agentManager" | default dict -}}
+{{- $_ := set $amd "namespace" $amNs -}}
+{{- $_ := set $derived "agentManager" $amd -}}
+{{- end -}}
+{{- end -}}
 {{- /* The portal's skills: from the skill-manager, through muster as the
 person, where it reads them there (agent-platform.backstage.viaSkillManager);
 it then needs GitHub only for the skill pull requests it opens. Else the

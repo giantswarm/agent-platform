@@ -227,6 +227,16 @@ def check_own_namespace(chart, conn):
           f"where muster binds it, not of muster's release namespace {on_.release(m, 'muster')['targetNamespace']} ({got})")
 
 
+def check_agent_manager_namespace(chart, conn, m):
+    """The connectivity release names agent-manager's ServiceAccount, in the
+    public-agents Secrets rule among others, from agentManager.namespace."""
+    got = (values(m, "agent-platform-connectivity").get("agentManager") or {}).get("namespace")
+    check(got is None, f"agent-manager in the connectivity release's namespace: no agentManager.namespace ({got})")
+    own, _ = renders(chart, conn, "--set", "components.agent-manager.targetNamespace=managers")
+    got = (values(own, "agent-platform-connectivity").get("agentManager") or {}).get("namespace")
+    check(got == "managers", f"agent-manager in a namespace of its own: the connectivity release gets agentManager.namespace managers ({got})")
+
+
 def check_own_admins(chart):
     own = [{"apiGroup": RBAC, "kind": "Group", "name": "someone-else"}]
     r = on_.meta(chart, *on_.ON, *SHAPE, "--set-json", f"agentPlatformOrganizations.platformPublicAdmins={json.dumps(own)}")
@@ -241,6 +251,7 @@ def main():
     check_derived(chart, conn, m)
     check_off(chart, conn)
     check_own_namespace(chart, conn)
+    check_agent_manager_namespace(chart, conn, m)
     check_own_admins(chart)
     failed = [w for ok, w in results if not ok]
     print(f"{len(results) - len(failed)}/{len(results)} checks as expected")

@@ -106,9 +106,12 @@ ADMINS = [{"apiGroup": RBAC, "kind": "User", "name": ADMIN}, {"apiGroup": RBAC, 
 SKILLS = "tenant-credential-agent-manager-skills-token"
 SHARED = "shared-model-key"  # a Secret of public-agents outside the prefix, the platform's
 # The installation's skills credential under its current name, and the user
-# agent-manager's ServiceAccount authenticates as (agent-manager.fullnameOverride).
+# agent-manager's ServiceAccount authenticates as (agent-manager.fullnameOverride),
+# its release in a namespace of its own (agentManager.namespace, as the meta
+# chart derives it then).
 AM_SKILLS = "agent-manager-skills-token"
-AM_SA = f"system:serviceaccount:{RELEASE_NS}:agent-manager"
+AM_NS = "managers"
+AM_SA = f"system:serviceaccount:{AM_NS}:agent-manager"
 # The user workspace-manager's ServiceAccount authenticates as (workspace-manager.fullnameOverride).
 WM_SA = f"system:serviceaccount:{RELEASE_NS}:workspace-manager"
 # A skills credential agent-manager's values still name while the component is off.
@@ -151,6 +154,7 @@ def render(chart, *extra):
                      "--set", f"agentPlatformOrganizations.apiHostnames[0]={API_HOST}", "--set", "llmRouting.enabled=true",
                      "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy",
                      "--set", "components.agent-manager.enabled=true", "--set", "agent-manager.skills.mintGitAuthSecret=true",
+                     "--set", f"agentManager.namespace={AM_NS}",
                      "--set", "components.workspace-manager.enabled=true", "--set", "workspace-manager.fullnameOverride=workspace-manager",
                      "--set-json", f"agentPlatformOrganizations.platformPublicAdmins={json.dumps(ADMINS)}", *extra]),
                 "connectivity " + " ".join(extra))
