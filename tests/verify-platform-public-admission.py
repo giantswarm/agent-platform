@@ -10,9 +10,10 @@ On a local API server (tests/apiserver.py: envtest's etcd and kube-apiserver,
 RBAC on, kagent's CRDs at the floor of components.kagent-crds.versionRange
 and muster's MCPServer CRD at the floor of components.muster.versionRange)
 the rendered tenant ClusterRoles, the Namespace public-agents with its
-bindings and the Helm ServiceAccount's Role, and these policies are applied:
-agent-platform-platform-public-secrets, -rolebindings, -egress-floor and
--vertex, agent-platform-platform-tenant-credential-refs and
+bindings and the Helm ServiceAccount's Role, and every rendered admission
+policy that selects public-agents or every namespace are applied, among them
+the ones under test: agent-platform-platform-public-secrets, -rolebindings,
+-egress-floor and -vertex, agent-platform-platform-tenant-credential-refs and
 agent-platform-organizations-admin-rolebindings. Then, for an admin bound by
 the rendered agent-platform:admin binding (a writer without `get` on
 Secrets) in public-agents:
@@ -39,10 +40,11 @@ Secrets) in public-agents:
   OAuth client is admitted, three of them too (they do not count toward the
   two the authorizer is asked about), and an Agent's credentialRef; one
   naming another Secret, the skills credential under its tenant-credential-
-  name, a client Secret of another namespace, or a headersFrom Secret
-  without a type is refused, and admitted for a writer who may get it (a
-  cluster-admin, or a get on that one Secret); three other names are
-  refused by the limit, for a cluster-admin too;
+  name, or a client Secret of another namespace is refused, and admitted
+  for a writer who may get it (a cluster-admin, or a get on that one
+  Secret); three other names are refused by the limit, for a cluster-admin
+  too (a headersFrom entry without a type is not tried: muster's CRD at its
+  floor requires the type);
 - in the kagent namespace, `get` stays the only way: an admin there names
   no tenant-credential-* Secret it may not get.
 
@@ -131,15 +133,39 @@ def render(chart):
                      "--set-json", f"agentPlatformOrganizations.platformPublicAdmins={json.dumps(ADMINS)}"]), "connectivity")
 
 
+POLICY_KINDS = {"ValidatingAdmissionPolicy": "ValidatingAdmissionPolicyBinding", "MutatingAdmissionPolicy": "MutatingAdmissionPolicyBinding"}
+
+
+def selects(selector, labels):
+    """A metav1.LabelSelector matches labels; no selector matches every namespace."""
+    if not selector:
+        return True
+    ops = {"In": lambda k, v: labels.get(k) in v, "NotIn": lambda k, v: labels.get(k) not in v,
+           "Exists": lambda k, v: k in labels, "DoesNotExist": lambda k, v: k not in labels}
+    return (all(labels.get(k) == v for k, v in (selector.get("matchLabels") or {}).items())
+            and all(ops[e["operator"]](e["key"], e.get("values") or []) for e in selector.get("matchExpressions") or []))
+
+
 def installed(objs):
     """The rendered objects under test: the tenant ClusterRoles and
     organizations-admin, the Namespace public-agents with its RoleBindings,
-    the Helm ServiceAccount with its Role, and the policies with their bindings."""
+    the Helm ServiceAccount with its Role, and every admission policy whose
+    namespaceSelector matches public-agents (or that has none), with its
+    bindings: so an admitted case passes every policy of the render, not only
+    the six under test."""
     roles = ("agent-platform:user", "agent-platform:editor", "agent-platform:admin", "agent-platform:organizations-admin")
+    namespace = next((d for d in objs if d["kind"] == "Namespace" and d["metadata"]["name"] == PUBLIC), None)
+    if namespace is None:
+        fail(f"the render has no Namespace {PUBLIC}")
+    labels = {**(namespace["metadata"].get("labels") or {}), "kubernetes.io/metadata.name": PUBLIC}
+    policies = {d["metadata"]["name"] for d in objs if d["kind"] in POLICY_KINDS
+                and selects(d["spec"].get("matchConstraints", {}).get("namespaceSelector"), labels)}
     out = [d for d in objs if (d["kind"] == "ClusterRole" and d["metadata"]["name"] in roles)
-           or (d["kind"] == "Namespace" and d["metadata"]["name"] == PUBLIC)
+           or d is namespace
            or (d["kind"] in ("ServiceAccount", "Role", "RoleBinding") and d["metadata"].get("namespace") == PUBLIC)
-           or (d["kind"] in ("ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding") and d["metadata"]["name"] in POLICIES)]
+           or (d["kind"] in POLICY_KINDS and d["metadata"]["name"] in policies)
+           or (d["kind"] in POLICY_KINDS.values() and d["spec"]["policyName"] in policies)]
+    print(f"installed policies: {', '.join(sorted(policies))}")
     got = {(d["kind"], d["metadata"]["name"]) for d in out}
     for want in [("ClusterRole", r) for r in roles] + [("RoleBinding", "agent-platform:admin"), ("RoleBinding", "agent-platform:editor"),
                                                       ("RoleBinding", "kagent-flux-agent-releases")] + \
@@ -267,10 +293,10 @@ def vertex(name, **block):
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "ModelConfig", "metadata": {"name": name, "namespace": PUBLIC}, "spec": spec}
 
 
-def mcpserver(name, headers=(), oauth=None, namespace=PUBLIC, typed=True):
+def mcpserver(name, headers=(), oauth=None, namespace=PUBLIC):
     spec = {"type": "streamable-http", "url": "https://api.github.com/mcp"}
     if headers:
-        spec["headersFrom"] = [{"name": f"X-H{n}", "valueFrom": {**({"type": "Secret"} if typed else {}), "name": h, "key": "value"}}
+        spec["headersFrom"] = [{"name": f"X-H{n}", "valueFrom": {"type": "Secret", "name": h, "key": "value"}}
                                for n, h in enumerate(headers)]
     if oauth:
         spec["auth"] = {"type": "oauth", "authorizationServer": {"issuer": "https://github.com", "clientCredentialsSecretRef": oauth}}
@@ -309,7 +335,7 @@ def fixtures(objs):
 
 
 def install(objs):
-    policies = [d for d in objs if d["kind"] in ("ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding")]
+    policies = [d for d in objs if d["kind"] in (*POLICY_KINDS, *POLICY_KINDS.values())]
     for d in policies:
         apply(d)
     API.settle(policies)
@@ -406,8 +432,6 @@ def prove_references():
     refused("an admin's MCPServer header from the skills credential", lambda as_: create(mcpserver("skills", [SKILLS]), as_), REFS, get)
     refused("an admin's MCPServer OAuth client of the kagent namespace",
             lambda as_: create(mcpserver("foreign", oauth={"name": own, "namespace": KAGENT}), as_), REFS, get)
-    refused(f"an admin's MCPServer header from {SHARED} without a type",
-            lambda as_: create(mcpserver("untyped", [SHARED], typed=False), as_), REFS, get)
     case("a writer who may get rita-key names it", create(mcpserver("rita", ["rita-key"]), RITA))
     case("the agents' Helm ServiceAccount's Agent names a Secret it may get, as before", create(agent("helm", SHARED), HELM_SA))
     case("a cluster-admin's MCPServer naming three other Secrets is refused by the limit",
