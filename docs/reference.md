@@ -47,6 +47,7 @@ By default there is no filter and no prerelease.
 | cluster-manager | `components.cluster-manager.enabled` | `false` |
 | workspace-manager | `workspaces.enabled` (`components.workspace-manager` follows it) | `false` |
 | toolchain-manager | `components.toolchain-manager.enabled` | `false` |
+| connector-manager | `components.connector-manager.enabled` | `false` |
 | Backstage | `components.backstage.enabled` | `false` |
 | mcp-kubernetes | `components.mcp-kubernetes.enabled` | `false` |
 | CloudNativePG operator | `components.cloudnative-pg.enabled` | `false` |
@@ -374,6 +375,23 @@ A workspace is an Organization's set of repositories, mirrored on one shared rea
 - An outdated toolchain's notice goes to the source's `team` in its Slack channel (`slackChannel`, the channel's ID) through klaus-gateway's team-review endpoint. While klaus-gateway runs with `klausGateway.reviews.enabled`, the chart sets `toolchain-manager.klausGateway.url` and `.audience` and adds the manager's ServiceAccount to `klausGateway.reviews.allowedCallers`, after the callers the block lists (toolchain-manager 0.4.0 or later). Without reviews the manager posts nothing: the mark stays in its tools. An update is a pull request reviewed like any other: no `approve_update`, no major-update ask (toolchain-manager 0.5.0 or later).
 
 `make verify-toolchain-manager` covers it.
+
+### Connectors
+
+**[connector-manager](https://github.com/giantswarm/connector-manager)** creates, changes, suspends, restarts and removes the connectors muster serves (muster `MCPServer`s), as the signed-in person at the Kubernetes API. MCP through muster is its only surface here (`x_connector-manager_*`): its REST port stays closed and no route renders until the portal moves to it (giantswarm/giantswarm#39282).
+
+- `components.connector-manager` is off by default and `dependsOn: [muster]`. The chart values go in the `connector-manager:` block. With muster off, its registration is off and the release waits for nothing.
+- The version range is `>=0.1.0 <0.2.0`. 0.1.0, connector-manager's first stable release, takes `muster.url` and `muster.oauthCallbackPath`, sends the URL elicitations, refuses a `mode: commit` write into a Flux Kustomization that substitutes from ConfigMaps or Secrets, and lets a `suspend_connector` or `restart_connector` in `mode: commit` change only that field of the connector's file in git; `update_connector` writes the live connector.
+- The login is derived: `oauth.idp.issuer` and `oauth.idp.audiences` from `global.identity` (else muster's `muster.muster.oauth.server.dex`), `oauth.idp.caSecret` from `global.identity.ca`, and `muster.mcpServer.auth.requiredAudiences` from `global.identity.kubernetes.audiences`, the audience the Kubernetes API accepts. With `oauth.enabled` (the default) and no issuer, the render fails.
+- `namespaces.default` is muster's namespace (`muster.muster.namespace`, else muster's release namespace, also with `components.muster.inKagentNamespace`). `namespaces.selector` is exactly the `mcpServerNamespaceSelector` muster's release gets: the organizations' selector while they are on, else an own `muster.muster.mcpServerNamespaceSelector`, else none. An own value that differs fails the render, because the manager would then write connectors that muster does not serve.
+- While muster's `oauth.mcpClient` is on, `muster.url` and `muster.oauthCallbackPath` are its `publicUrl` and `callbackPath`: the redirect URI a connector's OAuth client registers.
+- Commit mode (`github.tokenExchange`) is derived while muster's token broker (`muster.muster.oauth.server.tokenExchangeBroker`) has a broker client `connector-manager`: the endpoint `<muster.muster.oauth.server.baseUrl>/oauth/token`, the client's one `clientAudiences` entry, the client ID `connector-manager` (muster registers the client under that key) and the Secret of its `clientCredentialsSecretRef` (key `client-secret`, in the reference's namespace, else muster's). Without that client, commit mode stays off. More than one audience, another secret key, no base URL or a Secret in another namespace than the manager's fail the render. giantswarm-platform-manager renders no such client yet.
+- Each key the block sets stands, the namespaces excepted.
+- The chart's own NetworkPolicy admits muster's pods on the MCP port (`networkPolicy.musterPeers`, derived: muster's pods in muster's namespace). The connectivity chart opens muster's egress to that port (an MCP backend entry, `networkPolicy.mcpBackends.connector-manager`) and renders no ingress policy that admits other pods (`ingressPolicy: false`): on Cilium it admits the kubelet's probes alone, and with `connector-manager.networkPolicy.enabled: false` also muster, in muster's namespace, on the MCP port. On Cilium, where the chart's `ipBlock` egress matches no in-cluster endpoint, the entry also opens the pods' egress to the Kubernetes API (`kubernetesAPI`) and to the login and muster's token broker (`identityProvider`). With `connector-manager.networkPolicy.enabled: false` on the Kubernetes flavour nothing fences the pods: every pod reaches its MCP and REST ports.
+- Its `MCPServer` is in `governanceExempt`: muster's `connectorManager` floors carry other tool names until giantswarm/giantswarm#39602 makes it a governed server. Its registration's own approval (rule Ask, reads Allow) asks an agent before every write.
+- The chart derives none of its credential-api settings: see [credential-api](credential-api.md#connectors).
+
+`make verify-connector-manager` covers it.
 
 ### The kagent line
 

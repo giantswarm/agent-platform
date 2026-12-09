@@ -897,7 +897,10 @@ and the kubelet's probes, `networkPolicy.mcpBackendScrapers` (alloy-metrics)
 with `metrics: true`, and `additionalPeers`. A backend behind a Gateway route
 needs the Gateway's proxies there, and a backend reached through Teleport
 application access needs teleport-kube-agent there: a muster-only policy drops
-the Teleport path, and a local lab cannot show it. The mcp-* server charts
+the Teleport path, and a local lab cannot show it. An entry with
+`ingressPolicy: false` gets, on Cilium, the kubelet's probes and its
+`additionalPeers` alone: its own chart admits its callers (the
+connector-manager's). The mcp-* server charts
 name the same callers (`ingress.muster`, `gatewayPeers` while
 `gatewayAPI.enabled`, `teleportPeers`, `metricsScrapers`, `additionalPeers`).
 `docs/mcp-backend-network-policy.md` has the caller list with the value that

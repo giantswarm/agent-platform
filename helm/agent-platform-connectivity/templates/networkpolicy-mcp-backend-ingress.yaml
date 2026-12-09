@@ -12,6 +12,18 @@ namespace, selecting its pods (podSelector) or every pod there, admitting:
   - networkPolicy.mcpBackendScrapers on the entry's ports when `metrics: true`;
   - the entry's additionalPeers on its ports.
 
+An entry with ingressPolicy: false gets, in the cilium flavour, a policy that
+admits the kubelet's probes (the host entity) on every port and the entry's
+additionalPeers on its ports, nothing else (not muster, not the namespace's
+pods, not the scrapers of metrics: true); in the vanilla flavour none. The
+backend's own chart admits its callers (the connector-manager's admits its
+musterPeers alone, on its MCP port), and a vanilla NetworkPolicy cannot name
+the host. Cilium's allowances add up, so this policy admits no caller the
+backend's own policy refuses. A policy that selects the pods turns Cilium's
+ingress default-deny on: with the backend's own policy off, name its callers
+in additionalPeers (the meta chart names muster, in muster's namespace, for
+the connector-manager whose networkPolicy.enabled is false).
+
 The ingress side of networkPolicy.musterInClusterMcpPorts, which opens muster's
 egress to these backends. Gated like every policy of this chart on
 networkPolicy.enabled, in the flavour networkPolicy.flavor resolves to.
@@ -19,6 +31,45 @@ networkPolicy.enabled, in the flavour networkPolicy.flavor resolves to.
 {{- if .Values.networkPolicy.enabled }}
 {{- $flavor := include "agent-platform.networkPolicyFlavor" . }}
 {{- range $key, $b := .Values.networkPolicy.mcpBackends }}
+{{- if and (hasKey $b "ingressPolicy") (not $b.ingressPolicy) }}
+{{- if eq $flavor "cilium" }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "name" $ }}-mcp-backend-{{ $key }}
+  namespace: {{ $b.namespace }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  endpointSelector:
+    {{- if $b.podSelector }}
+    matchLabels:
+      {{- toYaml $b.podSelector | nindent 6 }}
+    {{- else }}
+    {}
+    {{- end }}
+  ingress:
+    {{- with $b.additionalPeers }}
+    - fromEndpoints:
+        {{- range . }}
+        - matchLabels:
+            {{- toYaml .matchLabels | nindent 12 }}
+            io.kubernetes.pod.namespace: {{ .namespace }}
+        {{- end }}
+      toPorts:
+        - ports:
+            {{- range $b.ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
+    # The kubelet's liveness and readiness probes arrive from the host entity,
+    # which the backend chart's own NetworkPolicy cannot name.
+    - fromEntities:
+        - host
+{{- end }}
+{{- else }}
 {{- $peers := list }}
 {{- if $b.metrics }}
 {{- $peers = concat $peers $.Values.networkPolicy.mcpBackendScrapers }}
@@ -104,6 +155,7 @@ spec:
         {{- end }}
     - from:
         - podSelector: {}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

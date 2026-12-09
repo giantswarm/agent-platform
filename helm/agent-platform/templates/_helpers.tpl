@@ -755,6 +755,14 @@ overwrite would hide a values file that still spells the old key.
     each from the floor of that component's line that takes the key; kagent's
     controller.sessionToolImageRepositories comes from
     agent-platform.kagent.sessionToolImages.
+  connector-manager: the login (oauth.idp), muster's namespace and the
+    namespaces muster serves, muster's public URL and callback path, the
+    musterPeers and commit mode from muster's token broker
+    (agent-platform.connectorManager.derived); the connectivity release its
+    MCP backend entry, networkPolicy.mcpBackends.connector-manager
+    (agent-platform.connectorManager.mcpBackend), while the component is on.
+    No other manager list takes it: its chart has no observability, OTLP,
+    serviceMonitor or scheduling keys and no oauth.dex.
   model-manager: kagent.disableWiring: true while components.kagent is off —
     on by default with no backend (giantswarm/agent-platform#329), the release
     must not wire ModelConfigs into a kagent the installation does not run;
@@ -1133,6 +1141,13 @@ renders (networkPolicy.mcpBackends). */ -}}
 {{- with (include "agent-platform.skillManager.mcpBackend" .root | fromJson) -}}
 {{- $_ := set $mcpBackends "skill-manager" . -}}
 {{- end -}}
+{{- /* And the connector-manager's: muster's egress to its MCP port and its
+pods' egress on Cilium, but no ingress policy beyond the kubelet's probes: the
+chart's own admits its musterPeers alone
+(agent-platform.connectorManager.mcpBackend). */ -}}
+{{- with (include "agent-platform.connectorManager.mcpBackend" .root | fromJson) -}}
+{{- $_ := set $mcpBackends "connector-manager" . -}}
+{{- end -}}
 {{- with $mcpBackends -}}
 {{- $_ := set $derived "networkPolicy" (dict "mcpBackends" .) -}}
 {{- end -}}
@@ -1282,6 +1297,9 @@ own entry of that name would declare it twice: the render fails. */ -}}
 {{- end -}}
 {{- if eq .name "toolchain-manager" -}}
 {{- $derived = include "agent-platform.toolchainManager.derived" .root | fromJson -}}
+{{- end -}}
+{{- if eq .name "connector-manager" -}}
+{{- $derived = include "agent-platform.connectorManager.derived" .root | fromJson -}}
 {{- end -}}
 {{- if eq .name "skill-manager" -}}
 {{- /* The skill sources: the platform's first, then skillManager.sources
@@ -2522,6 +2540,227 @@ Usage: include "agent-platform.toolchainManager.mcpBackend" . | fromJson
 {{- with include "agent-platform.managerMetricsPort" (index .Values "toolchain-manager" | default dict) -}}
 {{- $_ := set $out "ports" (append $out.ports (int .)) -}}
 {{- $_ := set $out "metrics" true -}}
+{{- end -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
+The issuer the connector-manager validates ID tokens of, while its OAuth is on
+(oauth.enabled, the chart's default): its own oauth.idp.issuer, else
+global.identity.issuerUrl, else muster's login
+(agent-platform.identity.musterLogin). Empty with its OAuth off or no issuer
+named.
+Usage: include "agent-platform.connectorManager.issuer" .
+*/}}
+{{- define "agent-platform.connectorManager.issuer" -}}
+{{- $cm := index .Values "connector-manager" | default dict -}}
+{{- if dig "oauth" "enabled" true $cm -}}
+{{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
+{{- dig "oauth" "idp" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The mcpServerNamespaceSelector muster's release gets, as JSON
+{"selector": <selector>}, {} when it gets none (muster then serves its own
+namespace only): with the organizations on the one
+agent-platform.muster.organizations derives, else an own
+muster.muster.mcpServerNamespaceSelector, which reaches muster unchanged.
+Only while the muster component is on: agent-platform.muster.organizations
+runs muster's guards.
+Usage: include "agent-platform.muster.mcpServerNamespaceSelector" . | fromJson
+*/}}
+{{- define "agent-platform.muster.mcpServerNamespaceSelector" -}}
+{{- $out := dict -}}
+{{- with (include "agent-platform.muster.organizations" . | fromJson).mcpServerNamespaceSelector -}}
+{{- $out = dict "selector" . -}}
+{{- else -}}
+{{- $own := dig "muster" "mcpServerNamespaceSelector" nil (.Values.muster | default dict) -}}
+{{- if not (kindIs "invalid" $own) -}}{{- $out = dict "selector" $own -}}{{- end -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
+What the connector-manager release receives beyond its block, while
+components.connector-manager is on; each key the block sets stands, the
+namespaces excepted:
+- oauth.idp.issuer (agent-platform.connectorManager.issuer), with oauth on;
+  none fails the render, as toolchain-manager's does;
+- oauth.idp.audiences: [global.identity.clientId, else the login's
+  clientId], the portal's ID tokens; and oauth.idp.caSecret from
+  global.identity.ca (secretName, key default ca.crt), the issuer's private
+  CA. muster.mcpServer.auth.requiredAudiences comes from
+  agent-platform.identity.defaults;
+- muster.mcpServer.enabled: false while muster is off (the MCPServer CRD
+  ships with it), and nothing below;
+- namespaces.default, muster's namespace (muster.muster.namespace, else its
+  release's), where the MCPServer goes and a call that names no namespace
+  acts; namespaces.selector, exactly the mcpServerNamespaceSelector muster's
+  release gets (agent-platform.muster.mcpServerNamespaceSelector), absent
+  while it gets none. An own value that differs fails the render: the manager
+  would write connectors muster does not serve;
+- muster.url and muster.oauthCallbackPath, muster's
+  oauth.mcpClient.publicUrl and callbackPath, while mcpClient is on: the
+  redirect URI a connector's OAuth client registers;
+- networkPolicy.musterPeers: muster's pods (app.kubernetes.io/name: muster)
+  in muster's release namespace (agent-platform.muster.namespace);
+- github.tokenExchange, commit mode, while muster's token broker
+  (muster.muster.oauth.server.tokenExchangeBroker) has a broker client
+  connector-manager, in the shape giantswarm-platform-manager renders for
+  model-manager and skill-manager: tokenEndpoint
+  <muster.muster.oauth.server.baseUrl>/oauth/token, audience the client's one
+  clientAudiences entry, clientID connector-manager (muster registers the
+  client under its brokerClients key, whatever client-id its Secret holds)
+  and existingSecret its clientCredentialsSecretRef.name (the chart reads key
+  client-secret). The Secret is in the reference's namespace, else muster's
+  (muster.muster.namespace, else its release's), so another namespace for
+  the manager fails the render, as do more than one audience and another
+  secret key. With OAuth off, or without the client, commit mode stays off.
+Emits JSON, {} while the component is off.
+Usage: include "agent-platform.connectorManager.derived" . | fromJson
+*/}}
+{{- define "agent-platform.connectorManager.derived" -}}
+{{- $out := dict -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
+{{- $cm := index .Values "connector-manager" | default dict -}}
+{{- $identity := dig "identity" dict (.Values.global | default dict) -}}
+{{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
+{{- $oauthOn := dig "oauth" "enabled" true $cm -}}
+{{- if $oauthOn -}}
+{{- $ownIdp := dig "oauth" "idp" dict $cm | default dict -}}
+{{- $issuer := include "agent-platform.connectorManager.issuer" . -}}
+{{- if not $issuer -}}
+{{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.idp.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
+{{- end -}}
+{{- $idp := dict -}}
+{{- if not $ownIdp.issuer -}}{{- $_ := set $idp "issuer" $issuer -}}{{- end -}}
+{{- if not $ownIdp.audiences -}}
+{{- with toString ($identity.clientId | default ($login.clientID | default "")) -}}
+{{- $_ := set $idp "audiences" (list .) -}}
+{{- end -}}
+{{- end -}}
+{{- $ownCa := $ownIdp.caSecret | default dict -}}
+{{- with $identity.ca -}}
+{{- if and .secretName (not $ownCa.name) -}}
+{{- $ca := dict "name" .secretName -}}
+{{- if not $ownCa.key -}}{{- $_ := set $ca "key" (.key | default "ca.crt") -}}{{- end -}}
+{{- $_ := set $idp "caSecret" $ca -}}
+{{- end -}}
+{{- end -}}
+{{- with $idp -}}{{- $_ := set $out "oauth" (dict "idp" .) -}}{{- end -}}
+{{- end -}}
+{{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- $_ := set $out "muster" (dict "mcpServer" (dict "enabled" false)) -}}
+{{- else -}}
+{{- $m := dig "muster" dict (.Values.muster | default dict) | default dict -}}
+{{- $musterNs := include "agent-platform.muster.namespace" . -}}
+{{- $served := toString ($m.namespace | default $musterNs) -}}
+{{- $ownNs := dig "namespaces" dict $cm | default dict -}}
+{{- if and $ownNs.default (ne (toString $ownNs.default) $served) -}}
+{{- fail (printf "connector-manager.namespaces.default (%s) differs from muster's namespace (%s), where its MCPServer and muster's connectors are: leave connector-manager.namespaces.default unset" $ownNs.default $served) -}}
+{{- end -}}
+{{- $namespaces := dict "default" $served -}}
+{{- $selector := include "agent-platform.muster.mcpServerNamespaceSelector" . | fromJson -}}
+{{- $ownSelector := dig "selector" nil $ownNs -}}
+{{- if and (not (kindIs "invalid" $ownSelector)) (ne (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
+{{- fail (printf "connector-manager.namespaces.selector (%s) differs from the mcpServerNamespaceSelector muster's release gets (%s): connector-manager writes connectors in exactly the namespaces muster serves; leave connector-manager.namespaces.selector unset" (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
+{{- end -}}
+{{- if hasKey $selector "selector" -}}{{- $_ := set $namespaces "selector" $selector.selector -}}{{- end -}}
+{{- $_ := set $out "namespaces" $namespaces -}}
+{{- $client := dig "oauth" "mcpClient" dict $m | default dict -}}
+{{- $ownMuster := dig "muster" dict $cm | default dict -}}
+{{- $muster := dict -}}
+{{- if and $client.enabled $client.publicUrl -}}
+{{- if not $ownMuster.url -}}{{- $_ := set $muster "url" (toString $client.publicUrl) -}}{{- end -}}
+{{- if not $ownMuster.oauthCallbackPath -}}{{- $_ := set $muster "oauthCallbackPath" (toString ($client.callbackPath | default "/oauth/proxy/callback")) -}}{{- end -}}
+{{- end -}}
+{{- with $muster -}}{{- $_ := set $out "muster" . -}}{{- end -}}
+{{- if not (hasKey (dig "networkPolicy" dict $cm | default dict) "musterPeers") -}}
+{{- $peer := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $musterNs)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "muster")) -}}
+{{- $_ := set $out "networkPolicy" (dict "musterPeers" (list $peer)) -}}
+{{- end -}}
+{{- $broker := dig "oauth" "server" "tokenExchangeBroker" dict $m | default dict -}}
+{{- $brokerClient := index ($broker.brokerClients | default dict) "connector-manager" -}}
+{{- if and $oauthOn (kindIs "map" $brokerClient) -}}
+{{- $key := "muster.muster.oauth.server.tokenExchangeBroker" -}}
+{{- $ownX := dig "github" "tokenExchange" dict $cm | default dict -}}
+{{- $x := dict -}}
+{{- if not $ownX.tokenEndpoint -}}
+{{- $base := dig "oauth" "server" "baseUrl" "" $m | toString | trimSuffix "/" -}}
+{{- if not $base -}}
+{{- fail (printf "%s.brokerClients names connector-manager, but muster.muster.oauth.server.baseUrl is empty: commit mode exchanges at <baseUrl>/oauth/token; set it, or connector-manager.github.tokenExchange.tokenEndpoint" $key) -}}
+{{- end -}}
+{{- $_ := set $x "tokenEndpoint" (printf "%s/oauth/token" $base) -}}
+{{- end -}}
+{{- if not $ownX.audience -}}
+{{- $audiences := index ($broker.clientAudiences | default dict) "connector-manager" | default list -}}
+{{- if ne (len $audiences) 1 -}}
+{{- fail (printf "%s.clientAudiences.connector-manager names %d targets (%v), and commit mode exchanges for one provider App: name it in connector-manager.github.tokenExchange.audience" $key (len $audiences) $audiences) -}}
+{{- end -}}
+{{- $_ := set $x "audience" (toString (first $audiences)) -}}
+{{- end -}}
+{{- if not $ownX.clientID -}}{{- $_ := set $x "clientID" "connector-manager" -}}{{- end -}}
+{{- if not $ownX.existingSecret -}}
+{{- $ref := $brokerClient.clientCredentialsSecretRef | default dict -}}
+{{- if not $ref.name -}}
+{{- fail (printf "%s.brokerClients.connector-manager names no clientCredentialsSecretRef.name: set it, or connector-manager.github.tokenExchange.existingSecret" $key) -}}
+{{- end -}}
+{{- if and $ref.clientSecretKey (ne (toString $ref.clientSecretKey) "client-secret") -}}
+{{- fail (printf "%s.brokerClients.connector-manager.clientCredentialsSecretRef.clientSecretKey is %s, and connector-manager reads client-secret: set connector-manager.github.tokenExchange.existingSecret to a Secret with that key" $key $ref.clientSecretKey) -}}
+{{- end -}}
+{{- $secretNs := toString ($ref.namespace | default $served) -}}
+{{- $cmNs := include "agent-platform.componentNamespace" (dict "root" . "name" "connector-manager") -}}
+{{- if ne $cmNs $secretNs -}}
+{{- fail (printf "%s.brokerClients.connector-manager names the Secret %s in %s, but connector-manager runs in %s and reads its Secret there: set connector-manager.github.tokenExchange.existingSecret to a copy there" $key $ref.name $secretNs $cmNs) -}}
+{{- end -}}
+{{- $_ := set $x "existingSecret" (toString $ref.name) -}}
+{{- end -}}
+{{- with $x -}}{{- $_ := set $out "github" (dict "tokenExchange" .) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
+The connector-manager's MCP backend entry for the connectivity release
+(networkPolicy.mcpBackends.connector-manager), while the component is on: its
+pods (app.kubernetes.io/name: connector-manager) in its release's namespace on
+its MCP port (service.mcpPort, 8081), which opens muster's egress there.
+ingressPolicy false: the chart's own NetworkPolicy admits its musterPeers
+alone on the MCP port, and the connectivity chart's ingress policy would admit
+every pod of the namespace on every port, the REST port (service.port)
+included; the connectivity chart then admits the kubelet's probes alone
+(Cilium), so musterPeers stays the only gate. With the chart's NetworkPolicy
+off (networkPolicy.enabled false) the entry names muster's pods in muster's
+namespace (agent-platform.muster.namespace) in additionalPeers: on Cilium the
+connectivity chart's policy then fences the pods to muster on the MCP port and
+the probes, on the Kubernetes flavour nothing does. While the
+chart's own NetworkPolicy selects the pods (networkPolicy.enabled, its
+default) the entry opens their egress on Cilium too, where that policy's
+ipBlock rules match no in-cluster endpoint: the Kubernetes API
+(kubernetesAPI), and with OAuth on the login (identityProvider, the issuer
+agent-platform.connectorManager.issuer: its hosts by name and the in-cluster
+peers of networkPolicy.identityProvider.inClusterPeers, the Gateway muster's
+route attaches to by default, which also serves muster's token broker). No
+metrics: the chart serves none. Emits JSON, {} while the component is off.
+Usage: include "agent-platform.connectorManager.mcpBackend" . | fromJson
+*/}}
+{{- define "agent-platform.connectorManager.mcpBackend" -}}
+{{- $out := dict -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
+{{- $cm := index .Values "connector-manager" | default dict -}}
+{{- $ns := include "agent-platform.componentNamespace" (dict "root" . "name" "connector-manager") -}}
+{{- $out = dict "namespace" $ns "ports" (list (int (dig "service" "mcpPort" 8081 $cm))) "podSelector" (dict "app.kubernetes.io/name" "connector-manager") "ingressPolicy" false -}}
+{{- if dig "networkPolicy" "enabled" true $cm -}}
+{{- $_ := set $out "kubernetesAPI" true -}}
+{{- with include "agent-platform.connectorManager.issuer" . -}}
+{{- $_ := set $out "identityProvider" (dict "provider" "dex" "issuerUrl" .) -}}
+{{- end -}}
+{{- else -}}
+{{- $_ := set $out "additionalPeers" (list (dict "namespace" (include "agent-platform.muster.namespace" .) "matchLabels" (dict "app.kubernetes.io/name" "muster"))) -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -5738,20 +5977,22 @@ Usage: include "agent-platform.scheduling.apply" (dict "values" $shaped)
 {{/*
 The installation's login facts in the managers that call the Kubernetes API as
 the person (oauth.downstream): model-manager, agent-manager and
-cluster-manager. What a block leaves unset is filled from global.identity:
+cluster-manager, and connector-manager with the forwarded token. What a block
+leaves unset is filled from global.identity:
 muster.mcpServer.auth.requiredAudiences from kubernetes.audiences, the
 audiences muster requests at login so the forwarded ID token passes the API
 server (AuthenticationConfiguration
 jwt[].issuer.audiences). A value in the block wins, an empty list included.
-The provider needs no fill: the three are on mcp-oauth's values layout, whose
-charts fall back to global.identity.type themselves. Emits nothing.
+The provider needs no fill: the managers on mcp-oauth's values layout fall back
+to global.identity.type themselves, and connector-manager's chart has no
+provider key (oauth.idp names an OpenID issuer). Emits nothing.
 Usage: include "agent-platform.identity.defaults" (dict "values" $shaped)
 */}}
 {{- define "agent-platform.identity.defaults" -}}
 {{- $v := .values -}}
 {{- $identity := dig "global" "identity" dict $v -}}
 {{- $audiences := dig "kubernetes" "audiences" list $identity -}}
-{{- range $name := list "agent-manager" "cluster-manager" -}}
+{{- range $name := list "agent-manager" "cluster-manager" "connector-manager" -}}
 {{- $block := index $v $name -}}
 {{- if kindIs "map" $block -}}
 {{- if $audiences -}}
@@ -5788,6 +6029,8 @@ provider, while muster's OAuth server is on (with it off, model-manager's oauth
 is off: componentDerivedValues).
 model-manager, agent-manager and cluster-manager are on mcp-oauth's values
 layout: agent-platform.identity.applyLayout fills their keys instead.
+connector-manager is not here: its chart reads oauth.idp, not oauth.dex, and
+agent-platform.connectorManager.derived fills it from the same login.
 agent-manager's oauth.authorizationServer.issuer is https://<host><pathPrefix>,
 the hostname and prefix of its route (agentManager.route.hostname, else
 agentgateway.<global.domain>); without a host it stays unset and the
@@ -6303,6 +6546,9 @@ for it while they render.
     (its name, else <cluster>-mcp-kubernetes, in its namespace, else the
     component's);
   - any other source is a server key itself (an installation's own server).
+connector-manager is no source yet: it is in governanceExempt until
+giantswarm/giantswarm#39602 governs it with role connectorManager, and its
+MCPServer lands in muster's namespace, not in the component's.
 Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $source) | fromJsonArray
 */}}
 {{- define "agent-platform.muster.governedKeys" -}}

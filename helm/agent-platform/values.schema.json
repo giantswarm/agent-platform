@@ -721,6 +721,36 @@
                         }
                     }
                 },
+                "connector-manager": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "chart": {
+                            "type": "string"
+                        },
+                        "dependsOn": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "gatedRoster": {
+                            "type": "boolean"
+                        },
+                        "repository": {
+                            "type": "string"
+                        },
+                        "valuesFrom": {
+                            "type": "string"
+                        },
+                        "versionRange": {
+                            "type": "string"
+                        }
+                    }
+                },
                 "credential-api": {
                     "type": "object",
                     "additionalProperties": true,
@@ -1556,6 +1586,10 @@
                     }
                 }
             }
+        },
+        "connector-manager": {
+            "type": "object",
+            "additionalProperties": true
         },
         "credential-api": {
             "type": "object",
@@ -2394,6 +2428,9 @@
             "description": "Shipped MCPServer sources muster deliberately does not govern, each with its reason. Read by the meta chart's tests only.",
             "properties": {
                 "capi": {
+                    "type": "string"
+                },
+                "connector-manager": {
                     "type": "string"
                 },
                 "prometheus": {
