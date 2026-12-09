@@ -26,7 +26,7 @@ the agent chart's OCIRepository (agent-platform.organizations.chartSource), and
 deletes none: agent-manager creates a namespace's chart source as the caller
 with its first agent, and a platform editor may only read OCIRepositories
 (giantswarm/agent-platform#1267), so the operator keeps the kagent namespace's,
-adopting the one agent-manager created there (agent-platform-operator 0.8.0).
+adopting the one agent-manager created there (giantswarm/agent-platform-operator#96).
 */ -}}
 {{- if include "agent-platform.organizations.enabled" . }}
 {{- $operator := include "agent-platform.organizations.operatorUser" . }}
