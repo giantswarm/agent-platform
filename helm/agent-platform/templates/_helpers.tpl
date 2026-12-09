@@ -214,32 +214,35 @@ management cluster every workload cluster's admin kubeconfig is a Secret.
 This chart lists the namespaces the grants name (allowedNamespaces of every
 namespacePolicies entry, the platform namespace among them), and with
 agentPlatformOrganizations.enabled agent-platform-operator binds both readers
-in every organization namespace (its serviceAccountBindings).
+in every organization namespace (its additionalRoleBindings).
 */}}
 
-{{/* The first agent-platform-operator release that keeps serviceAccountBindings (giantswarm/agent-platform-operator#23). */}}
-{{- define "agent-platform.operator.serviceAccountBindingsFloor" -}}0.1.0-rc.13{{- end -}}
+{{/* The first agent-platform-operator release that takes additionalRoleBindings (giantswarm/agent-platform-operator#98). */}}
+{{- define "agent-platform.operator.additionalRoleBindingsFloor" -}}0.8.0{{- end -}}
 
 {{/*
-"true" while the operator keeps serviceAccountBindings: the organizations
+"true" while the operator keeps additionalRoleBindings: the organizations
 are on and the floor of components.agent-platform-operator.versionRange is
-agent-platform.operator.serviceAccountBindingsFloor or later; else empty.
+agent-platform.operator.additionalRoleBindingsFloor or later; else empty.
 */}}
 {{- define "agent-platform.operator.keepsBindings" -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
-{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.serviceAccountBindingsFloor" .)) $floor) -}}true{{- end -}}
+{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.additionalRoleBindingsFloor" .)) $floor) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
-The operator's serviceAccountBindings, as a JSON list of {clusterRole,
-serviceAccount: {namespace, name}}: the ServiceAccounts of other namespaces it
-binds in every organization namespace, each alone to its one ClusterRole, by a
-RoleBinding named after it. The list is short and named on purpose: every
+The operator's additionalRoleBindings, as a JSON list of {clusterRoleName,
+subjects: [{kind: ServiceAccount, namespace, name}]}, the shape of Capsule's
+Tenant additionalRoleBindings: the ServiceAccounts of other namespaces it
+binds in every organization namespace, by a RoleBinding named after the
+ClusterRole that holds the subjects of all its entries. Each entry comes from
+one grant below, {clusterRole, serviceAccount: {namespace, name}}, which the
+connectivity chart's admission policies receive as it is. The list is short and named on purpose: every
 entry has a written reason (below) and read rights on one kind only, so it
 never becomes a general door into organization namespaces (the
 agent-platform-organizations plan, "Management-cluster profile", item 7). The
 connectivity chart's admission policies admit these pairs and no other
-(agent-platform.organizations.serviceAccountBindings there):
+(agent-platform.organizations.additionalRoleBindings there):
   - Substrate's credential providers, each with its Secret reader
     (agent-platform.operator.secretReaderBindings): they read the Secret an
     actor's credential names in the actor's own organization namespace;
@@ -253,25 +256,29 @@ connectivity chart's admission policies admit these pairs and no other
     (agent-platform.operator.credentialApiManager): it opens credential-api
     operations for the organization's models and egress policies.
 Empty while the operator keeps no bindings (agent-platform.operator.keepsBindings).
-Usage: include "agent-platform.operator.serviceAccountBindings" . | fromJsonArray
+Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray
 */}}
-{{- define "agent-platform.operator.serviceAccountBindings" -}}
-{{- $out := include "agent-platform.operator.secretReaderBindings" . | fromJsonArray -}}
+{{- define "agent-platform.operator.additionalRoleBindings" -}}
+{{- $grants := include "agent-platform.operator.secretReaderBindings" . | fromJsonArray -}}
 {{- with include "agent-platform.operator.musterSecretReader" . | fromJson -}}
-{{- $out = append $out . -}}
+{{- $grants = append $grants . -}}
 {{- end -}}
 {{- with include "agent-platform.operator.approvalReader" . | fromJson -}}
-{{- $out = append $out . -}}
+{{- $grants = append $grants . -}}
 {{- end -}}
 {{- with include "agent-platform.operator.credentialApiManager" . | fromJson -}}
-{{- $out = append $out . -}}
+{{- $grants = append $grants . -}}
+{{- end -}}
+{{- $out := list -}}
+{{- range $grants -}}
+{{- $out = append $out (dict "clusterRoleName" .clusterRole "subjects" (list (dict "kind" "ServiceAccount" "namespace" .serviceAccount.namespace "name" .serviceAccount.name))) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
 
 {{/*
-The credential providers' entries of the operator's serviceAccountBindings,
-as the same JSON list: Substrate's bundled provider (release substrate, so
+The credential providers' grants of the operator's additionalRoleBindings,
+as a JSON list of {clusterRole, serviceAccount: {namespace, name}}: Substrate's bundled provider (release substrate, so
 its names are bare) and, while its component is on, the Google access-token
 plugin, each with its Secret reader. Empty while the operator keeps no
 bindings. agent-platform.credentialProvider.readerNamespaces counts these
@@ -482,7 +489,7 @@ off: the key has one value. It reads the key only where the entry exists.
 {{- end -}}
 
 {{/*
-agent-manager's entry of the operator's serviceAccountBindings
+agent-manager's entry of the operator's additionalRoleBindings
 (giantswarm/giantswarm#39706), as JSON {clusterRole, serviceAccount:
 {namespace, name}}, or {} while off. The reason: with tool approval on,
 agent-manager reads the HelmRelease that renders an agent before it starts a
@@ -496,7 +503,7 @@ HelmReleases and nothing else. People get no new right. The connectivity
 release gets the same pair (agentPlatformOrganizations.approvalReader), renders
 that ClusterRole and admits the binding, before the operator's release rolls
 (its dependsOn). On only while:
-  - the operator keeps serviceAccountBindings (agent-platform.operator.keepsBindings);
+  - the operator keeps additionalRoleBindings (agent-platform.operator.keepsBindings);
   - agent-manager is on with tool approval (agent-platform.agentManager.toolApproval);
   - the floor of components.agent-manager.versionRange is
     agent-platform.agentManager.approvalReaderFloor or later;
@@ -517,7 +524,7 @@ Usage: include "agent-platform.operator.approvalReader" . | fromJson
 {{- end -}}
 
 {{/*
-agent-manager's credential-api entry of the operator's serviceAccountBindings,
+agent-manager's credential-api entry of the operator's additionalRoleBindings,
 as JSON {clusterRole, serviceAccount: {namespace, name}}, or {} while off. The
 reason: agent-manager opens a credential-api operation when a model or egress
 policy write needs a key, and credential-api opens it only where a
@@ -533,7 +540,7 @@ People get no new right: the person still writes the Secret with their own
 RBAC. The connectivity release gets the same pair
 (agentPlatformOrganizations.credentialApiManager) and admits the binding. On
 only while:
-  - the operator keeps serviceAccountBindings (agent-platform.operator.keepsBindings);
+  - the operator keeps additionalRoleBindings (agent-platform.operator.keepsBindings);
   - agent-manager and credential-api are on;
   - no remote target (agent-platform.targetSecretName), as the release reader
     (agent-platform.operator.approvalReader): the organizations are not
@@ -549,7 +556,7 @@ Usage: include "agent-platform.operator.credentialApiManager" . | fromJson
 {{- end -}}
 
 {{/*
-muster's Secret reader entry of the operator's serviceAccountBindings, as
+muster's Secret reader entry of the operator's additionalRoleBindings, as
 JSON {clusterRole, serviceAccount: {namespace, name}}, or {} while off. The
 reason: muster reads the Secret a connector (an MCPServer of an organization
 namespace) names in headersFrom or a clientCredentialsSecretRef with its own
@@ -566,7 +573,7 @@ boundary), and muster itself refuses typed Secrets (service account tokens,
 Helm releases, TLS, registry credentials). The connectivity release gets the
 same pair (agentPlatformOrganizations.musterSecretReader), renders the
 ClusterRole and admits the binding. On only while:
-  - the operator keeps serviceAccountBindings (agent-platform.operator.keepsBindings);
+  - the operator keeps additionalRoleBindings (agent-platform.operator.keepsBindings);
   - muster is on;
   - no remote target (agent-platform.targetSecretName), as the release reader
     (agent-platform.operator.approvalReader): the organizations are not
@@ -665,11 +672,6 @@ overwrite would hide a values file that still spells the old key.
     the shipped presets left without one (agent-platform.muster.presetIcons),
     from the muster floor that takes the key.
   agent-manager: flux.helmReleaseServiceAccount from kagent.fluxServiceAccountName;
-                 platformEditors from tenants.platform.editors and
-                 tenants.platformTeam (agent-platform.agentManager.platformEditors),
-                 from the floor of its major line
-                 (agent-platform.agentManager.platformEditorsFloors:
-                 4.3.0-rc.21 on 4.x, 5.0.0 on 5.x, any later major);
                  tenants.enabled from agentPlatformOrganizations.enabled and,
                  from agent-manager 4.2.0-rc.20 while it reads the
                  organizations' Kustomizations, tenants.fluxNamespace from
@@ -1063,17 +1065,6 @@ the same. */ -}}
 {{- $_ := set $derived "kagent" $amKagent -}}
 {{- $orgs := include "agent-platform.agentManager.organizations" .root | fromJson -}}
 {{- $_ := set $derived "tenants" $orgs.tenants -}}
-{{- /* The platform editors (agent-platform.agentManager.platformEditors):
-the only callers agent-manager lets write agents in the platform namespaces.
-Single source: an own list that differs fails the render. */ -}}
-{{- if include "agent-platform.componentFloorAtLeastPerMajor" (dict "root" .root "name" "agent-manager" "versions" (include "agent-platform.agentManager.platformEditorsFloors" .root | fromJsonArray)) -}}
-{{- $editors := include "agent-platform.agentManager.platformEditors" .root | fromJsonArray -}}
-{{- $ownEditors := dig "platformEditors" list (index .root.Values "agent-manager" | default dict) | default list -}}
-{{- if and $ownEditors (ne (toJson $ownEditors) (toJson $editors)) -}}
-{{- fail (printf "agent-manager.platformEditors (%s) differs from the platform's editors (%s, tenants.platform.editors and tenants.platformTeam): agent-manager lets exactly the subjects bound to agent-platform:editor in the platform namespaces write agents there; leave agent-manager.platformEditors unset" (toJson $ownEditors) (toJson $editors)) -}}
-{{- end -}}
-{{- with $editors -}}{{- $_ := set $derived "platformEditors" . -}}{{- end -}}
-{{- end -}}
 {{- /* Skills: through the skill-manager (skillManager.url) where it pins
 them (agent-platform.agentManager.viaSkillManager), else the deprecated
 in-process list of URLs (agent-platform.skills.repositories). */ -}}
@@ -1188,7 +1179,7 @@ them from here (agent-platform.organizations.operator). Off, nothing: the
 connectivity release's values stay those of a chart without the operator. */ -}}
 {{- if include "agent-platform.organizations.on" .root -}}
 {{- $orgs := dict "operator" (include "agent-platform.organizations.operator" .root | fromJson) -}}
-{{- /* And agent-manager's entry of the operator's serviceAccountBindings,
+{{- /* And agent-manager's entry of the operator's additionalRoleBindings,
 while it is on (agent-platform.operator.approvalReader): the connectivity
 chart renders its ClusterRole and its admission policies admit the operator's
 binding of it, from this pair and no copy of agent-manager's names. */ -}}
@@ -2486,53 +2477,6 @@ Usage: include "agent-platform.componentFloorAtLeast" (dict "root" $root "name" 
 {{- end -}}
 
 {{/*
-Whether the floor of components.<name>.versionRange, as Flux reads it, is at
-least version by semver's full precedence, prerelease included: "true", else
-empty. For a floor whose earlier release candidates refuse what it gates,
-where componentFloorAtLeast would let >=5.0.0-rc.1 pass for 5.0.0-rc.7: here
-it does not, and a stable version admits no release candidate of it.
-gitops.prereleases widens the range first, as components.yaml does, so
->=5.0.0 is >=5.0.0-0 there and sorts below every release candidate. A branch
-build's floor (X.Y.Z-r<hash>t<time>h<sha>) never counts: its prerelease sorts
-by the hash. Empty for a range without a floor and for an empty version.
-Usage: include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" $root "name" "<component>" "version" "X.Y.Z[-rc.N]")
-*/}}
-{{- define "agent-platform.componentFloorAtLeastPrerelease" -}}
-{{- $entry := index .root.Values.components .name | default dict -}}
-{{- $range := toString ($entry.versionRange | default "") -}}
-{{- if and $range (dig "prereleases" false (.root.Values.gitops | default dict)) (not $entry.semverFilter) (ne (toString $entry.prereleases) "false") -}}
-{{- $range = (include "agent-platform.admitPrereleases" (dict "range" $range "key" (printf "components.%s.versionRange" .name)) | fromJson).range -}}
-{{- end -}}
-{{- $floor := include "agent-platform.semverRangeFloor" $range -}}
-{{- if and $floor .version (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $floor).Prerelease))) (ge ((semver $floor).Compare (semver .version)) 0) -}}true{{- end -}}
-{{- end -}}
-
-{{/*
-Whether the floor of components.<name>.versionRange, as Flux reads it, is at
-least the floor of its own major line: "true", else empty. versions holds one
-floor per major line in ascending order (["4.3.0-rc.21", "5.0.0"]). The range's
-floor passes on a listed major line at or above that line's floor
-(componentFloorAtLeastPrerelease, full precedence after gitops.prereleases),
-and on any major above the highest listed one; below the lowest listed major,
-never. So >=5.0.0-rc.1 does not pass for ["4.3.0-rc.21", "5.0.0"] although it
-is above 4.3.0-rc.21: it is on the 5.x line, below 5.0.0.
-Usage: include "agent-platform.componentFloorAtLeastPerMajor" (dict "root" $root "name" "<component>" "versions" (list "X.Y.Z[-rc.N]" ...))
-*/}}
-{{- define "agent-platform.componentFloorAtLeastPerMajor" -}}
-{{- $root := .root -}}
-{{- $name := .name -}}
-{{- $ok := false -}}
-{{- $last := "" -}}
-{{- range .versions -}}
-{{- $next := printf "%d.0.0-0" (add1 (semver .).Major) -}}
-{{- if and (include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" $root "name" $name "version" .)) (not (include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" $root "name" $name "version" $next))) -}}{{- $ok = true -}}{{- end -}}
-{{- $last = $next -}}
-{{- end -}}
-{{- if and $last (include "agent-platform.componentFloorAtLeastPrerelease" (dict "root" $root "name" $name "version" $last)) -}}{{- $ok = true -}}{{- end -}}
-{{- if $ok -}}true{{- end -}}
-{{- end -}}
-
-{{/*
 The metrics port a manager's chart block serves (observability.metrics.port,
 9464 by default, while observability.metrics.enabled, which the managers'
 charts default to true), so its MCP backend entry admits the metrics
@@ -2986,49 +2930,6 @@ no comment inside the define.
 {{- /* The first agent-manager taking muster.toolApproval.releaseNamespaces
 (trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
 {{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
-{{- /* The first agent-manager taking platformEditors (--platform-editors),
-one floor per major line; an earlier chart's schema refuses the key. Compared
-with their prerelease, each on its own major line
-(componentFloorAtLeastPerMajor, agent-platform.agentManager.platformEditorsFloors).
-4.x: the backport giantswarm/agent-manager#615 into release-v4.x, first
-released as 4.3.0-rc.21. */ -}}
-{{- define "agent-platform.agentManager.platformEditorsFloor4" -}}4.3.0-rc.21{{- end -}}
-{{- /* 5.x: giantswarm/agent-manager#611 on main, not released yet; 5.0.0-rc.1
-to rc.4 do not carry it. The stable 5.0.0 admits no release candidate: lower
-this to the exact first 5.x release candidate carrying #611 once that exists,
-and only together with an installation range that starts at that release
-candidate. */ -}}
-{{- define "agent-platform.agentManager.platformEditorsFloor" -}}5.0.0{{- end -}}
-{{- /* The platformEditors floors as a JSON list, one per major line in
-ascending order; a later major line adds its define here. */ -}}
-{{- define "agent-platform.agentManager.platformEditorsFloors" -}}
-{{- list (include "agent-platform.agentManager.platformEditorsFloor4" .) (include "agent-platform.agentManager.platformEditorsFloor" .) | toJson -}}
-{{- end -}}
-
-{{/*
-The platform editors agent-manager is given (platformEditors), as a JSON list
-of RBAC subjects: the subjects bound to agent-platform:editor in the platform
-namespaces, tenants.platform.editors then tenants.platformTeam, each subject
-once, a ServiceAccount without a namespace the kagent namespace's, as the
-connectivity chart binds them (tenants/platform-tenant.yaml,
-organizations/platform-public-namespace.yaml). agent-manager refuses every
-other caller's agent write in the platform namespaces, a cluster-admin's too,
-since RBAC cannot take a right away. [] while both lists are empty, which
-leaves the decision to the API server.
-Usage: include "agent-platform.agentManager.platformEditors" $root | fromJsonArray
-*/}}
-{{- define "agent-platform.agentManager.platformEditors" -}}
-{{- $t := .Values.tenants | default dict -}}
-{{- $p := $t.platform | default dict -}}
-{{- $kagentNs := include "agent-platform.kagent.namespace" . -}}
-{{- $out := list -}}
-{{- range (concat ($p.editors | default list) ($t.platformTeam | default list)) -}}
-{{- $s := deepCopy . -}}
-{{- if and (eq (toString $s.kind) "ServiceAccount") (not $s.namespace) -}}{{- $_ := set $s "namespace" $kagentNs -}}{{- end -}}
-{{- if not (has $s $out) -}}{{- $out = append $out $s -}}{{- end -}}
-{{- end -}}
-{{- toJson $out -}}
-{{- end -}}
 {{- /* The first agent-manager taking credentials.apiURL, which opens credential-api
 operations (giantswarm/agent-manager#594); empty until it is released. */ -}}
 {{- define "agent-platform.agentManager.credentialApiFloor" -}}{{- end -}}
@@ -8284,15 +8185,15 @@ Fail the render for an organizations setup that cannot work
 {{- end -}}
 {{- $ownReader := dig "approvalReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownReader.clusterRole (dig "serviceAccount" "namespace" "" $ownReader) (dig "serviceAccount" "name" "" $ownReader) -}}
-{{- fail "agentPlatformOrganizations.approvalReader is set: the chart derives agent-manager's entry of the operator's serviceAccountBindings (agent-platform.operator.approvalReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace — leave agentPlatformOrganizations.approvalReader unset" -}}
+{{- fail "agentPlatformOrganizations.approvalReader is set: the chart derives agent-manager's entry of the operator's additionalRoleBindings (agent-platform.operator.approvalReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace — leave agentPlatformOrganizations.approvalReader unset" -}}
 {{- end -}}
 {{- $ownManager := dig "credentialApiManager" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownManager.clusterRole (dig "serviceAccount" "namespace" "" $ownManager) (dig "serviceAccount" "name" "" $ownManager) -}}
-{{- fail "agentPlatformOrganizations.credentialApiManager is set: the chart derives agent-manager's credential-api entry of the operator's serviceAccountBindings (agent-platform.operator.credentialApiManager), and the connectivity chart's admission policies admit the pair it names in every organization namespace; leave agentPlatformOrganizations.credentialApiManager unset" -}}
+{{- fail "agentPlatformOrganizations.credentialApiManager is set: the chart derives agent-manager's credential-api entry of the operator's additionalRoleBindings (agent-platform.operator.credentialApiManager), and the connectivity chart's admission policies admit the pair it names in every organization namespace; leave agentPlatformOrganizations.credentialApiManager unset" -}}
 {{- end -}}
 {{- $ownMusterReader := dig "musterSecretReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownMusterReader.clusterRole (dig "serviceAccount" "namespace" "" $ownMusterReader) (dig "serviceAccount" "name" "" $ownMusterReader) -}}
-{{- fail "agentPlatformOrganizations.musterSecretReader is set: the chart derives muster's Secret reader entry of the operator's serviceAccountBindings (agent-platform.operator.musterSecretReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace; leave agentPlatformOrganizations.musterSecretReader unset" -}}
+{{- fail "agentPlatformOrganizations.musterSecretReader is set: the chart derives muster's Secret reader entry of the operator's additionalRoleBindings (agent-platform.operator.musterSecretReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace; leave agentPlatformOrganizations.musterSecretReader unset" -}}
 {{- end -}}
 {{- $ownKustomizationReader := dig "kustomizationReader" "serviceAccount" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownKustomizationReader.namespace $ownKustomizationReader.name -}}
@@ -8383,8 +8284,8 @@ agent-platform.organizations.operator, in the store's account. */ -}}
       "kagent" (dict "target" (include "agent-platform.kagent.controllerAddress" .) "audience" (include "agent-platform.kagent.tokenAudience" .))
       "substrate" (dict "target" (printf "grpcs://api.%s.svc:443" $ateNs) "audience" (printf "api.%s.svc" $ateNs) "caClusterTrustBundle" (dict "signerName" "servicedns.podcert.ate.dev/identity" "matchLabels" (dict "podcert.ate.dev/canarying" "live"))) -}}
 {{- $_ := set $derived "erasure" $erasure -}}
-{{- with include "agent-platform.operator.serviceAccountBindings" . | fromJsonArray -}}
-{{- $_ := set $derived "serviceAccountBindings" . -}}
+{{- with include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray -}}
+{{- $_ := set $derived "additionalRoleBindings" . -}}
 {{- end -}}
 {{- $own := index .Values "agent-platform-operator" | default dict -}}
 {{- /* The installation's "everyone", forwarded only when it names a subject

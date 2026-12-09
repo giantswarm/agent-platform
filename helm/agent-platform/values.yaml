@@ -1525,8 +1525,8 @@ components:  # @schema additionalProperties: true
     # of this chart is a minor release, 0.8.0, outside the range. 0.1.0
     # carries the CRD, the curated
     # copies, organization cleanup, the ate-api CA projected from ClusterTrustBundles
-    # (agent-platform-operator#2, #3, #7, #21) and the serviceAccountBindings
-    # the meta chart derives (agent-platform.operator.serviceAccountBindings),
+    # (agent-platform-operator#2, #3, #7, #21) and the additionalRoleBindings
+    # the meta chart derives (agent-platform.operator.additionalRoleBindings),
     # ServiceAccounts of other namespaces bound in every organization
     # namespace, each to its own ClusterRoles: the credential providers
     # with their Secret readers (agent-platform-operator#23,
@@ -1582,7 +1582,7 @@ components:  # @schema additionalProperties: true
     # rule, and the agent chart's source (platformPublicNamespace,
     # giantswarm/agent-platform-operator#84, giantswarm/giantswarm#39700);
     # this chart forwards it only from that floor.
-    versionRange: ">=0.7.0 <0.8.0"
+    versionRange: ">=0.8.0 <0.9.0-0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
@@ -6219,15 +6219,6 @@ tenants:
     # platform namespace (the kagent namespace; public-agents after the
     # change-over) and in public-agents. RBAC subjects. The default names two admin groups kept
     # from before tool approval: replace them with the installation's own.
-    # With `platformTeam` they are agent-manager's platformEditors, the only
-    # callers it lets write agents in the platform namespaces, a
-    # cluster-admin's write refused too (from agent-manager 4.3.0-rc.21 on
-    # 4.x and 5.0.0 on 5.x, agent-platform.agentManager.platformEditorsFloors,
-    # each floor on its own major line). agent-manager
-    # enforces it, so it covers the Dev Portal and agent-manager's MCP and
-    # REST tools; a cluster-admin's direct Kubernetes writes (kubectl, Flux,
-    # Teleport) are not stopped. RBAC cannot take that right away; an
-    # admission policy would be the place for it.
     editors:  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
       - apiGroup: rbac.authorization.k8s.io
         kind: Group
@@ -6258,8 +6249,7 @@ tenants:
   # public-agents after the change-over) and in public-agents beside `platform.editors`,
   # and added to muster's mcpserver-editor and workflow-editor subjects beside
   # muster.rbac.*.subjects (the meta chart appends them to the muster
-  # release's values), and agent-manager's platformEditors beside
-  # `platform.editors`. Empty by default. A group is written as the API server
+  # release's values). Empty by default. A group is written as the API server
   # sees it (with the OIDC groups prefix of the installation).
   platformTeam: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
 
@@ -6429,7 +6419,7 @@ agentPlatformOrganizations:
     snapshotSecret: ""
     # -- Derived, with the Crossplane AWS snapshot store: its IRSA role.
     awsRoleName: ""
-  # -- agent-manager's entry of the operator's serviceAccountBindings, which
+  # -- agent-manager's entry of the operator's additionalRoleBindings, which
   # this chart derives onto the connectivity release while it is on
   # (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706):
   # the operator binds agent-manager's ServiceAccount in every organization
@@ -6446,7 +6436,7 @@ agentPlatformOrganizations:
       namespace: ""
       name: ""
   # -- agent-manager's credential-api entry of the operator's
-  # serviceAccountBindings, which this chart derives onto the connectivity
+  # additionalRoleBindings, which this chart derives onto the connectivity
   # release while it is on (agent-platform.operator.credentialApiManager): the
   # operator binds agent-manager's ServiceAccount in every organization
   # namespace to credential-api:manager, so agent-manager opens credential-api
@@ -6460,7 +6450,7 @@ agentPlatformOrganizations:
     serviceAccount:
       namespace: ""
       name: ""
-  # -- muster's Secret reader entry of the operator's serviceAccountBindings,
+  # -- muster's Secret reader entry of the operator's additionalRoleBindings,
   # which this chart derives onto the connectivity release while it is on
   # (agent-platform.operator.musterSecretReader): the operator binds muster's
   # ServiceAccount in every organization namespace to muster-secret-reader

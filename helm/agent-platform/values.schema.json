@@ -199,7 +199,7 @@
                 },
                 "approvalReader": {
                     "type": "object",
-                    "description": "agent-manager's entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706): the operator binds agent-manager's ServiceAccount in every organization namespace to a ClusterRole with get on HelmReleases only, so agent-manager reads an agent's tool approval settings for a starter who may not. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
+                    "description": "agent-manager's entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706): the operator binds agent-manager's ServiceAccount in every organization namespace to a ClusterRole with get on HelmReleases only, so agent-manager reads an agent's tool approval settings for a starter who may not. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
                     "additionalProperties": false,
                     "properties": {
                         "clusterRole": {
@@ -223,7 +223,7 @@
                 },
                 "credentialApiManager": {
                     "type": "object",
-                    "description": "agent-manager's credential-api entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.credentialApiManager): the operator binds agent-manager's ServiceAccount in every organization namespace to credential-api:manager, so agent-manager opens credential-api operations there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
+                    "description": "agent-manager's credential-api entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.credentialApiManager): the operator binds agent-manager's ServiceAccount in every organization namespace to credential-api:manager, so agent-manager opens credential-api operations there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
                     "additionalProperties": false,
                     "properties": {
                         "clusterRole": {
@@ -296,7 +296,7 @@
                 },
                 "musterSecretReader": {
                     "type": "object",
-                    "description": "muster's Secret reader entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.musterSecretReader): the operator binds muster's ServiceAccount in every organization namespace to muster-secret-reader (get on Secrets only), so muster reads the key a connector names there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
+                    "description": "muster's Secret reader entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.musterSecretReader): the operator binds muster's ServiceAccount in every organization namespace to muster-secret-reader (get on Secrets only), so muster reads the key a connector names there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
                     "additionalProperties": false,
                     "properties": {
                         "clusterRole": {
@@ -3832,7 +3832,7 @@
                     "properties": {
                         "editors": {
                             "type": "array",
-                            "description": "The platform's operators: bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents. RBAC subjects. The default names two admin groups kept from before tool approval: replace them with the installation's own. With `platformTeam` they are agent-manager's platformEditors, the only callers it lets write agents in the platform namespaces, a cluster-admin's write refused too (from agent-manager 4.3.0-rc.21 on 4.x and 5.0.0 on 5.x, agent-platform.agentManager.platformEditorsFloors, each floor on its own major line). agent-manager enforces it, so it covers the Dev Portal and agent-manager's MCP and REST tools; a cluster-admin's direct Kubernetes writes (kubectl, Flux, Teleport) are not stopped. RBAC cannot take that right away; an admission policy would be the place for it.",
+                            "description": "The platform's operators: bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents. RBAC subjects. The default names two admin groups kept from before tool approval: replace them with the installation's own.",
                             "items": {
                                 "type": "object",
                                 "required": [
@@ -3924,7 +3924,7 @@
                 },
                 "platformTeam": {
                     "type": "array",
-                    "description": "The customer's platform team, per installation: RBAC subjects bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents beside `platform.editors`, and added to muster's mcpserver-editor and workflow-editor subjects beside muster.rbac.*.subjects (the meta chart appends them to the muster release's values), and agent-manager's platformEditors beside `platform.editors`. Empty by default. A group is written as the API server sees it (with the OIDC groups prefix of the installation).",
+                    "description": "The customer's platform team, per installation: RBAC subjects bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents beside `platform.editors`, and added to muster's mcpserver-editor and workflow-editor subjects beside muster.rbac.*.subjects (the meta chart appends them to the muster release's values). Empty by default. A group is written as the API server sees it (with the OIDC groups prefix of the installation).",
                     "items": {
                         "type": "object",
                         "required": [

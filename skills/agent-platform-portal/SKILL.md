@@ -33,7 +33,7 @@ place by its label in **bold**, the path behind it after an arrow: **Customize**
 |---|---|
 | **Agents** | Browse and favourite agents, open one, **Use this agent** to start a session, **New agent** (a wizard: Details, Skills, Tools, Review). Edit, update skills or delete, where allowed. |
 | **Skills** | Browse the skill catalogue; **Add skill** and **Edit** open a pull request as the person. |
-| **Connectors** | The MCP servers (`agent-platform-building-blocks`): sign in to one, browse and run its tools, **Add connector**. |
+| **Connectors** | The MCP servers (`agent-platform-building-blocks`): sign in to one, browse and run its tools, **Add connector**. The **Owner** filter narrows the list to the platform's or one organization's. |
 
 A connector's status describes your access. A family summarizes the access to
 its instances; **View instances** opens their individual states and recovery
@@ -55,8 +55,10 @@ tools.
 
 An environment selector appears when the portal serves more than one installation.
 
-**Organizations** (Profile menu): the person's organizations, each with **Members**, **Agents**,
-**Models**, **Connectors** and **Egress** tabs (`agent-platform-organizations`).
+**Organizations** (Profile menu): the person's organizations, each with **Members**, **Models**
+and **Egress** tabs (`agent-platform-organizations`). An organization's agents and its Muster
+connectors are on **Customize** → **Agents** and **Customize** → **Connectors**, with the **Owner**
+filter.
 
 ## Public agents
 

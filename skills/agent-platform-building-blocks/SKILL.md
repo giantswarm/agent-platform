@@ -36,10 +36,11 @@ connectors (https://github.com/giantswarm/agent-platform/blob/main/docs/tool-app
 someone registers it with **Add connector**. A connector that exists but whose tools are missing
 for this person usually needs their sign-in.
 
-An organization can also have connectors of its own, on its **Connectors** tab: a service its admins
-set up with one shared credential. An agent of that organization calls it directly with that
-credential, not through Muster and not as the person; the agent names it, its toolset does not
-(`agent-platform-tools`).
+An organization can also have connectors of its own: a service its admins set up with one shared
+credential, by asking an agent with the Agent Manager tools. In the portal they show only where an
+agent of the organization picks its tools, under "Connectors with the organization's credential".
+An agent of that organization calls it directly with that credential, not through Muster and not
+as the person; the agent names it, its toolset does not (`agent-platform-tools`).
 
 ## Toolsets
 
