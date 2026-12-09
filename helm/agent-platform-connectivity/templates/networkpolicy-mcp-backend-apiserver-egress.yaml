@@ -1,0 +1,35 @@
+{{- /*
+Egress to the Kubernetes API for the in-cluster MCP backends that call it
+(networkPolicy.mcpBackends.<key>.kubernetesAPI): the connector-manager's entry
+carries it from the meta chart. On Cilium a backend chart's own ipBlock rule
+never matches the API server, which runs on the nodes (the kube-apiserver
+entity: a CIDR selects no node); this opens that entity, as the managers'
+egress policies of this chart do. Cilium flavour only, and additive: a
+backend's own NetworkPolicy keeps its rules, this one allows more for its pods
+(podSelector, required). The vanilla flavour adds nothing: a backend's own
+ipBlock reaches the API server there.
+*/ -}}
+{{- if and .Values.networkPolicy.enabled (eq (include "agent-platform.networkPolicyFlavor" .) "cilium") }}
+{{- range $key, $b := .Values.networkPolicy.mcpBackends }}
+{{- if $b.kubernetesAPI }}
+{{- if not $b.podSelector }}
+{{- fail (printf "networkPolicy.mcpBackends.%s.kubernetesAPI needs the entry's podSelector: the egress policy selects the backend's pods, never its whole namespace" $key) }}
+{{- end }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "name" $ }}-mcp-backend-{{ $key }}-apiserver-egress
+  namespace: {{ $b.namespace }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      {{- toYaml $b.podSelector | nindent 6 }}
+  egress:
+    - toEntities:
+        - kube-apiserver
+{{- end }}
+{{- end }}
+{{- end }}

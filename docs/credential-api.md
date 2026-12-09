@@ -58,7 +58,7 @@ From the agent-manager version `agent-platform.agentManager.credentialApiFloor` 
 
 A connector is a muster `MCPServer`. Its key is a Secret it names in `headersFrom` or an `auth.authorizationServer.clientCredentialsSecretRef`, and muster reads that Secret with its own ServiceAccount to send it to the connector. muster's chart grants that read in its own namespace only, so while the organizations and muster are on (not on a remote target) agent-platform-operator binds muster's ServiceAccount in every organization namespace to `muster-secret-reader`, `get` on Secrets only (its `additionalRoleBindings`, which the chart derives: `agent-platform.operator.musterSecretReader`). The connectivity chart renders the ClusterRole and its admission policies admit that binding from the operator alone. Which Secret a connector may name stays with admission: a `tenant-credential-*` Secret of its own namespace (`agent-platform-tenant-credential-refs`).
 
-connector-manager opens credential-api operations for a connector's new key. It is not a component of this chart yet (giantswarm/giantswarm#39282), so this chart derives none of its credential-api settings and binds it to `credential-api:manager` nowhere.
+connector-manager opens credential-api operations for a connector's new key. It is a component of this chart (`components.connector-manager`, off by default), but this chart derives none of its credential-api settings (`connector-manager.credentials.apiURL` stays empty) and binds it to `credential-api:manager` nowhere: credential entry belongs to the credential-api plan.
 
 ## Network permissions
 

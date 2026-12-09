@@ -876,8 +876,16 @@ networkPolicy:
   # the backend's egress to the login it validates tokens of, as the managers'
   # egress policies do: the issuer's hosts by name on 443 and the in-cluster
   # peers of networkPolicy.identityProvider.inClusterPeers (an issuer behind
-  # an in-cluster Gateway). Needs podSelector. The meta chart sets it for the skill-manager.
-  mcpBackends: {}  # @schema type: object; additionalProperties: {"type": "object", "required": ["namespace", "ports"], "additionalProperties": false, "properties": {"namespace": {"type": "string", "minLength": 1}, "ports": {"type": "array", "minItems": 1, "items": {"type": "integer"}}, "identityProvider": {"type": "object", "required": ["issuerUrl"], "additionalProperties": false, "properties": {"provider": {"type": "string", "enum": ["dex", "google"]}, "issuerUrl": {"type": "string", "minLength": 1}}}, "podSelector": {"type": "object", "additionalProperties": {"type": "string"}}, "metrics": {"type": "boolean"}, "additionalPeers": {"type": "array", "items": {"type": "object", "required": ["namespace", "matchLabels"], "additionalProperties": false, "properties": {"namespace": {"type": "string", "minLength": 1}, "matchLabels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}}}}}}; skipProperties: true
+  # an in-cluster Gateway). Needs podSelector. The meta chart sets it for the
+  # skill-manager and the connector-manager.
+  # kubernetesAPI: true (cilium flavour) opens the backend's egress to the
+  # kube-apiserver entity, which a backend chart's own ipBlock never matches on
+  # Cilium. Needs podSelector.
+  # ingressPolicy: false renders no ingress policy for the entry, only muster's
+  # egress to it: the backend's own chart admits its callers. The meta chart
+  # sets both for the connector-manager, whose chart admits muster alone on its
+  # MCP port and keeps its REST port closed.
+  mcpBackends: {}  # @schema type: object; additionalProperties: {"type": "object", "required": ["namespace", "ports"], "additionalProperties": false, "properties": {"namespace": {"type": "string", "minLength": 1}, "ports": {"type": "array", "minItems": 1, "items": {"type": "integer"}}, "ingressPolicy": {"type": "boolean"}, "kubernetesAPI": {"type": "boolean"}, "identityProvider": {"type": "object", "required": ["issuerUrl"], "additionalProperties": false, "properties": {"provider": {"type": "string", "enum": ["dex", "google"]}, "issuerUrl": {"type": "string", "minLength": 1}}}, "podSelector": {"type": "object", "additionalProperties": {"type": "string"}}, "metrics": {"type": "boolean"}, "additionalPeers": {"type": "array", "items": {"type": "object", "required": ["namespace", "matchLabels"], "additionalProperties": false, "properties": {"namespace": {"type": "string", "minLength": 1}, "matchLabels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}}}}}}; skipProperties: true
   # The metrics collectors an mcpBackends entry with `metrics: true` admits on
   # its ports, and the vm-manager component's policy on its Service port while
   # its ServiceMonitor renders: the observability platform's alloy-metrics by

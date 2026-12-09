@@ -1,5 +1,5 @@
 {{- $modelManagerOn := include "agent-platform.modelManager.enabled" . }}
-{{- if and .Values.networkPolicy.enabled (eq (include "agent-platform.networkPolicyFlavor" .) "cilium") (or .Values.networkPolicy.musterInClusterMcpPorts $modelManagerOn) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) }}
+{{- if and .Values.networkPolicy.enabled (eq (include "agent-platform.networkPolicyFlavor" .) "cilium") (or .Values.networkPolicy.musterInClusterMcpPorts $modelManagerOn .Values.networkPolicy.mcpBackends) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -38,5 +38,24 @@ spec:
             - port: {{ . | quote }}
               protocol: TCP
           {{- end }}
+    {{- end }}
+    {{- /* Each networkPolicy.mcpBackends entry on its ports, the egress side of
+    its ingress policy, as the kubernetes flavour has it: an entry's port that
+    musterInClusterMcpPorts does not name (the connector-manager's 8081) is
+    reached through this rule only. */}}
+    {{- range $key, $b := .Values.networkPolicy.mcpBackends }}
+    # networkPolicy.mcpBackends.{{ $key }}
+    - toEndpoints:
+        - matchLabels:
+            {{- with $b.podSelector }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            io.kubernetes.pod.namespace: {{ $b.namespace }}
+      toPorts:
+        - ports:
+            {{- range $b.ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
     {{- end }}
 {{- end }}

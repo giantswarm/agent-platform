@@ -53,6 +53,7 @@ One MCP endpoint for every tool. Each call carries the caller's own token down t
 | [agentgateway](https://github.com/agentgateway/agentgateway) | Data plane for MCP, A2A, gRPC and LLM traffic, with JWT validation, routing policies and telemetry at the edge. |
 | [mcp-kubernetes](https://github.com/giantswarm/mcp-kubernetes) | The Kubernetes API as MCP tools, called with the signed-in user's own RBAC. |
 | [agent-platform-mcps](https://github.com/giantswarm/agent-platform-mcps) | Registers the platform's MCP servers with muster and agentgateway from one list. |
+| [connector-manager](https://github.com/giantswarm/connector-manager) | Creates, changes, suspends, restarts and removes muster's connectors as the calling person, served as MCP tools through muster. Opt-in. |
 | [Valkey](https://github.com/valkey-io/valkey) | Session and token store for muster's OAuth server. |
 
 ### Model Runtime

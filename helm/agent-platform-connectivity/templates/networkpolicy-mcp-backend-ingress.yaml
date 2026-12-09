@@ -12,6 +12,9 @@ namespace, selecting its pods (podSelector) or every pod there, admitting:
   - networkPolicy.mcpBackendScrapers on the entry's ports when `metrics: true`;
   - the entry's additionalPeers on its ports.
 
+An entry with ingressPolicy: false renders none: the backend's own chart
+admits its callers (the connector-manager's admits muster alone).
+
 The ingress side of networkPolicy.musterInClusterMcpPorts, which opens muster's
 egress to these backends. Gated like every policy of this chart on
 networkPolicy.enabled, in the flavour networkPolicy.flavor resolves to.
@@ -19,6 +22,7 @@ networkPolicy.enabled, in the flavour networkPolicy.flavor resolves to.
 {{- if .Values.networkPolicy.enabled }}
 {{- $flavor := include "agent-platform.networkPolicyFlavor" . }}
 {{- range $key, $b := .Values.networkPolicy.mcpBackends }}
+{{- if or (not (hasKey $b "ingressPolicy")) $b.ingressPolicy }}
 {{- $peers := list }}
 {{- if $b.metrics }}
 {{- $peers = concat $peers $.Values.networkPolicy.mcpBackendScrapers }}
@@ -104,6 +108,7 @@ spec:
         {{- end }}
     - from:
         - podSelector: {}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}

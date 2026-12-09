@@ -1847,6 +1847,12 @@
                                     }
                                 }
                             },
+                            "ingressPolicy": {
+                                "type": "boolean"
+                            },
+                            "kubernetesAPI": {
+                                "type": "boolean"
+                            },
                             "metrics": {
                                 "type": "boolean"
                             },

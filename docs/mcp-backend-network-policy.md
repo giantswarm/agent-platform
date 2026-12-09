@@ -28,6 +28,15 @@ on; a policy that leaves one out cuts that path.
 Anything else (an ingress controller in front of a legacy `Ingress`, a second
 gateway) goes into `additionalPeers` in either chart.
 
+An entry with `ingressPolicy: false` gets no ingress policy from the
+connectivity chart, only muster's egress to it: the backend's own chart admits
+its callers. The connector-manager's entry is one. Its chart admits muster's
+pods on the MCP port alone (`connector-manager.networkPolicy.musterPeers`,
+which the meta chart derives: muster's pods in muster's namespace) and keeps
+its REST port closed. The muster of its own cluster is its only caller,
+because it writes the connectors that this muster serves. A further caller
+goes into `connector-manager.networkPolicy.musterPeers`.
+
 A muster-only policy is the tempting minimum and the wrong one: it passes every
 local test and drops the Teleport path in production, where a muster on one
 cluster serves backends on others.
