@@ -1,6 +1,6 @@
 ---
 name: agent-platform-portal
-description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains), Usage, Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
+description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies), Usage, Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
 metadata:
   version: "1.1.0"
 ---
@@ -52,13 +52,14 @@ tools.
 | **Workflows** | Read and run workflows; they are created by agents and Git, not in the portal. |
 | **Workspaces** | Only where the installation runs workspaces: choose which of an organization's repositories sessions work on. |
 | **Toolchains** | Only where the installation runs toolchains: browse them and their sources, **New toolchain** (a pull request). |
+| **Network policies** | The network policies (egress policies) of the platform and of the person's organizations: the origins an agent that picks one may reach, and the header the egress gateway adds where a credential is sent. **Replace credential** for an organization's admins; the **Owner** filter narrows the list to one organization's. An installation whose agent-manager does not support them says so. |
 
 An environment selector appears when the portal serves more than one installation.
 
-**Organizations** (Profile menu): the person's organizations, each with **Members**, **Models**
-and **Egress** tabs (`agent-platform-organizations`). An organization's agents and its Muster
-connectors are on **Customize** → **Agents** and **Customize** → **Connectors**, with the **Owner**
-filter.
+**Organizations** (Profile menu): the person's organizations, each with its **Members**
+(`agent-platform-organizations`). An organization's agents, models, Muster connectors and network
+policies are on **Customize** → **Agents**, **Models**, **Connectors** and **Network policies**,
+with the **Owner** filter.
 
 ## Public agents
 
