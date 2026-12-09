@@ -328,7 +328,8 @@ clients. Procedure and version prerequisites:
   `spec.postBuild.substituteFrom`: Flux would fill each `${...}` in the written files with values
   from ConfigMaps or Secrets that the person may not be able to read. The answer names the
   Kustomization and writes nothing. connector-manager 0.1.0-rc.21 and model-manager 2.0.8 refuse
-  it as `invalid_request`; cluster-manager 0.41.0-rc.16 refuses `create_node_pool` and
+  it as `invalid_request` (connector-manager not on a dry run that also gives a new credential:
+  there the real call refuses, giantswarm/connector-manager#44); cluster-manager 0.41.0-rc.16 refuses `create_node_pool` and
   `create_cluster`; agent-manager: `agent-platform-agent-management`. A delete is not refused, and
   inline `spec.postBuild.substitute` values are allowed. Do not look for another way to write the
   files: tell the person that the owner of that Kustomization must remove
