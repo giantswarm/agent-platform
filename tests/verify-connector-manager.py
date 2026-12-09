@@ -175,9 +175,11 @@ def main(meta: str) -> int:
     oci, hr = d.get(("OCIRepository", NAME)), d.get(("HelmRelease", NAME))
     if not oci or not hr:
         fail(f"components.{NAME} on did not render one OCIRepository + one HelmRelease")
-    # The release-candidate floor admits release candidates only: no branch build of the line.
+    # A release-candidate floor renders the release tag filter (no branch build of the
+    # line); a stable range renders none.
+    want_filter = RELEASE_TAG_FILTER if "-" in rng else None
     expect((oci["spec"]["url"], oci["spec"]["ref"]["semver"], oci["spec"]["ref"].get("semverFilter")),
-           (f"{REPOSITORY}/{NAME}", rng, RELEASE_TAG_FILTER), "the OCIRepository's source, range and tag filter")
+           (f"{REPOSITORY}/{NAME}", rng, want_filter), "the OCIRepository's source, range and tag filter")
     expect((hr["spec"]["releaseName"], hr["spec"]["dependsOn"]), (NAME, [{"name": "muster"}]), "the HelmRelease's name and dependsOn")
     vals = dict(hr["spec"]["values"])
     if "global" not in vals:

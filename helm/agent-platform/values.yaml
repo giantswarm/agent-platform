@@ -1515,17 +1515,16 @@ components:  # @schema additionalProperties: true
     # or in a pull request, as the signed-in person, through muster only
     # (x_connector-manager_<tool>). Off by default.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # A release-candidate floor: connector-manager has no stable release yet,
-    # and a stable tag of this chart refuses the range and the BOM's rc pin
-    # (make verify-release-stable) until they move to 0.1.0 and <0.2.0, as
-    # for every other component. 0.1.0-rc.17 takes muster.url and
-    # muster.oauthCallbackPath (the redirect URI a connector's OAuth client
-    # registers) and asks for a connector's new key through a Secret
-    # reference without a name; rc.18 sends URL elicitations as each MCP
-    # revision defines them. 0.1.0-rc.21 is the floor: mode commit refuses a
+    # 0.1.0 is connector-manager's first stable release, and the floor. It
+    # takes muster.url and muster.oauthCallbackPath (the redirect URI a
+    # connector's OAuth client registers), asks for a connector's new key
+    # through a Secret reference without a name, sends URL elicitations as
+    # each MCP revision defines them, refuses a mode commit write into a
     # Kustomization that substitutes from ConfigMaps or Secrets
-    # (giantswarm/connector-manager#45). The ceiling is the next minor.
-    versionRange: ">=0.1.0-rc.21 <0.2.0-0"
+    # (giantswarm/connector-manager#45), and in mode commit changes only the
+    # suspend or restart field of the connector's file in git
+    # (giantswarm/connector-manager#48). The ceiling is the next minor.
+    versionRange: ">=0.1.0 <0.2.0"
     valuesFrom: connector-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
