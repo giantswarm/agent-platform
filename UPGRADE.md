@@ -10,7 +10,7 @@ With `agentPlatformOrganizations.enabled`, the connectivity chart binds `agent-p
 
 - Check `muster.rbac.mcpServerEditor.subjects` and `tenants.platformTeam`: everyone in them becomes an admin of `public-agents`. Nothing changes with the organizations off.
 - Do not set `agentPlatformOrganizations.platformPublicAdmins`: the chart derives it, and an own value fails the render.
-- With `components.muster.inKagentNamespace`, or another muster in the kagent namespace: a writer of an `MCPServer` there must now be allowed `get` on each Secret it names in `headersFrom` or a `clientCredentialsSecretRef`, and name at most two of them. Helm, Flux and cluster-admins are allowed.
+- With `components.muster.inKagentNamespace`, or another muster in the kagent namespace: a writer of an `MCPServer` there must now be allowed `get` on each Secret it names in `headersFrom` or a `clientCredentialsSecretRef` (Helm, Flux and cluster-admins are), and every writer names at most two of them.
 
 ## \<current\> → \<next\> (stable component releases only)
 

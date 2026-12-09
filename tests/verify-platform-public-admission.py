@@ -121,6 +121,9 @@ def render(chart):
     return docs(run([HELM, "template", "t", chart, "--namespace", RELEASE_NS, "-f", operator,
                      "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
                      "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", f"kagent.namespaceOverride={KAGENT}",
+                     # agent-manager's resource server and the platform client.
+                     "--set", "global.domain=ci.example.com", "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
+                     "--set", "global.identity.clientId=platform", "--set", "global.identity.existingSecret=platform-oauth",
                      "--set", "components.kagent.enabled=true", "--set", "agentPlatformOrganizations.enabled=true",
                      "--set", f"agentPlatformOrganizations.apiHostnames[0]={API_HOST}", "--set", "llmRouting.enabled=true",
                      "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy",
