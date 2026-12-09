@@ -9,8 +9,9 @@ case below pins one property of that:
 
 - off by default: no release, and nothing of the render names connector-manager (neither
   its roster entry, gatedRoster, nor its block, omitKeys, reaches connectivity);
-- on: ONE OCIRepository (the catalog's connector-manager chart on its range, release tags
-  and release candidates only) and ONE
+- on: ONE OCIRepository (the catalog's connector-manager chart on its range: stable
+  releases only with a stable range, release tags and release candidates only with a
+  release-candidate floor) and ONE
   HelmRelease after muster, the block forwarded with the sign-in derived (oauth.idp issuer
   and audience from global.identity, else muster's login; the issuer's CA from
   global.identity.ca; muster.mcpServer.auth.requiredAudiences from

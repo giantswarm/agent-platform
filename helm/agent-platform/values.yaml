@@ -1521,9 +1521,11 @@ components:  # @schema additionalProperties: true
     # through a Secret reference without a name, sends URL elicitations as
     # each MCP revision defines them, refuses a mode commit write into a
     # Kustomization that substitutes from ConfigMaps or Secrets
-    # (giantswarm/connector-manager#45), and in mode commit changes only the
-    # suspend or restart field of the connector's file in git
-    # (giantswarm/connector-manager#48). The ceiling is the next minor.
+    # (giantswarm/connector-manager#45), and lets a suspend_connector or
+    # restart_connector in mode commit change only that field of the
+    # connector's file in git (giantswarm/connector-manager#48);
+    # update_connector writes the live connector. The ceiling is the next
+    # minor.
     versionRange: ">=0.1.0 <0.2.0"
     valuesFrom: connector-manager
     enabled: false
