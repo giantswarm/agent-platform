@@ -171,7 +171,7 @@ if [ -n "$(manager_bindings "$test_directory/connectivity-off.yaml")" ]; then
 fi
 
 # With the organizations on, the meta chart adds agent-manager's credential-api:manager pair to the
-# operator's serviceAccountBindings and hands the same pair to the connectivity release, whose admission
+# operator's additionalRoleBindings and hands the same pair to the connectivity release, whose admission
 # admits that binding (verify-organization-admission proves the admission on an API server).
 meta_pair() {
   python3 -I - "$1" <<'PY'
@@ -182,7 +182,7 @@ for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
     if doc and doc.get("kind") == "HelmRelease":
         values = doc["spec"].get("values") or {}
         if doc["metadata"]["name"] == "agent-platform-operator":
-            bound = pair in (values.get("serviceAccountBindings") or [])
+            bound = pair in [{"clusterRole": b["clusterRoleName"], "serviceAccount": {"namespace": sub["namespace"], "name": sub["name"]}} for b in values.get("additionalRoleBindings") or [] for sub in b["subjects"]]
         if doc["metadata"]["name"] == "agent-platform-connectivity":
             forwarded = (values.get("agentPlatformOrganizations") or {}).get("credentialApiManager") == pair
 print(f"{bound} {forwarded}")
@@ -225,7 +225,7 @@ for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
     if doc and doc.get("kind") == "HelmRelease":
         values = doc["spec"].get("values") or {}
         if doc["metadata"]["name"] == "agent-platform-operator":
-            bound = pair in (values.get("serviceAccountBindings") or [])
+            bound = pair in [{"clusterRole": b["clusterRoleName"], "serviceAccount": {"namespace": sub["namespace"], "name": sub["name"]}} for b in values.get("additionalRoleBindings") or [] for sub in b["subjects"]]
         if doc["metadata"]["name"] == "agent-platform-connectivity":
             forwarded = (values.get("agentPlatformOrganizations") or {}).get("musterSecretReader") == pair
 role = None

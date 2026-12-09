@@ -44,7 +44,7 @@ credential-api opens an operation only for a manager whose ServiceAccount holds 
 
 While agent-manager and credential-api both run, agent-manager's ServiceAccount is bound to `credential-api:manager`:
 
-- in every organization namespace, by agent-platform-operator (its `serviceAccountBindings`, which the chart derives: `agent-platform.operator.credentialApiManager`), while the organizations are on and not on a remote target. The connectivity chart's admission policies admit that binding from the operator alone;
+- in every organization namespace, by agent-platform-operator (its `additionalRoleBindings`, which the chart derives: `agent-platform.operator.credentialApiManager`), while the organizations are on and not on a remote target. The connectivity chart's admission policies admit that binding from the operator alone;
 - in `public-agents`, by the connectivity chart's RoleBinding `<agent-manager>-credential-api-manager`, while the organizations are on;
 - in the kagent namespace, by the same RoleBinding, while the organizations are off: agent-manager keeps the installation's models there.
 
@@ -56,7 +56,7 @@ From the agent-manager version `agent-platform.agentManager.credentialApiFloor` 
 
 ## Connectors
 
-A connector is a muster `MCPServer`. Its key is a Secret it names in `headersFrom` or an `auth.authorizationServer.clientCredentialsSecretRef`, and muster reads that Secret with its own ServiceAccount to send it to the connector. muster's chart grants that read in its own namespace only, so while the organizations and muster are on (not on a remote target) agent-platform-operator binds muster's ServiceAccount in every organization namespace to `muster-secret-reader`, `get` on Secrets only (its `serviceAccountBindings`, which the chart derives: `agent-platform.operator.musterSecretReader`). The connectivity chart renders the ClusterRole and its admission policies admit that binding from the operator alone. Which Secret a connector may name stays with admission: a `tenant-credential-*` Secret of its own namespace (`agent-platform-tenant-credential-refs`).
+A connector is a muster `MCPServer`. Its key is a Secret it names in `headersFrom` or an `auth.authorizationServer.clientCredentialsSecretRef`, and muster reads that Secret with its own ServiceAccount to send it to the connector. muster's chart grants that read in its own namespace only, so while the organizations and muster are on (not on a remote target) agent-platform-operator binds muster's ServiceAccount in every organization namespace to `muster-secret-reader`, `get` on Secrets only (its `additionalRoleBindings`, which the chart derives: `agent-platform.operator.musterSecretReader`). The connectivity chart renders the ClusterRole and its admission policies admit that binding from the operator alone. Which Secret a connector may name stays with admission: a `tenant-credential-*` Secret of its own namespace (`agent-platform-tenant-credential-refs`).
 
 connector-manager opens credential-api operations for a connector's new key. It is not a component of this chart yet (giantswarm/giantswarm#39282), so this chart derives none of its credential-api settings and binds it to `credential-api:manager` nowhere.
 
