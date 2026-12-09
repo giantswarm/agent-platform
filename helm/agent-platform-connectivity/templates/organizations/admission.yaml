@@ -91,7 +91,11 @@ these.
     a ClusterRoleBinding or a RoleBinding of that namespace) and may not
     create Roles in a namespace that is no organization namespace (as a
     cluster-admin or the namespace's built-in admin may) writes no
-    RoleBinding there.
+    RoleBinding there. In the platform public namespace public-agents a
+    requester who may also create its Secrets, an admin of it
+    (agent-platform:admin, organizations/platform-public-namespace.yaml), is
+    held by agent-platform-platform-public-rolebindings instead
+    (giantswarm/giantswarm#39879): organizations-admin grants no Secret.
   * agent-platform-organization-names: an Organization whose write turns
     the Agent Platform on (a create, or an update from off) has a name that
     makes public-agents-<name>, and so agents-<name>, a namespace name: a DNS
@@ -237,11 +241,9 @@ controllers) is the same pair of policies as a tenant's
 {{- $fluxKey := $values.fluxDecryptionSecret | default "" }}
 {{- $helmSA := required "agentPlatformOrganizations.enabled needs kagent.fluxServiceAccountName: an organization's HelmReleases run as it" (include "agent-platform.kagent.fluxServiceAccountName" .) }}
 {{- $chartSource := include "agent-platform.organizations.chartSource" . }}
-{{- $collectors := "['system:serviceaccount:kube-system:namespace-controller', 'system:serviceaccount:kube-system:generic-garbage-collector']" }}
+{{- $collectors := include "agent-platform.organizations.collectors" . }}
 {{- $public := include "agent-platform.platformPublicNamespace" . }}
 {{- $workerSA := required "agentPlatformOrganizations.enabled needs kagent.substrateWorkerPool.name: the operator copies the platform WorkerPool with its ServiceAccount into the platform public namespace" (include "agent-platform.kagent.workerServiceAccountName" .) }}
-{{- $apiHosts := list }}
-{{- range (include "agent-platform.organizations.apiHostnames" . | fromJsonArray) }}{{ $apiHosts = append $apiHosts (squote .) }}{{ end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -671,6 +673,13 @@ spec:
       expression: >-
         authorizer.group('security.giantswarm.io').resource('organizations').namespace(request.namespace).check('create').allowed() &&
         !authorizer.group('rbac.authorization.k8s.io').resource('roles').namespace(request.namespace).check('create').allowed()
+    # An admin of the platform public namespace, which organizations-admin
+    # is not: there it creates Secrets, which organizations-admin never may.
+    # agent-platform-platform-public-rolebindings holds its writes.
+    - name: not-platform-public-admin
+      expression: >-
+        request.namespace != {{ squote $public }} ||
+        !authorizer.group('').resource('secrets').namespace(request.namespace).check('create').allowed()
   validations:
     - expression: "false"
       reason: Forbidden
@@ -1171,21 +1180,7 @@ spec:
   # Read untyped: the policy admits every served version. An origin is
   # <scheme>://<host>[:<port>], the host lower-case (the CRD's pattern).
   variables:
-    - name: hosts
-      expression: >-
-        (has(object.spec) && has(object.spec.destinations) ? dyn(object.spec.destinations) : dyn([]))
-        .filter(d, has(d.origin)).map(d, string(d.origin))
-        .map(o, o.substring(o.indexOf('://') + 3))
-        .map(r, r.indexOf(':') < 0 ? r : r.substring(0, r.indexOf(':')))
-    # The names never reached: exactly, or through a wildcard of their
-    # leftmost label.
-    - name: names
-      expression: {{ printf "['localhost', 'kubernetes.default'%s]" (ternary (printf ", %s" (join ", " $apiHosts)) "" (gt (len $apiHosts) 0)) | quote }}
-    - name: refused
-      expression: >-
-        variables.hosts.filter(h, !h.contains('.') ||
-        ['.svc', '.cluster.local', '.localhost', '.internal'].exists(s, h.endsWith(s) || h == s.substring(1)) ||
-        variables.names.exists(n, h == n || (h.startsWith('*.') && n.contains('.') && n.substring(n.indexOf('.')) == h.substring(1))))
+    {{- include "agent-platform.organizations.egressFloorVariables" . | nindent 4 }}
   validations:
     - expression: "size(variables.refused) == 0"
       reason: Forbidden

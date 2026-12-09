@@ -15,8 +15,10 @@ An `Organization` is cluster-scoped, so only a ClusterRoleBinding grants its
 rules on them: platform staff get the role that way. The chart binds it to
 nobody. RBAC cannot keep the RoleBinding writes in the organization
 namespaces, so the policy agent-platform-organizations-admin-rolebindings
-refuses them everywhere else (admission.yaml). A cluster-admin already holds
-every right it grants.
+refuses them everywhere else (admission.yaml), but to one who is also an
+admin of the platform public namespace public-agents, there (its members'
+bindings, held by agent-platform-platform-public-rolebindings). A
+cluster-admin already holds every right it grants.
 */ -}}
 {{- if include "agent-platform.organizations.enabled" . }}
 ---

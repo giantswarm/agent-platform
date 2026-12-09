@@ -1206,6 +1206,14 @@ binds it there, from this value and no copy of agent-manager's names. */ -}}
 {{- with include "agent-platform.agentManager.kustomizationReader" .root | fromJson -}}
 {{- $_ := set $orgs "kustomizationReader" . -}}
 {{- end -}}
+{{- /* And the admins of the platform public namespace, muster's connector
+admins (agent-platform.organizations.platformPublicAdmins,
+giantswarm/giantswarm#39879): the connectivity chart binds them to
+agent-platform:admin in public-agents from this list and no copy of
+muster's subjects. */ -}}
+{{- with include "agent-platform.organizations.platformPublicAdmins" .root | fromJsonArray -}}
+{{- $_ := set $orgs "platformPublicAdmins" . -}}
+{{- end -}}
 {{- $_ := set $derived "agentPlatformOrganizations" $orgs -}}
 {{- /* muster's MCP URL, as every agent's RemoteMCPServer names it
 (agent-platform.musterMcpUrl): the connectivity chart's
@@ -1760,12 +1768,9 @@ muster's namespace beside the configured editor groups
 editor bindings' subjects, so an installation names its team without
 repeating the admin groups. */ -}}
 {{- with (.root.Values.tenants | default dict).platformTeam -}}
-{{- $team := . -}}
 {{- $rbac := dict -}}
 {{- range $role := list "mcpServerEditor" "workflowEditor" -}}
-{{- $subjects := dig "rbac" $role "subjects" list ($.root.Values.muster | default dict) -}}
-{{- range $team -}}{{- if not (has . $subjects) -}}{{- $subjects = append $subjects . -}}{{- end -}}{{- end -}}
-{{- $_ := set $rbac $role (dict "subjects" $subjects) -}}
+{{- $_ := set $rbac $role (dict "subjects" (include "agent-platform.muster.editorSubjects" (dict "root" $.root "role" $role) | fromJsonArray)) -}}
 {{- end -}}
 {{- $_ := set $derived "rbac" $rbac -}}
 {{- end -}}
@@ -4942,6 +4947,48 @@ Usage: include "agent-platform.muster.namespace" .
 {{- else -}}
 {{- $c.targetNamespace | default (include "agent-platform.targetNamespace" .) -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+The subjects of one of muster's editor bindings (role: mcpServerEditor or
+workflowEditor), as a JSON list: muster's own muster.rbac.<role>.subjects,
+the installation's admin groups, with tenants.platformTeam appended, each
+subject once (giantswarm/agent-platform#706). muster binds them verbatim in
+its namespace (agent-platform.muster.namespace), so a ServiceAccount that
+names no namespace is muster's. The muster release gets them derived while
+tenants.platformTeam is set; mcpServerEditor's are also the admins of the
+platform public namespace (agentPlatformOrganizations.platformPublicAdmins
+on the connectivity release, giantswarm/giantswarm#39879).
+Usage: include "agent-platform.muster.editorSubjects" (dict "root" . "role" "mcpServerEditor") | fromJsonArray
+*/}}
+{{- define "agent-platform.muster.editorSubjects" -}}
+{{- $subjects := dig "rbac" .role "subjects" list (.root.Values.muster | default dict) -}}
+{{- range ((.root.Values.tenants | default dict).platformTeam | default list) -}}
+{{- if not (has . $subjects) -}}{{- $subjects = append $subjects . -}}{{- end -}}
+{{- end -}}
+{{- $subjects | toJson -}}
+{{- end -}}
+
+{{/*
+The admins of the platform public namespace public-agents
+(giantswarm/giantswarm#39879), as a JSON list of RBAC subjects: the subjects
+of muster's mcpserver-editor binding (agent-platform.muster.editorSubjects),
+a ServiceAccount that names no namespace given muster's namespace, as RBAC
+reads it in muster's binding, each subject once. The connectivity release
+gets them as agentPlatformOrganizations.platformPublicAdmins while the
+organizations are on, and binds them to agent-platform:admin in
+public-agents: the connector admins are the shared agents' admins.
+Usage: include "agent-platform.organizations.platformPublicAdmins" . | fromJsonArray
+*/}}
+{{- define "agent-platform.organizations.platformPublicAdmins" -}}
+{{- $musterNs := include "agent-platform.muster.namespace" . -}}
+{{- $admins := list -}}
+{{- range (include "agent-platform.muster.editorSubjects" (dict "root" . "role" "mcpServerEditor") | fromJsonArray) -}}
+{{- $s := deepCopy . -}}
+{{- if and (eq (toString $s.kind) "ServiceAccount") (not $s.namespace) -}}{{- $_ := set $s "namespace" $musterNs -}}{{- end -}}
+{{- if not (has $s $admins) -}}{{- $admins = append $admins $s -}}{{- end -}}
+{{- end -}}
+{{- $admins | toJson -}}
 {{- end -}}
 
 {{/*
@@ -8157,8 +8204,9 @@ Fail the render for an organizations setup that cannot work
   - an own agentPlatformOrganizations.operator,
     agentPlatformOrganizations.approvalReader,
     agentPlatformOrganizations.credentialApiManager,
-    agentPlatformOrganizations.musterSecretReader or
-    agentPlatformOrganizations.kustomizationReader value: the chart derives
+    agentPlatformOrganizations.musterSecretReader,
+    agentPlatformOrganizations.kustomizationReader or
+    agentPlatformOrganizations.platformPublicAdmins value: the chart derives
     them, and the connectivity chart's admission policies admit and its
     bindings grant what they name;
   - the switch on without kagent or Agent Substrate: the operator copies the
@@ -8198,6 +8246,9 @@ Fail the render for an organizations setup that cannot work
 {{- $ownKustomizationReader := dig "kustomizationReader" "serviceAccount" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownKustomizationReader.namespace $ownKustomizationReader.name -}}
 {{- fail "agentPlatformOrganizations.kustomizationReader is set: the chart derives agent-manager's ServiceAccount (agent-platform.agentManager.kustomizationReader), which the connectivity chart binds in agentPlatformOrganizations.fluxNamespace to read Kustomizations — leave agentPlatformOrganizations.kustomizationReader unset" -}}
+{{- end -}}
+{{- if dig "platformPublicAdmins" list (.Values.agentPlatformOrganizations | default dict) -}}
+{{- fail "agentPlatformOrganizations.platformPublicAdmins is set: the chart derives the admins of the platform public namespace public-agents from muster's mcpserver-editor subjects (muster.rbac.mcpServerEditor.subjects and tenants.platformTeam, agent-platform.organizations.platformPublicAdmins), which the connectivity chart binds to agent-platform:admin there; set those and leave agentPlatformOrganizations.platformPublicAdmins unset" -}}
 {{- end -}}
 {{- if $on -}}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}

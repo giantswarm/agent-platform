@@ -3306,7 +3306,8 @@ tenants:
   # -- The customer's platform team: agent-platform:editor in the platform
   # namespace (the kagent namespace; public-agents after the change-over) and
   # in public-agents beside platform.editors (the meta chart also adds it to muster's
-  # editor bindings).
+  # editor bindings, and to agentPlatformOrganizations.platformPublicAdmins,
+  # agent-platform:admin in public-agents).
   platformTeam: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
 
 # -- muster's MCP-server viewers (giantswarm/agent-platform#1331): list (get,
@@ -3493,6 +3494,17 @@ agentPlatformOrganizations:
     serviceAccount:
       namespace: ""
       name: ""
+  # -- The admins of the platform public namespace public-agents, RBAC
+  # subjects, derived by the meta chart while the organizations are on
+  # (giantswarm/giantswarm#39879): the subjects of muster's mcpserver-editor
+  # binding, muster's own rbac.mcpServerEditor.subjects with
+  # tenants.platformTeam appended, each once, a ServiceAccount that names no
+  # namespace given muster's. Set, while the organizations are on, this chart
+  # binds them to agent-platform:admin in public-agents
+  # (organizations/platform-public-namespace.yaml), and the policies of
+  # organizations/platform-public-admission.yaml hold what they write there.
+  # Empty: no binding. Never set it yourself.
+  platformPublicAdmins: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
 
 # === The platform public namespace public-agents (giantswarm/giantswarm#39639) ===
 # The namespace, its editors' binding and the policies that hold it render

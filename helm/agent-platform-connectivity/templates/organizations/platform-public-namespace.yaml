@@ -20,6 +20,18 @@ them off.
     as it is in the kagent namespace's binding: RBAC reads a missing namespace
     as the binding's own. Nobody else
     is bound before the change-over, so people see no change before it.
+  * agent-platform:admin for the subjects of muster's mcpserver-editor
+    binding (giantswarm/giantswarm#39879): muster's own
+    rbac.mcpServerEditor.subjects, the installation's admin groups, with
+    tenants.platformTeam appended, each once, which the meta chart derives
+    as agentPlatformOrganizations.platformPublicAdmins (a ServiceAccount
+    that names no namespace is muster's, as in muster's binding). The
+    connector admins administer the shared agents' models, egress policies,
+    credentials, connectors and members here. As admins they read no
+    Secret: organizations/platform-public-admission.yaml holds what a writer
+    without `get` on Secrets writes here, and
+    agent-platform-platform-tenant-credential-refs which Secrets its objects
+    name.
   * From the change-over (agent-platform.changeOver,
     giantswarm/giantswarm#39703) on: agent-platform:everyone, every person
     (tenants.platform.users) as agent-platform:platform-user, the binding the
@@ -47,6 +59,11 @@ its workers are held as an organization's (substrate/tenant-workers-admission.ya
 {{- $s := deepCopy . }}
 {{- if and (eq (toString $s.kind) "ServiceAccount") (not $s.namespace) }}{{ $_ := set $s "namespace" $kagentNs }}{{ end }}
 {{- if not (has $s $editors) }}{{ $editors = append $editors $s }}{{ end }}
+{{- end }}
+{{- /* The connector admins, as the meta chart derives them. */ -}}
+{{- $admins := list }}
+{{- range (dig "platformPublicAdmins" list ($.Values.agentPlatformOrganizations | default dict)) }}
+{{- if not (has . $admins) }}{{ $admins = append $admins . }}{{ end }}
 {{- end }}
 {{- $everyone := list }}
 {{- if include "agent-platform.changeOver" $ }}
@@ -78,6 +95,22 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: agent-platform:editor
+subjects:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with $admins }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-platform:admin
+  namespace: {{ $ns }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-platform:admin
 subjects:
   {{- toYaml . | nindent 2 }}
 {{- end }}

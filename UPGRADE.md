@@ -2,6 +2,16 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (the connector admins administer `public-agents`)
+
+With `agentPlatformOrganizations.enabled`, the connectivity chart binds `agent-platform:admin` in the platform public namespace `public-agents` for the subjects of muster's mcpserver-editor binding: `muster.rbac.mcpServerEditor.subjects` with `tenants.platformTeam` appended (giantswarm/giantswarm#39879). They manage the members, models, egress policies, connectors and `tenant-credential-*` credentials of the shared agents there, and read none of its Secrets. New admission policies hold what such a writer without `get` on Secrets writes in `public-agents`; cluster-admins, Flux and the agents' Helm ServiceAccount write as before. The credential-reference rule of the kagent namespace and `public-agents` now also holds muster's `MCPServer`s while muster is on.
+
+### Operator action
+
+- Check `muster.rbac.mcpServerEditor.subjects` and `tenants.platformTeam`: everyone in them becomes an admin of `public-agents`. Nothing changes with the organizations off.
+- Do not set `agentPlatformOrganizations.platformPublicAdmins`: the chart derives it, and an own value fails the render.
+- With `components.muster.inKagentNamespace`, or another muster in the kagent namespace: a writer of an `MCPServer` there must now be allowed `get` on each Secret it names in `headersFrom` or a `clientCredentialsSecretRef`, and name at most two of them. Helm, Flux and cluster-admins are allowed.
+
 ## \<current\> → \<next\> (stable component releases only)
 
 A stable meta chart release now selects stable component releases only (giantswarm/agent-platform#1584). The default ranges that admitted release candidates move to the stable release of the same line, and every `-0` leaves their ceilings:

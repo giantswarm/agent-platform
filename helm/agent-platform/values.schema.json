@@ -353,6 +353,32 @@
                             "description": "Install the `Organization` CRD (security.giantswarm.io), which the organizations are, from this chart (templates/organization-crd.yaml). Off by default: on a management cluster the KaaS stack installs it. Turn it on only on a cluster without KaaS: where the CRD exists under another owner, the release fails. A value, not detection. The CRD stays when the value turns off or the release goes (helm.sh/resource-policy: keep): its removal would delete every Organization."
                         }
                     }
+                },
+                "platformPublicAdmins": {
+                    "type": "array",
+                    "description": "The admins of the platform public namespace public-agents, which this chart derives onto the connectivity release while the organizations are on (agent-platform.organizations.platformPublicAdmins, giantswarm/giantswarm#39879): the subjects of muster's mcpserver-editor binding (muster.rbac.mcpServerEditor.subjects with tenants.platformTeam appended, each once; a ServiceAccount that names no namespace is muster's), which the connectivity chart binds to agent-platform:admin there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset: set muster.rbac.mcpServerEditor.subjects and tenants.platformTeam.",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "kind",
+                            "name"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                            "apiGroup": {
+                                "type": "string"
+                            },
+                            "kind": {
+                                "type": "string"
+                            },
+                            "name": {
+                                "type": "string"
+                            },
+                            "namespace": {
+                                "type": "string"
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -3924,7 +3950,7 @@
                 },
                 "platformTeam": {
                     "type": "array",
-                    "description": "The customer's platform team, per installation: RBAC subjects bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents beside `platform.editors`, and added to muster's mcpserver-editor and workflow-editor subjects beside muster.rbac.*.subjects (the meta chart appends them to the muster release's values). Empty by default. A group is written as the API server sees it (with the OIDC groups prefix of the installation).",
+                    "description": "The customer's platform team, per installation: RBAC subjects bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents beside `platform.editors`, and added to muster's mcpserver-editor and workflow-editor subjects beside muster.rbac.*.subjects (the meta chart appends them to the muster release's values). With agentPlatformOrganizations.enabled, muster's mcpserver-editor subjects, this team among them, are also bound to agent-platform:admin in public-agents (agentPlatformOrganizations.platformPublicAdmins). Empty by default. A group is written as the API server sees it (with the OIDC groups prefix of the installation).",
                     "items": {
                         "type": "object",
                         "required": [
