@@ -163,7 +163,31 @@
                 },
                 "approvalReader": {
                     "type": "object",
-                    "description": "agent-manager's entry of the operator's serviceAccountBindings, derived by the meta chart while the organizations, agent-manager and its tool approval are on (agent-platform.operator.approvalReader there, giantswarm/giantswarm#39706): agent-platform-operator binds the ServiceAccount to the ClusterRole in every organization namespace, so agent-manager reads an agent's tool approval settings in its release for a starter who may not. Set, this chart renders the ClusterRole (get on HelmReleases, nothing else) and its admission policies admit that binding by the operator alone. Unset: neither. Never set it yourself.",
+                    "description": "agent-manager's entry of the operator's additionalRoleBindings, derived by the meta chart while the organizations, agent-manager and its tool approval are on (agent-platform.operator.approvalReader there, giantswarm/giantswarm#39706): agent-platform-operator binds the ServiceAccount to the ClusterRole in every organization namespace, so agent-manager reads an agent's tool approval settings in its release for a starter who may not. Set, this chart renders the ClusterRole (get on HelmReleases, nothing else) and its admission policies admit that binding by the operator alone. Unset: neither. Never set it yourself.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "clusterRole": {
+                            "type": "string",
+                            "description": "The ClusterRole."
+                        },
+                        "serviceAccount": {
+                            "type": "object",
+                            "description": "agent-manager's ServiceAccount.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "namespace": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
+                "credentialApiManager": {
+                    "type": "object",
+                    "description": "agent-manager's credential-api entry of the operator's additionalRoleBindings, derived by the meta chart while the organizations, agent-manager and credential-api are on (agent-platform.operator.credentialApiManager there): agent-platform-operator binds the ServiceAccount to credential-api:manager in every organization namespace, so agent-manager opens credential-api operations there and in no namespace it is not bound in. Set, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Unset: no binding is admitted. Never set it yourself.",
                     "additionalProperties": false,
                     "properties": {
                         "clusterRole": {
@@ -222,6 +246,30 @@
                         "serviceAccount": {
                             "type": "object",
                             "description": "agent-manager's ServiceAccount.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "namespace": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
+                "musterSecretReader": {
+                    "type": "object",
+                    "description": "muster's Secret reader entry of the operator's additionalRoleBindings, derived by the meta chart while the organizations and muster are on (agent-platform.operator.musterSecretReader there): agent-platform-operator binds muster's ServiceAccount to the ClusterRole in every organization namespace, so muster reads the Secret a connector there names and sends it to the connector. Set, this chart renders the ClusterRole (get on Secrets, no list or watch) and its admission policies admit that binding by the operator alone. Unset: neither. Never set it yourself.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "clusterRole": {
+                            "type": "string",
+                            "description": "The ClusterRole."
+                        },
+                        "serviceAccount": {
+                            "type": "object",
+                            "description": "muster's ServiceAccount.",
                             "additionalProperties": false,
                             "properties": {
                                 "name": {
@@ -500,34 +548,6 @@
             "properties": {
                 "namespace": {
                     "type": "string"
-                },
-                "serviceAccountName": {
-                    "type": "string",
-                    "description": "credential-api's ServiceAccount: the one writer, with an organization's Flux, of an organization namespace's credential-destinations list."
-                }
-            }
-        },
-        "credentialDestinations": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "enabled": {
-                    "type": "boolean",
-                    "description": "Render both policies and their bindings (with muster or kagent on). ModelConfigs are held only with agentPlatformOrganizations.enabled, where listener providers are pinned to llm and matching routes must agree with spec.provider. Native Vertex providers use their direct path."
-                },
-                "validationActions": {
-                    "type": "array",
-                    "description": "Both bindings' validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused; then a namespace without the list refuses every write of the three kinds, so turn it on only where credential-api keeps the lists). The Kubernetes API refuses Deny together with Warn. The default refuses nothing.",
-                    "items": {
-                        "type": "string",
-                        "enum": [
-                            "Deny",
-                            "Warn",
-                            "Audit"
-                        ]
-                    },
-                    "minItems": 1,
-                    "uniqueItems": true
                 }
             }
         },

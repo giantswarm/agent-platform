@@ -10,8 +10,8 @@ name. The meta chart derives, from Substrate 1.18.0 and the plugin 0.3.0, the
 namespaces their own releases bind their Secret readers in
 (credentialProvider.rbac.namespaces, rbac.namespaces: every allowedNamespaces
 entry of the derived namespacePolicies), and agent-platform-operator's
-serviceAccountBindings, which bind both readers in every organization
-namespace (agent-platform-operator 0.1.0-rc.13).
+additionalRoleBindings, which bind both readers in every organization
+namespace (agent-platform-operator 0.8.0).
 
 Render checks:
 - with agentPlatformOrganizations.enabled, Substrate NARROWED and the plugin
@@ -22,7 +22,7 @@ Render checks:
 - with the switch off: the platform namespace, no operator;
 - below Substrate 1.18.0 or the plugin 0.3.0, the key is not forwarded (the
   plugin's schema refuses it, Substrate's older chart ignores it);
-- an operator floor before serviceAccountBindings, or a grant on namespaces
+- an operator floor before additionalRoleBindings, or a grant on namespaces
   selected by another label, leaves the readers cluster-wide: no organization
   loses its credentials, and no labelled namespace is left unbound; so does
   a list that holds agent-manager's release reader alone (the plugin outside
@@ -36,7 +36,7 @@ so the reviews below can tell a grant from a refusal.
 Then the Substrate chart NARROWED and the plugin chart NARROWED_PLUGIN are
 rendered with the values the meta chart forwards, their RBAC applied to an API
 server (tests/apiserver.py) beside the operator's bindings in an organization
-namespace as serviceAccountBindings names them, and SubjectAccessReviews
+namespace as additionalRoleBindings names them, and SubjectAccessReviews
 (`kubectl auth can-i`, as each ServiceAccount with its groups) prove:
 - ate-controller gets, lists and watches egress-mitm-ca-pool in ate-system and
   is refused any other Secret there, a workload cluster's kubeconfig and a
@@ -67,7 +67,9 @@ HELM = os.environ.get("HELM", "helm")
 # (giantswarm/substrate#553 and #554, giantswarm/substrate-credential-providers#33).
 NARROWED = "1.18.0"
 NARROWED_PLUGIN = "0.3.0"
-OPERATOR = "0.2.0"
+# The first operator release that takes additionalRoleBindings
+# (giantswarm/agent-platform-operator#98).
+OPERATOR = "0.8.0"
 # The control: a Substrate whose ate-controller and credential provider read
 # every Secret, rendered beside the narrowed one in a namespace of its own.
 BEFORE = "1.17.5"
@@ -86,6 +88,9 @@ READERS = [
     {"clusterRole": "k8s-credential-provider-secret-reader", "serviceAccount": {"name": "k8s-credential-provider", "namespace": ATE}},
     {"clusterRole": f"{PLUGIN}-secret-reader", "serviceAccount": {"name": PLUGIN, "namespace": ATE}},
 ]
+# muster's Secret reader (agent-platform.operator.musterSecretReader): bound
+# with muster on, whatever the providers' readers do.
+MUSTER_READER = {"clusterRole": "muster-secret-reader", "serviceAccount": {"name": "muster", "namespace": "agent-platform"}}
 
 BASE = [
     "--namespace", "agent-platform",
@@ -105,6 +110,15 @@ PINS = ["--set", f"components.substrate.versionRange={NARROWED}",
         "--set", f"components.agent-platform-operator.versionRange={OPERATOR}"]
 
 failures = []
+
+
+def grants(bindings):
+    """None stays None. The operator's additionalRoleBindings, {clusterRoleName, subjects}, as one
+    {clusterRole, serviceAccount} grant per ServiceAccount subject."""
+    if bindings is None:
+        return None
+    return [{"clusterRole": b["clusterRoleName"], "serviceAccount": {"name": s["name"], "namespace": s["namespace"]}}
+            for b in bindings for s in b["subjects"] if s["kind"] == "ServiceAccount"]
 
 
 def fail(msg):
@@ -131,15 +145,15 @@ def releases(meta, *flags):
 
 def bound(rel):
     """What the meta chart forwards: (substrate's reader namespaces, the
-    plugin's, the operator's serviceAccountBindings)."""
+    plugin's, the operator's additionalRoleBindings)."""
     return (((rel.get("substrate") or {}).get("credentialProvider") or {}).get("rbac"),
             (rel.get(PLUGIN) or {}).get("rbac"),
-            (rel.get("agent-platform-operator") or {}).get("serviceAccountBindings"))
+            grants((rel.get("agent-platform-operator") or {}).get("additionalRoleBindings")))
 
 
 def render_checks(meta, tmp):
     on = releases(meta, *ON, *PINS)
-    check(bound(on) == ({"namespaces": [KAGENT, PUBLIC]}, {"namespaces": [KAGENT, PUBLIC]}, READERS),
+    check(bound(on) == ({"namespaces": [KAGENT, PUBLIC]}, {"namespaces": [KAGENT, PUBLIC]}, [*READERS, MUSTER_READER]),
           f"on: substrate and plugin readers in {KAGENT} and {PUBLIC}, the operator binds both in every organization namespace: {bound(on)}")
     off = releases(meta, *PINS)
     check(bound(off) == ({"namespaces": [KAGENT]}, {"namespaces": [KAGENT]}, None),
@@ -147,9 +161,9 @@ def render_checks(meta, tmp):
     old = releases(meta, *ON, "--set", "components.substrate.versionRange=>=1.17.5 <1.18.0",
                    "--set", f"components.{PLUGIN}.versionRange=>=0.2.0 <0.3.0", "--set", f"components.agent-platform-operator.versionRange={OPERATOR}")
     check(bound(old)[:2] == (None, None), f"Substrate before 1.18.0 and the plugin before 0.3.0: nothing forwarded: {bound(old)}")
-    early = releases(meta, *ON, *PINS[:4], "--set", "components.agent-platform-operator.versionRange=0.1.0-rc.12")
+    early = releases(meta, *ON, *PINS[:4], "--set", "components.agent-platform-operator.versionRange=0.7.6")
     check(bound(early) == (None, None, None),
-          f"an operator before serviceAccountBindings: the readers stay cluster-wide, no binding forwarded: {bound(early)}")
+          f"an operator before additionalRoleBindings: the readers stay cluster-wide, no binding forwarded: {bound(early)}")
     path = os.path.join(tmp, "team.yaml")
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump({"substrate": {"credentialProvider": {"namespacePolicies": [
@@ -178,14 +192,16 @@ def render_checks(meta, tmp):
     check(r.returncode != 0 and "components.substrate.targetNamespace: Agent Substrate installs into substrate, not ate-system" in r.stderr,
           f"on, Substrate outside ate-system: the render fails naming components.substrate.targetNamespace: {r.stderr.strip()[-300:]}")
     moved = releases(meta, *ON, *PINS, "--set", f"components.{PLUGIN}.targetNamespace=substrate")
-    check(bound(moved) == (None, None, None),
+    check(bound(moved) == (None, None, [MUSTER_READER]),
           f"the plugin outside ate-system: no binding the admission policy would refuse, the readers stay cluster-wide: {bound(moved)}")
     # agent-manager's entry (its release reader with tool approval on,
     # giantswarm/giantswarm#39706) binds no Secret reader: alone in the
     # operator's list, it leaves the providers' readers cluster-wide.
     moved = releases(meta, *ON, *PINS, "--set", f"components.{PLUGIN}.targetNamespace=substrate", "--set", "components.agent-manager.enabled=true")
-    check(bound(moved)[:2] == (None, None) and [b["clusterRole"] for b in bound(moved)[2] or []] == ["agent-manager-helmrelease-reader"],
+    check(bound(moved)[:2] == (None, None) and [b["clusterRole"] for b in bound(moved)[2] or []] == ["muster-secret-reader", "agent-manager-helmrelease-reader"],
           f"the plugin outside ate-system, agent-manager's entry alone: the readers stay cluster-wide: {bound(moved)}")
+    no_muster = releases(meta, *ON, *PINS, "--set", "components.muster.enabled=false")
+    check(bound(no_muster)[2] == READERS, f"on, muster off: the operator binds the providers' readers only: {bound(no_muster)[2]}")
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump({"substrate": {"credentialProvider": {"namespacePolicies": [
             {"atespace": "team-a", "allowedNamespaces": ["team-a", KAGENT]}]}}}, f)
@@ -242,9 +258,9 @@ def main():
             namespaces.update({d["metadata"]["namespace"]: {} for d in objs if d["metadata"].get("namespace") not in namespaces and d["metadata"].get("namespace")})
             for ns, labels in namespaces.items():
                 kubectl(["create", "-f", "-"], yaml.safe_dump({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns, "labels": labels}}))
-            # The operator's bindings, as serviceAccountBindings names them: a
+            # The operator's bindings, as additionalRoleBindings names them: a
             # RoleBinding named after each ClusterRole in the organization namespace.
-            for b in on["agent-platform-operator"].get("serviceAccountBindings") or []:
+            for b in grants(on["agent-platform-operator"].get("additionalRoleBindings") or []):
                 objs.append({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
                              "metadata": {"name": b["clusterRole"], "namespace": ORG},
                              "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": b["clusterRole"]},

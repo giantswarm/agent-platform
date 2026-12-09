@@ -47,9 +47,9 @@ HelmRelease that renders an agent before it starts a Session, since its values
 hold the agent's tool approval settings, and the start fails closed without
 them. A member with agent-platform:user only and an A2A caller may not read
 it in an organization namespace, so agent-platform-operator binds
-agent-manager's ServiceAccount to this role there (its serviceAccountBindings),
+agent-manager's ServiceAccount to this role there (its additionalRoleBindings),
 and the admission policies admit that binding from the operator alone (the
-reader map, agent-platform.organizations.secretReaders). One verb on one kind:
+binding map, agent-platform.organizations.additionalRoleBindings). One verb on one kind:
 list or watch would read every release of the namespace at once, and the
 role reads no other kind. This release rolls before the operator's (its
 dependsOn), so the role exists before the operator binds it.
@@ -66,6 +66,39 @@ metadata:
 rules:
   - apiGroups: ["helm.toolkit.fluxcd.io"]
     resources: ["helmreleases"]
+    verbs: ["get"]
+{{- end }}
+{{- end }}
+{{- /*
+muster's Secret reader, named by agentPlatformOrganizations.musterSecretReader,
+which the meta chart derives while the organizations and muster are on: get
+on Secrets, and nothing else. muster reads the Secret a connector (an
+MCPServer of an organization namespace) names in headersFrom or a
+clientCredentialsSecretRef with its own ServiceAccount and sends it to the
+connector's endpoints; its chart grants that read in muster's namespace only.
+agent-platform-operator binds muster's ServiceAccount to this role in every
+organization namespace (its additionalRoleBindings), and the admission
+policies admit that binding from the operator alone (the binding map,
+agent-platform.organizations.additionalRoleBindings). get only: list or watch would
+read every Secret of the namespace at once, while muster reads one Secret by
+the name the connector gives. Which Secrets a connector may name is held by
+agent-platform-tenant-credential-refs (a tenant-credential- Secret of its own
+namespace) and muster's mcpserver-secret-references policy. This release
+rolls before the operator's (its dependsOn), so the role exists before the
+operator binds it.
+*/ -}}
+{{- if include "agent-platform.organizations.enabled" . }}
+{{- with include "agent-platform.organizations.musterSecretReader" . | fromJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .clusterRole }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
     verbs: ["get"]
 {{- end }}
 {{- end }}

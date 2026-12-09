@@ -199,7 +199,31 @@
                 },
                 "approvalReader": {
                     "type": "object",
-                    "description": "agent-manager's entry of the operator's serviceAccountBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706): the operator binds agent-manager's ServiceAccount in every organization namespace to a ClusterRole with get on HelmReleases only, so agent-manager reads an agent's tool approval settings for a starter who may not. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
+                    "description": "agent-manager's entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706): the operator binds agent-manager's ServiceAccount in every organization namespace to a ClusterRole with get on HelmReleases only, so agent-manager reads an agent's tool approval settings for a starter who may not. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "clusterRole": {
+                            "type": "string",
+                            "description": "Derived: the ClusterRole."
+                        },
+                        "serviceAccount": {
+                            "type": "object",
+                            "description": "Derived: agent-manager's ServiceAccount.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "namespace": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
+                "credentialApiManager": {
+                    "type": "object",
+                    "description": "agent-manager's credential-api entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.credentialApiManager): the operator binds agent-manager's ServiceAccount in every organization namespace to credential-api:manager, so agent-manager opens credential-api operations there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
                     "additionalProperties": false,
                     "properties": {
                         "clusterRole": {
@@ -258,6 +282,30 @@
                         "serviceAccount": {
                             "type": "object",
                             "description": "Derived: agent-manager's ServiceAccount.",
+                            "additionalProperties": false,
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "namespace": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                },
+                "musterSecretReader": {
+                    "type": "object",
+                    "description": "muster's Secret reader entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.musterSecretReader): the operator binds muster's ServiceAccount in every organization namespace to muster-secret-reader (get on Secrets only), so muster reads the key a connector names there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "clusterRole": {
+                            "type": "string",
+                            "description": "Derived: the ClusterRole."
+                        },
+                        "serviceAccount": {
+                            "type": "object",
+                            "description": "Derived: muster's ServiceAccount.",
                             "additionalProperties": false,
                             "properties": {
                                 "name": {
@@ -1493,33 +1541,6 @@
             "properties": {
                 "namespace": {
                     "type": "string"
-                },
-                "serviceAccountName": {
-                    "type": "string"
-                }
-            }
-        },
-        "credentialDestinations": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "enabled": {
-                    "type": "boolean",
-                    "description": "Render both policies and their bindings (with muster or kagent on). ModelConfigs are held only with agentPlatformOrganizations.enabled, where listener providers are pinned to llm and matching routes must agree with spec.provider. Native Vertex providers use their direct path."
-                },
-                "validationActions": {
-                    "type": "array",
-                    "description": "Both bindings' validationActions: Warn (the writer gets a warning), Audit (the API server's audit log records the failure) and Deny (the write is refused; then a namespace without the list refuses every write of the three kinds, so turn it on only where credential-api keeps the lists). The Kubernetes API refuses Deny together with Warn. The default refuses nothing.",
-                    "items": {
-                        "type": "string",
-                        "enum": [
-                            "Deny",
-                            "Warn",
-                            "Audit"
-                        ]
-                    },
-                    "minItems": 1,
-                    "uniqueItems": true
                 }
             }
         },

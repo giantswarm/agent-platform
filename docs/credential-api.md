@@ -1,8 +1,8 @@
 # Credential API
 
-The optional `components.credential-api` component lets a person enter a credential in the browser, and writes it as a Secret with that person's identity. It has no MCP endpoint and no API that reads credentials. It runs in `agent-platform-credential-api`, apart from the managers. Managers authenticate with TokenRequest tokens issued for the `credential-api` audience and may open operations only under their configured kind prefixes. The service's own contract is in credential-api's [`docs/api.md`](https://github.com/giantswarm/credential-api/blob/main/docs/api.md).
+The optional `components.credential-api` component lets a person enter a credential in the browser, and writes it as a Secret with that person's identity. It has no MCP endpoint and no API that reads credentials. It runs in `agent-platform-credential-api`, apart from the managers. Managers authenticate with TokenRequest tokens issued for the `credential-api` audience. Kubernetes RBAC decides where a manager may open operations (below); credential-api keeps no list of managers, no list of namespaces and no record of where a key may be sent. The service's own contract is in credential-api's [`docs/api.md`](https://github.com/giantswarm/credential-api/blob/main/docs/api.md).
 
-The component is off by default and installs credential-api `>=0.7.0 <0.8.0-0`: the floor is the release the wiring needs, the ceiling the 0.x line its values are proven against (0.x components end at a minor, `make verify-range-ceilings`).
+The component is off by default and installs credential-api `>=0.8.0 <0.9.0-0`: the floor is the release the wiring needs, the ceiling the 0.x line its values are proven against (0.x components end at a minor, `make verify-range-ceilings`).
 
 ```yaml
 components:
@@ -11,19 +11,15 @@ components:
 credential-api:
   installation: example
   existingSecret: credential-api
-  managers:
-    system:serviceaccount:model-manager:model-manager:
-    - tenant-credential-model-
-    system:serviceaccount:connector-manager:connector-manager:
-    - tenant-credential-connector-
 ```
+
+`credential-api.managers`, `tenancy`, `platformNamespace`, `ownerLabels`, `listingAccess`, `namespaceSelector`, `destinationList`, `auditCapacity` and `auditRetention` fail the render: credential-api has none of them.
 
 ## Derived values
 
 - `credentialOrigin`: `https://credentials.<global.domain>`.
 - `oauth.issuer`: `global.identity.issuerUrl`, else muster's login issuer.
 - `oauth.kubernetesAudience`: the first of `global.identity.kubernetes.audiences`.
-- `tenancy`: `agentPlatformOrganizations.enabled`. `platformNamespace`: the kagent namespace.
 - `gatewayAPI.parentRefs`: the chart-owned edge Gateway's `https` listener when `gatewayApi.gateway.create` is true, else `global.gatewayApi.parentRefs`, else the `https` listener of `giantswarm-default` in `envoy-gateway-system`, the Gateway the chart's other public routes default to.
 
 A value set under `credential-api` wins over the derived one.
@@ -32,15 +28,37 @@ A value set under `credential-api` wins over the derived one.
 
 - An OAuth client `credential-api` at the identity provider, with the exact redirect URI `https://credentials.<domain>/credentials/callback`. On Dex, add `credential-api` to the Kubernetes audience client's `trustedPeers`.
 - The Secret named by `existingSecret`, in `agent-platform-credential-api`, with `client-secret` (the OAuth client's), `session-key` (a random 32-byte base64 key) and the Valkey user name and password: `valkey-username` and `valkey-password`, or `valkey-url` (an authenticated URL, whose host credential-api does not use). The chart passes the platform Valkey's address as `credential-api.valkey.address` (`<valkey Service>.<namespace>.svc:6379`) while the valkey component is on; an installation's own address stands. Provision it through the installation's secret management, never through chart values or command arguments.
-- DNS and a TLS certificate for `credentials.<domain>`. The listener the route attaches to must accept routes from `agent-platform-credential-api`.
+- DNS and a TLS certificate for `credentials.<domain>`. The listener the route attaches to must accept routes from `agent-platform-credential-api`: the chart-owned edge Gateway's `https` listener does while the component is on (`gatewayApi.gateway.create`); another Gateway's listener needs it allowed.
 
 The page, sign-in and API are all under `/credentials` on that host, routed straight to the service. The portal opens the page in a popup; the service is not routed on the portal's origin.
 
 ## What the chart installs
 
-- A ResourceQuota of 4096 ConfigMaps in its namespace. The service refuses to start unless `auditCapacity + 6 × operationCapacity + 16` fits in it. The defaults (2000 and 256) use 3552. Raise `operationCapacity` only together with a lower `auditCapacity`.
-- A cluster-scoped ValidatingAdmissionPolicy and binding, `agent-platform-credential-api-credential-target`. It refuses a Secret write by a person (not a ServiceAccount) that carries credential-api's namespace-UID annotation when the namespace or organization changed since the person confirmed. It needs ValidatingAdmissionPolicy (Kubernetes 1.30 or newer). Flux installs it with the identity it uses for every component.
+- A ResourceQuota of 4096 ConfigMaps in its namespace, for its operation records and capacity ledger (`operationCapacity`).
+- The ClusterRole `credential-api:manager`, bound to no one (below).
 - A NetworkPolicy for its own ports, and a PodDisruptionBudget.
+
+## Who may open operations
+
+credential-api opens an operation only for a manager whose ServiceAccount holds `create` on `operations` in group `credential.giantswarm.io` in the namespace the operation targets, with the resource name set to the Secret's `name` (or its `generateName` for a new Secret); it checks that by a SubjectAccessReview on every call. Its chart ships the ClusterRole `credential-api:manager` with that rule, bound to no one. The binding is the only scope credential-api has, so the platform binds it per namespace and never cluster-wide. The person still writes the Secret with their own rights.
+
+While agent-manager and credential-api both run, agent-manager's ServiceAccount is bound to `credential-api:manager`:
+
+- in every organization namespace, by agent-platform-operator (its `additionalRoleBindings`, which the chart derives: `agent-platform.operator.credentialApiManager`), while the organizations are on and not on a remote target. The connectivity chart's admission policies admit that binding from the operator alone;
+- in `public-agents`, by the connectivity chart's RoleBinding `<agent-manager>-credential-api-manager`, while the organizations are on;
+- in the kagent namespace, by the same RoleBinding, while the organizations are off: agent-manager keeps the installation's models there.
+
+The chart binds no other manager. Where a key may be sent is not credential-api's: only `agent-platform:admin` and the organization's Flux write the objects that name a key in an organization namespace ([docs/reference.md](reference.md)).
+
+## agent-manager
+
+From the agent-manager version `agent-platform.agentManager.credentialApiFloor` names, and while `components.agent-manager.versionRange` starts at or above it, the chart derives `agent-manager.credentials.apiURL` (credential-api's in-cluster Service, `http://credential-api.<namespace>.svc:8080`) and `agent-manager.credentials.audience` (`credential-api.audience`); own values stand. agent-manager then opens credential-api operations for models and egress policies with a projected token for that audience. The floor is empty until that agent-manager is released, so nothing is derived before.
+
+## Connectors
+
+A connector is a muster `MCPServer`. Its key is a Secret it names in `headersFrom` or an `auth.authorizationServer.clientCredentialsSecretRef`, and muster reads that Secret with its own ServiceAccount to send it to the connector. muster's chart grants that read in its own namespace only, so while the organizations and muster are on (not on a remote target) agent-platform-operator binds muster's ServiceAccount in every organization namespace to `muster-secret-reader`, `get` on Secrets only (its `additionalRoleBindings`, which the chart derives: `agent-platform.operator.musterSecretReader`). The connectivity chart renders the ClusterRole and its admission policies admit that binding from the operator alone. Which Secret a connector may name stays with admission: a `tenant-credential-*` Secret of its own namespace (`agent-platform-tenant-credential-refs`).
+
+connector-manager opens credential-api operations for a connector's new key. It is not a component of this chart yet (giantswarm/giantswarm#39282), so this chart derives none of its credential-api settings and binds it to `credential-api:manager` nowhere.
 
 ## Network permissions
 
