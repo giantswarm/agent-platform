@@ -6559,17 +6559,20 @@ workflow-editor, and agent-platform:admin in public-agents
 {{- end -}}
 
 {{/*
-An RBAC subject as the identity RBAC grants to, as a string:
-"<kind>/<name>" for a User or a Group, "ServiceAccount/<namespace>/<name>"
-for a ServiceAccount, its namespace else the given one (the namespace RBAC
-reads a missing one as). apiGroup and a User's or Group's namespace change
-nothing.
+An RBAC subject as the identity RBAC grants to, as a string, the key the
+admission policies compare subjects by (agent-platform.operator.everyone, and
+agent-platform.organizations.everyone in the connectivity chart):
+"<kind>/<name>" for a User or a Group, and a ServiceAccount as its User name,
+"User/system:serviceaccount:<namespace>:<name>", its namespace else the given
+one (the namespace RBAC reads a missing one as). So a ServiceAccount and the
+User of its name are one identity; apiGroup and a User's or Group's namespace
+change nothing.
 Usage: include "agent-platform.rbacIdentity" (dict "subject" $subject "namespace" $ns)
 */}}
 {{- define "agent-platform.rbacIdentity" -}}
 {{- $s := .subject | default dict -}}
 {{- if eq (toString $s.kind) "ServiceAccount" -}}
-{{- printf "ServiceAccount/%s/%s" (toString ($s.namespace | default .namespace)) (toString $s.name) -}}
+{{- printf "User/system:serviceaccount:%s:%s" (toString ($s.namespace | default .namespace)) (toString $s.name) -}}
 {{- else -}}
 {{- printf "%s/%s" (toString $s.kind) (toString $s.name) -}}
 {{- end -}}
@@ -6581,18 +6584,22 @@ Fail the render while muster's namespace is closed to tenants.platformTeam
 muster.rbac.mcpServerEditor.subjects names a subject of the team (SR15 of the
 platform-public-namespace plan, giantswarm/giantswarm#39882): the chart no
 longer appends the team there, so muster's own list must not name it either.
-Subjects are compared as the RBAC identities muster's binding grants
-(agent-platform.rbacIdentity): a ServiceAccount that names no namespace, in
-either list, is of muster's own namespace (agent-platform.muster.ownNamespace),
-where muster binds it and where the chart appended the team before, so the
-guard refuses exactly an identity the chart no longer appends.
+Subjects are compared as RBAC identities (agent-platform.rbacIdentity), a
+ServiceAccount as the User of its name. A ServiceAccount of muster's list
+that names no namespace is of muster's own namespace
+(agent-platform.muster.ownNamespace), where muster binds it. One of the team
+that names none is both: of the kagent namespace, where the platform tenant
+binds it, and of muster's own, where the chart appended it to muster's
+binding before; the guard refuses either.
 */}}
 {{- define "agent-platform.validateMusterConnectorAdmins" -}}
 {{- if include "agent-platform.muster.closesOwnNamespace" . -}}
 {{- $musterNs := include "agent-platform.muster.ownNamespace" . -}}
+{{- $kagentNs := include "agent-platform.kagent.namespace" . -}}
 {{- $team := dict -}}
 {{- range ((.Values.tenants | default dict).platformTeam | default list) -}}
 {{- $_ := set $team (include "agent-platform.rbacIdentity" (dict "subject" . "namespace" $musterNs)) true -}}
+{{- $_ := set $team (include "agent-platform.rbacIdentity" (dict "subject" . "namespace" $kagentNs)) true -}}
 {{- end -}}
 {{- $floor := include "agent-platform.muster.namespaceSelectorsFloor" . -}}
 {{- range (dig "rbac" "mcpServerEditor" "subjects" list (.Values.muster | default dict) | default list) -}}

@@ -34,9 +34,12 @@ that overlap). The two renders must say:
   which keeps workflow-editor and agent-platform:admin in public-agents. Below
   the floor (the default range, gazelle's >=5.68.0) the change-over changes
   neither. Then the render fails while muster's own subjects name a subject of
-  the team as an RBAC identity, naming it, and passes for a ServiceAccount of
-  the same name in another namespace, below the floor and without the
-  change-over;
+  the team as an RBAC identity (a group, the team's ServiceAccount without a
+  namespace as muster's binding and as the kagent namespace's, the User name
+  of a ServiceAccount), naming it, and passes for a ServiceAccount of the same
+  name in another namespace, below the floor and without the change-over;
+- with the organizations off at that floor, muster's release gets neither
+  selector key, and mcpserver-editor keeps tenants.platformTeam;
 - the Helm ServiceAccount (kagent.fluxServiceAccountName) is there with the
   Role of the kagent namespace, bound to it alone;
 - agent-manager migrate manages it (AGENT_MANAGER_MANAGED_NAMESPACES) and holds
@@ -313,6 +316,14 @@ def check_muster_serves(chart, conn):
         ("the team's ServiceAccount builder, with muster's namespace written out",
          ["--set-json", 'muster.rbac.mcpServerEditor.subjects=[{"kind":"ServiceAccount","name":"builder","namespace":"agent-platform"}]'],
          '{"kind":"ServiceAccount","name":"builder","namespace":"agent-platform"}'),
+        # The platform tenant binds the team's builder in the kagent namespace.
+        ("the team's ServiceAccount builder of the kagent namespace",
+         ["--set-json", 'muster.rbac.mcpServerEditor.subjects=[{"kind":"ServiceAccount","name":"builder","namespace":"kagent"}]'],
+         '{"kind":"ServiceAccount","name":"builder","namespace":"kagent"}'),
+        # RBAC grants a ServiceAccount and the User of its name alike.
+        ("the User name of the team's ServiceAccount builder",
+         ["--set-json", 'muster.rbac.mcpServerEditor.subjects=[{"kind":"User","name":"system:serviceaccount:agent-platform:builder"}]'],
+         '{"kind":"User","name":"system:serviceaccount:agent-platform:builder"}'),
     ):
         r = on_.meta(chart, *on_.ON, *SHAPE, *MUSTER_AT, *OVER, *extra)
         check(r.returncode != 0 and f"muster.rbac.mcpServerEditor.subjects names {needle}, a subject of tenants.platformTeam" in r.stderr
@@ -327,6 +338,15 @@ def check_muster_serves(chart, conn):
     ):
         r = on_.meta(chart, *on_.ON, *SHAPE, *extra)
         check(r.returncode == 0, f"{what}: the render passes ({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
+
+    # The organizations off at the floor: muster serves its own namespace alone,
+    # and nothing closes it (the change-over needs the organizations).
+    m = on_.docs(on_.meta(chart, *SHAPE, *MUSTER_AT), "meta, the organizations off at the muster floor")
+    mv = values(m, "muster")
+    got = (mv.get("muster", {}).get("mcpServerNamespaceSelector"), mv.get("muster", {}).get("mcpServerNamespaceSelectors"))
+    editors = identities(mv["rbac"]["mcpServerEditor"]["subjects"], "agent-platform")
+    check(got == (None, None) and team <= editors,
+          f"the organizations off at the muster floor: no selector key for muster ({got}), and mcpserver-editor binds tenants.platformTeam ({editors})")
 
     # muster-secret-reader in public-agents exactly while the ClusterRole renders.
     _, c = renders(chart, conn, "--set", "components.muster.enabled=false")

@@ -336,6 +336,8 @@ def check_muster_kubernetes_audience() -> None:
               "--set", f"{key}=own-api", "--set", "klausGateway.agentgatewayRoute.a2aServer.exchange.audiences[2]=other-api"]
     expect(audience(no_api), "own-api", "no caller visibility and no downstream API profile imposes no Kubernetes audience")
     must_fail([*no_api, *visibility], 'must include "own-api"', "an empty visibility selector activates caller audience checks")
+    must_fail([*no_api, "--set-json", 'muster.muster.mcpServerNamespaceSelectors=[{"matchLabels":{"team":"a"}}]'], 'must include "own-api"',
+              "an own list of namespace selectors (muster 5.75.0-rc.1) activates caller audience checks")
     expect(audience([*a2a, "--set", f"{key}=own-api"]), "own-api",
            "muster's native write audience is not required for a session start without caller visibility")
 
