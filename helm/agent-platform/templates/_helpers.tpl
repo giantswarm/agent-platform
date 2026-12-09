@@ -2590,14 +2590,16 @@ namespaces excepted:
   in muster's release namespace (agent-platform.muster.namespace);
 - github.tokenExchange, commit mode, while muster's token broker
   (muster.muster.oauth.server.tokenExchangeBroker) has a broker client
-  connector-manager, as giantswarm-platform-manager renders one for
+  connector-manager, in the shape giantswarm-platform-manager renders for
   model-manager and skill-manager: tokenEndpoint
   <muster.muster.oauth.server.baseUrl>/oauth/token, audience the client's one
-  clientAudiences entry and existingSecret its clientCredentialsSecretRef.name
-  (key client-secret; the chart reads client-id from it too). muster reads
-  that Secret in its own namespace, so another namespace for the manager
-  fails the render, as do more than one audience and other key names. With
-  OAuth off, or without the client, commit mode stays off.
+  clientAudiences entry, clientID connector-manager (muster registers the
+  client under its brokerClients key, whatever client-id its Secret holds)
+  and existingSecret its clientCredentialsSecretRef.name (the chart reads key
+  client-secret). The Secret is in the reference's namespace, else muster's
+  (muster.muster.namespace, else its release's), so another namespace for
+  the manager fails the render, as do more than one audience and another
+  secret key. With OAuth off, or without the client, commit mode stays off.
 Emits JSON, {} while the component is off.
 Usage: include "agent-platform.connectorManager.derived" . | fromJson
 */}}
@@ -2681,17 +2683,19 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- end -}}
 {{- $_ := set $x "audience" (toString (first $audiences)) -}}
 {{- end -}}
+{{- if not $ownX.clientID -}}{{- $_ := set $x "clientID" "connector-manager" -}}{{- end -}}
 {{- if not $ownX.existingSecret -}}
 {{- $ref := $brokerClient.clientCredentialsSecretRef | default dict -}}
 {{- if not $ref.name -}}
 {{- fail (printf "%s.brokerClients.connector-manager names no clientCredentialsSecretRef.name: set it, or connector-manager.github.tokenExchange.existingSecret" $key) -}}
 {{- end -}}
-{{- if or (and $ref.clientIdKey (ne (toString $ref.clientIdKey) "client-id")) (and $ref.clientSecretKey (ne (toString $ref.clientSecretKey) "client-secret")) -}}
-{{- fail (printf "%s.brokerClients.connector-manager.clientCredentialsSecretRef names other keys than client-id and client-secret, which connector-manager reads: set connector-manager.github.tokenExchange.existingSecret to a Secret with those keys" $key) -}}
+{{- if and $ref.clientSecretKey (ne (toString $ref.clientSecretKey) "client-secret") -}}
+{{- fail (printf "%s.brokerClients.connector-manager.clientCredentialsSecretRef.clientSecretKey is %s, and connector-manager reads client-secret: set connector-manager.github.tokenExchange.existingSecret to a Secret with that key" $key $ref.clientSecretKey) -}}
 {{- end -}}
+{{- $secretNs := toString ($ref.namespace | default $served) -}}
 {{- $cmNs := include "agent-platform.componentNamespace" (dict "root" . "name" "connector-manager") -}}
-{{- if ne $cmNs $musterNs -}}
-{{- fail (printf "%s.brokerClients.connector-manager names the Secret %s, which muster reads in its namespace (%s), but connector-manager runs in %s: set connector-manager.github.tokenExchange.existingSecret to a copy there" $key $ref.name $musterNs $cmNs) -}}
+{{- if ne $cmNs $secretNs -}}
+{{- fail (printf "%s.brokerClients.connector-manager names the Secret %s in %s, but connector-manager runs in %s and reads its Secret there: set connector-manager.github.tokenExchange.existingSecret to a copy there" $key $ref.name $secretNs $cmNs) -}}
 {{- end -}}
 {{- $_ := set $x "existingSecret" (toString $ref.name) -}}
 {{- end -}}
@@ -2709,7 +2713,10 @@ pods (app.kubernetes.io/name: connector-manager) in its release's namespace on
 its MCP port (service.mcpPort, 8081), which opens muster's egress there.
 ingressPolicy false: the chart's own NetworkPolicy admits muster alone on the
 MCP port, and the connectivity chart's ingress policy would admit every pod of
-the namespace on every port, the REST port (service.port) included. While the
+the namespace on every port, the REST port (service.port) included; the
+connectivity chart then admits only the kubelet's probes (Cilium). Also with
+the chart's NetworkPolicy off, which leaves the pods unfenced: the entry
+then still keeps muster's Cilium egress to the MCP port. While the
 chart's own NetworkPolicy selects the pods (networkPolicy.enabled, its
 default) the entry opens their egress on Cilium too, where that policy's
 ipBlock rules match no in-cluster endpoint: the Kubernetes API

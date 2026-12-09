@@ -22,13 +22,16 @@ case below pins one property of that:
   organizations off and on, after the change-over, and with an own selector of muster's;
   namespaces.default follows muster.muster.namespace and inKagentNamespace;
 - muster.url and muster.oauthCallbackPath from muster's mcpClient while it is on;
-- commit mode (github.tokenExchange) from muster's token broker client connector-manager;
+- commit mode (github.tokenExchange) from muster's token broker client connector-manager: the
+  client ID is the brokerClients key muster registers, whatever the Secret's client-id, and
+  the Secret is in the reference's namespace, else muster's;
 - own values stand: the sign-in, muster.url and its callback path, musterPeers,
   requiredAudiences, the exchange;
 - muster off: the registration off, no dependsOn, no namespaces;
 - the entry without the chart's NetworkPolicy or its OAuth;
 - the guards: no issuer, a differing namespace or selector, the exchange's broker without
-  a baseUrl, with two audiences, other key names or another namespace.
+  a baseUrl, with two audiences, another secret key, or a Secret in another namespace than
+  the manager's (the reference's, or muster.muster.namespace).
 
 The connectivity chart's handling of the entry's fields is make verify-mcp-backend-netpol's
 and make verify-idp-egress's. HELM selects the binary.
@@ -196,10 +199,14 @@ def main(meta: str) -> int:
     # --- commit mode -----------------------------------------------------------------
     vals = values(meta, [*IDENTITY, *COMMIT])
     expect(vals.get("github"), {"tokenExchange": {"tokenEndpoint": "https://muster.ci.example.com/oauth/token", "audience": NAME,
-                                                  "existingSecret": "connector-manager-github-broker"}}, "github.tokenExchange from the broker")
+                                                  "clientID": NAME, "existingSecret": "connector-manager-github-broker"}}, "github.tokenExchange from the broker")
+    ref = "muster.muster.oauth.server.tokenExchangeBroker.brokerClients.connector-manager.clientCredentialsSecretRef"
+    vals = values(meta, [*IDENTITY, *COMMIT, "--set", f"{ref}.clientIdKey=id", "--set", f"{ref}.namespace={NS}"])
+    expect((vals["github"]["tokenExchange"]["clientID"], vals["github"]["tokenExchange"]["existingSecret"]), (NAME, "connector-manager-github-broker"),
+           "with the reference's own client ID key and the manager's namespace named, the exchange's client and Secret")
     if "github" in values(meta, [*IDENTITY, *COMMIT, "--set", f"{NAME}.oauth.enabled=false"]):
         fail("with OAuth off, commit mode derives nothing")
-    ok("commit mode from muster's broker client connector-manager, none with OAuth off")
+    ok("commit mode from muster's broker client connector-manager (the client ID its key, the Secret of the reference), none with OAuth off")
 
     # --- own values stand ---------------------------------------------------------------
     vals = values(meta, [*IDENTITY, *COMMIT, "--set", "global.identity.ca.secretName=dex-ca",
@@ -209,11 +216,13 @@ def main(meta: str) -> int:
                          "--set", f"{NAME}.muster.oauthCallbackPath=/own", "--set-json", f"{NAME}.muster.mcpServer.auth.requiredAudiences=[]",
                          "--set-json", f"{NAME}.networkPolicy.musterPeers=[]",
                          "--set", f"{NAME}.github.tokenExchange.tokenEndpoint=https://broker.example.com/token",
-                         "--set", f"{NAME}.github.tokenExchange.audience=own-app", "--set", f"{NAME}.github.tokenExchange.existingSecret=own-broker"])
+                         "--set", f"{NAME}.github.tokenExchange.audience=own-app", "--set", f"{NAME}.github.tokenExchange.existingSecret=own-broker",
+                         "--set", f"{NAME}.github.tokenExchange.clientID=own-client"])
     expect(vals["oauth"], {"idp": {"issuer": "https://own.example.com", "audiences": ["own"], "caSecret": {"name": "own-ca"}}}, "the own sign-in")
     expect(vals["muster"], {"url": "https://own-muster.example.com", "oauthCallbackPath": "/own", "mcpServer": {"auth": {"requiredAudiences": []}}}, "the own muster keys")
     expect(vals["networkPolicy"], {"musterPeers": []}, "the own musterPeers")
-    expect(vals["github"], {"tokenExchange": {"tokenEndpoint": "https://broker.example.com/token", "audience": "own-app", "existingSecret": "own-broker"}},
+    expect(vals["github"], {"tokenExchange": {"tokenEndpoint": "https://broker.example.com/token", "audience": "own-app", "existingSecret": "own-broker",
+                                              "clientID": "own-client"}},
            "the own exchange")
     ok("own values stand: the sign-in, muster.url and its callback, requiredAudiences, musterPeers, the exchange")
 
@@ -243,8 +252,13 @@ def main(meta: str) -> int:
         ([*IDENTITY, *COMMIT, "--set-json", 'muster.muster.oauth.server.tokenExchangeBroker.clientAudiences.connector-manager=["a","b"]'],
          "names 2 targets", "a broker client with two audiences"),
         ([*IDENTITY, *COMMIT, "--set", "muster.muster.oauth.server.tokenExchangeBroker.brokerClients.connector-manager.clientCredentialsSecretRef.clientSecretKey=secret"],
-         "other keys than client-id and client-secret", "a broker Secret with other key names"),
-        ([*IDENTITY, *COMMIT, "--set", f"components.{NAME}.targetNamespace=elsewhere"], "which muster reads in its namespace", "a broker Secret in another namespace"),
+         "clientSecretKey is secret", "a broker Secret with another secret key"),
+        ([*IDENTITY, *COMMIT, "--set", f"components.{NAME}.targetNamespace=elsewhere"], f"in {NS}, but connector-manager runs in elsewhere",
+         "a broker Secret in muster's namespace, the manager in another"),
+        ([*IDENTITY, *COMMIT, "--set", "muster.muster.oauth.server.tokenExchangeBroker.brokerClients.connector-manager.clientCredentialsSecretRef.namespace=broker-secrets"],
+         f"in broker-secrets, but connector-manager runs in {NS}", "a broker Secret in the reference's own namespace"),
+        ([*IDENTITY, *COMMIT, "--set", "muster.muster.namespace=muster-servers"], f"in muster-servers, but connector-manager runs in {NS}",
+         "a broker Secret in muster.muster.namespace, where muster reads it"),
     ):
         refused(meta, flags, needle, what)
     return 0

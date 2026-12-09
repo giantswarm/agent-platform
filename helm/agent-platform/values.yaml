@@ -7312,9 +7312,10 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 #   - github.tokenExchange, commit mode, from muster's token broker
 #     (muster.muster.oauth.server.tokenExchangeBroker) while it has a broker
 #     client connector-manager: tokenEndpoint <oauth.server.baseUrl>/oauth/token,
-#     audience the client's one clientAudiences entry and existingSecret its
-#     clientCredentialsSecretRef (keys client-id and client-secret, which the
-#     chart reads), a Secret of muster's namespace, which must be the
+#     audience the client's one clientAudiences entry, clientID
+#     connector-manager (muster registers the client under that key) and
+#     existingSecret its clientCredentialsSecretRef (key client-secret), a
+#     Secret of the reference's namespace, else muster's, which must be the
 #     manager's too. Without that client commit mode is off.
 # namespaces.default (muster's namespace) and namespaces.selector (exactly the
 # mcpServerNamespaceSelector muster's release gets, none with the
@@ -7323,10 +7324,13 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 # credential-api settings (docs/credential-api.md).
 # The connectivity release gets networkPolicy.mcpBackends.connector-manager:
 # muster's egress to the MCP port (service.mcpPort), and on Cilium the pods'
-# egress to the Kubernetes API and the login. It renders no ingress policy
-# for the pods: the chart's own admits muster alone, on the MCP port. The REST
-# port (service.port) stays closed and no HTTPRoute renders until the portal
-# moves to it (giantswarm/giantswarm#39282).
+# egress to the Kubernetes API and the login and the kubelet's probes in. It
+# renders no other ingress policy for the pods: the chart's own
+# (networkPolicy.enabled, its default) admits muster alone, on the MCP port.
+# With connector-manager.networkPolicy.enabled false nothing fences the pods:
+# every pod reaches both ports. The REST port (service.port) stays closed and
+# no HTTPRoute renders until the portal moves to it
+# (giantswarm/giantswarm#39282).
 connector-manager: {}  # @schema skipProperties: true; additionalProperties: true
 
 # === The standalone chart's extras: values blocks ===
