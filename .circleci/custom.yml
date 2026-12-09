@@ -59,7 +59,7 @@ jobs:
     # support (GA in Helm 3.8), so `helm dependency build` of the oci:// sub-charts
     # fails with "no repository definition for oci://…".
     docker:
-    - image: cimg/python:3.15.2@sha256:c966fe6ae736ed438f9ba816ad192a19e040c4bd0e431c5942e87824691c735c
+    - image: cimg/python:3.15.3@sha256:39069868dfc445ab6a6e9fde9baab803e618a793aa63f190e4cbe3de54b2c0d9
     steps:
     - checkout
     - run:
@@ -120,7 +120,7 @@ jobs:
     # range and the BOM resolve to, the pullability proof) and PyYAML (the roster
     # and the BOM are read from values.yaml and examples/customer-bom.yaml).
     docker:
-    - image: cimg/python:3.15.2@sha256:c966fe6ae736ed438f9ba816ad192a19e040c4bd0e431c5942e87824691c735c
+    - image: cimg/python:3.15.3@sha256:39069868dfc445ab6a6e9fde9baab803e618a793aa63f190e4cbe3de54b2c0d9
     steps:
     - checkout
     - run:
