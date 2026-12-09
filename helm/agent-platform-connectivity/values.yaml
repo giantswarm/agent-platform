@@ -882,13 +882,16 @@ networkPolicy:
   # kube-apiserver entity, which a backend chart's own ipBlock never matches on
   # Cilium. Needs podSelector.
   # ingressPolicy: false renders for the entry, in the cilium flavour only, a
-  # policy that admits muster on its ports and the kubelet's probes (the host
-  # entity), not the namespace's pods, and muster's egress to its ports
-  # (cilium; the kubernetes flavour has it for every entry): the backend's
-  # own chart admits its callers. The meta chart sets both for the
-  # connector-manager, whose chart admits muster alone on its MCP port and
-  # keeps its REST port closed while its own NetworkPolicy is on (its
-  # default); with that policy off, the kubernetes flavour fences nothing.
+  # policy that admits the kubelet's probes (the host entity) on every port
+  # and the entry's additionalPeers on its ports, nothing else (not muster,
+  # not the namespace's pods, not the scrapers of metrics: true), and muster's
+  # egress to its ports (cilium; the kubernetes flavour has it for every
+  # entry): the backend's own chart admits its callers. The meta chart sets it
+  # for the connector-manager, whose chart admits its musterPeers alone on its
+  # MCP port and keeps its REST port closed while its own NetworkPolicy is on
+  # (its default). With that policy off the meta chart names muster, in
+  # muster's namespace, in additionalPeers; the kubernetes flavour then fences
+  # nothing.
   mcpBackends: {}  # @schema type: object; additionalProperties: {"type": "object", "required": ["namespace", "ports"], "additionalProperties": false, "properties": {"namespace": {"type": "string", "minLength": 1}, "ports": {"type": "array", "minItems": 1, "items": {"type": "integer"}}, "ingressPolicy": {"type": "boolean"}, "kubernetesAPI": {"type": "boolean"}, "identityProvider": {"type": "object", "required": ["issuerUrl"], "additionalProperties": false, "properties": {"provider": {"type": "string", "enum": ["dex", "google"]}, "issuerUrl": {"type": "string", "minLength": 1}}}, "podSelector": {"type": "object", "additionalProperties": {"type": "string"}}, "metrics": {"type": "boolean"}, "additionalPeers": {"type": "array", "items": {"type": "object", "required": ["namespace", "matchLabels"], "additionalProperties": false, "properties": {"namespace": {"type": "string", "minLength": 1}, "matchLabels": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string"}}}}}}}; skipProperties: true
   # The metrics collectors an mcpBackends entry with `metrics: true` admits on
   # its ports, and the vm-manager component's policy on its Service port while

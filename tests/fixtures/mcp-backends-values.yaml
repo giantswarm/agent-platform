@@ -1,7 +1,8 @@
-# Four in-cluster MCP backends, one of each shape tests/verify-mcp-backend-netpol.py
+# Five in-cluster MCP backends, one of each shape tests/verify-mcp-backend-netpol.py
 # asserts: the whole namespace, a pod selector with its metrics scraped on the
-# MCP port, a backend behind a gateway (additionalPeers), and one whose own
-# chart admits its callers (ingressPolicy: false).
+# MCP port, a backend behind a gateway (additionalPeers), and two whose own
+# chart admits their callers (ingressPolicy: false), one of them with
+# additionalPeers.
 networkPolicy:
   mcpBackends:
     pagerduty:
@@ -30,3 +31,18 @@ networkPolicy:
         app.kubernetes.io/name: mcp-closed
       ingressPolicy: false
       kubernetesAPI: true
+    # The same with its own policy off (the connector-manager's with
+    # connector-manager.networkPolicy.enabled false): its callers, muster in
+    # another namespace here, in additionalPeers. metrics: true admits no
+    # scraper there.
+    fenced:
+      namespace: mcp-fenced
+      ports: [8082]
+      podSelector:
+        app.kubernetes.io/name: mcp-fenced
+      ingressPolicy: false
+      metrics: true
+      additionalPeers:
+        - namespace: kagent
+          matchLabels:
+            app.kubernetes.io/name: muster

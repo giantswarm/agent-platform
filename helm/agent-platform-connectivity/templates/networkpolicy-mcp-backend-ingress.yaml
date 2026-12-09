@@ -13,13 +13,16 @@ namespace, selecting its pods (podSelector) or every pod there, admitting:
   - the entry's additionalPeers on its ports.
 
 An entry with ingressPolicy: false gets, in the cilium flavour, a policy that
-admits muster on the entry's ports and the kubelet's probes (the host entity)
-on every port, not the namespace's pods; in the vanilla flavour none. The
-backend's own chart admits its callers (the connector-manager's admits muster
-alone, on its MCP port), and a vanilla NetworkPolicy cannot name the host.
-Muster is in the policy too: a policy that selects the pods turns Cilium's
-ingress default-deny on, so without it a backend whose own policy is off
-would refuse muster.
+admits the kubelet's probes (the host entity) on every port and the entry's
+additionalPeers on its ports, nothing else (not muster, not the namespace's
+pods, not the scrapers of metrics: true); in the vanilla flavour none. The
+backend's own chart admits its callers (the connector-manager's admits its
+musterPeers alone, on its MCP port), and a vanilla NetworkPolicy cannot name
+the host. Cilium's allowances add up, so this policy admits no caller the
+backend's own policy refuses. A policy that selects the pods turns Cilium's
+ingress default-deny on: with the backend's own policy off, name its callers
+in additionalPeers (the meta chart names muster, in muster's namespace, for
+the connector-manager whose networkPolicy.enabled is false).
 
 The ingress side of networkPolicy.musterInClusterMcpPorts, which opens muster's
 egress to these backends. Gated like every policy of this chart on
@@ -47,16 +50,20 @@ spec:
     {}
     {{- end }}
   ingress:
+    {{- with $b.additionalPeers }}
     - fromEndpoints:
+        {{- range . }}
         - matchLabels:
-            app.kubernetes.io/name: muster
-            io.kubernetes.pod.namespace: {{ $.Release.Namespace }}
+            {{- toYaml .matchLabels | nindent 12 }}
+            io.kubernetes.pod.namespace: {{ .namespace }}
+        {{- end }}
       toPorts:
         - ports:
             {{- range $b.ports }}
             - port: {{ . | quote }}
               protocol: TCP
             {{- end }}
+    {{- end }}
     # The kubelet's liveness and readiness probes arrive from the host entity,
     # which the backend chart's own NetworkPolicy cannot name.
     - fromEntities:

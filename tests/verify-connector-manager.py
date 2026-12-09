@@ -29,6 +29,12 @@ case below pins one property of that:
   requiredAudiences, the exchange;
 - muster off: the registration off, no dependsOn, no namespaces;
 - the entry without the chart's NetworkPolicy or its OAuth;
+- the connectivity chart's Cilium policy for the connector-manager's pods, rendered from the
+  values the connectivity release receives: the kubelet's probes alone while the chart's
+  own NetworkPolicy is on, whatever musterPeers says (derived, [] or narrowed: Cilium's
+  allowances add up, so muster is admitted only by the chart's own policy), and with that
+  policy off muster's pods in muster's namespace on the MCP port too (the release
+  namespace, or kagent with inKagentNamespace);
 - the guards: no issuer, a differing namespace or selector, the exchange's broker without
   a baseUrl, with two audiences, another secret key, or a Secret in another namespace than
   the manager's (the reference's, or muster.muster.namespace).
@@ -40,6 +46,7 @@ and make verify-idp-egress's. HELM selects the binary.
 import os
 import subprocess
 import sys
+import tempfile
 
 import yaml
 
@@ -115,6 +122,37 @@ def values(meta: str, flags: list) -> dict:
 def expect(got, want, what: str) -> None:
     if got != want:
         fail(f"{what}: got {got!r}, want {want!r}")
+
+
+def connectivity_ingress(meta: str, flags: list) -> list:
+    """The ingress of the connectivity chart's Cilium policy for the connector-manager's pods,
+    rendered from the values the meta chart gives the connectivity release."""
+    conn = releases(meta, [*IDENTITY, "--set", "networkPolicy.flavor=cilium", *flags])["agent-platform-connectivity"]
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+        yaml.safe_dump(conn["values"], f)
+    try:
+        # The meta chart's CI shape leaves the edge and the platform client to
+        # the installation; the connectivity chart refuses to render without them.
+        chart = os.path.join(os.path.dirname(os.path.abspath(meta)), "agent-platform-connectivity")
+        cmd = [HELM, "template", "agent-platform-connectivity", chart, "-n", conn.get("targetNamespace") or NS,
+               "-f", f"{chart}/ci/ci-values.yaml", "-f", f.name,
+               "--set", "global.identity.clientId=ci", "--set", "global.identity.existingSecret=ci",
+               "--set", "gatewayApi.gateway.create=true", "--set", "gatewayApi.gateway.tls.secretName=ci",
+               "--api-versions", "kyverno.io/v2/PolicyException",
+               "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    finally:
+        os.unlink(f.name)
+    if r.returncode != 0:
+        fail(f"the connectivity render failed: {' '.join(flags)}\n{r.stderr}")
+    name = f"agent-platform-connectivity-mcp-backend-{NAME}"
+    pols = [d for d in yaml.safe_load_all(r.stdout) if d and d.get("kind") == "CiliumNetworkPolicy" and d["metadata"]["name"] == name]
+    if len(pols) != 1:
+        fail(f"{' '.join(flags)}: {len(pols)} CiliumNetworkPolicies {name} render, want one")
+    pol = pols[0]
+    expect((pol["metadata"]["namespace"], pol["spec"]["endpointSelector"]), (NS, {"matchLabels": {"app.kubernetes.io/name": NAME}}),
+           f"{' '.join(flags)}: the namespace and pods {name} selects")
+    return pol["spec"]["ingress"]
 
 
 def refused(meta: str, flags: list, needle: str, what: str) -> None:
@@ -241,6 +279,27 @@ def main(meta: str) -> int:
         entry = conn["networkPolicy"]["mcpBackends"][NAME]
         expect({k: v for k, v in entry.items() if k in ("kubernetesAPI", "identityProvider")}, want, f"with {flag}, the entry's egress")
     ok("the entry opens no egress without the chart's NetworkPolicy, and no login without its OAuth")
+
+    # --- the connectivity chart's Cilium policy for the pods ---------------------------------------
+    host = {"fromEntities": ["host"]}
+    narrowed = '[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"agent-platform"}},"podSelector":{"matchLabels":{"app.kubernetes.io/name":"muster","tier":"canary"}}}]'
+    for what, extra in (
+        ("derived musterPeers", []),
+        ("musterPeers []", ["--set-json", f"{NAME}.networkPolicy.musterPeers=[]"]),
+        ("narrowed musterPeers", ["--set-json", f"{NAME}.networkPolicy.musterPeers={narrowed}"]),
+    ):
+        expect(connectivity_ingress(meta, extra), [host], f"the chart's NetworkPolicy on, {what}: the connectivity chart's ingress for the pods")
+    for what, extra, muster_ns in (
+        ("muster in the release namespace", [], NS),
+        ("muster in the kagent namespace", ["--set", "components.muster.inKagentNamespace=true", "--set", "components.kagent.enabled=true",
+                                            "--set", "kagent.namespaceOverride=kagent"], "kagent"),
+    ):
+        got = connectivity_ingress(meta, ["--set", f"{NAME}.networkPolicy.enabled=false", *extra])
+        expect(got, [{"fromEndpoints": [{"matchLabels": {"app.kubernetes.io/name": "muster", "io.kubernetes.pod.namespace": muster_ns}}],
+                      "toPorts": [{"ports": [{"port": "8081", "protocol": "TCP"}]}]}, host],
+               f"the chart's NetworkPolicy off, {what}: the connectivity chart's ingress for the pods")
+    ok("the connectivity chart's Cilium policy admits the kubelet's probes alone while the chart's NetworkPolicy is on (musterPeers derived, [] "
+       "or narrowed), and muster in its own namespace on the MCP port too while it is off")
 
     # --- guards -----------------------------------------------------------------------------------
     for flags, needle, what in (

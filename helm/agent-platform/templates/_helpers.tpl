@@ -1142,8 +1142,9 @@ renders (networkPolicy.mcpBackends). */ -}}
 {{- $_ := set $mcpBackends "skill-manager" . -}}
 {{- end -}}
 {{- /* And the connector-manager's: muster's egress to its MCP port and its
-pods' egress on Cilium, but no ingress policy: the chart's own admits muster
-alone (agent-platform.connectorManager.mcpBackend). */ -}}
+pods' egress on Cilium, but no ingress policy beyond the kubelet's probes: the
+chart's own admits its musterPeers alone
+(agent-platform.connectorManager.mcpBackend). */ -}}
 {{- with (include "agent-platform.connectorManager.mcpBackend" .root | fromJson) -}}
 {{- $_ := set $mcpBackends "connector-manager" . -}}
 {{- end -}}
@@ -2711,13 +2712,15 @@ The connector-manager's MCP backend entry for the connectivity release
 (networkPolicy.mcpBackends.connector-manager), while the component is on: its
 pods (app.kubernetes.io/name: connector-manager) in its release's namespace on
 its MCP port (service.mcpPort, 8081), which opens muster's egress there.
-ingressPolicy false: the chart's own NetworkPolicy admits muster alone on the
-MCP port, and the connectivity chart's ingress policy would admit every pod of
-the namespace on every port, the REST port (service.port) included; the
-connectivity chart then admits muster on the MCP port and the kubelet's
-probes alone (Cilium). Also with the chart's NetworkPolicy off: on Cilium
-that policy then fences the pods, on the Kubernetes flavour nothing does.
-While the
+ingressPolicy false: the chart's own NetworkPolicy admits its musterPeers
+alone on the MCP port, and the connectivity chart's ingress policy would admit
+every pod of the namespace on every port, the REST port (service.port)
+included; the connectivity chart then admits the kubelet's probes alone
+(Cilium), so musterPeers stays the only gate. With the chart's NetworkPolicy
+off (networkPolicy.enabled false) the entry names muster's pods in muster's
+namespace (agent-platform.muster.namespace) in additionalPeers: on Cilium the
+connectivity chart's policy then fences the pods to muster on the MCP port and
+the probes, on the Kubernetes flavour nothing does. While the
 chart's own NetworkPolicy selects the pods (networkPolicy.enabled, its
 default) the entry opens their egress on Cilium too, where that policy's
 ipBlock rules match no in-cluster endpoint: the Kubernetes API
@@ -2739,6 +2742,8 @@ Usage: include "agent-platform.connectorManager.mcpBackend" . | fromJson
 {{- with include "agent-platform.connectorManager.issuer" . -}}
 {{- $_ := set $out "identityProvider" (dict "provider" "dex" "issuerUrl" .) -}}
 {{- end -}}
+{{- else -}}
+{{- $_ := set $out "additionalPeers" (list (dict "namespace" (include "agent-platform.muster.namespace" .) "matchLabels" (dict "app.kubernetes.io/name" "muster"))) -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
