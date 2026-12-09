@@ -93,7 +93,7 @@ Where the reference lives — fetch it, never quote it from memory:
   `resources`). These refusals of the base branch also come on a dry run, and each answer names the
   file and the change to make. Give the person that change, to make on the base branch, and call
   again only after the person makes it: before that, the answer is the same.
-  In agent-manager AGENT_MANAGER_VERSION and later, a write of an agent's file in `mode: commit`
+  In agent-manager 5.0.0-rc.13 and later, a write of an agent's file in `mode: commit`
   (`create_agent`, `update_agent`, `update_agent_access`, `set_agent_approval`, and the target of
   `move_agent`) is refused (`invalid_request`, nothing is written, also on a dry run and where you
   name that target) when the Flux Kustomization of the target sets `spec.postBuild.substituteFrom`:
