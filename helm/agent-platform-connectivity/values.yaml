@@ -3325,7 +3325,8 @@ tenants:
   # -- The customer's platform team: agent-platform:editor in the platform
   # namespace (the kagent namespace; public-agents after the change-over) and
   # in public-agents beside platform.editors (the meta chart also adds it to muster's
-  # editor bindings, and to agentPlatformOrganizations.platformPublicAdmins,
+  # editor bindings, mcpserver-editor's not once muster serves public-agents
+  # after the change-over, and to agentPlatformOrganizations.platformPublicAdmins,
   # agent-platform:admin in public-agents).
   platformTeam: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
 
@@ -3489,8 +3490,10 @@ agentPlatformOrganizations:
   # binds muster's ServiceAccount to the ClusterRole in every organization
   # namespace, so muster reads the Secret a connector there names and sends
   # it to the connector. Set, this chart renders the ClusterRole (get on
-  # Secrets, no list or watch) and its admission policies admit that binding
-  # by the operator alone. Unset: neither. Never set it yourself.
+  # Secrets, no list or watch), binds muster's ServiceAccount to it in
+  # public-agents itself (giantswarm/giantswarm#39882), and its admission
+  # policies admit the operator's binding by the operator alone. Unset: none
+  # of them. Never set it yourself.
   musterSecretReader:
     # -- The ClusterRole.
     clusterRole: ""

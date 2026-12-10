@@ -81,7 +81,10 @@ connector's endpoints; its chart grants that read in muster's namespace only.
 agent-platform-operator binds muster's ServiceAccount to this role in every
 organization namespace (its additionalRoleBindings), and the admission
 policies admit that binding from the operator alone (the binding map,
-agent-platform.organizations.additionalRoleBindings). get only: list or watch would
+agent-platform.organizations.additionalRoleBindings). This release binds it
+in the platform public namespace public-agents itself, under the same
+condition (organizations/platform-public-namespace.yaml,
+giantswarm/giantswarm#39882). get only: list or watch would
 read every Secret of the namespace at once, while muster reads one Secret by
 the name the connector gives. Which Secrets a connector may name is held by
 agent-platform-tenant-credential-refs (a tenant-credential- Secret of its own

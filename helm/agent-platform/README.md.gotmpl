@@ -399,7 +399,9 @@ governedServers:
 - **Retry as the same client.** An approval binds to the person and the calling client, not the MCP
   session; another client of the person asks anew. At most 3 pending per client, 10 per person.
 - **`connector-admin`** is muster's `mcpserver-editor` Role, bound to
-  `muster.rbac.mcpServerEditor.subjects` plus `tenants.platformTeam`. Its holders edit connectors,
+  `muster.rbac.mcpServerEditor.subjects` plus `tenants.platformTeam`; the team not once muster
+  serves `public-agents` (a muster floor of 5.75.0-rc.1) after the change-over, where it edits
+  connectors in `public-agents` and the render refuses its subjects in that list. Its holders edit connectors,
   set tool approval and may let an agent skip an `Ask`. The default subject is a ServiceAccount
   nobody can authenticate as (fail closed; `workflowEditor` likewise): set your admin groups,
   with the OIDC groups prefix. Binding `system:authenticated` makes everyone an admin.
