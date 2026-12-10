@@ -6462,7 +6462,7 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- end -}}
 {{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
 {{- if not (kindIs "invalid" (dig "mcpServerNamespaceSelectors" nil $m)) -}}
-{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s (an installation holds >=%s <6.0.0-0), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor $listFloor) -}}
+{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s or later (the chart's default range >=5.75.0 <6.0.0 is at it: remove an own components.muster.versionRange), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor) -}}
 {{- end -}}
 {{- end -}}
 {{- $floor := include "agent-platform.muster.organizationsFloor" . -}}
