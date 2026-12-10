@@ -32,7 +32,7 @@ With `agentPlatformOrganizations.enabled` and a floor of `components.muster.vers
 
 ## \<current\> → \<next\> (the connector admins administer `public-agents`)
 
-With `agentPlatformOrganizations.enabled`, the connectivity chart binds `agent-platform:admin` in the platform public namespace `public-agents` for the subjects of muster's mcpserver-editor binding: `muster.rbac.mcpServerEditor.subjects` with `tenants.platformTeam` appended (giantswarm/giantswarm#39879). They manage the members, models, egress policies and `tenant-credential-*` credentials of the shared agents there, and read none of its Secrets. New admission policies hold what such a writer without `get` on Secrets writes in `public-agents`; cluster-admins, Flux, the agents' Helm ServiceAccount, agent-manager (its skills credential) and workspace-manager (its sync credentials) write as before. The credential-reference rule of the kagent namespace and `public-agents` now also holds muster's `MCPServer`s while muster is on. muster serves the `MCPServer`s of `public-agents` only from muster 5.75.0-rc.1, the chart's default floor from "muster 5.75.0 by default" above (see "muster serves the connectors of `public-agents`" above): keep the connectors in muster's namespace below that floor.
+With `agentPlatformOrganizations.enabled`, the connectivity chart binds `agent-platform:admin` in the platform public namespace `public-agents` for the subjects of muster's mcpserver-editor binding: `muster.rbac.mcpServerEditor.subjects` with `tenants.platformTeam` appended (giantswarm/giantswarm#39879). They manage the members, models, egress policies and `tenant-credential-*` credentials of the shared agents there, and read none of its Secrets. New admission policies hold what such a writer without `get` on Secrets writes in `public-agents`; cluster-admins, Flux, the agents' Helm ServiceAccount, agent-manager (its skills credential) and workspace-manager (its sync credentials) write as before. The credential-reference rule of the kagent namespace and `public-agents` now also holds muster's `MCPServer`s while muster is on. muster serves the `MCPServer`s of `public-agents` only from muster 5.75.0-rc.1 (see "muster serves the connectors of `public-agents`" above; the chart's default range is at muster 5.75.0 from "muster 5.75.0 by default" above): keep the connectors in muster's namespace below that floor.
 
 ### Operator action
 
@@ -54,6 +54,8 @@ A stable meta chart release now selects stable component releases only (giantswa
 | skill-manager | `>=0.5.0 <0.6.0-0` | `>=0.5.0 <0.6.0` |
 | toolchain-manager | `>=0.6.0 <0.7.0-0` | `>=0.6.0 <0.7.0` |
 | workspace-manager | `>=0.17.0 <0.18.0-0` | `>=0.17.0 <0.18.0` |
+
+(A later release moves muster's default to `>=5.75.0 <6.0.0`: see "muster 5.75.0 by default: muster serves `public-agents`" above.)
 
 An installation on the defaults moves to the newest stable release in each range and stops following those components' release candidates. `gitops.prereleases: true` still opts an installation into them.
 
