@@ -348,10 +348,18 @@ def check_muster_serves(chart, conn):
     check(got == (None, None) and team <= editors,
           f"the organizations off at the muster floor: no selector key for muster ({got}), and mcpserver-editor binds tenants.platformTeam ({editors})")
 
-    # muster-secret-reader in public-agents exactly while the ClusterRole renders.
-    _, c = renders(chart, conn, "--set", "components.muster.enabled=false")
+    # muster-secret-reader in public-agents exactly while the ClusterRole renders:
+    # both come from the derived agentPlatformOrganizations.musterSecretReader.
+    # muster off, the meta chart derives no such entry. (The connectivity chart
+    # does not render with muster off in this shape: its edge Gateway fronts muster.)
+    off = on_.docs(on_.meta(chart, *on_.ON, *SHAPE, "--set", "components.muster.enabled=false"), "meta, muster off")
+    handed = (on_.release(off, "agent-platform-connectivity")["values"].get("agentPlatformOrganizations") or {}).get("musterSecretReader")
+    check(handed is None, f"muster off: the connectivity release gets no agentPlatformOrganizations.musterSecretReader ({handed})")
+    m = on_.docs(on_.meta(chart, *on_.ON, *SHAPE), "meta, the organizations on")
+    on_.release(m, "agent-platform-connectivity")["values"]["agentPlatformOrganizations"].pop("musterSecretReader", None)
+    c = on_.connectivity_of(conn, m, "without agentPlatformOrganizations.musterSecretReader")
     check(on_.find(c, "ClusterRole", "muster-secret-reader") is None and MUSTER_READER_BINDING not in in_ns(c, "RoleBinding", PUBLIC),
-          f"muster off: neither the ClusterRole muster-secret-reader nor {MUSTER_READER_BINDING} in {PUBLIC}")
+          f"without agentPlatformOrganizations.musterSecretReader: neither the ClusterRole muster-secret-reader nor {MUSTER_READER_BINDING} in {PUBLIC}")
 
 
 def check_own_admins(chart):
