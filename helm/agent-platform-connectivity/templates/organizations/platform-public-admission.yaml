@@ -1,0 +1,307 @@
+{{- /*
+What a writer without `get` on Secrets writes in the platform public namespace
+public-agents (giantswarm/giantswarm#39879). The platform team holds
+agent-platform:admin there (organizations/platform-public-namespace.yaml): it
+writes the shared agents' models, egress policies, credentials, connectors
+and members, but reads no Secret, while the namespace holds the shared agents'
+keys and the installation's skills credential. Four
+ValidatingAdmissionPolicies, rendered exactly while the namespace exists
+(agent-platform.platformPublicNamespace), select it by name. Except for the
+type of a tenant credential, each holds only a writer without `get`
+(agent-platform.platformPublic.readsSecrets: the authorizer allows no `get`
+on the namespace's Secrets as a whole). Cluster-admins, Flux, the Helm
+ServiceAccount of the agents' releases, this chart's writer and the
+cluster's controllers read Secrets there and write as before. Two platform
+writers that may not are excepted by name for their own Secrets (below).
+
+  * agent-platform-platform-public-secrets: a tenant credential
+    (agent-platform.tenants.credentialPrefix) is of type Opaque, for every
+    writer, as in an organization namespace (agent-platform-tenant-credentials):
+    no policy sends a token the cluster minted. A writer without `get`
+    creates or replaces only a tenant credential. Its deletes stay allowed
+    (an accepted risk: agent-platform-secret-deletes holds how a Secret is
+    deleted, not which). Excepted by name: agent-manager's ServiceAccount
+    for the installation's skills credential, which it refreshes with `get`
+    and `update` on those names alone
+    (agent-platform.tenants.installationCredentials), and workspace-manager's
+    for its sync credentials, workspace-<name>-sync-credentials, which it
+    applies with `create` and `patch` alone once public-agents is the
+    workspaces' namespace (from the change-over).
+  * agent-platform-platform-public-rolebindings: a writer without `get`
+    creates only a RoleBinding to the ClusterRole agent-platform:user or
+    agent-platform:editor that binds no system: group or user and no
+    ServiceAccount of another namespace (as
+    agent-platform-organization-rolebinding-subjects reads them), and
+    changes or deletes no other RoleBinding: not one to another role (the
+    admins', the Helm ServiceAccount's), and none labelled
+    app.kubernetes.io/managed-by: Helm (this chart's agent-platform:editor
+    binding, an agent release's). It creates no RoleBinding whose name
+    starts with agent-platform, the names this chart writes there (an own
+    agent-platform:everyone would stop the change-over's). RBAC alone would
+    let an admin bind agent-platform:admin, whose rules it holds. The
+    namespace controller and the garbage collector are excepted by name for
+    their deletes and their updates that keep what a binding grants, as in
+    an organization namespace, should their roles ever lose `get`.
+  * agent-platform-platform-public-egress-floor: the egress floor of the
+    organization namespaces (agent-platform.organizations.egressFloorVariables):
+    no cluster-internal or host-local host, not the installation's API.
+  * agent-platform-platform-public-vertex: the Vertex AI part of the
+    organizations' ModelConfig rule (agent-platform.tenants.vertexVariables):
+    an AnthropicVertexAI or GeminiVertexAI ModelConfig names a Google
+    project ID and location, and an apiKeySecret (without one the runtime
+    uses the node's identity). The listener routing rule of the organization
+    namespaces does not hold public-agents.
+
+Which Secrets an object here names is agent-platform-platform-tenant-credential-refs'
+(tenants/platform-tenant-credential-refs.yaml). The names avoid the prefix
+agent-platform-public-agents-, which the workers' policies carry.
+*/ -}}
+{{- with include "agent-platform.platformPublicNamespace" . }}
+{{- $ns := . }}
+{{- $prefix := include "agent-platform.tenants.credentialPrefix" $ }}
+{{- $reads := include "agent-platform.platformPublic.readsSecrets" $ }}
+{{- $collectors := include "agent-platform.organizations.collectors" $ }}
+{{- $where := printf "in the platform public namespace %s" $ns }}
+{{- /* The platform writers excepted by name for their own Secrets. */}}
+{{- $writers := list }}
+{{- if include "agent-platform.agentManager.enabled" $ }}
+{{- $names := list }}
+{{- range include "agent-platform.tenants.installationCredentials" $ | fromJsonArray }}
+{{- $names = append $names (squote .) }}
+{{- end }}
+{{- if $names }}
+{{- $writers = append $writers (printf "(request.userInfo.username == '%s' && object.metadata.name in [%s])" (include "agent-platform.agentManager.serviceAccountUser" $) (join ", " $names)) }}
+{{- end }}
+{{- end }}
+{{- if include "agent-platform.workspaceManager.enabled" $ }}
+{{- $writers = append $writers (printf "(request.userInfo.username == '%s' && object.metadata.name.startsWith('workspace-') && object.metadata.name.endsWith('-sync-credentials'))" (include "agent-platform.workspaceManager.serviceAccountUser" $)) }}
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-platform-public-secrets
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ $ns | quote }}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["secrets"]
+  # The API server generates a generateName's name before admission.
+  variables:
+    - name: credential
+      expression: {{ printf "object.metadata.name.startsWith('%s')" $prefix | quote }}
+    # agent-manager's skills credential, workspace-manager's sync credentials.
+    - name: platformWriter
+      expression: {{ ternary (join " || " $writers) "false" (gt (len $writers) 0) | quote }}
+  validations:
+    - expression: "!variables.credential || !has(object.type) || object.type == 'Opaque'"
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'a tenant credential (a Secret named %s* %s) is of type Opaque, not ' + object.type" $prefix $where }}
+    - expression: {{ printf "variables.credential || variables.platformWriter || %s" $reads | quote }}
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'%s a writer who may not read its Secrets creates or replaces only tenant credentials, Secrets named %s<name> of type Opaque. Refused for ' + request.userInfo.username + ': ' + request.operation + ' ' + object.metadata.name" $where $prefix }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-platform-public-secrets
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  policyName: agent-platform-platform-public-secrets
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-platform-public-rolebindings
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ $ns | quote }}
+    resourceRules:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["rolebindings"]
+  matchConditions:
+    - name: writer-without-get
+      expression: {{ printf "!%s" $reads | quote }}
+  variables:
+    # The bindings the write touches: the new one, the stored one (a
+    # DeleteCollection runs admission once for each stored item), or both.
+    - name: bindings
+      expression: >-
+        request.operation == 'CREATE' ? [object] : request.operation == 'DELETE' ? [oldObject] : [oldObject, object]
+    - name: otherRole
+      expression: >-
+        variables.bindings.filter(o, !(o.roleRef.kind == 'ClusterRole' &&
+        o.roleRef.name in ['agent-platform:user', 'agent-platform:editor']))
+        .map(o, o.metadata.name + ' (' + o.roleRef.kind + ' ' + o.roleRef.name + ')')
+    - name: helmManaged
+      expression: >-
+        variables.bindings.filter(o, has(o.metadata.labels) && 'app.kubernetes.io/managed-by' in o.metadata.labels &&
+        o.metadata.labels['app.kubernetes.io/managed-by'] == 'Helm').map(o, o.metadata.name)
+    # A system: identity (a group or a user) other than a ServiceAccount of
+    # this namespace, or a ServiceAccount of another namespace.
+    - name: foreignSubjects
+      expression: >-
+        variables.bindings.filter(o, (has(o.subjects) ? o.subjects : []).exists(s,
+        (s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace != '' && s.namespace != request.namespace) ||
+        (s.kind != 'ServiceAccount' && s.name.startsWith('system:') &&
+        !(s.kind == 'User' && s.name.startsWith('system:serviceaccount:' + request.namespace + ':')))))
+        .map(o, o.metadata.name)
+    # A new binding under the names this chart writes here.
+    - name: reserved
+      expression: >-
+        request.operation == 'CREATE' && object.metadata.name.startsWith('agent-platform') ? [object.metadata.name] : []
+    # The namespace controller or the garbage collector: a delete, or an
+    # update that keeps what the binding grants (the finalizer of a
+    # foreground or orphan deletion).
+    - name: collector
+      expression: >-
+        request.userInfo.username in {{ $collectors }} && (request.operation == 'DELETE' ||
+        (request.operation == 'UPDATE' && object.roleRef == oldObject.roleRef &&
+        (has(object.subjects) ? object.subjects : []) == (has(oldObject.subjects) ? oldObject.subjects : [])))
+  validations:
+    - expression: "variables.collector || size(variables.otherRole) == 0"
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'%s a writer who may not read its Secrets binds only the ClusterRoles agent-platform:user and agent-platform:editor, and changes or deletes no binding of another role. Refused for ' + request.userInfo.username + ': ' + request.operation + ' ' + variables.otherRole.join(', ')" $where }}
+    - expression: "variables.collector || size(variables.helmManaged) == 0"
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'%s a writer who may not read its Secrets writes no RoleBinding labelled app.kubernetes.io/managed-by: Helm (the chart\\'s bindings, an agent release\\'s). Refused for ' + request.userInfo.username + ': ' + request.operation + ' ' + variables.helmManaged.join(', ')" $where }}
+    - expression: "variables.collector || size(variables.foreignSubjects) == 0"
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'%s a writer who may not read its Secrets binds no system: group or user and no ServiceAccount of another namespace. Refused for ' + request.userInfo.username + ': ' + request.operation + ' ' + variables.foreignSubjects.join(', ')" $where }}
+    - expression: "size(variables.reserved) == 0"
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'%s a writer who may not read its Secrets creates no RoleBinding whose name starts with agent-platform, the names the platform writes there. Refused for ' + request.userInfo.username + ': ' + variables.reserved.join(', ')" $where }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-platform-public-rolebindings
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  policyName: agent-platform-platform-public-rolebindings
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-platform-public-egress-floor
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ $ns | quote }}
+    resourceRules:
+      - apiGroups: ["api.kagent.dev"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["egresspolicies"]
+  matchConditions:
+    - name: writer-without-get
+      expression: {{ printf "!%s" $reads | quote }}
+  # Read untyped: the policy admits every served version.
+  variables:
+    {{- include "agent-platform.organizations.egressFloorVariables" $ | nindent 4 }}
+  validations:
+    - expression: "size(variables.refused) == 0"
+      reason: Forbidden
+      messageExpression: >-
+        '{{ $where }}, an EgressPolicy of a writer who may not read its Secrets names no cluster-internal or host-local host
+        (*.svc, *.cluster.local, kubernetes.default, localhost, *.localhost, *.internal, a name without a dot) and not the
+        installation API. Refused for ' + request.userInfo.username + ': ' + variables.refused.join(', ')
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-platform-public-egress-floor
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  policyName: agent-platform-platform-public-egress-floor
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-platform-public-vertex
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ $ns | quote }}
+    resourceRules:
+      - apiGroups: ["api.kagent.dev"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["modelconfigs"]
+  matchConditions:
+    - name: writer-without-get
+      expression: {{ printf "!%s" $reads | quote }}
+  # The object read untyped: the policy admits every served version.
+  variables:
+    - name: spec
+      expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+    - name: provider
+      expression: "'provider' in variables.spec ? string(variables.spec.provider) : ''"
+    {{- include "agent-platform.tenants.vertexVariables" $ | nindent 4 }}
+    # A write to an object already being deleted that leaves its spec as it
+    # is passes, so its controllers can release their finalizers.
+    - name: releasing
+      expression: >-
+        has(object.metadata.deletionTimestamp) && request.operation == 'UPDATE' &&
+        variables.spec == (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
+  validations:
+    - expression: "variables.releasing || !variables.directVertex || variables.vertexValid"
+      reason: Invalid
+      messageExpression: >-
+        'a ModelConfig with provider ' + variables.provider + ' needs spec.' + variables.vertexBlock + '.projectID, a Google project ID, and spec.' +
+        variables.vertexBlock + '.location, one of global, us, eu or a Google region such as europe-west1. Refused for ' +
+        request.userInfo.username + ': ' + request.name
+    # Without a key the runtime falls back to Google's application default
+    # credentials, which on a Google Cloud node is the node's identity.
+    - expression: >-
+        variables.releasing || !variables.directVertex ||
+        ('apiKeySecret' in variables.spec && string(variables.spec.apiKeySecret) != '')
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'a ModelConfig with provider ' + variables.provider + ' %s must name its service account key: set spec.apiKeySecret to a tenant credential (%s<name>) holding the JSON key (without it Google application default credentials, such as the node\\'s identity, would be used). Refused for ' + request.userInfo.username + ': ' + request.name" $where $prefix }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-platform-public-vertex
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  policyName: agent-platform-platform-public-vertex
+  validationActions: [Deny]
+{{- end }}

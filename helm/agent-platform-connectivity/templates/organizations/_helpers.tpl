@@ -397,6 +397,64 @@ the namespaces {{ join " and " $namespaces }}
 {{- end -}}
 
 {{/*
+The platform public namespace's writer with `get` (giantswarm/giantswarm#39879),
+as a CEL expression: a requester whom the authorizer allows `get` on the
+Secrets of the request's namespace, asked for the whole namespace (no name,
+so a grant limited by resourceNames does not count). Cluster-admins, Flux,
+the Helm ServiceAccount of the agents' releases
+(kagent/flux-service-account.yaml), the chart's own writer and the cluster's
+controllers read Secrets there. agent-platform:admin, which the platform team
+holds there (organizations/platform-public-namespace.yaml), writes Secrets but
+reads none: the policies of organizations/platform-public-admission.yaml hold
+a writer without it.
+*/}}
+{{- define "agent-platform.platformPublic.readsSecrets" -}}
+authorizer.group('').resource('secrets').namespace(request.namespace).check('get').allowed()
+{{- end -}}
+
+{{/*
+The namespace controller and the garbage collector, as a CEL list of their
+user names: the namespace controller empties a terminating namespace and the
+garbage collector acts on owners. The RoleBinding rules except their deletes,
+and their updates that keep what a binding grants.
+*/}}
+{{- define "agent-platform.organizations.collectors" -}}
+['system:serviceaccount:kube-system:namespace-controller', 'system:serviceaccount:kube-system:generic-garbage-collector']
+{{- end -}}
+
+{{/*
+The egress floor of the organization namespaces, as the CEL variables hosts,
+names and refused in YAML: refused lists the hosts of an EgressPolicy's
+destinations that are cluster-internal or host-local (*.svc,
+*.cluster.local, kubernetes.default, localhost, *.localhost, *.internal, a
+name without a dot) or the installation's Kubernetes API
+(agent-platform.organizations.apiHostnames). The object is read untyped; an
+origin is <scheme>://<host>[:<port>], the host lower-case (the CRD's pattern).
+agent-platform-organization-egress-floor holds the organization namespaces
+with them, agent-platform-platform-public-egress-floor the platform public
+namespace.
+*/}}
+{{- define "agent-platform.organizations.egressFloorVariables" -}}
+{{- $apiHosts := list -}}
+{{- range (include "agent-platform.organizations.apiHostnames" . | fromJsonArray) -}}{{- $apiHosts = append $apiHosts (squote .) -}}{{- end -}}
+- name: hosts
+  expression: >-
+    (has(object.spec) && has(object.spec.destinations) ? dyn(object.spec.destinations) : dyn([]))
+    .filter(d, has(d.origin)).map(d, string(d.origin))
+    .map(o, o.substring(o.indexOf('://') + 3))
+    .map(r, r.indexOf(':') < 0 ? r : r.substring(0, r.indexOf(':')))
+# The names never reached: exactly, or through a wildcard of their
+# leftmost label.
+- name: names
+  expression: {{ printf "['localhost', 'kubernetes.default'%s]" (ternary (printf ", %s" (join ", " $apiHosts)) "" (gt (len $apiHosts) 0)) | quote }}
+- name: refused
+  expression: >-
+    variables.hosts.filter(h, !h.contains('.') ||
+    ['.svc', '.cluster.local', '.localhost', '.internal'].exists(s, h.endsWith(s) || h == s.substring(1)) ||
+    variables.names.exists(n, h == n || (h.startsWith('*.') && n.contains('.') && n.substring(n.indexOf('.')) == h.substring(1))))
+{{- end -}}
+
+{{/*
 The ServiceAccount of the platform WorkerPool's workers, as the kagent chart
 names it: kagent.substrateWorkerPool.serviceAccount.name, else the pool's
 name (kagent.substrateWorkerPool.name). agent-platform-operator copies it with

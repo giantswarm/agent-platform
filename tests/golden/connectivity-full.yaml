@@ -15969,12 +15969,16 @@ spec:
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
         resources: ["agents", "agenttemplates", "remotemcpservers", "egresspolicies", "modelconfigs", "modelproviderconfigs"]
+      - apiGroups: ["muster.giantswarm.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["mcpservers"]
   matchConditions:
     - name: spec-written
       expression: >-
         request.operation == 'CREATE' ||
         (has(object.spec) ? dyn(object.spec) : dyn({})) != (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
-  # The objects read untyped: the policy matches six kinds of every served
+  # The objects read untyped: the policy matches its kinds of every served
   # version.
   variables:
     - name: spec
@@ -15989,6 +15993,18 @@ spec:
         request.resource.resource in ['agents', 'agenttemplates'] ?
         ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +
         ('plugins' in variables.template ? dyn(variables.template.plugins) : dyn([])) : dyn([])
+    - name: musterRefs
+      expression: >-
+        request.resource.resource != 'mcpservers' ? dyn([]) :
+        ('headersFrom' in variables.spec ?
+          dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && (!has(h.valueFrom.type) || h.valueFrom.type == 'Secret'))
+          .map(h, has(h.valueFrom.name) ? string(h.valueFrom.name) : '') : dyn([])) +
+        ('auth' in variables.spec ?
+          ['authorizationServer', 'tokenExchange'].filter(k, k in variables.spec.auth &&
+            'clientCredentialsSecretRef' in variables.spec.auth[k])
+          .map(k, dyn(variables.spec.auth[k].clientCredentialsSecretRef))
+          .map(r, ('namespace' in r && string(r.namespace) != '' && string(r.namespace) != request.namespace ?
+            string(r.namespace) + '/' : '') + ('name' in r ? string(r.name) : '')) : dyn([]))
     # Each distinct name once: the authorizer's cost allows two checks per
     # expression (k8s.io/apiserver pkg/cel/library/cost.go).
     - name: refs
@@ -16004,26 +16020,31 @@ spec:
         (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.spec ?
         [string(variables.spec.apiKeySecret)] : dyn([])) +
         (request.resource.resource == 'modelproviderconfigs' && 'secretRef' in variables.spec ?
-        [has(variables.spec.secretRef.name) ? string(variables.spec.secretRef.name) : ''] : dyn([]))).distinct()
+        [has(variables.spec.secretRef.name) ? string(variables.spec.secretRef.name) : ''] : dyn([])) +
+        (request.resource.resource == 'mcpservers' ? variables.musterRefs : dyn([]))).distinct()
+    # The names the authorizer is asked about.
+    - name: checked
+      expression: "variables.refs"
   # The authorizer is not available to a messageExpression, so the refusal
-  # names every referenced Secret. An empty name asks for every Secret of the
-  # namespace.
+  # names every Secret it asked about. An empty name asks for every Secret of
+  # the namespace; a <namespace>/<name> is asked in that namespace.
   validations:
-    - expression: "size(variables.refs) <= 2"
+    - expression: "size(variables.checked) <= 2"
       reason: Forbidden
       messageExpression: >-
-        'in the kagent namespace, ' + request.kind.kind + ' ' + request.name + ' names at most two distinct Secrets,
-        as a git credentialRef, a headersFrom Secret, a secretKeyRef, an apiKeySecret or a secretRef. Refused for ' +
-        request.userInfo.username + ': ' + variables.refs.map(n, n == '' ? '<no name>' : n).join(', ')
+        'in the kagent namespace, ' + request.kind.kind + ' ' + request.name + ' names at most two distinct Secrets, as a git credentialRef, a headersFrom Secret, a secretKeyRef, an apiKeySecret,
+        a secretRef or a clientCredentialsSecretRef. Refused for ' +
+        request.userInfo.username + ': ' + variables.checked.map(n, n == '' ? '<no name>' : n).join(', ')
     - expression: >-
-        size(variables.refs) > 2 || variables.refs.all(n,
+        size(variables.checked) > 2 || variables.checked.all(n, n.contains('/') ?
+        authorizer.group('').resource('secrets').namespace(n.substring(0, n.indexOf('/'))).name(n.substring(n.indexOf('/') + 1)).check('get').allowed() :
         authorizer.group('').resource('secrets').namespace(request.namespace).name(n).check('get').allowed())
       reason: Forbidden
       messageExpression: >-
         'in the kagent namespace, ' + request.kind.kind + ' ' + request.name + ' may name only Secrets its writer may get,
-        as a git credentialRef, a headersFrom Secret, a secretKeyRef, an apiKeySecret or a secretRef. Refused for ' +
+        as a git credentialRef, a headersFrom Secret, a secretKeyRef, an apiKeySecret, a secretRef or a clientCredentialsSecretRef. Refused for ' +
         request.userInfo.username + ', who may not get at least one of: ' +
-        variables.refs.map(n, n == '' ? '<no name>' : n).join(', ')
+        variables.checked.map(n, n == '' ? '<no name>' : n).join(', ')
 ---
 # Source: agent-platform-connectivity/templates/tenants/secret-deletes-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1

@@ -83,7 +83,11 @@ A role bound in the agent's namespace:
 - **Platform namespace**: everyone signed in is a user (the installation can narrow it to a group);
   the platform's operators and the customer's platform team are editors.
 - **The platform public namespace** (`public-agents`, on an installation with organizations): the
-  platform's operators and the customer's platform team are editors there. Before the
+  platform's operators and the customer's platform team are editors there, and the connector admins
+  (muster's mcpserver-editor subjects, the platform team among them) are its admins: they add and
+  remove its members (user and editor only), and write its models, egress policies and
+  `tenant-credential-*` credentials, which they cannot read back. muster does not serve connectors
+  (MCPServers) of `public-agents` yet: they stay in muster's namespace. Before the
   installation's change-over nobody else has a role there: the editors prepare the agents the
   platform will share, and a person who asks for an agent there is told it is being prepared.
   With the change-over it becomes the platform namespace (everyone signed in is a user), and in
@@ -229,8 +233,9 @@ The optional credential-api component provides person-bound browser submission o
   credential operation declares `scope: platform`; it is not an organization.
   This also works with organizations disabled: organization and installation
   models share the one `agent-manager.credentials.uiURL` form.
-- **An organization**: its admins, on the organization's **Models** and **Egress** tabs (or
-  `x_agent-manager_set_organization_model`, `x_agent-manager_set_organization_egress_policy`). A
+- **An organization**: its admins, on **Customize** → **Models** (a model's page) and
+  **Customize** → **Network policies** (Replace credential), or with
+  `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`. A
   model key or credential goes into the portal's credential form and is never shown back, nor passed
   through a tool or chat.
   When the key already exists, Add model completes at once: a live save closes its dialog, a save

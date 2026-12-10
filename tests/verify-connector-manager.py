@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Assert the connector-manager component (components.connector-manager, giantswarm/giantswarm#39277).
+
+connector-manager creates, changes, suspends, restarts and removes the connectors muster
+serves (giantswarm/connector-manager), MCP only through muster. The meta chart carries it as
+an opt-in component release and derives what the platform already knows
+(agent-platform.connectorManager.derived, agent-platform.connectorManager.mcpBackend). Each
+case below pins one property of that:
+
+- off by default: no release, and nothing of the render names connector-manager (neither
+  its roster entry, gatedRoster, nor its block, omitKeys, reaches connectivity);
+- on: ONE OCIRepository (the catalog's connector-manager chart on its range: stable
+  releases only with a stable range, release tags and release candidates only with a
+  release-candidate floor) and ONE
+  HelmRelease after muster, the block forwarded with the sign-in derived (oauth.idp issuer
+  and audience from global.identity, else muster's login; the issuer's CA from
+  global.identity.ca; muster.mcpServer.auth.requiredAudiences from
+  global.identity.kubernetes.audiences), namespaces.default muster's namespace, the
+  musterPeers muster's pods in muster's namespace, no commit mode, no credential-api;
+  connectivity receives the roster entry and exactly the MCP backend entry: the MCP port,
+  no ingress policy of its own, the Kubernetes API and the login on Cilium;
+- namespaces.selector is the mcpServerNamespaceSelector muster's release gets, with the
+  organizations off and on, after the change-over, and with an own selector of muster's;
+  namespaces.default follows muster.muster.namespace and inKagentNamespace;
+- muster.url and muster.oauthCallbackPath from muster's mcpClient while it is on;
+- commit mode (github.tokenExchange) from muster's token broker client connector-manager: the
+  client ID is the brokerClients key muster registers, whatever the Secret's client-id, and
+  the Secret is in the reference's namespace, else muster's;
+- own values stand: the sign-in, muster.url and its callback path, musterPeers,
+  requiredAudiences, the exchange;
+- muster off: the registration off, no dependsOn, no namespaces;
+- the entry without the chart's NetworkPolicy or its OAuth;
+- the connectivity chart's Cilium policy for the connector-manager's pods, rendered from the
+  values the connectivity release receives: the kubelet's probes alone while the chart's
+  own NetworkPolicy is on, whatever musterPeers says (derived, [] or narrowed: Cilium's
+  allowances add up, so muster is admitted only by the chart's own policy), and with that
+  policy off muster's pods in muster's namespace on the MCP port too (the release
+  namespace, or kagent with inKagentNamespace);
+- the guards: no issuer, a differing namespace or selector, the exchange's broker without
+  a baseUrl, with two audiences, another secret key, or a Secret in another namespace than
+  the manager's (the reference's, or muster.muster.namespace).
+
+The connectivity chart's handling of the entry's fields is make verify-mcp-backend-netpol's
+and make verify-idp-egress's. HELM selects the binary.
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+import floors
+
+HELM = os.environ.get("HELM", "helm")
+NAME = "connector-manager"
+NS = "agent-platform"
+REPOSITORY = "oci://gsoci.azurecr.io/charts/giantswarm"
+RELEASE_TAG_FILTER = "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
+ON = ["--set", f"components.{NAME}.enabled=true"]
+IDENTITY = [
+    "--set", "global.domain=ci.example.com",
+    "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
+    "--set", "global.identity.clientId=platform",
+    "--set", "global.identity.existingSecret=platform-oauth",
+]
+# Without global.identity's issuer: the kagent line's controller with the
+# extensions needs one, and the skill-manager the login's Secret.
+NO_ISSUER = ["--set", "global.identity.issuerUrl=", "--set", "kagent.controller.image.repository=giantswarm/kagent/controller",
+             "--set", "components.skill-manager.enabled=false"]
+ORGANIZATIONS = ["--set", "agentPlatformOrganizations.enabled=true", "--set", "agentPlatformOrganizations.fluxNamespace=flux-giantswarm",
+                 "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config",
+                 "--set", "kagent.fluxServiceAccountName=kagent-flux", "--set", "llmRouting.enabled=true"]
+BROKER = '{"brokerClients":{"connector-manager":{"clientCredentialsSecretRef":{"name":"connector-manager-github-broker"}}},' \
+         '"clientAudiences":{"connector-manager":["connector-manager"]},"targets":{"connector-manager":{"grantIssuer":"https://github.com/apps/connectors"}}}'
+COMMIT = ["--set", "muster.muster.oauth.server.baseUrl=https://muster.ci.example.com/",
+          "--set-json", f"muster.muster.oauth.server.tokenExchangeBroker={BROKER}"]
+MUSTER_PEERS = [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": NS}},
+                 "podSelector": {"matchLabels": {"app.kubernetes.io/name": "muster"}}}]
+
+
+def fail(msg: str) -> None:
+    sys.exit(f"FAIL: {msg}")
+
+
+def ok(msg: str) -> None:
+    print(f"ok: {msg}")
+
+
+def helm(meta: str, flags: list, expect_fail: bool = False):
+    cmd = [HELM, "template", "t", meta, "-n", NS, "-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false", *flags]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if expect_fail:
+        if r.returncode == 0:
+            fail(f"the render passed but had to fail: {' '.join(flags)}")
+        return r.stderr
+    if r.returncode != 0:
+        fail(f"the render failed: {' '.join(flags)}\n{r.stderr}")
+    return r.stdout
+
+
+def documents(render: str) -> dict:
+    """(kind, name) -> the document."""
+    return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(render) if d and "kind" in d}
+
+
+def releases(meta: str, flags: list) -> dict:
+    """HelmRelease name -> its spec, the component on."""
+    d = documents(helm(meta, [*ON, *flags]))
+    if ("HelmRelease", NAME) not in d:
+        fail(f"no HelmRelease {NAME} with {' '.join(flags)}")
+    return {name: doc["spec"] for (kind, name), doc in d.items() if kind == "HelmRelease"}
+
+
+def values(meta: str, flags: list) -> dict:
+    """The component release's values, without global."""
+    v = dict(releases(meta, flags)[NAME]["values"])
+    v.pop("global", None)
+    return v
+
+
+def expect(got, want, what: str) -> None:
+    if got != want:
+        fail(f"{what}: got {got!r}, want {want!r}")
+
+
+def connectivity_ingress(meta: str, flags: list) -> list:
+    """The ingress of the connectivity chart's Cilium policy for the connector-manager's pods,
+    rendered from the values the meta chart gives the connectivity release."""
+    conn = releases(meta, [*IDENTITY, "--set", "networkPolicy.flavor=cilium", *flags])["agent-platform-connectivity"]
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+        yaml.safe_dump(conn["values"], f)
+    try:
+        # The meta chart's CI shape leaves the edge and the platform client to
+        # the installation; the connectivity chart refuses to render without them.
+        chart = os.path.join(os.path.dirname(os.path.abspath(meta)), "agent-platform-connectivity")
+        cmd = [HELM, "template", "agent-platform-connectivity", chart, "-n", conn.get("targetNamespace") or NS,
+               "-f", f"{chart}/ci/ci-values.yaml", "-f", f.name,
+               "--set", "global.identity.clientId=ci", "--set", "global.identity.existingSecret=ci",
+               "--set", "gatewayApi.gateway.create=true", "--set", "gatewayApi.gateway.tls.secretName=ci",
+               "--api-versions", "kyverno.io/v2/PolicyException",
+               "--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    finally:
+        os.unlink(f.name)
+    if r.returncode != 0:
+        fail(f"the connectivity render failed: {' '.join(flags)}\n{r.stderr}")
+    name = f"agent-platform-connectivity-mcp-backend-{NAME}"
+    pols = [d for d in yaml.safe_load_all(r.stdout) if d and d.get("kind") == "CiliumNetworkPolicy" and d["metadata"]["name"] == name]
+    if len(pols) != 1:
+        fail(f"{' '.join(flags)}: {len(pols)} CiliumNetworkPolicies {name} render, want one")
+    pol = pols[0]
+    expect((pol["metadata"]["namespace"], pol["spec"]["endpointSelector"]), (NS, {"matchLabels": {"app.kubernetes.io/name": NAME}}),
+           f"{' '.join(flags)}: the namespace and pods {name} selects")
+    return pol["spec"]["ingress"]
+
+
+def refused(meta: str, flags: list, needle: str, what: str) -> None:
+    if needle not in helm(meta, [*ON, *flags], expect_fail=True):
+        fail(f"the guard for {what} failed for the wrong reason")
+    ok(f"guard: {what}")
+
+
+def main(meta: str) -> int:
+    rng = floors.range_of(NAME, meta)
+    # --- off by default -------------------------------------------------------
+    off = helm(meta, IDENTITY)
+    if NAME in off:
+        fail(f"the default render names {NAME}: nothing of it may reach an installation that leaves it off")
+    ok("off by default: no release, and neither the roster entry nor the block reach connectivity")
+
+    # --- on -------------------------------------------------------------------
+    flags = [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca", "--set-json", 'global.identity.kubernetes.audiences=["dex-k8s-authenticator"]']
+    d = documents(helm(meta, [*ON, *flags]))
+    oci, hr = d.get(("OCIRepository", NAME)), d.get(("HelmRelease", NAME))
+    if not oci or not hr:
+        fail(f"components.{NAME} on did not render one OCIRepository + one HelmRelease")
+    # A release-candidate floor renders the release tag filter (no branch build of the
+    # line); a stable range renders none.
+    want_filter = RELEASE_TAG_FILTER if "-" in rng else None
+    expect((oci["spec"]["url"], oci["spec"]["ref"]["semver"], oci["spec"]["ref"].get("semverFilter")),
+           (f"{REPOSITORY}/{NAME}", rng, want_filter), "the OCIRepository's source, range and tag filter")
+    expect((hr["spec"]["releaseName"], hr["spec"]["dependsOn"]), (NAME, [{"name": "muster"}]), "the HelmRelease's name and dependsOn")
+    vals = dict(hr["spec"]["values"])
+    if "global" not in vals:
+        fail("the release values carry no global")
+    vals.pop("global")
+    expect(vals, {
+        "oauth": {"idp": {"issuer": "https://dex.ci.example.com", "audiences": ["platform"], "caSecret": {"name": "dex-ca", "key": "ca.crt"}}},
+        "muster": {"mcpServer": {"auth": {"requiredAudiences": ["dex-k8s-authenticator"]}}},
+        "namespaces": {"default": NS},
+        "networkPolicy": {"musterPeers": MUSTER_PEERS},
+    }, "the release values")
+    conn = d[("HelmRelease", "agent-platform-connectivity")]["spec"]["values"]
+    expect(conn["components"].get(NAME), {"enabled": True}, "the connectivity roster entry")
+    if NAME in conn:
+        fail("the connector-manager block reached the connectivity release, whose root schema refuses it")
+    expect(conn["networkPolicy"]["mcpBackends"].get(NAME), {
+        "namespace": NS, "ports": [8081], "podSelector": {"app.kubernetes.io/name": NAME}, "ingressPolicy": False,
+        "kubernetesAPI": True, "identityProvider": {"provider": "dex", "issuerUrl": "https://dex.ci.example.com"},
+    }, "networkPolicy.mcpBackends.connector-manager")
+    ok(f"on: one OCIRepository ({REPOSITORY}/{NAME}, {rng}) and one HelmRelease after muster, the sign-in derived from global.identity, "
+       "muster's namespace and pods, no commit mode; connectivity gets the roster entry and the MCP backend entry (MCP port, no ingress policy, API and login egress)")
+
+    vals = values(meta, [*NO_ISSUER, "--set", "global.identity.clientId=", "--set", "muster.muster.oauth.server.dex.issuerUrl=https://login.ci.example.com",
+                         "--set", "muster.muster.oauth.server.dex.clientId=muster-client"])
+    expect(vals["oauth"], {"idp": {"issuer": "https://login.ci.example.com", "audiences": ["muster-client"]}}, "the sign-in from muster's login")
+    ok("the sign-in from muster's OAuth server without global.identity")
+
+    # --- the namespaces muster serves -------------------------------------------
+    for what, extra, selector in (
+        ("the organizations off", [], None),
+        ("the organizations on", ORGANIZATIONS, {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}),
+        ("after the change-over", [*ORGANIZATIONS, "--set", "platformPublicNamespace.changeOver=true"],
+         {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}),
+        ("muster's own selector", ["--set-json", 'muster.muster.mcpServerNamespaceSelector={"matchLabels":{"team":"a"}}'], {"matchLabels": {"team": "a"}}),
+        ("muster's own selector {}", ["--set-json", "muster.muster.mcpServerNamespaceSelector={}"], {}),
+    ):
+        rel = releases(meta, [*IDENTITY, *extra])
+        muster = rel["muster"]["values"]["muster"].get("mcpServerNamespaceSelector")
+        ns = rel[NAME]["values"]["namespaces"]
+        expect(muster, selector, f"{what}: muster's mcpServerNamespaceSelector")
+        expect(ns.get("selector"), muster, f"{what}: connector-manager's namespaces.selector against muster's")
+        expect(ns["default"], rel["muster"]["targetNamespace"], f"{what}: namespaces.default against muster's namespace")
+    rel = releases(meta, [*IDENTITY, "--set", "components.muster.inKagentNamespace=true", "--set", "components.kagent.enabled=true", "--set", "kagent.namespaceOverride=kagent"])
+    expect(rel[NAME]["values"]["namespaces"], {"default": "kagent"}, "with muster in the kagent namespace, namespaces")
+    expect(rel[NAME]["values"]["networkPolicy"]["musterPeers"][0]["namespaceSelector"], {"matchLabels": {"kubernetes.io/metadata.name": "kagent"}},
+           "with muster in the kagent namespace, the musterPeers' namespace")
+    expect(values(meta, [*IDENTITY, "--set", "muster.muster.namespace=muster-servers"])["namespaces"], {"default": "muster-servers"},
+           "with muster.muster.namespace, namespaces")
+    ok("namespaces.selector is muster's own (none, the organizations', after the change-over, an installation's), namespaces.default muster's namespace")
+
+    # --- muster's public URL and callback ----------------------------------------
+    vals = values(meta, [*IDENTITY, "--set", "muster.muster.oauth.mcpClient.enabled=true", "--set", "muster.muster.oauth.mcpClient.publicUrl=https://muster.ci.example.com",
+                         "--set", "muster.muster.oauth.mcpClient.callbackPath=/oauth/cb"])
+    expect((vals["muster"].get("url"), vals["muster"].get("oauthCallbackPath")), ("https://muster.ci.example.com", "/oauth/cb"), "muster.url and oauthCallbackPath")
+    ok("muster.url and muster.oauthCallbackPath from muster's mcpClient")
+
+    # --- commit mode -----------------------------------------------------------------
+    vals = values(meta, [*IDENTITY, *COMMIT])
+    expect(vals.get("github"), {"tokenExchange": {"tokenEndpoint": "https://muster.ci.example.com/oauth/token", "audience": NAME,
+                                                  "clientID": NAME, "existingSecret": "connector-manager-github-broker"}}, "github.tokenExchange from the broker")
+    ref = "muster.muster.oauth.server.tokenExchangeBroker.brokerClients.connector-manager.clientCredentialsSecretRef"
+    vals = values(meta, [*IDENTITY, *COMMIT, "--set", f"{ref}.clientIdKey=id", "--set", f"{ref}.namespace={NS}"])
+    expect((vals["github"]["tokenExchange"]["clientID"], vals["github"]["tokenExchange"]["existingSecret"]), (NAME, "connector-manager-github-broker"),
+           "with the reference's own client ID key and the manager's namespace named, the exchange's client and Secret")
+    if "github" in values(meta, [*IDENTITY, *COMMIT, "--set", f"{NAME}.oauth.enabled=false"]):
+        fail("with OAuth off, commit mode derives nothing")
+    ok("commit mode from muster's broker client connector-manager (the client ID its key, the Secret of the reference), none with OAuth off")
+
+    # --- own values stand ---------------------------------------------------------------
+    vals = values(meta, [*IDENTITY, *COMMIT, "--set", "global.identity.ca.secretName=dex-ca",
+                         "--set", "muster.muster.oauth.mcpClient.enabled=true", "--set", "muster.muster.oauth.mcpClient.publicUrl=https://muster.ci.example.com",
+                         "--set", f"{NAME}.oauth.idp.issuer=https://own.example.com", "--set", f"{NAME}.oauth.idp.audiences[0]=own",
+                         "--set", f"{NAME}.oauth.idp.caSecret.name=own-ca", "--set", f"{NAME}.muster.url=https://own-muster.example.com",
+                         "--set", f"{NAME}.muster.oauthCallbackPath=/own", "--set-json", f"{NAME}.muster.mcpServer.auth.requiredAudiences=[]",
+                         "--set-json", f"{NAME}.networkPolicy.musterPeers=[]",
+                         "--set", f"{NAME}.github.tokenExchange.tokenEndpoint=https://broker.example.com/token",
+                         "--set", f"{NAME}.github.tokenExchange.audience=own-app", "--set", f"{NAME}.github.tokenExchange.existingSecret=own-broker",
+                         "--set", f"{NAME}.github.tokenExchange.clientID=own-client"])
+    expect(vals["oauth"], {"idp": {"issuer": "https://own.example.com", "audiences": ["own"], "caSecret": {"name": "own-ca"}}}, "the own sign-in")
+    expect(vals["muster"], {"url": "https://own-muster.example.com", "oauthCallbackPath": "/own", "mcpServer": {"auth": {"requiredAudiences": []}}}, "the own muster keys")
+    expect(vals["networkPolicy"], {"musterPeers": []}, "the own musterPeers")
+    expect(vals["github"], {"tokenExchange": {"tokenEndpoint": "https://broker.example.com/token", "audience": "own-app", "existingSecret": "own-broker",
+                                              "clientID": "own-client"}},
+           "the own exchange")
+    ok("own values stand: the sign-in, muster.url and its callback, requiredAudiences, musterPeers, the exchange")
+
+    # --- muster off ---------------------------------------------------------------------------
+    hr = releases(meta, [*IDENTITY, "--set", "components.muster.enabled=false"])[NAME]
+    if hr.get("dependsOn"):
+        fail(f"with muster off the release still dependsOn {hr['dependsOn']}")
+    expect(hr["values"]["muster"]["mcpServer"].get("enabled"), False, "with muster off, muster.mcpServer.enabled")
+    if "namespaces" in hr["values"] or "networkPolicy" in hr["values"]:
+        fail("with muster off, no namespaces and no musterPeers")
+    ok("muster off: the registration off, no dependsOn, no namespaces")
+
+    # --- the entry without the chart's policy or its OAuth -------------------------------------------
+    for flag, want in ((f"{NAME}.networkPolicy.enabled=false", {}), (f"{NAME}.oauth.enabled=false", {"kubernetesAPI": True})):
+        conn = releases(meta, [*IDENTITY, "--set", flag])["agent-platform-connectivity"]["values"]
+        entry = conn["networkPolicy"]["mcpBackends"][NAME]
+        expect({k: v for k, v in entry.items() if k in ("kubernetesAPI", "identityProvider")}, want, f"with {flag}, the entry's egress")
+    ok("the entry opens no egress without the chart's NetworkPolicy, and no login without its OAuth")
+
+    # --- the connectivity chart's Cilium policy for the pods ---------------------------------------
+    host = {"fromEntities": ["host"]}
+    narrowed = '[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"agent-platform"}},"podSelector":{"matchLabels":{"app.kubernetes.io/name":"muster","tier":"canary"}}}]'
+    for what, extra in (
+        ("derived musterPeers", []),
+        ("musterPeers []", ["--set-json", f"{NAME}.networkPolicy.musterPeers=[]"]),
+        ("narrowed musterPeers", ["--set-json", f"{NAME}.networkPolicy.musterPeers={narrowed}"]),
+    ):
+        expect(connectivity_ingress(meta, extra), [host], f"the chart's NetworkPolicy on, {what}: the connectivity chart's ingress for the pods")
+    for what, extra, muster_ns in (
+        ("muster in the release namespace", [], NS),
+        ("muster in the kagent namespace", ["--set", "components.muster.inKagentNamespace=true", "--set", "components.kagent.enabled=true",
+                                            "--set", "kagent.namespaceOverride=kagent"], "kagent"),
+    ):
+        got = connectivity_ingress(meta, ["--set", f"{NAME}.networkPolicy.enabled=false", *extra])
+        expect(got, [{"fromEndpoints": [{"matchLabels": {"app.kubernetes.io/name": "muster", "io.kubernetes.pod.namespace": muster_ns}}],
+                      "toPorts": [{"ports": [{"port": "8081", "protocol": "TCP"}]}]}, host],
+               f"the chart's NetworkPolicy off, {what}: the connectivity chart's ingress for the pods")
+    ok("the connectivity chart's Cilium policy admits the kubelet's probes alone while the chart's NetworkPolicy is on (musterPeers derived, [] "
+       "or narrowed), and muster in its own namespace on the MCP port too while it is off")
+
+    # --- guards -----------------------------------------------------------------------------------
+    for flags, needle, what in (
+        (NO_ISSUER, "needs the platform's login", "no issuer"),
+        ([*IDENTITY, "--set", f"{NAME}.namespaces.default=elsewhere"], "differs from muster's namespace", "a differing namespaces.default"),
+        ([*IDENTITY, *ORGANIZATIONS, "--set-json", f"{NAME}.namespaces.selector={{}}"], "differs from the mcpServerNamespaceSelector", "a differing namespaces.selector"),
+        ([*IDENTITY, "--set-json", f"muster.muster.oauth.server.tokenExchangeBroker={BROKER}", "--set", "muster.muster.oauth.server.baseUrl="],
+         "baseUrl is empty", "a broker without muster's baseUrl"),
+        ([*IDENTITY, *COMMIT, "--set-json", 'muster.muster.oauth.server.tokenExchangeBroker.clientAudiences.connector-manager=["a","b"]'],
+         "names 2 targets", "a broker client with two audiences"),
+        ([*IDENTITY, *COMMIT, "--set", "muster.muster.oauth.server.tokenExchangeBroker.brokerClients.connector-manager.clientCredentialsSecretRef.clientSecretKey=secret"],
+         "clientSecretKey is secret", "a broker Secret with another secret key"),
+        ([*IDENTITY, *COMMIT, "--set", f"components.{NAME}.targetNamespace=elsewhere"], f"in {NS}, but connector-manager runs in elsewhere",
+         "a broker Secret in muster's namespace, the manager in another"),
+        ([*IDENTITY, *COMMIT, "--set", "muster.muster.oauth.server.tokenExchangeBroker.brokerClients.connector-manager.clientCredentialsSecretRef.namespace=broker-secrets"],
+         f"in broker-secrets, but connector-manager runs in {NS}", "a broker Secret in the reference's own namespace"),
+        ([*IDENTITY, *COMMIT, "--set", "muster.muster.namespace=muster-servers"], f"in muster-servers, but connector-manager runs in {NS}",
+         "a broker Secret in muster.muster.namespace, where muster reads it"),
+    ):
+        refused(meta, flags, needle, what)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]))

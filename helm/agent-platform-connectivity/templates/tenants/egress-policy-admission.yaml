@@ -63,13 +63,8 @@ on the Secret instead (platform-tenant-credential-refs.yaml).
 {{- /* The installation's skills credential, current and earlier names: never
 a tenant's credential, whatever its name. */}}
 {{- $installationCredentials := list }}
-{{- if include "agent-platform.agentManager.enabled" . }}
-{{- $skillsAuth := include "agent-platform.agentManager.skillsGitAuth" . | fromJson }}
-{{- range prepend $skillsAuth.previous $skillsAuth.current }}
-{{- if . }}
+{{- range (include "agent-platform.tenants.installationCredentials" . | fromJsonArray) }}
 {{- $installationCredentials = append $installationCredentials (squote .) }}
-{{- end }}
-{{- end }}
 {{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -227,18 +222,7 @@ spec:
     # Secret, or none) and the clientCredentialsSecretRef of its authorization
     # server and of its token exchange. A client Secret of another namespace
     # is spelled <namespace>/<name>, which no prefix matches.
-    - name: musterRefs
-      expression: >-
-        request.resource.resource != 'mcpservers' ? dyn([]) :
-        ('headersFrom' in variables.spec ?
-          dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && (!has(h.valueFrom.type) || h.valueFrom.type == 'Secret'))
-          .map(h, has(h.valueFrom.name) ? string(h.valueFrom.name) : '') : dyn([])) +
-        ('auth' in variables.spec ?
-          ['authorizationServer', 'tokenExchange'].filter(k, k in variables.spec.auth &&
-            'clientCredentialsSecretRef' in variables.spec.auth[k])
-          .map(k, dyn(variables.spec.auth[k].clientCredentialsSecretRef))
-          .map(r, ('namespace' in r && string(r.namespace) != '' && string(r.namespace) != request.namespace ?
-            string(r.namespace) + '/' : '') + ('name' in r ? string(r.name) : '')) : dyn([]))
+    {{- include "agent-platform.tenants.musterRefsVariable" . | nindent 4 }}
     - name: refs
       expression: >-
         variables.sources.filter(s, has(s.source) && has(s.source.git) && has(s.source.git.credentialRef))

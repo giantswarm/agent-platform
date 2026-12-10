@@ -191,11 +191,12 @@ Rendered as YAML list items; the caller provides the indentation.
 
 {{/*
 The user agent-manager's ServiceAccount authenticates as:
-system:serviceaccount:<release namespace>:<name>, the name as the component
-chart chooses it (agent-manager.serviceAccount.name, else
+system:serviceaccount:<namespace>:<name>, the namespace agentManager.namespace
+(which the meta chart sets when the manager's release is not in this
+release's namespace), else this release's, the name as the component chart
+chooses it (agent-manager.serviceAccount.name, else
 agent-manager.fullnameOverride, or `default` when serviceAccount.create is
-false). The component runs in the release namespace, as its
-PodDisruptionBudget assumes.
+false).
 */}}
 {{- define "agent-platform.agentManager.serviceAccountUser" -}}
 {{- $chart := include "agent-platform.agentManager.chartValues" . | fromJson -}}
@@ -205,7 +206,7 @@ PodDisruptionBudget assumes.
 {{- else -}}
 {{- $name = $name | default "default" -}}
 {{- end -}}
-{{- printf "system:serviceaccount:%s:%s" .Release.Namespace $name -}}
+{{- printf "system:serviceaccount:%s:%s" (dig "namespace" "" (.Values.agentManager | default dict) | default .Release.Namespace) $name -}}
 {{- end -}}
 
 {{/*

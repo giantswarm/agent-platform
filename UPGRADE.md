@@ -2,6 +2,38 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (the connector admins administer `public-agents`)
+
+With `agentPlatformOrganizations.enabled`, the connectivity chart binds `agent-platform:admin` in the platform public namespace `public-agents` for the subjects of muster's mcpserver-editor binding: `muster.rbac.mcpServerEditor.subjects` with `tenants.platformTeam` appended (giantswarm/giantswarm#39879). They manage the members, models, egress policies and `tenant-credential-*` credentials of the shared agents there, and read none of its Secrets. New admission policies hold what such a writer without `get` on Secrets writes in `public-agents`; cluster-admins, Flux, the agents' Helm ServiceAccount, agent-manager (its skills credential) and workspace-manager (its sync credentials) write as before. The credential-reference rule of the kagent namespace and `public-agents` now also holds muster's `MCPServer`s while muster is on. muster does not serve the `MCPServer`s of `public-agents` yet (giantswarm/giantswarm#39882): keep the connectors in muster's namespace until then.
+
+### Operator action
+
+- Check `muster.rbac.mcpServerEditor.subjects` and `tenants.platformTeam`: everyone in them becomes an admin of `public-agents`. Nothing changes with the organizations off.
+- Do not set `agentPlatformOrganizations.platformPublicAdmins`: the chart derives it, and an own value fails the render.
+- With `components.muster.inKagentNamespace`, or another muster in the kagent namespace: a writer of an `MCPServer` there must now be allowed `get` on each Secret it names in `headersFrom` or a `clientCredentialsSecretRef` (Helm, Flux and cluster-admins are), and every writer names at most two of them.
+
+## \<current\> → \<next\> (stable component releases only)
+
+A stable meta chart release now selects stable component releases only (giantswarm/agent-platform#1584). The default ranges that admitted release candidates move to the stable release of the same line, and every `-0` leaves their ceilings:
+
+| Component | Before | After |
+|---|---|---|
+| kagent, kagent-crds | `>=1.34.0-rc.4 <1.35.0-0` | `>=1.34.0 <1.35.0` |
+| mcp-kubernetes | `>=1.16.0-rc.1 <2.0.0-0` | `>=1.16.0 <2.0.0` |
+| vm-manager | `>=0.30.0-rc.23 <0.31.0-0` | `>=0.30.0 <0.31.0` |
+| muster | `>=5.71.0 <6.0.0-0` | `>=5.71.0 <6.0.0` |
+| agent-platform-operator, credential-api | `>=0.8.0 <0.9.0-0` | `>=0.8.0 <0.9.0` |
+| skill-manager | `>=0.5.0 <0.6.0-0` | `>=0.5.0 <0.6.0` |
+| toolchain-manager | `>=0.6.0 <0.7.0-0` | `>=0.6.0 <0.7.0` |
+| workspace-manager | `>=0.17.0 <0.18.0-0` | `>=0.17.0 <0.18.0` |
+
+An installation on the defaults moves to the newest stable release in each range and stops following those components' release candidates. `gitops.prereleases: true` still opts an installation into them.
+
+### Operator action
+
+- An installation that pins the BOM: move `kagent` and `kagent-crds` to `1.34.0`, `mcp-kubernetes` to `1.16.0` and `vm-manager` to `0.30.0`, or later stable releases of their lines.
+- An installation that set one of these ranges itself keeps it; one with an rc floor or a `-0` bound keeps following release candidates.
+
 ## \<current\> → \<next\> (klaus-gateway runs two replicas on the shared stores)
 
 klaus-gateway's range floor is 4.23.0, the first release that runs several Slack replicas (giantswarm/klaus-gateway#651). Where the gateway runs Slack on `klausGateway.routing.store: valkey` with `klausGateway.obo.store: secret`, and no `klausGateway.obo.persistence` claim, the chart now sets `klausGateway.replicaCount: 2`, and the klaus-gateway chart rolls the pods with RollingUpdate instead of Recreate. A rollout or a node drain then keeps one gateway up. Any other store keeps one replica with Recreate.

@@ -180,18 +180,26 @@ def check_guard(chart: str) -> None:
     select it: Cilium egress policies are additive, and one that selects the
     pods puts them in egress default-deny."""
     # The MCP backend entries the meta chart forwards (agent-platform.skillManager.mcpBackend,
-    # agent-platform.toolchainManager.mcpBackend).
+    # agent-platform.toolchainManager.mcpBackend, agent-platform.connectorManager.mcpBackend:
+    # its kubernetesAPI policy selects the pods too).
     entries = ["--set", "networkPolicy.mcpBackends.skill-manager.namespace=agent-platform",
                "--set", "networkPolicy.mcpBackends.skill-manager.ports[0]=8080",
                "--set", "networkPolicy.mcpBackends.skill-manager.podSelector.app\\.kubernetes\\.io/name=skill-manager",
                "--set", f"networkPolicy.mcpBackends.skill-manager.identityProvider.issuerUrl=https://{DEX}",
                "--set", "networkPolicy.mcpBackends.toolchain-manager.namespace=agent-platform",
                "--set", "networkPolicy.mcpBackends.toolchain-manager.ports[0]=8080",
-               "--set", "networkPolicy.mcpBackends.toolchain-manager.podSelector.app\\.kubernetes\\.io/name=toolchain-manager"]
+               "--set", "networkPolicy.mcpBackends.toolchain-manager.podSelector.app\\.kubernetes\\.io/name=toolchain-manager",
+               "--set", "networkPolicy.mcpBackends.connector-manager.namespace=agent-platform",
+               "--set", "networkPolicy.mcpBackends.connector-manager.ports[0]=8081",
+               "--set", "networkPolicy.mcpBackends.connector-manager.podSelector.app\\.kubernetes\\.io/name=connector-manager",
+               "--set", "networkPolicy.mcpBackends.connector-manager.ingressPolicy=false",
+               "--set", "networkPolicy.mcpBackends.connector-manager.kubernetesAPI=true",
+               "--set", f"networkPolicy.mcpBackends.connector-manager.identityProvider.issuerUrl=https://{DEX}"]
     docs = render(chart, "--set", f"global.identity.issuerUrl=https://{DEX}", *entries)
     validators = {doc_name(d): selector(d) for d in docs if doc_name(d) in POLICIES}
     validators["skill-manager"] = {"app.kubernetes.io/name": "skill-manager"}
     validators["toolchain-manager"] = {"app.kubernetes.io/name": "toolchain-manager"}
+    validators["connector-manager"] = {"app.kubernetes.io/name": "connector-manager"}
     for who, pods in sorted(validators.items()):
         egress = [d for d in docs if egress_rules(d) and selector(d) and set(selector(d).items()) <= set(pods.items())]
         if egress and not any(IDP_HOSTS.findall(d) == [DEX] for d in egress):

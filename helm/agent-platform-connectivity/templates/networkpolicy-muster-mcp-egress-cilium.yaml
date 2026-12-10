@@ -1,5 +1,9 @@
 {{- $modelManagerOn := include "agent-platform.modelManager.enabled" . }}
-{{- if and .Values.networkPolicy.enabled (eq (include "agent-platform.networkPolicyFlavor" .) "cilium") (or .Values.networkPolicy.musterInClusterMcpPorts $modelManagerOn) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) }}
+{{- $ownIngress := false }}
+{{- range .Values.networkPolicy.mcpBackends }}
+{{- if and (hasKey . "ingressPolicy") (not .ingressPolicy) }}{{ $ownIngress = true }}{{ end }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled (eq (include "agent-platform.networkPolicyFlavor" .) "cilium") (or .Values.networkPolicy.musterInClusterMcpPorts $modelManagerOn $ownIngress) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -38,5 +42,27 @@ spec:
             - port: {{ . | quote }}
               protocol: TCP
           {{- end }}
+    {{- end }}
+    {{- /* A networkPolicy.mcpBackends entry with ingressPolicy: false (the
+    connector-manager's), on its ports: its own chart admits muster on a port
+    that musterInClusterMcpPorts need not name (8081). The other entries keep
+    musterInClusterMcpPorts, the egress side of their ingress policies, so
+    their installations' policy stays as it was. */}}
+    {{- range $key, $b := .Values.networkPolicy.mcpBackends }}
+    {{- if and (hasKey $b "ingressPolicy") (not $b.ingressPolicy) }}
+    # networkPolicy.mcpBackends.{{ $key }}
+    - toEndpoints:
+        - matchLabels:
+            {{- with $b.podSelector }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            io.kubernetes.pod.namespace: {{ $b.namespace }}
+      toPorts:
+        - ports:
+            {{- range $b.ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
     {{- end }}
 {{- end }}

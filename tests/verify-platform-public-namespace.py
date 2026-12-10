@@ -14,8 +14,14 @@ that overlap). The two renders must say:
   kagent namespace's binding (a ServiceAccount that names no namespace is the
   kagent namespace's in both); no binding there reaches
   agent-platform:platform-user or tenants.platform.users (that binding comes
-  with the change-over); the only other bindings are the agents' Helm
-  ServiceAccount's and agent-manager migrate's;
+  with the change-over); the only other bindings are the admins', the
+  agents' Helm ServiceAccount's and agent-manager migrate's;
+- in it, agent-platform:admin binds the subjects of muster's mcpserver-editor
+  binding (giantswarm/giantswarm#39879): muster.rbac.mcpServerEditor.subjects
+  with tenants.platformTeam appended, each once, a ServiceAccount that names
+  no namespace muster's, as in the muster release's derived
+  rbac.mcpServerEditor.subjects; an own
+  agentPlatformOrganizations.platformPublicAdmins fails the meta render;
 - the Helm ServiceAccount (kagent.fluxServiceAccountName) is there with the
   Role of the kagent namespace, bound to it alone;
 - agent-manager migrate manages it (AGENT_MANAGER_MANAGED_NAMESPACES) and holds
@@ -30,14 +36,16 @@ that overlap). The two renders must say:
   after an own list; into agent-manager's kagent.additionalNamespaces, after an
   own list (Substrate's credential grants are verify-tenant-credentials', the
   Secret readers' namespaces verify-secret-readers');
-- with the organizations off, nothing of either render names public-agents.
+- with the organizations off, nothing of either render names public-agents,
+  and the connectivity release gets no platformPublicAdmins.
 
 The change-over (platformPublicNamespace.changeOver,
 giantswarm/giantswarm#39703) is verify-platform-change-over's; these renders
 are without it, its default.
 
 What the policies decide is proven on a local API server by
-verify-organization-admission and verify-organization-namespaces; the workers'
+verify-organization-admission, verify-organization-namespaces and
+verify-platform-public-admission; the workers'
 network peers and PolicyException by verify-tenant-workers; the operator's
 values by verify-operator-names. Needs PyYAML. HELM selects the binary.
 
@@ -65,9 +73,15 @@ EDITORS = [{"apiGroup": RBAC, "kind": "Group", "name": "platform-admins"}]
 TEAM = [{"apiGroup": RBAC, "kind": "Group", "name": "customer:platform"}, {"apiGroup": RBAC, "kind": "Group", "name": "platform-admins"},
         {"kind": "ServiceAccount", "name": "builder"}]
 USERS = [{"apiGroup": RBAC, "kind": "Group", "name": "customer:everyone"}]
+# muster's own connector admins: a group, one the platform team repeats, and
+# a ServiceAccount that names no namespace (muster's, in muster's binding).
+CONNECTOR_ADMINS = [{"apiGroup": RBAC, "kind": "Group", "name": "connector-admins"},
+                    {"apiGroup": RBAC, "kind": "Group", "name": "customer:platform"},
+                    {"kind": "ServiceAccount", "name": "connector-bot"}]
 SHAPE = ["--set", "components.agent-manager.enabled=true",
          "--set-json", f"tenants.platform.editors={json.dumps(EDITORS)}", "--set-json", f"tenants.platformTeam={json.dumps(TEAM)}",
-         "--set-json", f"tenants.platform.users={json.dumps(USERS)}"]
+         "--set-json", f"tenants.platform.users={json.dumps(USERS)}",
+         "--set-json", f"muster.rbac.mcpServerEditor.subjects={json.dumps(CONNECTOR_ADMINS)}"]
 # The name public-agents, not an organization's public-agents-<name>.
 NAMED = re.compile(r"(?<![-\w])public-agents(?![-\w])")
 
@@ -124,8 +138,24 @@ def check_connectivity(m, c):
           f"agent-platform:editor in {PUBLIC} binds tenants.platform.editors and tenants.platformTeam, each once ({subjects})")
     check(kagent_editor is not None and identities(subjects, PUBLIC) == identities(kagent_editor["subjects"], kagent_ns),
           f"agent-platform:editor in {PUBLIC} binds the RBAC identities of the kagent namespace's, a ServiceAccount without a namespace the kagent namespace's")
-    check(set(bindings) == {"agent-platform:editor", f"{helm_sa}-agent-releases", migrate_sa},
-          f"the bindings in {PUBLIC} are the editors', the Helm ServiceAccount's and migrate's, nothing else ({sorted(bindings)})")
+    check(set(bindings) == {"agent-platform:editor", "agent-platform:admin", f"{helm_sa}-agent-releases", migrate_sa},
+          f"the bindings in {PUBLIC} are the editors', the admins', the Helm ServiceAccount's and migrate's, nothing else ({sorted(bindings)})")
+
+    # The admins: muster's connector admins, the platform team appended, each
+    # once; a ServiceAccount without a namespace is muster's, as RBAC reads it
+    # in muster's binding (its release namespace here: no muster.namespace).
+    muster_ns = on_.release(m, "muster")["targetNamespace"]
+    admin = bindings.get("agent-platform:admin")
+    admins = (admin or {}).get("subjects") or []
+    want = {("Group", "connector-admins", ""), ("Group", "customer:platform", ""), ("Group", "platform-admins", ""),
+            ("ServiceAccount", "connector-bot", muster_ns), ("ServiceAccount", "builder", muster_ns)}
+    check(admin is not None and admin["roleRef"] == {"apiGroup": RBAC, "kind": "ClusterRole", "name": "agent-platform:admin"}
+          and len(admins) == len(want) and identities(admins, PUBLIC) == want,
+          f"agent-platform:admin in {PUBLIC} binds muster's connector admins and tenants.platformTeam, each once, "
+          f"a ServiceAccount without a namespace {muster_ns}'s ({admins})")
+    editors = on_.release(m, "muster")["values"]["rbac"]["mcpServerEditor"]["subjects"]
+    check(identities(admins, PUBLIC) == identities(editors, muster_ns),
+          f"agent-platform:admin in {PUBLIC} binds the RBAC identities of muster's mcpserver-editor binding ({editors})")
     everyone = [n for n, b in bindings.items() if b["roleRef"]["name"] == "agent-platform:platform-user"
                 or any(s in USERS or s.get("name") == "system:authenticated" for s in b.get("subjects") or [])]
     check(not everyone, f"no binding in {PUBLIC} reaches agent-platform:platform-user or tenants.platform.users before the change-over ({everyone})")
@@ -182,6 +212,36 @@ def check_off(chart, conn):
     m, c = renders(chart, conn, on=False)
     named = sorted({f"{d['kind']}/{d['metadata']['name']}" for d in m + c if NAMED.search(yaml.safe_dump(d))})
     check(not named, f"organizations off: no object of the meta or the connectivity render names {PUBLIC} ({named})")
+    got = (values(m, "agent-platform-connectivity").get("agentPlatformOrganizations") or {}).get("platformPublicAdmins")
+    check(got is None, f"organizations off: the connectivity release gets no agentPlatformOrganizations.platformPublicAdmins ({got})")
+
+
+def check_own_namespace(chart, conn):
+    """muster's chart puts its mcpserver-editor binding in muster.namespace,
+    its own namespace, when that differs from the release's."""
+    m, c = renders(chart, conn, "--set", "muster.muster.namespace=connectors")
+    admins = (in_ns(c, "RoleBinding", PUBLIC).get("agent-platform:admin") or {}).get("subjects") or []
+    got = {s["name"]: s.get("namespace") for s in admins if s["kind"] == "ServiceAccount"}
+    check(got == {"connector-bot": "connectors", "builder": "connectors"},
+          f"with muster.muster.namespace connectors, a ServiceAccount without a namespace in agent-platform:admin is of connectors, "
+          f"where muster binds it, not of muster's release namespace {on_.release(m, 'muster')['targetNamespace']} ({got})")
+
+
+def check_agent_manager_namespace(chart, conn, m):
+    """The connectivity release names agent-manager's ServiceAccount, in the
+    public-agents Secrets rule among others, from agentManager.namespace."""
+    got = (values(m, "agent-platform-connectivity").get("agentManager") or {}).get("namespace")
+    check(got is None, f"agent-manager in the connectivity release's namespace: no agentManager.namespace ({got})")
+    own, _ = renders(chart, conn, "--set", "components.agent-manager.targetNamespace=managers")
+    got = (values(own, "agent-platform-connectivity").get("agentManager") or {}).get("namespace")
+    check(got == "managers", f"agent-manager in a namespace of its own: the connectivity release gets agentManager.namespace managers ({got})")
+
+
+def check_own_admins(chart):
+    own = [{"apiGroup": RBAC, "kind": "Group", "name": "someone-else"}]
+    r = on_.meta(chart, *on_.ON, *SHAPE, "--set-json", f"agentPlatformOrganizations.platformPublicAdmins={json.dumps(own)}")
+    check(r.returncode != 0 and "agentPlatformOrganizations.platformPublicAdmins is set" in r.stderr,
+          f"an own agentPlatformOrganizations.platformPublicAdmins fails the meta render ({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
 
 
 def main():
@@ -190,6 +250,9 @@ def main():
     check_connectivity(m, c)
     check_derived(chart, conn, m)
     check_off(chart, conn)
+    check_own_namespace(chart, conn)
+    check_agent_manager_namespace(chart, conn, m)
+    check_own_admins(chart)
     failed = [w for ok, w in results if not ok]
     print(f"{len(results) - len(failed)}/{len(results)} checks as expected")
     if failed:

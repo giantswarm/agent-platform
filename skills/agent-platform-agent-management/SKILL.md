@@ -93,6 +93,16 @@ Where the reference lives — fetch it, never quote it from memory:
   `resources`). These refusals of the base branch also come on a dry run, and each answer names the
   file and the change to make. Give the person that change, to make on the base branch, and call
   again only after the person makes it: before that, the answer is the same.
+  In agent-manager 5.0.0-rc.13 and later, a write of an agent's file in `mode: commit`
+  (`create_agent`, `update_agent`, `update_agent_access`, `set_agent_approval`, and the target of
+  `move_agent`) is refused (`invalid_request`, nothing is written, also on a dry run and where you
+  name that target) when the Flux Kustomization of the target sets `spec.postBuild.substituteFrom`:
+  Flux would fill each `${...}` in the file with values from ConfigMaps or Secrets that the person
+  may not be able to read. The answer names the Kustomization. `delete_agent` and the source of
+  `move_agent` are not refused, and inline `spec.postBuild.substitute` values are allowed. Do not
+  look for another way to write the file. Tell the person that the owner of that Kustomization must
+  remove `spec.postBuild.substituteFrom`, or that the agent goes where another Kustomization applies
+  it; for a new agent, `mode: apply` is a way out too.
   Where the Kustomization builds from a source that is not a GitRepository (an OCIRepository, a
   Bucket), both modes refuse the release and name that source: the change belongs there.
   Never `force` a write onto it.

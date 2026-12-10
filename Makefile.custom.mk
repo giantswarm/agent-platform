@@ -1481,6 +1481,11 @@ verify-toolchain-manager: ## Assert the toolchain-manager component (giantswarm/
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
 	@python3 tests/verify-toolchain-manager.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 	@echo "toolchain-manager component verified."
+.PHONY: verify-connector-manager
+verify-connector-manager: ## Assert the connector-manager component (giantswarm/giantswarm#39277): off by default no release and nothing of the render names it; on, ONE OCIRepository (the catalog's connector-manager chart on its range) + ONE HelmRelease dependsOn muster with the block forwarded and the derived keys — oauth.idp (issuer and audience from global.identity, else muster's login; the CA from global.identity.ca), muster.mcpServer.auth.requiredAudiences, namespaces.default muster's namespace (muster.muster.namespace, inKagentNamespace), namespaces.selector exactly muster's mcpServerNamespaceSelector (none, the organizations', after the change-over, an own one), musterPeers muster's pods, muster.url and oauthCallbackPath from muster's mcpClient, github.tokenExchange from muster's broker client connector-manager (clientID its key, the Secret of its reference); own values stand; muster off turns the registration off and drops the dependsOn; connectivity receives the roster entry and the MCP backend entry (the MCP port, ingressPolicy false, kubernetesAPI and identityProvider only while the chart's NetworkPolicy is on, the login only with its OAuth); the connectivity chart's Cilium policy for its pods, rendered from those values: the kubelet's probes alone while the chart's NetworkPolicy is on (musterPeers derived, [] or narrowed), muster in its own namespace on the MCP port too while it is off; the guards (no issuer, a differing namespace or selector, a broker without baseUrl, with two audiences, another secret key, or a Secret in another namespace than the manager's). Needs PyYAML. HELM selects the binary.
+	@echo "====> $@ ($(CHART_DIR))"
+	@python3 tests/verify-connector-manager.py $(CHART_DIR)
+	@echo "connector-manager component verified."
 .PHONY: verify-chatgpt-personal-login
 verify-chatgpt-personal-login: ## Assert the wiring of a person's own ChatGPT login (giantswarm/giantswarm#38731): the platform's prerequisites derive muster's provider App chatgpt (flow chatgptDeviceCode) and kagent's installation provider chatgpt (chatgpt.com, /backend-api/codex/, Bearer) for the kagent release, own values stand, muster 5.52.5 and kagent 1.24.0 take the values, and without a prerequisite (muster's token encryption, its OAuth client, the credential provider, the kagent-crds and muster floors) nothing is derived; the muster chart refuses the App without its encryption key. Network: gsoci.azurecr.io (the component charts). HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR))"
@@ -1621,6 +1626,24 @@ verify-release-floors: ## Assert, on a release tag, that every component range a
 	@python3 tests/verify-components-charts.py $(CHART_DIR) --strict
 	@echo "every component floor and BOM pin is published; the release is installable."
 
+# The stable release gate: a stable tag (vX.Y.Z) of the meta chart is refused
+# when a default component range or BOM pin admits release candidates (an rc
+# floor or a `-0` bound bypasses gitops.prereleases: false), unless
+# gitops.prereleases is true. A release candidate tag may carry them. Tags only,
+# like verify-release-floors: .circleci/custom.yml runs it in that job, before
+# either chart is pushed. RELEASE_TAG defaults to CircleCI's tag; empty (that
+# job's branch builds) passes.
+RELEASE_TAG ?= $(CIRCLE_TAG)
+.PHONY: verify-release-stable
+verify-release-stable: ## Assert, on a release tag (RELEASE_TAG, default CIRCLE_TAG), that a stable vX.Y.Z admits no release candidate: no components.*.versionRange with an rc floor or a `-0` bound and no rc pin in the customer BOM, unless gitops.prereleases is true; a release candidate tag passes. Offline.
+	@echo "====> $@ ($(CHART_DIR), $(RELEASE_TAG))"
+	@python3 tests/verify-stable-release.py $(CHART_DIR) --tag "$(RELEASE_TAG)"
+
+.PHONY: verify-stable-release-gate
+verify-stable-release-gate: ## Assert the stable release gate (tests/verify-stable-release.py) both ways on scratch charts: a stable tag refused on an rc floor, a `-0` bound, an rc pin, a `*-0` or `x-0` wildcard, an OR alternative or an rc BOM pin in any YAML form, each named, and on a BOM pin it cannot read; passed on stable ranges, with gitops.prereleases true, on a release candidate tag and without a tag. Offline.
+	@echo "====> $@"
+	@python3 tests/verify-stable-release-gate.py
+
 .PHONY: verify-components-charts
 verify-components-charts: ## Render every component chart with the values the meta chart forwards to it — the roster is values.yaml's, the BOM must pin all of it (both ways) — at the range's resolution and at the BOM pin, in every shape (vanilla and fleet --api-versions, the CNPG Cluster and the bundled Postgres), resolved the way Flux does (the tag and the layer the OCIRepository selects); a chart released with the meta chart (releasedWithChart) from the working tree. The kagent and agent-manager charts also render the coding-agents block (ci/test-coding-agents-values.yaml): one Harness per kagent.harnesses entry, a claude or codex one carrying its snapshot location and env at the chart's claude-harness or codex-harness digest, a byo one (omp) its own image, command and display-name annotation, every Harness valid against the pinned Harness CRD; agent-manager takes each Harness's egress origins. A forwarded key a closed schema does not declare fails the release on every installation, which a meta-only render cannot see. A range rendered against a fallback (UNRELEASED) must be named in Chart.yaml's agent-platform.giantswarm.io/unreleased, and nothing else (`make sync-unreleased`): a dev build of the branch says what it waits for and refuses its install. Network: gsoci.azurecr.io (ghcr.io for the CloudNativePG chart).
 	@echo "====> $@ ($(CHART_DIR))"
@@ -1689,12 +1712,14 @@ KAGENT_MM := $(KAGENT_NETPOL) --set components.model-manager.enabled=true --set 
 KAGENT_V1ALPHA2_TEMPLATES := $(CONNECTIVITY_DIR)/templates/kagent/declarative-agent-pod-security.yaml $(CONNECTIVITY_DIR)/templates/kagent/declarative-agent-srt-settings.yaml
 MCP_BACKENDS := $(VM) --namespace agent-platform -f tests/fixtures/mcp-backends-values.yaml
 .PHONY: verify-mcp-backend-netpol
-verify-mcp-backend-netpol: ## Assert the in-cluster MCP backends' ingress (networkPolicy.mcpBackends): one policy per entry in the backend's namespace admitting muster from the release namespace, the scrapers (metrics: true) and additionalPeers on the entry's ports, the namespace's own pods, and the kubelet's probes, in both flavours; none without entries or with networkPolicy.enabled off. And muster's egress in the kubernetes flavour: the union of the policies selecting muster reaches agent-manager, each entry on its ports and DNS (giantswarm/agent-platform#840).
+verify-mcp-backend-netpol: ## Assert the in-cluster MCP backends' ingress (networkPolicy.mcpBackends): one policy per entry in the backend's namespace admitting muster from the release namespace, the scrapers (metrics: true) and additionalPeers on the entry's ports, the namespace's own pods, and the kubelet's probes, in both flavours; for an entry with ingressPolicy: false the kubelet's probes and its additionalPeers on its ports alone, not muster, the namespace's pods or the scrapers (cilium), or nothing (kubernetes); none without entries or with networkPolicy.enabled off. kubernetesAPI: the kube-apiserver entity for the entry's pods in the cilium flavour, nothing in the kubernetes one, and the render fails without the entry's podSelector. And muster's egress: in the kubernetes flavour the union of the policies selecting muster reaches agent-manager, each entry on its ports and DNS (giantswarm/agent-platform#840); in the cilium flavour each ingressPolicy: false entry on its ports, the other entries on musterInClusterMcpPorts alone.
 	@echo "====> $@ ($(CONNECTIVITY_DIR))"
 	@for flavor in cilium kubernetes; do \
 		$(HELM) template t $(CONNECTIVITY_DIR) $(MCP_BACKENDS) --set networkPolicy.flavor=$$flavor >$(VERIFY_TMP)/vmbn-$$flavor.out 2>&1 || { cat $(VERIFY_TMP)/vmbn-$$flavor.out; exit 1; }; \
 		python3 tests/verify-mcp-backend-netpol.py --$$flavor $(VERIFY_TMP)/vmbn-$$flavor.out || exit 1; \
 	done
+	@! $(HELM) template t $(CONNECTIVITY_DIR) $(MCP_BACKENDS) --set networkPolicy.flavor=cilium --set networkPolicy.mcpBackends.bare.namespace=mcp-bare --set networkPolicy.mcpBackends.bare.ports[0]=8080 --set networkPolicy.mcpBackends.bare.kubernetesAPI=true >$(VERIFY_TMP)/vmbn-guard.out 2>&1 || { echo "FAIL: kubernetesAPI without the entry's podSelector rendered"; exit 1; }
+	@grep -q "kubernetesAPI needs the entry's podSelector" $(VERIFY_TMP)/vmbn-guard.out || { cat $(VERIFY_TMP)/vmbn-guard.out; echo "FAIL: kubernetesAPI without the entry's podSelector failed for another reason"; exit 1; }
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(MCP_BACKENDS) --set networkPolicy.enabled=false >$(VERIFY_TMP)/vmbn-off.out 2>&1 || { cat $(VERIFY_TMP)/vmbn-off.out; exit 1; }
 	@python3 tests/verify-mcp-backend-netpol.py --off $(VERIFY_TMP)/vmbn-off.out
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --namespace agent-platform --set networkPolicy.flavor=cilium >$(VERIFY_TMP)/vmbn-none.out 2>&1 || { cat $(VERIFY_TMP)/vmbn-none.out; exit 1; }
@@ -4763,10 +4788,17 @@ verify-operator-names: ## Assert agent-platform-operator's names have one source
 	@echo "ok: $@"
 
 .PHONY: verify-platform-public-namespace
-verify-platform-public-namespace: ## Assert the render of the platform public namespace public-agents before the change-over (giantswarm/giantswarm#39702): with agentPlatformOrganizations.enabled the connectivity chart makes the Namespace public-agents (no organization or space label, kept by Helm), binds agent-platform:editor there for tenants.platform.editors and tenants.platformTeam (each subject once) and nobody else (no agent-platform:platform-user, no tenants.platform.users), the agents' Helm ServiceAccount with the kagent namespace's Role, and agent-manager migrate with its Role but the CronJob and Job rules, managing the namespace; the HelmRelease lock and the credential-reference rule select the kagent namespace and public-agents by name; the meta chart derives public-agents into kagent's includeNamespaces and the controller-extensions' include list alike (after an own list too) and agent-manager's kagent.additionalNamespaces (after an own list); with the organizations off nothing of either render names public-agents (the change-over is verify-platform-change-over's). Needs PyYAML. HELM selects the binary.
+verify-platform-public-namespace: ## Assert the render of the platform public namespace public-agents before the change-over (giantswarm/giantswarm#39702): with agentPlatformOrganizations.enabled the connectivity chart makes the Namespace public-agents (no organization or space label, kept by Helm), binds agent-platform:editor there for tenants.platform.editors and tenants.platformTeam (each subject once), agent-platform:admin for muster's mcpserver-editor subjects with tenants.platformTeam appended (each once, a ServiceAccount without a namespace muster's own namespace's, muster.muster.namespace where set, the RBAC identities of the muster release's derived rbac.mcpServerEditor.subjects; giantswarm/giantswarm#39879), and nobody else (no agent-platform:platform-user, no tenants.platform.users), the agents' Helm ServiceAccount with the kagent namespace's Role, and agent-manager migrate with its Role but the CronJob and Job rules, managing the namespace; the HelmRelease lock and the credential-reference rule select the kagent namespace and public-agents by name; the meta chart derives public-agents into kagent's includeNamespaces and the controller-extensions' include list alike (after an own list too) and agent-manager's kagent.additionalNamespaces (after an own list); with the organizations off nothing of either render names public-agents and the connectivity release gets no agentPlatformOrganizations.platformPublicAdmins; an own agentPlatformOrganizations.platformPublicAdmins fails the meta render (the change-over is verify-platform-change-over's). Needs PyYAML. HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
 	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
 	@HELM="$(HELM)" python3 tests/verify-platform-public-namespace.py $(CHART_DIR) $(CONNECTIVITY_DIR)
+	@echo "ok: $@"
+
+.PHONY: verify-platform-public-admission
+verify-platform-public-admission: ## Assert what a writer without get on Secrets writes in the platform public namespace public-agents (giantswarm/giantswarm#39879), with server-side dry runs on a local API server (tests/apiserver.py: envtest's etcd and kube-apiserver, RBAC on, kagent's EgressPolicy, ModelConfig and Agent CRDs at the floor of components.kagent-crds.versionRange, muster's MCPServer CRD at the floor of components.muster.versionRange) with the connectivity chart's tenant ClusterRoles, public-agents' bindings and the agents' Helm ServiceAccount's Role, agent-platform-platform-public-secrets, -rolebindings, -egress-floor and -vertex, agent-platform-platform-tenant-credential-refs, agent-platform-organizations-admin-rolebindings and every other admission policy that selects public-agents or every namespace, as rendered with agentPlatformOrganizations.enabled, muster and agent-manager on: for an admin of public-agents (the chart's agent-platform:admin binding) an Opaque tenant-credential-* Secret is created and replaced, a service-account-token one refused (for a cluster-admin too), any other Secret refused (a get on one Secret by resourceNames does not count), a delete admitted; a RoleBinding to agent-platform:user or editor for a group or a ServiceAccount of public-agents admitted and changed and deleted by its writer, one to agent-platform:admin, with a system: group or a ServiceAccount of another namespace refused, the chart's agent-platform:editor and agent-platform:admin bindings neither changed nor deleted, no binding named agent-platform* created, a cluster-admin's member binding of a system: group not deleted; an organizations-admin binds members there only as an admin of public-agents, and never in a namespace that is no organization's; an EgressPolicy to a *.svc host or the installation API refused; a Vertex ModelConfig without apiKeySecret or with a host as location refused; an MCPServer or an Agent naming tenant credentials admitted (three of them too), one naming another Secret, the skills credential or an OAuth client Secret of another namespace refused, admitted for a writer who may get it; three other names refused by the limit for a cluster-admin; a client Secret of another namespace asked about there; in the kagent namespace get stays the only way; agent-manager's ServiceAccount refreshes the skills credential and workspace-manager's applies a workspace's sync credentials, with their charts' Roles, and neither writes another Secret; with agent-manager off the skills credential its values name passes by no prefix. Every refused case but the token Secret and the limit is admitted for a cluster-admin, and the Helm ServiceAccount writes as before. Every refusal is the policy's own message, never an evaluation error. Needs PyYAML and openssl. HELM selects the binary. Network: gsoci.azurecr.io (kagent-crds, muster), github.com (the envtest binaries, cached in .bin/).
+	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
+	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
+	@HELM="$(HELM)" python3 tests/verify-platform-public-admission.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 	@echo "ok: $@"
 
 .PHONY: verify-platform-change-over
@@ -4904,9 +4936,10 @@ VERIFY_MK := $(lastword $(MAKEFILE_LIST))
 # verify target already chains as a prerequisite.
 VERIFY_ALL_DEFINED := $(sort $(shell sed -n 's/^\(verify-[a-z0-9-]*\):.*/\1/p' $(VERIFY_MK)))
 VERIFY_CHAINED := $(sort $(shell sed -n 's/^verify-[a-z0-9-]*: *\(verify-.*\)$$/\1/p' $(VERIFY_MK)))
-# verify-release-floors is the tag pipeline's, not a branch assertion: a branch
-# renders against UNRELEASED and RENDER_AGAINST by design (giantswarm/agent-platform#624).
-VERIFY_RELEASE_ONLY := verify-release-floors
+# verify-release-floors and verify-release-stable are the tag pipeline's, not
+# branch assertions: a branch renders against UNRELEASED and RENDER_AGAINST by
+# design (giantswarm/agent-platform#624) and may follow release candidates.
+VERIFY_RELEASE_ONLY := verify-release-floors verify-release-stable
 VERIFY_TARGETS := $(filter-out verify-all $(VERIFY_CHAINED) $(VERIFY_RELEASE_ONLY),$(VERIFY_ALL_DEFINED))
 
 # Explicit opt-in: local `make verify-all` always runs the complete set.

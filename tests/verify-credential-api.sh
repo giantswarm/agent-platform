@@ -24,7 +24,7 @@ grep -Eq 'credentialOrigin: https://credentials.platform.example.test' "$test_di
 grep -Eq 'issuer: https://dex.example.test' "$test_directory/enabled.yaml"
 grep -Eq 'clientId: credential-api' "$test_directory/enabled.yaml"
 grep -Eq 'kubernetesAudience: dex-k8s-authenticator' "$test_directory/enabled.yaml"
-grep -Eq 'semver: ">=0.8.0 <0.9.0-0"' "$test_directory/enabled.yaml"
+grep -Eq 'semver: ">=0.8.0 <0.9.0"' "$test_directory/enabled.yaml"
 # The platform Valkey's full Service name: credential-api runs in its own namespace.
 grep -Eq 'address: valkey\.[a-z0-9-]+\.svc:6379' "$test_directory/enabled.yaml"
 "$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \

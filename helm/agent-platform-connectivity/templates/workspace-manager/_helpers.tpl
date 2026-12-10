@@ -37,6 +37,22 @@ target.
 {{- end -}}
 
 {{/*
+The user workspace-manager's ServiceAccount authenticates as:
+system:serviceaccount:<namespace>:<name>, the namespace
+workspaceManager.namespace (which the meta chart sets when the manager's
+release is not in this release's namespace), else this release's, the name
+as the component chart chooses it (workspace-manager.serviceAccount.name,
+else workspace-manager.fullnameOverride, or `default` when
+serviceAccount.create is false).
+*/}}
+{{- define "agent-platform.workspaceManager.serviceAccountUser" -}}
+{{- $chart := include "agent-platform.workspaceManager.chartValues" . | fromJson -}}
+{{- $sa := dig "serviceAccount" dict $chart -}}
+{{- $name := dig "name" "" $sa | default (ternary (include "agent-platform.workspaceManager.fullname" .) "default" (ne (toString (dig "create" true $sa)) "false")) -}}
+{{- printf "system:serviceaccount:%s:%s" (dig "namespace" "" (.Values.workspaceManager | default dict) | default .Release.Namespace) $name -}}
+{{- end -}}
+
+{{/*
 The port the workspace-manager Service listens on (workspace-manager.service.port, default 8080).
 */}}
 {{- define "agent-platform.workspaceManager.servicePort" -}}
