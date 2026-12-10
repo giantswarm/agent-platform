@@ -212,10 +212,13 @@ def main(meta: str) -> int:
     ok("the sign-in from muster's OAuth server without global.identity")
 
     # --- the namespaces muster serves -------------------------------------------
+    # Below muster 5.75.0-rc.1 muster takes one selector.
+    below = ["--set", "components.muster.versionRange=>=5.71.0 <6.0.0"]
     for what, extra, selector in (
         ("the organizations off", [], None),
-        ("the organizations on", ORGANIZATIONS, {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}),
-        ("after the change-over", [*ORGANIZATIONS, "--set", "platformPublicNamespace.changeOver=true"],
+        ("the organizations on, muster below 5.75.0-rc.1", [*ORGANIZATIONS, *below],
+         {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}),
+        ("after the change-over, muster below 5.75.0-rc.1", [*ORGANIZATIONS, *below, "--set", "platformPublicNamespace.changeOver=true"],
          {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}),
         ("muster's own selector", ["--set-json", 'muster.muster.mcpServerNamespaceSelector={"matchLabels":{"team":"a"}}'], {"matchLabels": {"team": "a"}}),
         ("muster's own selector {}", ["--set-json", "muster.muster.mcpServerNamespaceSelector={}"], {}),
@@ -226,11 +229,12 @@ def main(meta: str) -> int:
         expect(muster, selector, f"{what}: muster's mcpServerNamespaceSelector")
         expect(ns.get("selector"), muster, f"{what}: connector-manager's namespaces.selector against muster's")
         expect(ns["default"], rel["muster"]["targetNamespace"], f"{what}: namespaces.default against muster's namespace")
-    # From muster 5.75.0-rc.1 muster serves public-agents too, by a list
-    # (giantswarm/giantswarm#39882); connector-manager takes one selector and
-    # keeps the organizations', the list's first entry.
+    # From muster 5.75.0-rc.1, the chart's default range, muster serves
+    # public-agents too, by a list (giantswarm/giantswarm#39882);
+    # connector-manager takes one selector and keeps the organizations', the
+    # list's first entry.
     org = {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}
-    rel = releases(meta, [*IDENTITY, *ORGANIZATIONS, "--set", "components.muster.versionRange=>=5.75.0-rc.1 <6.0.0-0"])
+    rel = releases(meta, [*IDENTITY, *ORGANIZATIONS])
     muster = rel["muster"]["values"]["muster"]
     expect((muster.get("mcpServerNamespaceSelector"), muster.get("mcpServerNamespaceSelectors")),
            (None, [org, {"matchLabels": {"kubernetes.io/metadata.name": "public-agents"}}]), "muster serving public-agents: muster's selectors")

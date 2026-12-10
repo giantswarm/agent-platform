@@ -158,8 +158,10 @@ SWITCH = ["--set", "agentPlatformOrganizations.enabled=true"]
 ON = [*SWITCH, "--set", "agentPlatformOrganizations.fluxNamespace=flux-giantswarm", "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config"]
 # The muster floor of its list of namespace selectors
 # (agent-platform.muster.namespaceSelectorsFloor, giantswarm/giantswarm#39882),
-# as an installation holds it before a stable 5.75.0.
+# as a release candidate holds it. The chart's default range is at it; BELOW
+# is a range below it, which an installation may hold.
 MUSTER_LIST = ["--set", "components.muster.versionRange=>=5.75.0-rc.1 <6.0.0-0"]
+BELOW = ["--set", "components.muster.versionRange=>=5.71.0 <6.0.0"]
 AWS = ["--set", "kagent.harness.snapshotLocation=", "--set", "kagent.harness.snapshotStore.crossplane.enabled=true",
        "--set", "kagent.harness.snapshotStore.crossplane.provider=aws", "--set", "kagent.harness.snapshotStore.crossplane.providerConfigRef=ci",
        "--set", "kagent.harness.snapshotStore.crossplane.region=eu-west-1",
@@ -343,21 +345,23 @@ def check_meta(chart):
     expect("commitMode" not in no_flux or not no_flux["commitMode"].get("sourceRef", {}).get("name"),
            "without fluxNamespace the operator gets no commit mode")
     org_selector = {"matchExpressions": [{"key": NEW, "operator": "Exists"}]}
-    muster = release(on, "muster")["values"]["muster"]
+    muster = release(docs(meta(chart, *ON, *BELOW)), "muster")["values"]["muster"]
     expect(muster.get("mcpServerNamespaceSelector") == org_selector,
-           f"on, muster serves the MCPServers of the namespaces labelled {NEW} (mcpServerNamespaceSelector)")
+           f"on below muster 5.75.0-rc.1, muster serves the MCPServers of the namespaces labelled {NEW} (mcpServerNamespaceSelector)")
     expect("mcpServerNamespaceSelector" not in release(off, "muster")["values"].get("muster", {}),
            "off, muster gets no namespace selector and serves its own namespace only")
     own = {"matchLabels": {"team": "a"}}
     muster = release(docs(meta(chart, "--set-json", f"muster.muster.mcpServerNamespaceSelector={json.dumps(own)}")), "muster")["values"]["muster"]
     expect(muster.get("mcpServerNamespaceSelector") == own, "off, an own muster namespace selector travels unchanged")
-    muster = release(docs(meta(chart, *ON, "--set-json", f"muster.muster.mcpServerNamespaceSelector={json.dumps(org_selector)}")), "muster")["values"]["muster"]
-    expect(muster.get("mcpServerNamespaceSelector") == org_selector, "on, an own muster namespace selector equal to the derived one is a no-op")
+    muster = release(docs(meta(chart, *ON, *BELOW, "--set-json", f"muster.muster.mcpServerNamespaceSelector={json.dumps(org_selector)}")), "muster")["values"]["muster"]
+    expect(muster.get("mcpServerNamespaceSelector") == org_selector,
+           "on below muster 5.75.0-rc.1, an own muster namespace selector equal to the derived one is a no-op")
     # From muster 5.75.0-rc.1 (giantswarm/giantswarm#39882) muster takes a list
     # of selectors and serves public-agents by its name beside the organizations;
     # the list replaces the single key, which muster refuses beside it.
     org_list = [org_selector, {"matchLabels": {"kubernetes.io/metadata.name": PUBLIC_NS}}]
-    for what, extra in (("muster >=5.75.0-rc.1 <6.0.0-0", MUSTER_LIST),
+    for what, extra in (("the default muster range", []),
+                        ("muster >=5.75.0-rc.1 <6.0.0-0", MUSTER_LIST),
                         ("muster >=5.75.0 <6.0.0 with gitops.prereleases",
                          ["--set", "components.muster.versionRange=>=5.75.0 <6.0.0", "--set", "gitops.prereleases=true"]),
                         ("an own list equal to the derived one", [*MUSTER_LIST, "--set-json", f"muster.muster.mcpServerNamespaceSelectors={json.dumps(org_list)}"])):
@@ -490,7 +494,7 @@ def check_meta(chart):
             # connectors only behind muster's outbound guard (giantswarm/giantswarm#39603).
             ("a muster floor below 5.68.0-rc.1", ["--set", "components.muster.versionRange=5.67.0-rc.61"],
              "agentPlatformOrganizations.enabled needs muster 5.68.0-rc.1 or later, which guards its calls to an organization's connectors"),
-            ("an own muster namespace selector that differs", ["--set-json", 'muster.muster.mcpServerNamespaceSelector={"matchLabels":{"team":"a"}}'],
+            ("an own muster namespace selector that differs", [*BELOW, "--set-json", 'muster.muster.mcpServerNamespaceSelector={"matchLabels":{"team":"a"}}'],
              "muster.muster.mcpServerNamespaceSelector ({\"matchLabels\":{\"team\":\"a\"}}) differs from the one agentPlatformOrganizations.enabled derives"),
             # From the muster floor of its list, any own single selector would
             # reach muster beside the derived list (mergeOverwrite keeps it).
@@ -501,11 +505,11 @@ def check_meta(chart):
              [*MUSTER_LIST, "--set-json", 'muster.muster.mcpServerNamespaceSelectors=[{"matchLabels":{"team":"a"}}]'],
              "muster.muster.mcpServerNamespaceSelectors ([{\"matchLabels\":{\"team\":\"a\"}}]) differs from the list agentPlatformOrganizations.enabled derives"),
             ("an own muster list of namespace selectors below the muster floor of the list",
-             ["--set-json", 'muster.muster.mcpServerNamespaceSelectors=[{"matchLabels":{"team":"a"}}]'],
+             [*BELOW, "--set-json", 'muster.muster.mcpServerNamespaceSelectors=[{"matchLabels":{"team":"a"}}]'],
              "agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both"),
             # An empty list too: muster's chart below that floor refuses the key itself.
             ("an own empty muster list of namespace selectors below the muster floor of the list",
-             ["--set-json", "muster.muster.mcpServerNamespaceSelectors=[]"],
+             [*BELOW, "--set-json", "muster.muster.mcpServerNamespaceSelectors=[]"],
              "muster.muster.mcpServerNamespaceSelectors ([]) is set, but below muster 5.75.0-rc.1"),
             ("muster's OAuth server off", ["--set", "muster.muster.oauth.server.enabled=false"],
              "needs muster.muster.oauth.server.enabled with the provider dex"),

@@ -6526,8 +6526,8 @@ floor of components.muster.versionRange at
 agent-platform.muster.namespaceSelectorsFloor or later, a release candidate of
 its version included (agent-platform.componentFloorAtLeast: with
 gitops.prereleases a floor of 5.75.0 widens to 5.75.0-0 and still holds). The
-chart's default range stays below it until a stable muster 5.75.0 is
-released; an installation holds >=5.75.0-rc.1 <6.0.0-0 to get it before.
+chart's default range, >=5.75.0, is at it; an installation that holds a range
+below it does not get it.
 It is the one condition of three things that go together, so that nobody
 loses mcpserver-editor in muster's namespace while muster does not serve
 public-agents:

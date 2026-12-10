@@ -514,17 +514,18 @@ components:  # @schema additionalProperties: true
     # its own namespace without get (giantswarm/muster#2067), so organization
     # admins, who may update but not get Secrets, write connectors with a key;
     # muster reads them through the operator's muster-secret-reader binding.
-    # Next floor, 5.75.0 (once a stable 5.75.0 is released and the owner
-    # agrees; giantswarm/giantswarm#39882): muster takes a list of namespace
-    # selectors, mcpServerNamespaceSelectors (giantswarm/muster#2092, #2097),
-    # which the chart derives with agentPlatformOrganizations.enabled from
-    # that floor on (agent-platform.muster.namespaceSelectorsFloor) so muster
-    # serves the MCPServers of public-agents, and an entry of
+    # Floor 5.75.0 (giantswarm/giantswarm#39882): muster takes a list of
+    # namespace selectors, mcpServerNamespaceSelectors (giantswarm/muster#2092,
+    # #2097), which the chart derives with agentPlatformOrganizations.enabled
+    # from that floor on (agent-platform.muster.namespaceSelectorsFloor) so
+    # muster serves the MCPServers of public-agents, and an entry of
     # outbound.privateHosts may name the namespaces it holds for
     # (giantswarm/muster#2093), so an in-cluster connector of public-agents is
-    # no private host of every organization's. Until then an installation
-    # holds ">=5.75.0-rc.1 <6.0.0-0" to get both.
-    versionRange: ">=5.71.0 <6.0.0"
+    # no private host of every organization's. With
+    # platformPublicNamespace.changeOver the same floor closes muster's own
+    # namespace to tenants.platformTeam (agent-platform.muster.closesOwnNamespace).
+    # An installation that holds a range below it keeps the single selector.
+    versionRange: ">=5.75.0 <6.0.0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
