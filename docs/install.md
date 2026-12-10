@@ -130,6 +130,8 @@ The kube-apiserver has to trust the same issuer (`--oidc-issuer-url`, `--oidc-cl
 
 With the Kubernetes MCP enabled, the chart publishes its OAuth HTTPRoute through the platform's public Gateway and uses encrypted shared Valkey storage from the existing platform Secret. No consent flag or separate consent key is needed. Register the exact callback at the identity provider before upgrading. An installation that supplies its own public route can set `mcp-kubernetes.gatewayAPI` explicitly.
 
+The Kubernetes MCP is read-only by default. To let people change resources through it, set `mcp-kubernetes.mcpKubernetes.nonDestructive: false` (mcp-kubernetes 1.20.0 or later; an earlier chart refuses the key). The server then offers create, apply, delete, patch and scale with the caller's own Kubernetes permissions. The connectivity chart's tool approval asks a person before each of those, and blocks exec and port forwarding.
+
 The platform Secret, `global.identity.existingSecret`, in the release namespace:
 
 ```bash

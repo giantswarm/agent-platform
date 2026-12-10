@@ -60,7 +60,7 @@ muster:
   muster:
     toolsetPresets:
       test-clusters:
-        description: The kubernetes and prometheus servers of the test management clusters, read-only
+        description: The kubernetes and prometheus servers of the test management clusters, without deletes
         include:
           - server: test-01-mcp-kubernetes
           - server: test-02-mcp-kubernetes
