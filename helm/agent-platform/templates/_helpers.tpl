@@ -668,7 +668,9 @@ overwrite would hide a values file that still spells the old key.
     private CA its OAuth server verifies the provider against. And
     rbac.mcpServerEditor.subjects and rbac.workflowEditor.subjects: the
     block's own subjects with tenants.platformTeam appended (each subject
-    once), while that list is not empty. And toolsetPresets.<name>.icon for
+    once), while that list is not empty; mcpServerEditor's not while
+    agent-platform.muster.closesOwnNamespace holds (the team writes
+    connectors in public-agents then). And toolsetPresets.<name>.icon for
     the shipped presets left without one (agent-platform.muster.presetIcons),
     from the muster floor that takes the key.
   agent-manager: flux.helmReleaseServiceAccount from kagent.fluxServiceAccountName;
@@ -6458,7 +6460,8 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- fail (printf "muster.muster.mcpServerNamespaceSelector (%s) differs from the one agentPlatformOrganizations.enabled derives (%s): muster serves exactly the namespaces the operator labels as an organization's — leave muster.muster.mcpServerNamespaceSelector unset" (toJson .) (toJson $selector)) -}}
 {{- end -}}
 {{- end -}}
-{{- if $ownList -}}
+{{- /* An empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
+{{- if kindIs "slice" (dig "mcpServerNamespaceSelectors" nil $m) -}}
 {{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s (an installation holds >=%s <6.0.0-0), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor $listFloor) -}}
 {{- end -}}
 {{- end -}}

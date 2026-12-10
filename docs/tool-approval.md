@@ -6,7 +6,7 @@ Every tool behind muster, the platform's tool gateway, is **Allow** (runs), **As
 
 | Who | Sets | Where |
 |---|---|---|
-| Connector admin (in muster's namespace `muster.rbac.mcpServerEditor.subjects` and `tenants.platformTeam`, the team not after the change-over from muster 5.75.0-rc.1; in `public-agents` both, from that muster; in an organization namespace its `agent-platform:admin`) | A `rule` for tools without an entry (new ones included) and a setting per tool | The connector's `MCPServer` `spec.approval`, or the Dev Portal's *Connectors* page |
+| Connector admin (in muster's namespace `muster.rbac.mcpServerEditor.subjects` and `tenants.platformTeam`, the team not after the change-over from muster 5.75.0-rc.1; in `public-agents` both, from that muster; in an organization namespace its `agent-platform:admin`) | A `rule` for tools without an entry (new ones included) and a setting per tool | The connector's `MCPServer` `spec.approval`, or the Dev Portal's *Connectors* page (not in `public-agents`: connector-manager does not serve it, so there only `spec.approval`) |
 | Agent builder | The agent's tool list, each entry optionally Allow, Ask or Block, plus a `default` | The agent chart's `tools` and `default` |
 | Connector admin only | An exception: Allow for one agent on a tool its connector asks for | agent-manager's `set_agent_approval` |
 

@@ -503,6 +503,10 @@ def check_meta(chart):
             ("an own muster list of namespace selectors below the muster floor of the list",
              ["--set-json", 'muster.muster.mcpServerNamespaceSelectors=[{"matchLabels":{"team":"a"}}]'],
              "agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both"),
+            # An empty list too: muster's chart below that floor refuses the key itself.
+            ("an own empty muster list of namespace selectors below the muster floor of the list",
+             ["--set-json", "muster.muster.mcpServerNamespaceSelectors=[]"],
+             "muster.muster.mcpServerNamespaceSelectors ([]) is set, but below muster 5.75.0-rc.1"),
             ("muster's OAuth server off", ["--set", "muster.muster.oauth.server.enabled=false"],
              "needs muster.muster.oauth.server.enabled with the provider dex"),
             ("no MCP-server viewers", ["--set-json", "tenants.platform.users=[]"], "needs muster's MCP-server viewers, musterMcpServerViewers"),

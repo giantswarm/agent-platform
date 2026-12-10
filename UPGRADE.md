@@ -9,7 +9,7 @@ With `agentPlatformOrganizations.enabled` and a floor of `components.muster.vers
 ### Operator action
 
 - To serve connectors from `public-agents` now, hold `components.muster.versionRange: ">=5.75.0-rc.1 <6.0.0-0"` (with `gitops.prereleases: true`, a floor of `5.75.0` also holds once that is released). Leave `muster.muster.mcpServerNamespaceSelector` and `mcpServerNamespaceSelectors` unset: the chart derives the list, and an own single selector, or a list that differs, fails the render.
-- Move the platform team's connectors from muster's namespace to `public-agents`. A connector that sets an identity field stays in muster's namespace, written by the admin groups.
+- Move the platform team's connectors from muster's namespace to `public-agents`. Write them there as `MCPServer` objects (GitOps or kubectl): the Dev Portal's *Connectors* page does not reach `public-agents`, because connector-manager serves muster's namespace and the organization namespaces only. A connector that sets an identity field stays in muster's namespace, written by the admin groups.
 - With `platformPublicNamespace.changeOver`: remove every subject of `tenants.platformTeam` from `muster.rbac.mcpServerEditor.subjects` before you raise the floor; the render names one that is left.
 
 ## \<current\> → \<next\> (the connector admins administer `public-agents`)
