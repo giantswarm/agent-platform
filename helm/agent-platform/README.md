@@ -714,7 +714,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.connector-manager.gatedRoster | bool | `true` |  |
 | components.agent-platform-operator.chart | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-operator.versionRange | string | `">=0.8.0 <0.9.0"` |  |
+| components.agent-platform-operator.versionRange | string | `">=0.8.0 <0.10.0"` |  |
 | components.agent-platform-operator.valuesFrom | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
 | components.agent-platform-operator.gatedRoster | bool | `true` |  |

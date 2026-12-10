@@ -1561,8 +1561,8 @@ components:  # @schema additionalProperties: true
     # (agent-platform-operator, its chart's name), and another targetNamespace
     # fails the render.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # A 0.7.x release rolls in without a change here; one that needs wiring
-    # of this chart is a minor release, 0.8.0, outside the range. 0.1.0
+    # A 0.8.x or 0.9.x release rolls in without a change here; the next
+    # minor, 0.10.0, is outside the range. 0.1.0
     # carries the CRD, the curated
     # copies, organization cleanup, the ate-api CA projected from ClusterTrustBundles
     # (agent-platform-operator#2, #3, #7, #21) and the additionalRoleBindings
@@ -1622,7 +1622,11 @@ components:  # @schema additionalProperties: true
     # rule, and the agent chart's source (platformPublicNamespace,
     # giantswarm/agent-platform-operator#84, giantswarm/giantswarm#39700);
     # this chart forwards it only from that floor.
-    versionRange: ">=0.8.0 <0.9.0"
+    # 0.9.0 keeps and adopts the agent chart's source kagent/agent in the
+    # platform namespace (giantswarm/agent-platform-operator#96), which the
+    # operator-scope policy admits from this chart; it needs no other wiring,
+    # so the range spans 0.8 and 0.9; the next minor (0.10.0) is outside it.
+    versionRange: ">=0.8.0 <0.10.0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
