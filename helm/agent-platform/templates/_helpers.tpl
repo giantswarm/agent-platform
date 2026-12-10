@@ -6722,10 +6722,10 @@ for it while they render.
     on, and every agent-platform-mcps.mcpServers entry of group kubernetes
     (its name, else <cluster>-mcp-kubernetes, in its namespace, else the
     component's);
+  - connector-manager: connector-manager.muster.mcpServer.name (default
+    connector-manager) in muster's namespace, where its chart puts its
+    MCPServer, while the component and muster are on;
   - any other source is a server key itself (an installation's own server).
-connector-manager is no source yet: it is in governanceExempt until
-giantswarm/giantswarm#39602 governs it with role connectorManager, and its
-MCPServer lands in muster's namespace, not in the component's.
 Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $source) | fromJsonArray
 */}}
 {{- define "agent-platform.muster.governedKeys" -}}
@@ -6737,6 +6737,11 @@ Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $sou
 {{- if and (include "agent-platform.componentEnabled" (dict "root" $root "name" .source)) (dig "muster" "mcpServer" "enabled" true (index $root.Values .source | default dict)) -}}
 {{- $name := dig "muster" "mcpServer" "name" .source (index $root.Values .source | default dict) -}}
 {{- $keys = append $keys (include "agent-platform.muster.serverKey" (dict "root" $root "namespace" (include "agent-platform.componentNamespace" (dict "root" $root "name" .source)) "name" $name)) -}}
+{{- end -}}
+{{- else if eq .source "connector-manager" -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" $root "name" "connector-manager")) (include "agent-platform.componentEnabled" (dict "root" $root "name" "muster")) (dig "muster" "mcpServer" "enabled" true (index $root.Values "connector-manager" | default dict)) -}}
+{{- $name := dig "muster" "mcpServer" "name" "connector-manager" (index $root.Values "connector-manager" | default dict) -}}
+{{- $keys = append $keys (include "agent-platform.muster.serverKey" (dict "root" $root "namespace" (include "agent-platform.muster.namespace" $root) "name" $name)) -}}
 {{- end -}}
 {{- else if eq .source "kagent" -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" $root "name" "kagent") -}}

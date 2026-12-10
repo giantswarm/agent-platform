@@ -2430,9 +2430,6 @@
                 "capi": {
                     "type": "string"
                 },
-                "connector-manager": {
-                    "type": "string"
-                },
                 "prometheus": {
                     "type": "string"
                 }
@@ -2462,6 +2459,21 @@
                     }
                 },
                 "cluster-manager": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "role": {
+                            "type": "string"
+                        },
+                        "safe": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                },
+                "connector-manager": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
