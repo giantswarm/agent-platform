@@ -642,9 +642,10 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.13.0 is the floor: its servers carry their tool approval
-    # (spec.approval), which needs muster's tool approval floor.
-    versionRange: ">=0.13.0 <0.14.0"
+    # 0.14.0 is the floor: its kubernetes family blocks exec and
+    # port_forward in its tool approval (spec.approval, which needs muster's
+    # tool approval floor), ahead of the servers offering writes.
+    versionRange: ">=0.14.0 <0.15.0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
