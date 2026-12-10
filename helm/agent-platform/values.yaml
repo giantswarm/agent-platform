@@ -1256,8 +1256,11 @@ components:  # @schema additionalProperties: true
     # prerelease included (agent-platform.agentManager.fluxNamespaceFloor,
     # giantswarm/agent-manager#556); below it, and for a branch build's
     # floor, nothing is derived.
+    # 4.5.0 takes oauth.encryptionKey, the key the connectivity release
+    # generates (agent-platform.agentManager.encryptionKeyFloor,
+    # giantswarm/agent-manager#648); below it, nothing is generated.
     # Stable releases only: production installations follow no candidate.
-    versionRange: ">=4.1.6 <5.0.0"
+    versionRange: ">=4.5.0 <5.0.0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1270,7 +1273,7 @@ components:  # @schema additionalProperties: true
     # the skill-manager only when it pins a skill and answers that call
     # unavailable while it is down, so a failed skill-manager never holds it.
     # After connectivity: its pod mounts the OAuth encryption key Secret the
-    # connectivity release generates (agent-platform.oauthEncryptionKeys).
+    # connectivity release generates (templates/oauth-encryption-keys.yaml there).
     # Each reference is dropped at render time when its component is off.
     dependsOn: [muster, kagent, agent-platform-connectivity]
   skill-manager:  # @schema additionalProperties: true
@@ -5298,9 +5301,6 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
 
 credentialApi:
   namespace: ""
-
-# Filled by the chart for the connectivity release; leave it empty.
-oauthEncryptionKeys: []  # @schema item: object; itemProperties: {"name": {"type": "string"}, "namespace": {"type": "string"}}
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release

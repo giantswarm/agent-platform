@@ -102,8 +102,9 @@ spec:
       downstream:
         enabled: true
       enabled: true
-      requestStateSecret:
-        name: agent-manager-oauth-encryption-key
+      encryptionKey:
+        secretKeyRef:
+          name: agent-manager-oauth-encryption-key
     observability:
       otel:
         endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -185,8 +186,9 @@ spec:
         downstream:
           enabled: true
         enabled: true
-        requestStateSecret:
-          name: agent-manager-oauth-encryption-key
+        encryptionKey:
+          secretKeyRef:
+            name: agent-manager-oauth-encryption-key
       observability:
         otel:
           endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -215,7 +217,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agent-manager
-          tag: 4.1.6
+          tag: 4.5.0
       networkPolicy:
         egress:
           cidrs: []
@@ -3475,7 +3477,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=4.1.6 <5.0.0"
+    semver: ">=4.5.0 <5.0.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1

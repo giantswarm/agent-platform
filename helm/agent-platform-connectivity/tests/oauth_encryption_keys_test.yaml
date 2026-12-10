@@ -39,7 +39,7 @@ tests:
           value: keep
       # base64 of the 44-character base64 form of 32 bytes
       - matchRegex:
-          path: data.key
+          path: data["encryption-key"]
           pattern: ^[A-Za-z0-9+/]{59}=$
   - it: keeps the live key and every other entry of this release's Secret
     kubernetesProvider:
@@ -53,13 +53,13 @@ tests:
               meta.helm.sh/release-name: agent-platform-connectivity
               meta.helm.sh/release-namespace: agent-platform
           data:
-            key: a2VwdA==
+            encryption-key: a2VwdA==
             previous: b2xk
     asserts:
       - equal:
           path: data
           value:
-            key: a2VwdA==
+            encryption-key: a2VwdA==
             previous: b2xk
   - it: refuses a Secret of that name another owner holds
     kubernetesProvider:
@@ -70,7 +70,7 @@ tests:
             name: agent-manager-oauth-encryption-key
             namespace: agent-platform
           data:
-            key: b3RoZXI=
+            encryption-key: b3RoZXI=
     asserts:
       - failedTemplate:
           errorPattern: "exists and is not this release's \\(no Helm release\\)"

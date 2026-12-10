@@ -403,7 +403,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agent-manager
-          tag: 4.1.6
+          tag: 4.5.0
       networkPolicy:
         egress:
           cidrs: []
@@ -1486,7 +1486,6 @@ spec:
           egressFQDNs: []
         egressGateway:
           privateCIDRs: []
-    oauthEncryptionKeys: []
     postgres:
       affinity: {}
       applicationDatabase:

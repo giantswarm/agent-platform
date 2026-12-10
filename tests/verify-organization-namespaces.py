@@ -229,7 +229,8 @@ def check_meta(chart):
                 "ClusterRole", "agent-platform-tenant-flux") is not None,
            "on with agent-manager on, the connectivity chart still renders agent-platform-tenant-flux: no other release takes it over")
     am = release(on, "agent-manager")["values"]
-    expect(am.get("tenants") == {"enabled": True}, "on, agent-manager serves the organization tools (tenants.enabled true)")
+    expect(am.get("tenants") == {"enabled": True, "fluxNamespace": "flux-giantswarm"},
+           "on, agent-manager serves the organization tools (tenants.enabled true, tenants.fluxNamespace agentPlatformOrganizations.fluxNamespace from agent-platform.agentManager.fluxNamespaceFloor)")
     expect("devPortal" not in am, "no Dev Portal setting is derived")
     expect(release(off, "agent-manager")["values"].get("tenants") == {"enabled": False},
            "off, agent-manager's tenants.enabled is false")
