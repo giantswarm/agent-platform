@@ -3120,15 +3120,19 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     # and <chart>-moved-connectors, `migrate` with --moved-connectors (the
     # first also --dry-run), the main run's flags and --organization-namespaces.
     # The main run never carries them, so setting or changing them starts no
-    # run. Each entry of movedConnectors is <name>, or <name>=<toolPrefix> where
-    # the connector's spec.toolPrefix is not its name; the run's agent-manager
-    # (image.tag) must be 4.4.0-rc.1 or later on 4.x, 5.0.0-rc.16 or later on
-    # 5.x, else the render fails. organizationNamespaces: the organization
-    # namespaces the runs read and write (empty: none), each an existing
-    # namespace; the migration's identity gets the cut-over's rights in each,
-    # held by agent-platform-organization-migrate-scope, while movedConnectors
-    # is set; only on the agent chart 3.x line (on 2.x the render fails with
-    # the list set). Unset both after the move.
+    # run. The runs write their own report, agent-manager-moved-connectors-report,
+    # never the cut-over's that agent-platform-operator reads. Each entry of
+    # movedConnectors is <name>, or <name>=<toolPrefix> where the connector's
+    # spec.toolPrefix is not its name; the run's agent-manager (image.tag) must
+    # be 4.4.0-rc.1 or later on 4.x, 5.0.0-rc.16 or later on 5.x, else the
+    # render fails. organizationNamespaces: the organization namespaces the
+    # runs read and write (empty: none), only on the agent chart 3.x line (on
+    # 2.x the render fails with the list set). While it names one, the
+    # migration's identity gets the cut-over's writes cluster-wide, and
+    # agent-platform-organization-migrate-scope holds them to the named
+    # namespaces; a run starts only once the API server enforces that policy.
+    # A name that is no namespace, or no organization's, fails no upgrade: the
+    # writing run fails on its writes there. Unset both after the move.
     connectorMove:
       movedConnectors: []
       organizationNamespaces: []

@@ -19,17 +19,35 @@ RBAC cannot select namespaces by label, so this policy holds them to
 
 A bug or a leaked token of the run then cannot rewrite the platform's own
 HelmReleases or another namespace's ConfigMaps. Rendered with those rights
-only: while agentManager.migration.cutover is set
+only (agent-platform.kagent.migration.organizationWrites): while
+agentManager.migration.cutover is set
 (agent-platform.kagent.migration.v3Writes), and while the run by hand of a
-connector move holds the same writes in the organization namespaces it names
-(agent-platform.kagent.migration.connectorMoveWrites,
-giantswarm/giantswarm#39880).
+connector move names organization namespaces
+(agentManager.migration.connectorMove,
+agent-platform.kagent.migration.connectorMoveWrites,
+giantswarm/giantswarm#39880). While a move is set:
+
+  * without the cut-over, of the organization namespaces only those the move
+    names; the kagent namespace and public-agents as always;
+  * the move's report, agent-manager-moved-connectors-report, in each of
+    those; the cut-over's report agent-manager-migrate-report, which
+    agent-platform-operator reads for its ready mark, in an organization
+    namespace only during the cut-over, and in the kagent namespace and
+    public-agents as always (the main run writes it there).
+
+The runs of a move probe this policy before they start
+(agent-platform.kagent.migration.scopeProbe): a ConfigMap of another name in
+the kagent namespace, which the report rule refuses.
 */ -}}
-{{- if or (include "agent-platform.kagent.migration.v3Writes" .) (include "agent-platform.kagent.migration.connectorMoveWrites" .) }}
+{{- if include "agent-platform.kagent.migration.organizationWrites" . }}
 {{- $label := include "agent-platform.organizations.label" . }}
 {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
 {{- $platform := include "agent-platform.platformNamespaces" . | fromJsonArray }}
 {{- $user := printf "system:serviceaccount:%s:%s" $kagentNs (include "agent-platform.kagent.migration.name" .) }}
+{{- $cutover := include "agent-platform.kagent.migration.v3Writes" . }}
+{{- $move := include "agent-platform.kagent.migration.connectorMove" . | default "{}" | fromJson }}
+{{- $moveReport := include "agent-platform.kagent.migration.connectorMoveReport" . }}
+{{- $inPlatform := printf "request.namespace in ['%s']" (join "', '" $platform) }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -63,12 +81,25 @@ spec:
     - name: organizationNamespace
       expression: {{ printf "has(namespaceObject.metadata.labels) && '%s' in namespaceObject.metadata.labels" $label | quote }}
   validations:
+    {{- if $cutover }}
     - expression: {{ printf "request.namespace in ['%s'] || variables.organizationNamespace" (join "', '" $platform) | quote }}
       reason: Forbidden
       messageExpression: {{ printf "'agent-manager migrate writes ' + request.resource.resource + ' only in organization namespaces and in %s; refused in ' + request.namespace" (join ", " $platform) | quote }}
+    {{- else }}
+    - expression: {{ printf "%s || (variables.organizationNamespace && request.namespace in ['%s'])" $inPlatform (join "', '" $move.organizationNamespaces) | quote }}
+      reason: Forbidden
+      messageExpression: {{ printf "'agent-manager migrate writes ' + request.resource.resource + ' only in the organization namespaces the connector move names (%s) and in %s; refused in ' + request.namespace" (join ", " $move.organizationNamespaces) (join ", " $platform) | quote }}
+    {{- end }}
+    {{- if not $move.movedConnectors }}
     - expression: "request.resource.resource != 'configmaps' || request.name == 'agent-manager-migrate-report'"
       reason: Forbidden
       messageExpression: "'agent-manager migrate writes no ConfigMap but its report agent-manager-migrate-report; refused: ' + request.name"
+    {{- else }}
+    {{- $cutoverReport := ternary "request.name == 'agent-manager-migrate-report'" (printf "(request.name == 'agent-manager-migrate-report' && %s)" $inPlatform) (not (empty $cutover)) }}
+    - expression: {{ printf "request.resource.resource != 'configmaps' || request.name == '%s' || %s" $moveReport $cutoverReport | quote }}
+      reason: Forbidden
+      messageExpression: {{ printf "'agent-manager migrate writes no ConfigMap but its reports %s and agent-manager-migrate-report%s; refused: ' + request.namespace + '/' + request.name" $moveReport (ternary "" (printf " (in an organization namespace only during the cut-over, else only in %s)" (join ", " $platform)) (not (empty $cutover))) | quote }}
+    {{- end }}
     - expression: >-
         request.resource.resource != 'helmreleases' || !variables.organizationNamespace ||
         (request.operation == 'UPDATE' &&

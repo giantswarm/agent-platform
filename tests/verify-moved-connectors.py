@@ -14,39 +14,46 @@ Makefile's MIGRATION_ON and MIGRATION_TENANTS), on the 2.x and the 3.x line
 
 - the input empty, also with organization namespaces named, renders exactly
   what no connectorMove renders: no new object, the main run as it was;
-- the input set or changed leaves every object of the empty render as it was
-  (the main run's CronJob, its pod template and so its hash, the start hook,
-  every binding) and adds only the two CronJobs and, with organization
-  namespaces named, the Roles and RoleBindings of the move there and the
-  policy agent-platform-organization-migrate-scope that holds their writes;
-  then agent-platform-organization-rolebinding-subjects alone changes, to
-  admit the move's RoleBinding in the named namespaces (what it admits on an
-  API server is verify-organization-admission's);
+- the input set or changed leaves every other object of the empty render as
+  it was (the main run's CronJob, its pod template and so its hash, the start
+  hook, agent-platform-organization-rolebinding-subjects, every binding),
+  renders nothing in an organization namespace, and adds only the two
+  CronJobs and, with organization namespaces named, the policy
+  agent-platform-organization-migrate-scope, whose rule holds the writes in
+  organization namespaces to the named ones (what it admits on an API server
+  is verify-organization-namespaces');
 - the two CronJobs, <chart>-moved-connectors-dry-run and
   <chart>-moved-connectors in the kagent namespace, are suspended and no hook;
   no hook names them; their arguments are migrate, --dry-run for the first,
-  --moved-connectors=<entries joined> and --organization-namespaces=<the list
-  joined>, or none for an empty list; their environment is the main run's
-  without AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES (and never carries the
-  input); the rest of their pod template is the main run's (identity, image,
-  labels, so its network policy, the restricted pod);
-- the move's Role in each named organization namespace (a namespace named
-  twice gets one) holds what migrate calls there, the reads of the
-  HelmReleases, OCIRepositories and Agents and the update of a HelmRelease
-  and the report's writes, and nothing wider than the cut-over's ClusterRole
-  grants; its RoleBinding binds the migration's ServiceAccount alone;
+  --moved-connectors=<entries joined>, --organization-namespaces=<the list
+  joined> (or none for an empty list) and
+  --report-configmap=agent-manager-moved-connectors-report; their environment
+  is the main run's without AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES (and
+  never carries the input); the rest of their pod template is the main run's
+  (identity, image, labels, so its network policy, the restricted pod), with
+  one init container exactly while the policy renders: the probe of the
+  policy, a server-side dry run with the hooks' kubectl image, restricted;
+- the rights: the migration's Role in each platform namespace gains get and
+  update on the move's report alone; with organization namespaces named, its
+  ClusterRole gains exactly the cut-over's writes with the move's report in
+  place of the cut-over's (with the cut-over too, both reports), and nothing
+  without them; no Role or RoleBinding renders in an organization namespace;
 - the render fails while agentManager.migration.image.tag reads as a release
   without --moved-connectors (below 4.4.0-rc.1 on 4.x, below 5.0.0-rc.16 on
   5.x), the connectivity chart's default among them, and passes from those
   releases, for a tag that does not read as a release and for a branch build
   (X.Y.Z-r<hash>t<time>h<sha>, whatever its hash starts with); the input
   empty, any tag renders;
-- the render fails on a value of another kind, an empty entry, organization
-  namespaces with the organizations off, and organization namespaces on the
-  2.x line (migrate's 1.x -> 2.x hop lists their AgentTemplates, which the
-  move's rights do not give);
+- the render fails on a value of another kind, an empty entry, an organization
+  namespace that is no namespace name, organization namespaces with the
+  organizations off, and organization namespaces on the 2.x line (migrate's
+  1.x -> 2.x hop lists their AgentTemplates, which the move's rights do not
+  give);
 - the meta chart forwards agentManager.migration.connectorMove to the
-  connectivity release.
+  connectivity release, and fails while the move is set and
+  agent-platform-operator.agentChart.migrationReport names the runs' report
+  (read from the rendered CronJob); another name, or that name without the
+  move, renders.
 
 The migrate run's Flux reader in the organizations' Flux namespace while the
 move names organization namespaces is verify-kustomization-reader's.
@@ -73,10 +80,16 @@ SA = f"{CHART}-agent-manager-migrate"
 MAIN = SA
 HOOK = "t-agent-manager-migrate-start"
 DRY, WRITE = f"{CHART}-moved-connectors-dry-run", f"{CHART}-moved-connectors"
-ROLE = f"{SA}-moved-connectors"
+CRDS = ("ClusterRole", None, f"{SA}-crds")
 SCOPE = "agent-platform-organization-migrate-scope"
 SUBJECTS = "agent-platform-organization-rolebinding-subjects"
 ORG_VAR = "AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES"
+REPORT = "agent-manager-moved-connectors-report"
+CUTOVER_REPORT = "agent-manager-migrate-report"
+OPERATOR_REPORT = "agent-platform-operator.agentChart.migrationReport"
+with open(os.path.join(CONN, "values.yaml")) as f:
+    _kubectl = yaml.safe_load(f)["hooks"]["kubectlImage"]
+KUBECTL_IMAGE = f"{_kubectl['registry']}/{_kubectl['repository']}:{_kubectl['tag']}"
 
 LINES = (("the 2.x line", ["--set", "agent-manager.agentChart.semver=>=2.6.0 <3.0.0"]), ("the 3.x line", ["--set", "agent-manager.agentChart.semver=>=3.0.0 <4.0.0"]))
 GITOPS = ["--set", "agentManager.migration.gitopsNamespaces[0]=flux-giantswarm"]
@@ -157,6 +170,10 @@ def nothing_new_while_empty(line, extra):
         check(got == without, f"{what}, {label}: the render is the render without connectorMove")
 
 
+def platform_roles(docs):
+    return {k: d for k, d in by_key(docs).items() if k[0] == "Role" and k[2] == SA}
+
+
 def runs(line, extra, orgs):
     """orgs: the organization namespaces the move names on this line (none on
     the 2.x line, where the render refuses them)."""
@@ -167,26 +184,27 @@ def runs(line, extra, orgs):
     e, s, c = by_key(empty), by_key(wanted), by_key(changed)
 
     what = f"{line}, the input set or changed{', organization namespaces named' if orgs else ''}"
-    # The one object that changes: the subjects policy admits the move's
-    # RoleBinding in the named namespaces (verify-organization-admission
-    # proves what it admits on an API server).
-    subjects = ("ValidatingAdmissionPolicy", None, SUBJECTS) if orgs else None
-    check(all(s.get(k) == d and c.get(k) == d for k, d in e.items() if k != subjects),
-          f"{what}: every object of the empty render is unchanged, the main run's CronJob and the start hook among them "
-          f"({sorted(k for k, d in e.items() if k != subjects and (s.get(k) != d or c.get(k) != d))})")
-    if subjects:
-        policy = s.get(subjects) or {}
-        exception = [v for v in (policy.get("spec") or {}).get("variables") or [] if v["name"] == "connectorMove"]
-        in_named = "request.namespace in [" + ", ".join(f"'{n}'" for n in orgs) + "]"
-        check(len(exception) == 1 and in_named in exception[0]["expression"] and f"object.roleRef.name == '{ROLE}'" in exception[0]["expression"],
-              f"{what}: {SUBJECTS} admits the move's RoleBinding in the named namespaces ({exception})")
+    # What changes: the migration's Roles in the platform namespaces (the
+    # move's report) and, with organization namespaces named, its ClusterRole
+    # (the cut-over's writes with the move's report); rbac() checks both.
+    moved = set(platform_roles(empty)) | ({CRDS} if orgs else set())
+    check(all(s.get(k) == d and c.get(k) == d for k, d in e.items() if k not in moved),
+          f"{what}: every other object of the empty render is unchanged, the main run's CronJob, the start hook and "
+          f"{SUBJECTS} among them ({sorted(k for k, d in e.items() if k not in moved and (s.get(k) != d or c.get(k) != d))})")
+    if not orgs:
+        check(s.get(CRDS) == e.get(CRDS), f"{what}: the migration's ClusterRole is unchanged without organization namespaces")
     added = {k for k in s if k not in e}
     want_added = {("CronJob", "kagent", DRY), ("CronJob", "kagent", WRITE)}
     if orgs:
-        want_added |= {("ValidatingAdmissionPolicy", None, SCOPE), ("ValidatingAdmissionPolicyBinding", None, SCOPE),
-                       *{(kind, ns, ROLE) for ns in orgs for kind in ("Role", "RoleBinding")}}
-    rights = f", the move's Roles and RoleBindings in the named organization namespaces and {SCOPE}" if orgs else ""
-    check(added == want_added, f"{what}: only the two CronJobs{rights} are added ({sorted(added ^ want_added, key=str)})")
+        want_added |= {("ValidatingAdmissionPolicy", None, SCOPE), ("ValidatingAdmissionPolicyBinding", None, SCOPE)}
+    check(added == want_added, f"{what}: only the two CronJobs{' and ' + SCOPE if orgs else ''} are added ({sorted(added ^ want_added, key=str)})")
+    check(not [k for k in s if k[1] in orgs], f"{what}: no object renders in a named organization namespace")
+    if orgs:
+        rule = next((v["expression"] for v in (s.get(("ValidatingAdmissionPolicy", None, SCOPE)) or {}).get("spec", {}).get("validations", [])
+                     if v["expression"].startswith("request.namespace in")), "")
+        in_named = "request.namespace in [" + ", ".join(f"'{n}'" for n in orgs) + "]"
+        check(f"variables.organizationNamespace && {in_named}" in rule,
+              f"{what}: {SCOPE} holds the writes in organization namespaces to the named ones ({rule})")
 
     main = pick(wanted, "CronJob", MAIN)
     hooks = [d for d in wanted if "helm.sh/hook" in (d["metadata"].get("annotations") or {})]
@@ -202,15 +220,17 @@ def runs(line, extra, orgs):
         annotations = cj["metadata"].get("annotations") or {}
         check(cj["spec"].get("suspend") is True and not [a for a in annotations if a.startswith("helm.sh/")],
               f"{what}: {name} is suspended and no hook")
-        args = ["migrate", *(["--dry-run"] if dry else []), f"--moved-connectors={','.join(MOVE_ENTRIES)}", orgs_arg]
+        args = ["migrate", *(["--dry-run"] if dry else []), f"--moved-connectors={','.join(MOVE_ENTRIES)}", orgs_arg, f"--report-configmap={REPORT}"]
         check(container(cj)["args"] == args, f"{what}: {name} runs {args} ({container(cj)['args']})")
         check(container(cj)["env"] == main_env,
               f"{what}: {name} carries the main run's environment without {ORG_VAR} ({container(cj)['env']})")
         rest, main_rest = copy.deepcopy(pod(cj)), copy.deepcopy(pod(main))
+        init = rest["spec"].pop("initContainers", [])
         for p in (rest, main_rest):
             for k in ("args", "env"):
                 p["spec"]["containers"][0].pop(k)
         check(rest == main_rest, f"{what}: the rest of {name}'s pod template is the main run's")
+        probe_check(f"{what}: {name}", init, bool(orgs))
 
     if not orgs:
         return
@@ -218,36 +238,56 @@ def runs(line, extra, orgs):
     none = render(f"{line}, no organization namespaces", *extra, *GITOPS, *WITH_FLAG, *MOVE)
     for name in (DRY, WRITE):
         cj = pick(none, "CronJob", name)
-        check(cj is not None and container(cj)["args"][-1] == "--organization-namespaces=none",
+        check(cj is not None and container(cj)["args"][-2] == "--organization-namespaces=none",
               f"{line}, no organization namespaces: {name} runs with --organization-namespaces=none")
-    check(not [k for k in by_key(none) if k[2] in (ROLE, SCOPE)] and by_key(none).get(("ValidatingAdmissionPolicy", None, SUBJECTS))
-          == by_key(empty).get(("ValidatingAdmissionPolicy", None, SUBJECTS)),
-          f"{line}, no organization namespaces: no Role of the move, no {SCOPE}, {SUBJECTS} unchanged")
+        probe_check(f"{line}, no organization namespaces: {name}", (pod(cj)["spec"].get("initContainers") or []) if cj else [], False)
+    check(not [k for k in by_key(none) if k[2] == SCOPE] and by_key(none).get(CRDS) == by_key(empty).get(CRDS),
+          f"{line}, no organization namespaces: no {SCOPE}, the migration's ClusterRole unchanged")
+
+
+def probe_check(what, init, wanted):
+    """The runs' probe of agent-platform-organization-migrate-scope: their one
+    init container exactly while the policy renders (its behaviour on an API
+    server is verify-organization-namespaces')."""
+    if not wanted:
+        check(init == [], f"{what}: no probe without {SCOPE} ({[c.get('name') for c in init]})")
+        return
+    c = init[0] if len(init) == 1 else {}
+    script = (c.get("args") or [""])[0]
+    check(len(init) == 1 and c.get("name") == "scope-probe" and c.get("image") == KUBECTL_IMAGE
+          and "--dry-run=server" in script and "create configmap" in script and SCOPE in script
+          and c.get("securityContext") == {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}}
+          and {"ephemeral-storage", "memory"} <= set((c.get("resources") or {}).get("limits") or {}),
+          f"{what}: one init container probes {SCOPE} with a server-side dry run, restricted ({c.get('name')}, {c.get('image')})")
 
 
 def rbac():
     line = LINES[1][1]
     twice = lst("organizationNamespaces", [*ORG_NAMESPACES, ORG_NAMESPACES[0]])
+    empty = render("the input empty", *line, *WITH_FLAG)
     docs = render("the move's rights", *line, *WITH_FLAG, *MOVE, *twice)
-    roles = [d for d in docs if d["kind"] == "Role" and d["metadata"]["name"] == ROLE]
-    bindings = [d for d in docs if d["kind"] == "RoleBinding" and d["metadata"]["name"] == ROLE]
-    check(sorted(d["metadata"]["namespace"] for d in roles) == sorted(ORG_NAMESPACES)
-          and sorted(d["metadata"]["namespace"] for d in bindings) == sorted(ORG_NAMESPACES),
-          f"one Role and one RoleBinding {ROLE} in each named organization namespace, one for a namespace named twice "
-          f"({[(d['kind'], d['metadata']['namespace']) for d in roles + bindings]})")
-    needed = {("helm.toolkit.fluxcd.io", "helmreleases", v, ()) for v in ("get", "list", "update")} | {
-        ("source.toolkit.fluxcd.io", "ocirepositories", v, ()) for v in ("get", "list")} | {
-        ("api.kagent.dev", "agents", "list", ()), ("", "configmaps", "create", ()),
-        ("", "configmaps", "get", ("agent-manager-migrate-report",)), ("", "configmaps", "update", ("agent-manager-migrate-report",))}
+    noorgs = render("the move's rights without organization namespaces", *line, *WITH_FLAG, *MOVE)
     cutover = render("the cut-over", *line, "--set", "agentManager.migration.cutover=true")
-    grant = rights(pick(cutover, "ClusterRole", f"{SA}-crds", None) or {})
-    for role in roles:
-        got = rights(role)
-        check(got >= needed, f"the move's Role in {role['metadata']['namespace']} holds what migrate calls there ({sorted(needed - got)})")
-        check(got <= grant, f"the move's Role in {role['metadata']['namespace']} is no wider than the cut-over's ClusterRole ({sorted(got - grant)})")
-    subjects = [{"kind": "ServiceAccount", "name": SA, "namespace": "kagent"}]
-    check(all(b["roleRef"] == {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": ROLE} and b["subjects"] == subjects
-              for b in bindings), f"each RoleBinding {ROLE} binds that Role to kagent/{SA} alone")
+    both = render("the cut-over and the move", *line, *WITH_FLAG, *MOVE, *twice, "--set", "agentManager.migration.cutover=true")
+    swap = lambda rs: {(g, r, v, tuple(REPORT if n == CUTOVER_REPORT else n for n in names)) for g, r, v, names in rs}
+    base = rights(by_key(empty).get(CRDS) or {})
+    grant = rights(by_key(cutover).get(CRDS) or {})
+    check(base and grant - base, f"the migration's ClusterRole renders, and the cut-over adds writes to it ({sorted(grant - base)})")
+    check(rights(by_key(docs).get(CRDS) or {}) == base | swap(grant - base),
+          f"organization namespaces named: the migration's ClusterRole gains exactly the cut-over's writes, the move's report "
+          f"in place of the cut-over's ({sorted(rights(by_key(docs).get(CRDS) or {}) ^ (base | swap(grant - base)))})")
+    check(rights(by_key(noorgs).get(CRDS) or {}) == base, "no organization namespaces: the migration's ClusterRole gains nothing")
+    got = rights(by_key(both).get(CRDS) or {})
+    want = {r for r in grant if r[3] != (CUTOVER_REPORT,)} | {("", "configmaps", v, (CUTOVER_REPORT, REPORT)) for v in ("get", "update")}
+    check(got == want, f"the cut-over and the move: the ClusterRole holds the cut-over's writes and both reports ({sorted(got ^ want)})")
+    check(not [d for d in docs if d["kind"] in ("Role", "RoleBinding") and d["metadata"].get("namespace") in ORG_NAMESPACES],
+          "no Role or RoleBinding in a named organization namespace")
+    for render_, label in ((docs, "organization namespaces named"), (noorgs, "no organization namespaces")):
+        before, after = platform_roles(empty), platform_roles(render_)
+        check(len(before) == 2 and set(before) == set(after) and all(
+            rights(after[k]) - rights(before[k]) == {("", "configmaps", v, (CUTOVER_REPORT, REPORT)) for v in ("get", "update")}
+            and rights(before[k]) - rights(after[k]) == {("", "configmaps", v, (CUTOVER_REPORT,)) for v in ("get", "update")} for k in before),
+              f"{label}: the migration's Role in each platform namespace ({sorted(k[1] for k in before)}) gains get and update on {REPORT} alone")
 
 
 def image_guard():
@@ -277,6 +317,9 @@ def kind_guards():
         ("an empty organization namespace", [*MOVE, *lst("organizationNamespaces", [""])], "every entry is a non-empty string"),
         ("connectorMove a string", ["--set-string", "agentManager.migration.connectorMove=slack"],
          "agentManager.migration.connectorMove must be a map"),
+        ("an organization namespace that is no namespace name", [*MOVE, *lst("organizationNamespaces", ["agents-acme' || true || 'x"])],
+         "is no namespace name"),
+        ("an organization namespace in upper case", [*MOVE, *lst("organizationNamespaces", ["Agents-Acme"])], "is no namespace name"),
     )
     for what, extra, message in cases:
         failed, err = refused(*WITH_FLAG, *extra)
@@ -290,8 +333,10 @@ def kind_guards():
 
 
 def meta_forward():
-    r = helm(META, "-f", f"{META}/ci/ci-values.yaml", "--set", "components.kagent.enabled=true",
-             "--set", "components.agent-manager.enabled=true", *MOVE, *ORGS)
+    def meta(*extra):
+        return helm(META, "-f", f"{META}/ci/ci-values.yaml", "--set", "components.kagent.enabled=true",
+                    "--set", "components.agent-manager.enabled=true", *MOVE, *ORGS, *extra)
+    r = meta()
     if r.returncode != 0:
         sys.exit(f"FAIL: the meta render with connectorMove failed:\n{r.stderr}")
     hr = next((d for d in yaml.safe_load_all(r.stdout) if isinstance(d, dict) and d.get("kind") == "HelmRelease"
@@ -299,6 +344,20 @@ def meta_forward():
     got = ((((hr or {}).get("spec") or {}).get("values") or {}).get("agentManager") or {}).get("migration", {}).get("connectorMove")
     check(got == {"movedConnectors": MOVE_ENTRIES, "organizationNamespaces": ORG_NAMESPACES},
           f"the meta chart forwards agentManager.migration.connectorMove to the connectivity release ({got})")
+    # The report the runs write, as the connectivity chart renders it: the
+    # operator configured to read that name fails the meta render while the
+    # move is set (it would take the move's ready mark for the cut-over's).
+    cj = pick(render("the move's report", *LINES[1][1], *WITH_FLAG, *MOVE), "CronJob", WRITE) or {}
+    report = next((a.split("=", 1)[1] for a in (container(cj)["args"] if cj else []) if a.startswith("--report-configmap=")), "")
+    check(report == REPORT and report != CUTOVER_REPORT, f"the runs write the report {REPORT}, not the operator's default ({report})")
+    r = meta("--set-string", f"{OPERATOR_REPORT}={report}")
+    check(r.returncode != 0 and f"{OPERATOR_REPORT} is {report}" in r.stderr,
+          f"the meta render fails while the move is set and {OPERATOR_REPORT} names the runs' report ({r.stderr.strip()[-200:]})")
+    r = meta("--set-string", f"{OPERATOR_REPORT}=agent-manager-migrate-report")
+    check(r.returncode == 0, f"the meta render passes while {OPERATOR_REPORT} names another report ({r.stderr.strip()[-200:]})")
+    r = helm(META, "-f", f"{META}/ci/ci-values.yaml", "--set", "components.kagent.enabled=true",
+             "--set", "components.agent-manager.enabled=true", "--set-string", f"{OPERATOR_REPORT}={report}")
+    check(r.returncode == 0, f"the meta render passes while {OPERATOR_REPORT} names the runs' report without the move ({r.stderr.strip()[-200:]})")
 
 
 def main():

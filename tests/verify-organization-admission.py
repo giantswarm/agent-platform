@@ -105,13 +105,6 @@ policy holds:
   cluster-admin) creates agent-manager's Kustomization reader, a Role and its
   RoleBinding in the Flux namespace (agentPlatformOrganizations.kustomizationReader,
   giantswarm/giantswarm#39600): no organization policy holds them;
-- while the run by hand of a connector move names an organization namespace
-  (agentManager.migration.connectorMove, giantswarm/giantswarm#39880), the
-  connectivity release's writer creates the move's Role and its RoleBinding of
-  the migration's ServiceAccount of the kagent namespace there:
-  agent-platform-organization-rolebinding-subjects admits that binding as the
-  chart renders it, and refuses it in a namespace the move does not name, by
-  another name, to another role, or with another or a second subject;
 - an organization admin's Secret delete is answered with a Status, never the
   Secret: a delete the API server would answer with it (Orphan, Foreground,
   orphanDependents, a finalizer, also one the admin's own update added) is
@@ -237,18 +230,6 @@ AM_KUSTOMIZATION_READER = "agent-manager-kustomization-reader"
 KUSTOMIZATION_READER = ["--set-json", "agentPlatformOrganizations.kustomizationReader=" + json.dumps(
     {"serviceAccount": {"namespace": RELEASE_NS, "name": AGENT_MANAGER}})]
 TENANT = f"system:serviceaccount:{RELEASE_NS}:agent-platform-flux"
-# The run by hand of a connector move that names ORG (giantswarm/giantswarm#39880):
-# agent-manager and its migration on, the agent chart's 3.x line, a migrate
-# image with --moved-connectors. The move's Role and RoleBinding in ORG bind
-# the migration's ServiceAccount of the kagent namespace.
-MIGRATE_SA = "agent-platform-connectivity-agent-manager-migrate"
-MOVE_ROLE = f"{MIGRATE_SA}-moved-connectors"
-CONNECTOR_MOVE = ["--set", "components.agent-manager.enabled=true", "--set", "global.domain=acme.example.io",
-                  "--set", "global.identity.issuerUrl=https://dex.acme.example.io", "--set", "global.identity.clientId=platform",
-                  "--set", "global.identity.existingSecret=platform-oauth", "--set", "agent-manager.agentChart.semver=>=3.0.0 <4.0.0",
-                  "--set-string", "agentManager.migration.image.tag=4.4.0",
-                  "--set", "agentManager.migration.connectorMove.movedConnectors[0]=slack",
-                  "--set", f"agentManager.migration.connectorMove.organizationNamespaces[0]={ORG}"]
 UID ="6c1f9a52-0d7e-4b3a-9a51-2f4f0e1a2b3c"
 LABELS = {"agent-platform.giantswarm.io/organization": "payments", "agent-platform.giantswarm.io/organization-uid": UID}
 SPACE = "agent-platform.giantswarm.io/space"  # public on an organization's public namespace, absent on the private one
@@ -406,13 +387,6 @@ def check_render(chart):
     if len(others["flux-shared"]) != 4:
         fail("the operator's policies do not render with agent-manager in the Flux namespace")
     others["kustomization-reader"] = kustomization_reader
-    # The subjects policy of a connector move that names ORG, and the move's
-    # Role and RoleBinding (prove_connector_move applies the policy).
-    move = docs(render(chart, *ON, *SUBSTRATE, *APPROVAL_READER, *CREDENTIAL_API_PAIR, *MUSTER_READER_PAIR, *KAGENT_RELEASE,
-                       *KUSTOMIZATION_READER, *CONNECTOR_MOVE))
-    others["connector-move"] = [d for d in move if d["metadata"]["name"] in ("agent-platform-organization-rolebinding-subjects", MOVE_ROLE)]
-    if sorted(d["kind"] for d in others["connector-move"]) != ["Role", "RoleBinding", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"]:
-        fail(f"a connector move that names {ORG} does not render the move's Role and RoleBinding and the subjects policy")
     return roles, policies, others
 
 
@@ -1044,34 +1018,6 @@ def prove_kustomization_reader(objs):
     for d in objs:
         case(f"the connectivity release's writer creates the {d['kind']} {AM_KUSTOMIZATION_READER} in the Flux namespace",
              create(d, as_=TENANT))
-
-
-def prove_connector_move(objs):
-    """The run by hand of a connector move (giantswarm/giantswarm#39880): with the
-    subjects policy of a render that names ORG in place, the connectivity
-    release's writer creates the move's Role and RoleBinding there; the policy
-    admits the binding of the migration's ServiceAccount, which it refuses for
-    any other RoleBinding, only as the chart renders it and only in a named
-    namespace."""
-    policy = "agent-platform-organization-rolebinding-subjects"
-    apply_everyone([d for d in objs if d["metadata"]["name"] == policy], f"a connector move that names {ORG}")
-    role = next(d for d in objs if d["kind"] == "Role")
-    binding = next(d for d in objs if d["kind"] == "RoleBinding")
-    case(f"the connectivity release's writer creates the move's Role in {ORG}", create(role, as_=TENANT))
-    must(create(role, dry=False), f"create the move's Role in {ORG}")
-    case(f"the connectivity release's writer creates the move's RoleBinding of kagent/{MIGRATE_SA} in {ORG}", create(binding, as_=TENANT))
-    sa_subject = binding["subjects"][0]
-    other_sa = {"kind": "ServiceAccount", "name": "kagent-controller", "namespace": "kagent"}
-    msg = "binds no system: group or user and no ServiceAccount of another namespace"
-    for what, namespace, name, role_ref, subjects in (
-            (f"in {ORG2}, a namespace the move does not name", ORG2, MOVE_ROLE, binding["roleRef"], [sa_subject]),
-            ("by another name", ORG, "migrate-wide", binding["roleRef"], [sa_subject]),
-            ("to the ClusterRole cluster-admin", ORG, MOVE_ROLE, {**binding["roleRef"], "kind": "ClusterRole", "name": "cluster-admin"}, [sa_subject]),
-            ("to another Role", ORG, MOVE_ROLE, {**binding["roleRef"], "name": "migrate-wide"}, [sa_subject]),
-            ("with a second ServiceAccount of the kagent namespace", ORG, MOVE_ROLE, binding["roleRef"], [sa_subject, other_sa]),
-            ("of another ServiceAccount of the kagent namespace", ORG, MOVE_ROLE, binding["roleRef"], [other_sa])):
-        b = {**binding, "metadata": {**binding["metadata"], "name": name, "namespace": namespace}, "roleRef": role_ref, "subjects": subjects}
-        case(f"the connectivity release's writer creates no move RoleBinding {what}", create(b, as_=TENANT), policy, msg)
 
 
 def prove_flux_role():
@@ -2011,7 +1957,6 @@ def main():
                           prove_muster_credential_refs):
                 prove()
             prove_kustomization_reader(others["kustomization-reader"])
-            prove_connector_move(others["connector-move"])
             prove_everyone_oidc(others["oidc"])
             prove_everyone_sa(others["sa"])
             prove_reader_in_flux_namespace(others["flux-shared"])

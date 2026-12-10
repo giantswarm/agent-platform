@@ -130,13 +130,7 @@ these.
     identities: a Group or User by its name (RBAC ignores their namespace), a
     ServiceAccount as its User name, in the binding's namespace when it names
     none. The namespace controller and the garbage collector change such a
-    binding without changing what it grants (a finalizer). While the run by
-    hand of a connector move names organization namespaces
-    (agentManager.migration.connectorMove.organizationNamespaces,
-    giantswarm/giantswarm#39880), the chart's RoleBinding
-    <migration>-moved-connectors in one of those namespaces is admitted too:
-    to the Role of its name, binding the migration's ServiceAccount of the
-    kagent namespace alone (kagent/migrate-rbac.yaml).
+    binding without changing what it grants (a finalizer).
   * agent-platform-organization-flux-writes: what an organization's Flux
     ServiceAccount (agents-* or public-agents-* in fluxNamespace, not the
     operator) writes in an organization namespace: a RoleBinding binds the ClusterRole
@@ -231,12 +225,6 @@ controllers) is the same pair of policies as a tenant's
 {{- range $sa, $roles := $bindings }}{{- $bindingEntries = append $bindingEntries (printf "'%s': ['%s']" $sa (join "', '" $roles)) }}{{- end }}
 {{- $bindingMap := printf "{%s}" (join ", " $bindingEntries) }}
 {{- $fluxNs := $values.fluxNamespace | default "" }}
-{{- $moveNamespaces := list }}
-{{- with include "agent-platform.kagent.migration.connectorMove" . }}
-{{- $moveNamespaces = (fromJson .).organizationNamespaces | default list }}
-{{- end }}
-{{- $moveName := printf "%s-moved-connectors" (include "agent-platform.kagent.migration.name" .) }}
-{{- $moveSubject := dict "kind" "ServiceAccount" "name" (include "agent-platform.kagent.migration.name" .) "namespace" (.Values.kagent.namespaceOverride | default .Release.Namespace) }}
 {{- $fluxSource := $values.fluxSource | default dict }}
 {{- $fluxSourceKind := $fluxSource.kind | default "GitRepository" }}
 {{- $fluxSourceName := "" }}
@@ -812,19 +800,6 @@ spec:
         has(namespaceObject.metadata.labels) && {{ squote $space }} in namespaceObject.metadata.labels &&
         namespaceObject.metadata.labels[{{ squote $space }}] == 'public' &&
         variables.subjects.all(k, k in variables.everyone) && variables.everyone.all(k, k in variables.subjects)
-    {{- if $moveNamespaces }}
-    # The run by hand of a connector move (giantswarm/giantswarm#39880): the
-    # chart's RoleBinding in an organization namespace that
-    # agentManager.migration.connectorMove.organizationNamespaces names, to
-    # the Role of its name, binding the migration's ServiceAccount alone.
-    - name: connectorMove
-      expression: >-
-        object.metadata.name == {{ squote $moveName }} && request.namespace in ['{{ join "', '" $moveNamespaces }}'] &&
-        object.roleRef.apiGroup == 'rbac.authorization.k8s.io' && object.roleRef.kind == 'Role' && object.roleRef.name == {{ squote $moveName }} &&
-        has(object.subjects) && size(object.subjects) == 1 && object.subjects[0].kind == 'ServiceAccount' &&
-        object.subjects[0].name == {{ squote $moveSubject.name }} &&
-        has(object.subjects[0].namespace) && object.subjects[0].namespace == {{ squote $moveSubject.namespace }}
-    {{- end }}
     # A system: identity (a group or a user) other than a ServiceAccount of
     # this namespace, or a ServiceAccount of another namespace: for the
     # operator, but the one of the Flux namespace named after this
@@ -840,7 +815,7 @@ spec:
         (s.kind != 'ServiceAccount' && s.name.startsWith('system:') &&
         !(s.kind == 'User' && s.name.startsWith('system:serviceaccount:' + request.namespace + ':'))))
   validations:
-    - expression: "variables.everyoneBinding || variables.collectorKeeps || {{ if $moveNamespaces }}variables.connectorMove || {{ end }}size(variables.refused) == 0"
+    - expression: "variables.everyoneBinding || variables.collectorKeeps || size(variables.refused) == 0"
       reason: Forbidden
       messageExpression: >-
         'a RoleBinding in an organization namespace binds no system: group or user and no ServiceAccount of another namespace; refused: ' +

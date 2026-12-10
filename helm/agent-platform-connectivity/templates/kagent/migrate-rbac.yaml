@@ -75,24 +75,22 @@ their spec and status, never a Secret. A name of its own keeps it apart from
 the GitOps namespaces' Role, also where fluxNamespace is one of them; a
 namespace named twice gets one pair.
 
-While the run by hand of a connector move is set and names organization
-namespaces (agentManager.migration.connectorMove, giantswarm/giantswarm#39880;
-agent-platform.kagent.migration.connectorMoveWrites), a Role + RoleBinding
-<name>-moved-connectors in each of them, and nowhere else: the cut-over's
-rights of the ClusterRole above, no more, scoped to the namespaces the person
-names, because the 3.x line after the cut-over and the 2.x line hold none
-there. Reads of the HelmReleases, OCIRepositories and Agents; the update of a
-HelmRelease and the report ConfigMap's writes, which
-agent-platform-organization-migrate-scope holds to spec.values and the
-report's name as during the cut-over. No list on namespaces: the runs name
-them. On the 2.x line migrate also lists the AgentTemplates of each
-organization namespace (its 1.x -> 2.x hop), which this Role does not give, so
-the render fails there while the list is set
-(agent-platform.kagent.migration.connectorMove). The RoleBinding binds a
-ServiceAccount of another namespace, which
-agent-platform-organization-rolebinding-subjects admits for this binding in
-the named namespaces only. A named namespace that does not exist fails the
-upgrade.
+While the run by hand of a connector move is set
+(agentManager.migration.connectorMove, giantswarm/giantswarm#39880), its runs
+write their own report, agent-manager-moved-connectors-report
+(agent-platform.kagent.migration.connectorMoveReport), in each namespace they
+read: the Role above gets its get and update there too. While the move names
+organization namespaces (agent-platform.kagent.migration.connectorMoveWrites)
+the ClusterRole gets the cut-over's writes, with the move's report in place of
+the cut-over's: the update of a HelmRelease, the create of a ConfigMap and the
+get and update of agent-manager-moved-connectors-report. RBAC cannot select
+the named namespaces, so agent-platform-organization-migrate-scope holds these
+writes to them (and to spec.values and the report's name) as during the
+cut-over; no object of the move renders in an organization namespace. A named
+namespace that does not exist, or carries no organization label, no longer
+fails the upgrade: the dry run reads it as empty, and the writing run fails on
+that namespace's writes alone (the API server or the policy refuses them) and
+writes the others.
 
 */ -}}
 {{- if (include "agent-platform.kagent.migration" .) }}
@@ -100,6 +98,7 @@ upgrade.
 {{- $name := include "agent-platform.kagent.migration.name" . }}
 {{- $sa := $name }}
 {{- $skillsAuth := include "agent-platform.agentManager.skillsGitAuth" . | fromJson }}
+{{- $move := include "agent-platform.kagent.migration.connectorMove" . }}
 {{- /* The 0.x kagent.dev CRDs the api.kagent.dev line no longer serves (agent-manager's LegacyCRDs). */}}
 {{- $legacyCRDs := list "agents" "sandboxagents" "agentharnesses" "memories" "toolservers" "modelconfigs" "remotemcpservers" "modelproviderconfigs" "mcpservers" }}
 ---
@@ -150,7 +149,7 @@ rules:
     verbs: ["create"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["agent-manager-migrate-report"]
+    resourceNames: ["agent-manager-migrate-report"{{ if $move }}, {{ include "agent-platform.kagent.migration.connectorMoveReport" $ | quote }}{{ end }}]
     verbs: ["get", "update"]
   {{- with $skillsAuth.current }}
   - apiGroups: [""]
@@ -211,7 +210,13 @@ rules:
     resources: ["agents"]
     verbs: ["list"]
   {{- end }}
-  {{- if include "agent-platform.kagent.migration.v3Writes" . }}
+  {{- if include "agent-platform.kagent.migration.organizationWrites" . }}
+  {{- /* The cut-over's report while it runs, the move's while a move names
+  organization namespaces (agent-platform-organization-migrate-scope holds
+  each to its namespaces). */}}
+  {{- $reports := list }}
+  {{- if include "agent-platform.kagent.migration.v3Writes" . }}{{ $reports = append $reports "agent-manager-migrate-report" }}{{ end }}
+  {{- if include "agent-platform.kagent.migration.connectorMoveWrites" . }}{{ $reports = append $reports (include "agent-platform.kagent.migration.connectorMoveReport" .) }}{{ end }}
   - apiGroups: ["helm.toolkit.fluxcd.io"]
     resources: ["helmreleases"]
     verbs: ["update"]
@@ -221,7 +226,7 @@ rules:
     verbs: ["create"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["agent-manager-migrate-report"]
+    resourceNames: {{ $reports | toJson }}
     verbs: ["get", "update"]
   {{- end }}
   {{- end }}
@@ -326,51 +331,5 @@ subjects:
   - kind: ServiceAccount
     name: {{ $sa }}
     namespace: {{ $kagentNs }}
-{{- end }}
-{{- with include "agent-platform.kagent.migration.connectorMove" . }}
-{{- range $ns := (fromJson .).organizationNamespaces }}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: {{ $name }}-moved-connectors
-  namespace: {{ $ns | quote }}
-  labels:
-    {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
-rules:
-  - apiGroups: ["helm.toolkit.fluxcd.io"]
-    resources: ["helmreleases"]
-    verbs: ["get", "list", "update"]
-  - apiGroups: ["source.toolkit.fluxcd.io"]
-    resources: ["ocirepositories"]
-    verbs: ["get", "list"]
-  - apiGroups: ["api.kagent.dev"]
-    resources: ["agents"]
-    verbs: ["list"]
-  # RBAC cannot name the object of a create.
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    verbs: ["create"]
-  - apiGroups: [""]
-    resources: ["configmaps"]
-    resourceNames: ["agent-manager-migrate-report"]
-    verbs: ["get", "update"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: {{ $name }}-moved-connectors
-  namespace: {{ $ns | quote }}
-  labels:
-    {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: {{ $name }}-moved-connectors
-subjects:
-  - kind: ServiceAccount
-    name: {{ $sa }}
-    namespace: {{ $kagentNs }}
-{{- end }}
 {{- end }}
 {{- end }}

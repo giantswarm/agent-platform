@@ -236,15 +236,23 @@ nothing; agent-platform.kagent.migration.connectorMoveImage fails the render
 below the releases that have it) and the organization namespaces the person
 names as --organization-namespaces (none when the list is empty: the default,
 auto, reads them on the 2.x -> 3.x path only, giantswarm/agent-manager#634),
-in place of the main run's AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES; the
-rest of its environment, its identity, labels and network policy are the main
-run's. The main run's arguments, environment and hash never carry the input:
-a writing run with it between step 1 of a move and the move would rename
-server:<name> and drop it as a duplicate of its copy (PRD Q51 d), so setting
-or changing it starts no run. */ -}}
+in place of the main run's AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES, and
+a report of their own, agent-manager-moved-connectors-report
+(agent-platform.kagent.migration.connectorMoveReport): agent-platform-operator
+reads only the cut-over's report for its ready mark, so a move run never sets
+or removes that mark. The rest of its environment, its identity, labels and
+network policy are the main run's. While
+agent-platform-organization-migrate-scope renders
+(agent-platform.kagent.migration.organizationWrites), an init container first
+proves that the API server enforces it
+(agent-platform.kagent.migration.scopeProbe). The main run's arguments,
+environment and hash never carry the input: a writing run with it between
+step 1 of a move and the move would rename server:<name> and drop it as a
+duplicate of its copy (PRD Q51 d), so setting or changing it starts no run. */ -}}
 {{- include "agent-platform.kagent.migration.connectorMoveImage" $ }}
 {{- $orgs := $move.organizationNamespaces }}
-{{- $moveArgs := list (printf "--moved-connectors=%s" (join "," $move.movedConnectors)) (printf "--organization-namespaces=%s" (ternary (join "," $orgs) "none" (gt (len $orgs) 0))) }}
+{{- $moveArgs := list (printf "--moved-connectors=%s" (join "," $move.movedConnectors)) (printf "--organization-namespaces=%s" (ternary (join "," $orgs) "none" (gt (len $orgs) 0))) (printf "--report-configmap=%s" (include "agent-platform.kagent.migration.connectorMoveReport" $)) }}
+{{- $probeNs := ternary $kagentNs "" (eq (include "agent-platform.kagent.migration.organizationWrites" $) "true") }}
 {{- $moveEnv := list }}
 {{- range $env }}
 {{- if ne .name "AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES" }}{{ $moveEnv = append $moveEnv . }}{{ end }}
@@ -278,7 +286,7 @@ spec:
       activeDeadlineSeconds: 900
       ttlSecondsAfterFinished: 86400
       template:
-        {{- include "agent-platform.kagent.migration.podTemplate" (dict "root" $ "serviceAccountName" $sa "image" $image "args" $run.args "env" $moveEnv) | nindent 8 }}
+        {{- include "agent-platform.kagent.migration.podTemplate" (dict "root" $ "serviceAccountName" $sa "image" $image "args" $run.args "env" $moveEnv "probeNamespace" $probeNs) | nindent 8 }}
 {{- end }}
 {{- end }}
 ---
