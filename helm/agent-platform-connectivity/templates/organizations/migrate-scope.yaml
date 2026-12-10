@@ -20,9 +20,12 @@ RBAC cannot select namespaces by label, so this policy holds them to
 A bug or a leaked token of the run then cannot rewrite the platform's own
 HelmReleases or another namespace's ConfigMaps. Rendered with those rights
 only: while agentManager.migration.cutover is set
-(agent-platform.kagent.migration.v3Writes).
+(agent-platform.kagent.migration.v3Writes), and while the run by hand of a
+connector move holds the same writes in the organization namespaces it names
+(agent-platform.kagent.migration.connectorMoveWrites,
+giantswarm/giantswarm#39880).
 */ -}}
-{{- if include "agent-platform.kagent.migration.v3Writes" . }}
+{{- if or (include "agent-platform.kagent.migration.v3Writes" .) (include "agent-platform.kagent.migration.connectorMoveWrites" .) }}
 {{- $label := include "agent-platform.organizations.label" . }}
 {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
 {{- $platform := include "agent-platform.platformNamespaces" . | fromJsonArray }}

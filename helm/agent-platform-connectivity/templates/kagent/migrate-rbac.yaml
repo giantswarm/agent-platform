@@ -75,6 +75,21 @@ their spec and status, never a Secret. A name of its own keeps it apart from
 the GitOps namespaces' Role, also where fluxNamespace is one of them; a
 namespace named twice gets one pair.
 
+While the run by hand of a connector move is set and names organization
+namespaces (agentManager.migration.connectorMove, giantswarm/giantswarm#39880;
+agent-platform.kagent.migration.connectorMoveWrites), a Role + RoleBinding
+<name>-moved-connectors in each of them, and nowhere else: the cut-over's
+rights of the ClusterRole above, no more, scoped to the namespaces the person
+names, because the 3.x line after the cut-over and the 2.x line hold none
+there. Reads of the HelmReleases, OCIRepositories and Agents; the update of a
+HelmRelease and the report ConfigMap's writes, which
+agent-platform-organization-migrate-scope holds to spec.values and the
+report's name as during the cut-over. No list on namespaces: the runs name
+them. On the 2.x line migrate also lists the AgentTemplates of each
+organization namespace (its 1.x -> 2.x hop), which this Role does not give, so
+the run fails there before it writes anything (UPGRADE.md). A named namespace
+that does not exist fails the upgrade.
+
 */ -}}
 {{- if (include "agent-platform.kagent.migration" .) }}
 {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
@@ -307,5 +322,51 @@ subjects:
   - kind: ServiceAccount
     name: {{ $sa }}
     namespace: {{ $kagentNs }}
+{{- end }}
+{{- with include "agent-platform.kagent.migration.connectorMove" . }}
+{{- range $ns := (fromJson .).organizationNamespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-moved-connectors
+  namespace: {{ $ns | quote }}
+  labels:
+    {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: ["helm.toolkit.fluxcd.io"]
+    resources: ["helmreleases"]
+    verbs: ["get", "list", "update"]
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: ["ocirepositories"]
+    verbs: ["get", "list"]
+  - apiGroups: ["api.kagent.dev"]
+    resources: ["agents"]
+    verbs: ["list"]
+  # RBAC cannot name the object of a create.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["agent-manager-migrate-report"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-moved-connectors
+  namespace: {{ $ns | quote }}
+  labels:
+    {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-moved-connectors
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $kagentNs }}
+{{- end }}
 {{- end }}
 {{- end }}

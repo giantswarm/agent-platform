@@ -208,6 +208,74 @@ afterwards, the identity keeps its reads on the 3.x line and no write there.
 {{- end -}}
 
 {{/*
+The input of the run by hand of a connector move
+(agentManager.migration.connectorMove, giantswarm/giantswarm#39880;
+migrate-cronjob.yaml): while the migration renders and movedConnectors names a
+connector, a JSON object {movedConnectors, organizationNamespaces}, each a list
+of non-empty strings (organizationNamespaces without duplicates); empty
+otherwise, so nothing of the move renders. The entries reach agent-manager as
+they are: its migrate refuses a malformed one before it reads anything. Fails
+on another kind, an empty entry, and organization namespaces while
+agentPlatformOrganizations is off (there are none).
+*/}}
+{{- define "agent-platform.kagent.migration.connectorMove" -}}
+{{- if include "agent-platform.kagent.migration" . -}}
+{{- $cm := dig "connectorMove" dict (.Values.agentManager.migration | default dict) | default dict -}}
+{{- if not (kindIs "map" $cm) -}}
+{{- fail (printf "agentManager.migration.connectorMove must be a map with movedConnectors and organizationNamespaces, got the %s %q" (kindOf $cm) (toString $cm)) -}}
+{{- end -}}
+{{- $out := dict -}}
+{{- range $key := list "movedConnectors" "organizationNamespaces" -}}
+{{- $v := dig $key list $cm | default list -}}
+{{- if not (kindIs "slice" $v) -}}
+{{- fail (printf "agentManager.migration.connectorMove.%s must be a list of non-empty strings, got the %s %q" $key (kindOf $v) (toString $v)) -}}
+{{- end -}}
+{{- range $v -}}
+{{- if or (not (kindIs "string" .)) (not .) -}}
+{{- fail (printf "agentManager.migration.connectorMove.%s: every entry is a non-empty string, got the %s %q" $key (kindOf .) (toString .)) -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $out $key ($v | uniq) -}}
+{{- end -}}
+{{- if $out.movedConnectors -}}
+{{- if and $out.organizationNamespaces (not (include "agent-platform.organizations.enabled" .)) -}}
+{{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces names %s, but agentPlatformOrganizations is off: there are no organization namespaces; leave the list empty" (join ", " $out.organizationNamespaces)) -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Truthy while the run by hand of a connector move names organization
+namespaces (agent-platform.kagent.migration.connectorMove): the migration's
+identity then holds the cut-over's rights in each of them (migrate-rbac.yaml),
+its writes held by agent-platform-organization-migrate-scope, and reads the
+organizations' Kustomizations (agent-platform.kagent.migration.fluxReaderNamespaces).
+*/}}
+{{- define "agent-platform.kagent.migration.connectorMoveWrites" -}}
+{{- with include "agent-platform.kagent.migration.connectorMove" . -}}
+{{- if (fromJson .).organizationNamespaces -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+agent-manager's migrate takes --moved-connectors from 4.4.0-rc.1 on the 4.x
+line (giantswarm/agent-manager#637) and from 5.0.0-rc.16 on 5.x
+(giantswarm/agent-manager#635). The runs of a connector move pass it as an
+argument, so an older migrate fails the run on the unknown flag instead of
+renaming nothing; and while agentManager.migration.image.tag reads as a
+release version, one below those fails the render here. A tag that does not
+read as one (a digest-like or branch name) passes. Emits nothing.
+*/}}
+{{- define "agent-platform.kagent.migration.connectorMoveImage" -}}
+{{- $tag := toString .Values.agentManager.migration.image.tag -}}
+{{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag) (not (semverCompare ">=4.4.0-rc.1 <5.0.0-0 || >=5.0.0-rc.16" $tag)) -}}
+{{- fail (printf "agentManager.migration.connectorMove.movedConnectors is set, but the migrate run's agent-manager (agentManager.migration.image.tag %q) has no --moved-connectors: it needs 4.4.0-rc.1 or later on 4.x, 5.0.0-rc.16 or later on 5.x; raise the floor of components.agent-manager.versionRange or set the tag (that starts the main run once, without the moved connectors)" $tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The namespaces where the run reads the Flux Kustomizations that the Flux
 labels (kustomize.toolkit.fluxcd.io/name, /namespace) of its releases and
 chart sources name, and their GitRepositories, as a JSON list without
@@ -223,8 +291,10 @@ unwritten (giantswarm/agent-manager#546). Empty while the migration is off.
   keeps the organizations' Kustomizations (agents-<name>, public-agents-<name>)
   and their source is the installation's (fluxSource), only while the run
   reads the organization namespaces: the cut-over on the 3.x line
-  (agent-platform.kagent.migration.v3Writes) or the 3.x preflight on an
-  earlier line; the 3.x line without the cut-over leaves them alone
+  (agent-platform.kagent.migration.v3Writes), the 3.x preflight on an
+  earlier line, or the run by hand of a connector move that names them
+  (agent-platform.kagent.migration.connectorMoveWrites); the 3.x line without
+  the cut-over leaves them alone
   (AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES none, migrate-cronjob.yaml).
   And only while the meta chart derives agent-manager's Kustomization reader
   (agentPlatformOrganizations.kustomizationReader: no remote target, where the
@@ -237,7 +307,7 @@ unwritten (giantswarm/agent-manager#546). Empty while the migration is off.
 {{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) -}}
 {{- $am := include "agent-platform.agentManager.chartValues" . | fromJson -}}
 {{- $preflight := and (include "agent-platform.kagent.migration.v3Line" .) (not (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am))) -}}
-{{- $readsOrganizations := or (include "agent-platform.kagent.migration.v3Writes" .) (and (include "agent-platform.organizations.enabled" .) $preflight) -}}
+{{- $readsOrganizations := or (include "agent-platform.kagent.migration.v3Writes" .) (and (include "agent-platform.organizations.enabled" .) $preflight) (include "agent-platform.kagent.migration.connectorMoveWrites" .) -}}
 {{- if and $fluxNs $readsOrganizations (include "agent-platform.organizations.kustomizationReader" . | fromJson).serviceAccount -}}
 {{- $out = append $out $fluxNs -}}
 {{- end -}}
