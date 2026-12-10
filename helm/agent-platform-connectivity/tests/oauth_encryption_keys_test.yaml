@@ -1,0 +1,81 @@
+suite: managers' OAuth encryption keys
+templates:
+  - oauth-encryption-keys.yaml
+release:
+  name: agent-platform-connectivity
+  namespace: agent-platform
+set:
+  oauthEncryptionKeys:
+    - manager: agent-manager
+      name: agent-manager-oauth-encryption-key
+      namespace: agent-platform
+      key: key
+kubernetesProvider:
+  scheme:
+    "v1/Secret":
+      gvr:
+        version: v1
+        resource: secrets
+      namespaced: true
+tests:
+  - it: renders nothing without an entry
+    set:
+      oauthEncryptionKeys: []
+    asserts:
+      - hasDocuments:
+          count: 0
+  - it: generates a 32-byte key, kept on uninstall
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Secret
+      - equal:
+          path: metadata.name
+          value: agent-manager-oauth-encryption-key
+      - equal:
+          path: metadata.namespace
+          value: agent-platform
+      - equal:
+          path: metadata.annotations["helm.sh/resource-policy"]
+          value: keep
+      - equal:
+          path: metadata.labels["app.kubernetes.io/component"]
+          value: agent-manager
+      # base64 of the 44-character base64 form of 32 bytes
+      - matchRegex:
+          path: data.key
+          pattern: ^[A-Za-z0-9+/]{59}=$
+  - it: keeps the live key and every other entry of this release's Secret
+    kubernetesProvider:
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: agent-manager-oauth-encryption-key
+            namespace: agent-platform
+            annotations:
+              meta.helm.sh/release-name: agent-platform-connectivity
+              meta.helm.sh/release-namespace: agent-platform
+          data:
+            key: a2VwdA==
+            previous: b2xk
+    asserts:
+      - equal:
+          path: data
+          value:
+            key: a2VwdA==
+            previous: b2xk
+  - it: refuses a Secret of that name another owner holds
+    kubernetesProvider:
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata:
+            name: agent-manager-oauth-encryption-key
+            namespace: agent-platform
+          data:
+            key: b3RoZXI=
+    asserts:
+      - failedTemplate:
+          errorPattern: "exists and is not this release's \\(no Helm release\\)"

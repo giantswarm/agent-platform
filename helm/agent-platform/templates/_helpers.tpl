@@ -916,6 +916,13 @@ schema refuses the key. An installation's own rbac.namespaces stays. */ -}}
 {{- fail (printf "agent-manager.flux.helmReleaseServiceAccount (%s) differs from kagent.fluxServiceAccountName (%s): the agents' HelmReleases have one tenant identity — set kagent.fluxServiceAccountName and leave agent-manager.flux.helmReleaseServiceAccount unset" $own $sa) -}}
 {{- end -}}
 {{- $_ := set $derived "flux" (dict "helmReleaseServiceAccount" $sa) -}}
+{{- /* The key sealing the requestState of the URL interactions muster relays,
+which the connectivity release generates (agent-platform.oauthEncryptionKeys). */ -}}
+{{- range (include "agent-platform.oauthEncryptionKeys" .root | fromJson).keys -}}
+{{- if eq .manager "agent-manager" -}}
+{{- $_ := set $derived "oauth" (dict "requestStateSecret" (dict "name" .name "key" .key)) -}}
+{{- end -}}
+{{- end -}}
 {{- /* agent-manager opens credential-api operations at credential-api's
 in-cluster Service, with a projected token for credential-api's audience, while
 credential-api is on and the agent-manager floor takes the key
@@ -1101,6 +1108,16 @@ agent-manager sets it, from the same release. */ -}}
 {{- $derived = include "agent-platform.defaultAgent.derived" .root | fromJson -}}
 {{- end -}}
 {{- if eq .name "agent-platform-connectivity" -}}
+{{- with (include "agent-platform.oauthEncryptionKeys" .root | fromJson).keys -}}
+{{- $_ := set $derived "oauthEncryptionKeys" . -}}
+{{- end -}}
+{{- /* The connectivity release's copy of agent-manager's block carries the
+same key reference as the agent-manager release (componentDerivedValues). */ -}}
+{{- range (include "agent-platform.oauthEncryptionKeys" .root | fromJson).keys -}}
+{{- if eq .manager "agent-manager" -}}
+{{- $_ := set $derived "agent-manager" (dict "oauth" (dict "requestStateSecret" (dict "name" .name "key" .key))) -}}
+{{- end -}}
+{{- end -}}
 {{- if and (dig "agentgatewayRoute" "a2aServer" "enabled" false (.root.Values.klausGateway | default dict)) (include "agent-platform.componentEnabled" (dict "root" .root "name" "klaus-gateway")) -}}
 {{- $gateway := include "agent-platform.componentDerivedValues" (dict "root" .root "name" "klaus-gateway") | fromJson -}}
 {{- if $gateway.a2aServer -}}
@@ -1266,7 +1283,7 @@ values stay those of a chart without it. */ -}}
 and its block keeps its default. */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" $.root "name" $block) -}}
 {{- with include "agent-platform.changeOver.kagentNamespace" (dict "root" $.root "block" $block) -}}
-{{- $_ := set $derived $block (dict "kagent" (dict "namespace" .)) -}}
+{{- $_ := set $derived $block (merge (dict "kagent" (dict "namespace" .)) (index $derived $block | default dict)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -2263,6 +2280,24 @@ name one Secret. Emits JSON: {name, key}, or {}.
 {{- end -}}
 
 {{/*
+The OAuth encryption keys the connectivity release generates and keeps, one
+Secret per manager that takes one (templates/oauth-encryption-keys.yaml there):
+<manager>-oauth-encryption-key in the manager's namespace, entry key.
+agent-manager, from agent-platform.agentManager.requestStateFloor, reads it as
+oauth.requestStateSecret; without a key it answers the URL interactions muster
+relays to it as tool errors. A manager whose block names its own Secret gets
+none. Emits JSON: {"keys": [{manager, name, namespace, key}]}.
+*/}}
+{{- define "agent-platform.oauthEncryptionKeys" -}}
+{{- $keys := list -}}
+{{- $am := index .Values "agent-manager" | default dict -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.requestStateFloor" .))) (not (dig "oauth" "requestStateSecret" "name" "" $am)) -}}
+{{- $keys = append $keys (dict "manager" "agent-manager" "name" "agent-manager-oauth-encryption-key" "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" "agent-manager")) "key" "key") -}}
+{{- end -}}
+{{- dict "keys" $keys | toJson -}}
+{{- end -}}
+
+{{/*
 muster's pin of the workspace-manager's registration, deprecated, with
 provider instances and oauth.enabled while no provider Apps are named
 (agent-platform.workspaceManager.providerApps), which happens only with an
@@ -3189,6 +3224,10 @@ no comment inside the define.
 {{- /* The first agent-manager taking credentials.apiURL, which opens credential-api
 operations (giantswarm/agent-manager#594); empty until it is released. */ -}}
 {{- define "agent-platform.agentManager.credentialApiFloor" -}}{{- end -}}
+{{- /* The first agent-manager taking oauth.requestStateSecret, the key that
+seals the requestState of a URL interaction muster relays to it
+(giantswarm/agent-manager#477). */ -}}
+{{- define "agent-platform.agentManager.requestStateFloor" -}}4.0.0{{- end -}}
 {{- /* The first agent-manager that reads the RemoteMCPServer of an agent
 whose release names a valuesFrom with the first reader that may
 (giantswarm/agent-manager#526): an earlier one reads it with the reader that

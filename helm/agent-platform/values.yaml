@@ -1259,8 +1259,10 @@ components:  # @schema additionalProperties: true
     # and manages agents in the kagent namespace. No skill-manager: it calls
     # the skill-manager only when it pins a skill and answers that call
     # unavailable while it is down, so a failed skill-manager never holds it.
+    # After connectivity: its pod mounts the OAuth encryption key Secret the
+    # connectivity release generates (agent-platform.oauthEncryptionKeys).
     # Each reference is dropped at render time when its component is off.
-    dependsOn: [muster, kagent]
+    dependsOn: [muster, kagent, agent-platform-connectivity]
   skill-manager:  # @schema additionalProperties: true
     chart: skill-manager
     # The skill sources of the Agent Platform (giantswarm/skill-manager,
@@ -5281,6 +5283,11 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
 
 credentialApi:
   namespace: ""
+
+# Filled by the chart (agent-platform.oauthEncryptionKeys) and forwarded to
+# the connectivity release, which generates each manager's OAuth encryption
+# key; leave it empty.
+oauthEncryptionKeys: []  # @schema item: object; itemProperties: {"manager": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}, "key": {"type": "string"}}
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release

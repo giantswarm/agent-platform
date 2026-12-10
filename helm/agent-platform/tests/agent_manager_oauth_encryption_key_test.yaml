@@ -1,0 +1,73 @@
+suite: agent-manager OAuth encryption key
+templates:
+  - components.yaml
+release:
+  namespace: agent-platform
+values:
+  - ../ci/ci-values.yaml
+tests:
+  - it: hands agent-manager the key the connectivity release generates
+    documentSelector:
+      path: spec.chartRef.name
+      value: agent-manager
+      skipEmptyTemplates: true
+    asserts:
+      - equal:
+          path: spec.values.oauth.requestStateSecret
+          value:
+            name: agent-manager-oauth-encryption-key
+            key: key
+      - contains:
+          path: spec.dependsOn
+          content:
+            name: agent-platform-connectivity
+          any: true
+  - it: has the connectivity release generate it in agent-manager's namespace
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity
+      skipEmptyTemplates: true
+    asserts:
+      - equal:
+          path: spec.values.oauthEncryptionKeys
+          value:
+            - manager: agent-manager
+              name: agent-manager-oauth-encryption-key
+              namespace: agent-platform
+              key: key
+      - equal:
+          path: spec.values.agent-manager.oauth.requestStateSecret
+          value:
+            name: agent-manager-oauth-encryption-key
+            key: key
+  - it: keeps the installation's own Secret and generates none
+    set:
+      agent-manager.oauth.requestStateSecret.name: own-request-state
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity
+      skipEmptyTemplates: true
+    asserts:
+      - isEmpty:
+          path: spec.values.oauthEncryptionKeys
+  - it: forwards the installation's own Secret unchanged
+    set:
+      agent-manager.oauth.requestStateSecret.name: own-request-state
+    documentSelector:
+      path: spec.chartRef.name
+      value: agent-manager
+      skipEmptyTemplates: true
+    asserts:
+      - equal:
+          path: spec.values.oauth.requestStateSecret.name
+          value: own-request-state
+  - it: generates none with agent-manager off
+    set:
+      components.agent-manager.enabled: false
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity
+      skipEmptyTemplates: true
+    asserts:
+      - isEmpty:
+          path: spec.values.oauthEncryptionKeys

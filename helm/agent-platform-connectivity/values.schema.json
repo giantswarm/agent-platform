@@ -1958,6 +1958,27 @@
                 }
             }
         },
+        "oauthEncryptionKeys": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "key": {
+                        "type": "string"
+                    },
+                    "manager": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "namespace": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "platformPublicNamespace": {
             "type": "object",
             "additionalProperties": false,

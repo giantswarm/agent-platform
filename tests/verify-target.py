@@ -137,8 +137,10 @@ def targeted(doc: str) -> str:
     muster.bindingsUrl, kagent's actor JWT provider hostname), and agent-manager's
     namespace muster's session bindings and approval binder name
     (muster.credentialProvider.sessionBindings.allowedFrom,
-    rbac.approvalBinder.subjects, networkPolicy.musterSessionBindingsNamespace)."""
-    out, section, backends, skills, agentManagerNs = [], "", -1, -1, -1
+    rbac.approvalBinder.subjects, networkPolicy.musterSessionBindingsNamespace),
+    and the namespace of each manager's OAuth encryption key on the
+    connectivity release (oauthEncryptionKeys[].namespace: the manager's)."""
+    out, section, backends, skills, agentManagerNs, keys = [], "", -1, -1, -1, -1
     for line in doc.split("\n"):
         if re.match(r"^  \S", line):
             section = line.strip()
@@ -147,6 +149,8 @@ def targeted(doc: str) -> str:
             backends = -1
         if skills >= 0 and line.strip() and indent <= skills:
             skills = -1
+        if keys >= 0 and line.strip() and indent <= keys and not line.lstrip().startswith("- "):
+            keys = -1
         if agentManagerNs >= 0 and line.strip() and indent <= agentManagerNs:
             agentManagerNs = -1
         if re.match(r"^ +mcpBackends:$", line):
@@ -155,6 +159,10 @@ def targeted(doc: str) -> str:
             skills = indent
         elif re.match(r"^ +(sessionBindings|approvalBinder):$", line):
             agentManagerNs = indent
+        elif re.match(r"^ +oauthEncryptionKeys:$", line):
+            keys = indent
+        elif keys >= 0 and re.match(r"^ +namespace: default$", line):
+            line = line.replace(": default", ": agent-platform")
         elif (backends >= 0 or skills >= 0) and re.match(r"^ +namespace: default$", line):
             line = line.replace(": default", ": agent-platform")
         elif agentManagerNs >= 0 and re.match(r"^ +(- )?namespace: default$", line):

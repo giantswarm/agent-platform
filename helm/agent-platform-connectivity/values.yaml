@@ -1,6 +1,12 @@
 credentialApi:
   namespace: agent-platform-credential-api
 
+# The managers' OAuth encryption keys this release generates and keeps
+# (templates/oauth-encryption-keys.yaml), one Secret per entry: {manager,
+# name, namespace, key}. The meta chart fills the list
+# (agent-platform.oauthEncryptionKeys); an installation sets nothing here.
+oauthEncryptionKeys: []  # @schema item: object; itemProperties: {"manager": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}, "key": {"type": "string"}}
+
 global:
   registry: gsoci.azurecr.io
   imagePullSecrets: []

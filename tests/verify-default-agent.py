@@ -304,7 +304,7 @@ checks = {
     "range": (oci["spec"]["ref"]["semver"], values["components"]["skill-manager"]["versionRange"]),
     "targetNamespace": (hr["spec"]["targetNamespace"], "agent-platform"),
     "dependsOn": ([d["name"] for d in hr["spec"]["dependsOn"]], ["muster"]),
-    "agent-manager dependsOn (no skill-manager)": ([d["name"] for d in find(docs, "HelmRelease", "agent-manager")["spec"]["dependsOn"]], ["muster", "kagent"]),
+    "agent-manager dependsOn (no skill-manager)": ([d["name"] for d in find(docs, "HelmRelease", "agent-manager")["spec"]["dependsOn"]], ["muster", "kagent", "agent-platform-connectivity"]),
     "muster.mcpServer": (v["muster"]["mcpServer"], {"enabled": True, "auth": {"forwardToken": True, "requiredAudiences": ["dex-k8s-authenticator"]}}),
     "oauth.enabled": (v["oauth"]["enabled"], True),
     "MCP backend": (find(docs, "HelmRelease", "agent-platform-connectivity")["spec"]["values"]["networkPolicy"]["mcpBackends"]["skill-manager"],

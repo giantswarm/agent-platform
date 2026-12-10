@@ -102,7 +102,7 @@ LINE = {
     "kagent-crds": (KAGENT_LINE, []),
     "substrate": (SUBSTRATE_LINE, ["substrate-crds", "agent-platform-connectivity"]),
     "substrate-crds": (SUBSTRATE_LINE, []),
-    "agent-manager": (GSOCI, ["muster", "kagent"]),
+    "agent-manager": (GSOCI, ["muster", "kagent", "agent-platform-connectivity"]),
     # The Google access-token credential provider plugin beside Substrate
     # (giantswarm/substrate-credential-providers): 0.1.0 is its first release.
     "google-access-token-credential-provider": (GSOCI, ["substrate"]),

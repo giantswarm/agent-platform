@@ -33,6 +33,7 @@ spec:
   dependsOn:
     - name: muster
     - name: kagent
+    - name: agent-platform-connectivity
   values:
     agentChart:
       ociUrl: oci://gsoci.azurecr.io/charts/giantswarm/agent
@@ -101,6 +102,9 @@ spec:
       downstream:
         enabled: true
       enabled: true
+      requestStateSecret:
+        key: key
+        name: agent-manager-oauth-encryption-key
     observability:
       otel:
         endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -182,6 +186,9 @@ spec:
         downstream:
           enabled: true
         enabled: true
+        requestStateSecret:
+          key: key
+          name: agent-manager-oauth-encryption-key
       observability:
         otel:
           endpoint: http://otlp-gateway.kube-system.svc:4317
@@ -1337,6 +1344,11 @@ spec:
           egressFQDNs: []
         egressGateway:
           privateCIDRs: []
+    oauthEncryptionKeys:
+    - key: key
+      manager: agent-manager
+      name: agent-manager-oauth-encryption-key
+      namespace: default
     postgres:
       affinity: {}
       applicationDatabase:
