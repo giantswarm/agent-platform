@@ -71,7 +71,12 @@ The run's pod template, rendered once: migrate-cronjob.yaml hashes it into
 the name of the run the start hook creates (a changed template starts a new
 run, an unchanged one finds its run started) and emits it under the CronJob's
 jobTemplate. Takes a dict: root (the chart context),
-serviceAccountName (the migration's identity), image, args (list), env (list).
+serviceAccountName (the migration's identity), image, args (list), env (list),
+and optionally probeNamespace: the runs of a connector move set it while
+agent-platform-organization-migrate-scope renders, and an init container
+(agent-platform.kagent.migration.scopeProbe) then checks the policy before
+migrate starts. The main run passes none, so its template and hash are as
+they were.
 */}}
 {{- define "agent-platform.kagent.migration.podTemplate" -}}
 metadata:
@@ -91,6 +96,10 @@ spec:
     {{- range . }}
     - name: {{ if kindIs "map" . }}{{ .name }}{{ else }}{{ . }}{{ end }}
     {{- end }}
+  {{- end }}
+  {{- with .probeNamespace }}
+  initContainers:
+    {{- include "agent-platform.kagent.migration.scopeProbe" (dict "root" $.root "namespace" .) | nindent 4 }}
   {{- end }}
   containers:
     - name: migrate
@@ -119,6 +128,63 @@ spec:
     - name: tmp
       emptyDir:
         sizeLimit: {{ include "agent-platform.hooks.tmpLimit" .root }}
+{{- end -}}
+
+{{/*
+The probe of agent-platform-organization-migrate-scope, the init container of
+the runs of a connector move while the policy renders (migrate-cronjob.yaml).
+The ClusterRole of migrate-rbac.yaml and the policy that holds its writes come
+with the same upgrade, and the API server loads a new policy some time after
+it is written: a run started in that window would write with the rights and
+without the policy. So before migrate starts, the probe asks for a server-side
+dry run of a ConfigMap of another name than the reports in the given
+namespace (the kagent namespace, where the migration's Role lets the identity
+create ConfigMaps), which the policy refuses. Refused by the policy: migrate
+starts. Admitted, or refused for another reason: the run stops and writes
+nothing. The dry run goes to one API server: on a control plane with several,
+another can load the policy later, so a run starts a minute after the upgrade
+(UPGRADE.md). The image is the hooks' kubectl (hooks.kubectlImage); agent-manager's
+image has no shell. Takes a dict: root, namespace.
+*/}}
+{{- define "agent-platform.kagent.migration.scopeProbe" -}}
+- name: scope-probe
+  image: {{ include "agent-platform.hooks.imageRef" .root.Values.hooks.kubectlImage | quote }}
+  command: ["/bin/sh", "-eu", "-c"]
+  args:
+    - |
+      probe=agent-manager-moved-connectors-probe
+      if out=$(kubectl -n {{ .namespace }} create configmap "$probe" --dry-run=server -o name 2>&1); then
+        echo "agent-platform-organization-migrate-scope admitted the ConfigMap $probe in {{ .namespace }} (a server-side dry run, nothing written): the policy that holds this run's writes is not in force yet. The run stops and writes nothing; start it again a minute after the upgrade has applied (UPGRADE.md)." >&2
+        exit 1
+      fi
+      case "$out" in
+        *agent-platform-organization-migrate-scope*)
+          echo "agent-platform-organization-migrate-scope is in force: $out" ;;
+        *)
+          echo "the probe of agent-platform-organization-migrate-scope failed for another reason, so the run stops and writes nothing: $out" >&2
+          exit 1 ;;
+      esac
+  env:
+    # kubectl keeps its discovery cache under $HOME; the root filesystem is
+    # read-only.
+    - name: HOME
+      value: /tmp
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+      ephemeral-storage: {{ include "agent-platform.hooks.tmpRequest" .root }}
+    limits:
+      memory: 128Mi
+      ephemeral-storage: {{ include "agent-platform.hooks.tmpLimit" .root }}
+  volumeMounts:
+    - name: tmp
+      mountPath: /tmp
 {{- end -}}
 
 {{/*
@@ -208,6 +274,120 @@ afterwards, the identity keeps its reads on the 3.x line and no write there.
 {{- end -}}
 
 {{/*
+The input of the run by hand of a connector move
+(agentManager.migration.connectorMove, giantswarm/giantswarm#39880;
+migrate-cronjob.yaml): while the migration renders and movedConnectors names a
+connector, a JSON object {movedConnectors, organizationNamespaces}, each a list
+of non-empty strings (organizationNamespaces without duplicates); empty
+otherwise, so nothing of the move renders. The entries reach agent-manager as
+they are: its migrate refuses a malformed one before it reads anything. Fails
+on another kind, an empty entry, an organization namespace that is no
+namespace name (a DNS label; agent-platform-organization-migrate-scope names
+each in its rule), organization namespaces while agentPlatformOrganizations is
+off (there are none), and organization namespaces while
+agent-manager.agentChart.semver is no 3.x line: on the 2.x line migrate's
+1.x -> 2.x hop lists the AgentTemplates of every namespace it reads, which the
+cut-over's rights (the most the move holds) do not give, so the runs would
+fail there before any write.
+*/}}
+{{- define "agent-platform.kagent.migration.connectorMove" -}}
+{{- if include "agent-platform.kagent.migration" . -}}
+{{- $cm := dig "connectorMove" dict (.Values.agentManager.migration | default dict) | default dict -}}
+{{- if not (kindIs "map" $cm) -}}
+{{- fail (printf "agentManager.migration.connectorMove must be a map with movedConnectors and organizationNamespaces, got the %s %q" (kindOf $cm) (toString $cm)) -}}
+{{- end -}}
+{{- $out := dict -}}
+{{- range $key := list "movedConnectors" "organizationNamespaces" -}}
+{{- $v := dig $key list $cm | default list -}}
+{{- if not (kindIs "slice" $v) -}}
+{{- fail (printf "agentManager.migration.connectorMove.%s must be a list of non-empty strings, got the %s %q" $key (kindOf $v) (toString $v)) -}}
+{{- end -}}
+{{- range $v -}}
+{{- if or (not (kindIs "string" .)) (not .) -}}
+{{- fail (printf "agentManager.migration.connectorMove.%s: every entry is a non-empty string, got the %s %q" $key (kindOf .) (toString .)) -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $out $key ($v | uniq) -}}
+{{- end -}}
+{{- if $out.movedConnectors -}}
+{{- range $out.organizationNamespaces -}}
+{{- if or (gt (len .) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" .)) -}}
+{{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces: %q is no namespace name (a DNS label: lower-case letters, digits and '-', at most 63 characters)" .) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $out.organizationNamespaces (not (include "agent-platform.organizations.enabled" .)) -}}
+{{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces names %s, but agentPlatformOrganizations is off: there are no organization namespaces; leave the list empty" (join ", " $out.organizationNamespaces)) -}}
+{{- end -}}
+{{- $line := dig "agentChart" "semver" "2.x" (include "agent-platform.agentManager.chartValues" . | fromJson) | toString -}}
+{{- if and $out.organizationNamespaces (not (include "agent-platform.kagent.migration.isV3" $line)) -}}
+{{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces names %s, but the agent chart line (agent-manager.agentChart.semver %q) is not 3.x: there migrate's 1.x -> 2.x hop lists the AgentTemplates of each organization namespace, which the move's rights do not give, so the runs would fail before they write anything; leave the list empty and rename the organizations' server: entries by hand (the dry run reports none of their releases), or move the line to 3.x first" (join ", " $out.organizationNamespaces) $line) -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Truthy while the run by hand of a connector move names organization
+namespaces (agent-platform.kagent.migration.connectorMove): the migration's
+ClusterRole then holds the cut-over's writes, with the move's report in place
+of the cut-over's (migrate-rbac.yaml); agent-platform-organization-migrate-scope
+holds them to the named namespaces; and the identity reads the organizations'
+Kustomizations (agent-platform.kagent.migration.fluxReaderNamespaces).
+*/}}
+{{- define "agent-platform.kagent.migration.connectorMoveWrites" -}}
+{{- with include "agent-platform.kagent.migration.connectorMove" . -}}
+{{- if (fromJson .).organizationNamespaces -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The report ConfigMap of the runs of a connector move (their
+--report-configmap), in each namespace they read. It is not the cut-over's
+agent-manager-migrate-report: agent-platform-operator reads that one name
+(its agentChart.migrationReport) for the ready mark before it moves an
+organization's chart source, so a move run never sets or removes that mark,
+and it leaves the main run's report alone. The meta chart fails the render
+while the operator is set to read this name
+(agent-platform.validateConnectorMoveReport).
+*/}}
+{{- define "agent-platform.kagent.migration.connectorMoveReport" -}}
+agent-manager-moved-connectors-report
+{{- end -}}
+
+{{/*
+Truthy while the migration's ClusterRole holds writes in organization
+namespaces: during the cut-over (agent-platform.kagent.migration.v3Writes) or
+while a connector move names organization namespaces
+(agent-platform.kagent.migration.connectorMoveWrites). Exactly then
+agent-platform-organization-migrate-scope renders, and the runs of a move
+probe it before they start (agent-platform.kagent.migration.scopeProbe).
+*/}}
+{{- define "agent-platform.kagent.migration.organizationWrites" -}}
+{{- if or (include "agent-platform.kagent.migration.v3Writes" .) (include "agent-platform.kagent.migration.connectorMoveWrites" .) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+agent-manager's migrate takes --moved-connectors from 4.4.0-rc.1 on the 4.x
+line (giantswarm/agent-manager#637) and from 5.0.0-rc.16 on 5.x
+(giantswarm/agent-manager#635). The runs of a connector move pass it as an
+argument, so an older migrate fails the run on the unknown flag instead of
+renaming nothing; and while agentManager.migration.image.tag reads as a
+release version, one below those fails the render here. A tag that does not
+read as one (a digest-like or branch name) passes, and so does a branch build
+(X.Y.Z-r<branch-hash>t<time>h<sha>): it carries the last release's version
+and its prerelease sorts by the hash, so it says nothing about the flag, as
+the meta chart reads such a floor. Emits nothing.
+*/}}
+{{- define "agent-platform.kagent.migration.connectorMoveImage" -}}
+{{- $tag := toString .Values.agentManager.migration.image.tag -}}
+{{- $release := regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
+{{- if and $release (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $release).Prerelease))) (not (semverCompare ">=4.4.0-rc.1 <5.0.0-0 || >=5.0.0-rc.16" $release)) -}}
+{{- fail (printf "agentManager.migration.connectorMove.movedConnectors is set, but the migrate run's agent-manager (agentManager.migration.image.tag %q) has no --moved-connectors: it needs 4.4.0-rc.1 or later on 4.x, 5.0.0-rc.16 or later on 5.x; raise the floor of components.agent-manager.versionRange or set the tag (that starts the main run once, without the moved connectors)" $tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The namespaces where the run reads the Flux Kustomizations that the Flux
 labels (kustomize.toolkit.fluxcd.io/name, /namespace) of its releases and
 chart sources name, and their GitRepositories, as a JSON list without
@@ -223,8 +403,10 @@ unwritten (giantswarm/agent-manager#546). Empty while the migration is off.
   keeps the organizations' Kustomizations (agents-<name>, public-agents-<name>)
   and their source is the installation's (fluxSource), only while the run
   reads the organization namespaces: the cut-over on the 3.x line
-  (agent-platform.kagent.migration.v3Writes) or the 3.x preflight on an
-  earlier line; the 3.x line without the cut-over leaves them alone
+  (agent-platform.kagent.migration.v3Writes), the 3.x preflight on an
+  earlier line, or the run by hand of a connector move that names them
+  (agent-platform.kagent.migration.connectorMoveWrites); the 3.x line without
+  the cut-over leaves them alone
   (AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES none, migrate-cronjob.yaml).
   And only while the meta chart derives agent-manager's Kustomization reader
   (agentPlatformOrganizations.kustomizationReader: no remote target, where the
@@ -237,7 +419,7 @@ unwritten (giantswarm/agent-manager#546). Empty while the migration is off.
 {{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) -}}
 {{- $am := include "agent-platform.agentManager.chartValues" . | fromJson -}}
 {{- $preflight := and (include "agent-platform.kagent.migration.v3Line" .) (not (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am))) -}}
-{{- $readsOrganizations := or (include "agent-platform.kagent.migration.v3Writes" .) (and (include "agent-platform.organizations.enabled" .) $preflight) -}}
+{{- $readsOrganizations := or (include "agent-platform.kagent.migration.v3Writes" .) (and (include "agent-platform.organizations.enabled" .) $preflight) (include "agent-platform.kagent.migration.connectorMoveWrites" .) -}}
 {{- if and $fluxNs $readsOrganizations (include "agent-platform.organizations.kustomizationReader" . | fromJson).serviceAccount -}}
 {{- $out = append $out $fluxNs -}}
 {{- end -}}

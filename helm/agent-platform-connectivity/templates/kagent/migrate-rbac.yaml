@@ -75,12 +75,30 @@ their spec and status, never a Secret. A name of its own keeps it apart from
 the GitOps namespaces' Role, also where fluxNamespace is one of them; a
 namespace named twice gets one pair.
 
+While the run by hand of a connector move is set
+(agentManager.migration.connectorMove, giantswarm/giantswarm#39880), its runs
+write their own report, agent-manager-moved-connectors-report
+(agent-platform.kagent.migration.connectorMoveReport), in each namespace they
+read: the Role above gets its get and update there too. While the move names
+organization namespaces (agent-platform.kagent.migration.connectorMoveWrites)
+the ClusterRole gets the cut-over's writes, with the move's report in place of
+the cut-over's: the update of a HelmRelease, the create of a ConfigMap and the
+get and update of agent-manager-moved-connectors-report. RBAC cannot select
+the named namespaces, so agent-platform-organization-migrate-scope holds these
+writes to them (and to spec.values and the report's name) as during the
+cut-over; no object of the move renders in an organization namespace. A named
+namespace that does not exist, or carries no organization label, no longer
+fails the upgrade: one that does not exist reads as empty, and the writing run
+fails on that namespace's writes alone (the API server or the policy refuses
+them) and writes the others.
+
 */ -}}
 {{- if (include "agent-platform.kagent.migration" .) }}
 {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
 {{- $name := include "agent-platform.kagent.migration.name" . }}
 {{- $sa := $name }}
 {{- $skillsAuth := include "agent-platform.agentManager.skillsGitAuth" . | fromJson }}
+{{- $move := include "agent-platform.kagent.migration.connectorMove" . }}
 {{- /* The 0.x kagent.dev CRDs the api.kagent.dev line no longer serves (agent-manager's LegacyCRDs). */}}
 {{- $legacyCRDs := list "agents" "sandboxagents" "agentharnesses" "memories" "toolservers" "modelconfigs" "remotemcpservers" "modelproviderconfigs" "mcpservers" }}
 ---
@@ -131,7 +149,7 @@ rules:
     verbs: ["create"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["agent-manager-migrate-report"]
+    resourceNames: ["agent-manager-migrate-report"{{ if $move }}, {{ include "agent-platform.kagent.migration.connectorMoveReport" $ | quote }}{{ end }}]
     verbs: ["get", "update"]
   {{- with $skillsAuth.current }}
   - apiGroups: [""]
@@ -192,7 +210,13 @@ rules:
     resources: ["agents"]
     verbs: ["list"]
   {{- end }}
-  {{- if include "agent-platform.kagent.migration.v3Writes" . }}
+  {{- if include "agent-platform.kagent.migration.organizationWrites" . }}
+  {{- /* The cut-over's report while it runs, the move's while a move names
+  organization namespaces (agent-platform-organization-migrate-scope holds
+  each to its namespaces). */}}
+  {{- $reports := list }}
+  {{- if include "agent-platform.kagent.migration.v3Writes" . }}{{ $reports = append $reports "agent-manager-migrate-report" }}{{ end }}
+  {{- if include "agent-platform.kagent.migration.connectorMoveWrites" . }}{{ $reports = append $reports (include "agent-platform.kagent.migration.connectorMoveReport" .) }}{{ end }}
   - apiGroups: ["helm.toolkit.fluxcd.io"]
     resources: ["helmreleases"]
     verbs: ["update"]
@@ -202,7 +226,7 @@ rules:
     verbs: ["create"]
   - apiGroups: [""]
     resources: ["configmaps"]
-    resourceNames: ["agent-manager-migrate-report"]
+    resourceNames: {{ $reports | toJson }}
     verbs: ["get", "update"]
   {{- end }}
   {{- end }}

@@ -5885,8 +5885,8 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
       repository: giantswarm/agent-manager
       tag: ""
     dryRun: false
-    # preflightSemver and cutover (unset): forwarded when set; documented in
-    # the connectivity chart's values.yaml and UPGRADE.md.
+    # preflightSemver, cutover and connectorMove (unset): forwarded when set;
+    # documented in the connectivity chart's values.yaml and UPGRADE.md.
     gitopsNamespaces: []
 
 # === Skill repositories ===

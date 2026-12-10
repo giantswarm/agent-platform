@@ -66,6 +66,19 @@ namespace that is neither), one at its provider's own URL is admitted (no
 organization rule holds it); migrate's report is admitted there during the
 cut-over, as in the kagent namespace.
 
+The run by hand of a connector move (giantswarm/giantswarm#39880): while it
+names organization namespaces and the cut-over is not set,
+agent-platform-organization-migrate-scope admits the migrate identity's writes
+in the named organization namespaces, the kagent namespace and public-agents,
+and refuses them in an organization namespace the move does not name and in a
+named namespace without the organization label; it admits the move's report
+agent-manager-moved-connectors-report there and refuses the cut-over's report
+agent-manager-migrate-report in an organization namespace (the main run's in
+the kagent namespace and public-agents stays admitted); with the cut-over too,
+every organization namespace and both reports. The runs' probe (their init
+container's script, as the migrate identity) goes on while the policy refuses
+its ConfigMap, and stops while the policy is absent or RBAC refuses it.
+
 The egress gateway: its Cilium policy has no kube-apiserver rule and reaches
 in-cluster endpoints on 443/10443 only at the pods of muster's public Gateway
 (Envoy Gateway's proxy in the edge's namespace, or the chart-owned data
@@ -1014,6 +1027,120 @@ def prove_migrate_scope(chart):
     case("a person's ConfigMap is not the migrate policy's business", create(report(ORG_NS, "settings"), as_=PERSON))
 
 
+MOVE_REPORT = "agent-manager-moved-connectors-report"
+OTHER_ORG_NS = "agents-other"  # an organization namespace the connector move does not name
+
+
+def prove_move_scope(chart):
+    """agent-platform-organization-migrate-scope while the run by hand of a
+    connector move names organization namespaces (giantswarm/giantswarm#39880)
+    and the cut-over is not set: the migrate identity's writes are held to the
+    named organization namespaces, the kagent namespace and public-agents; the
+    move's report is admitted there, and the cut-over's report, which
+    agent-platform-operator reads for its ready mark, in an organization
+    namespace no more (in the kagent namespace still, where the main run
+    writes it). With the cut-over too, every organization namespace and both
+    reports. Then the runs' probe of the policy (the init container's script,
+    as the migrate identity): it goes on while the policy refuses its
+    ConfigMap, and stops while the policy is absent or the probe is refused
+    for another reason."""
+    v3 = ["--set", "components.agent-manager.enabled=true", "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
+          "--set", "global.identity.clientId=platform", "--set", "global.identity.existingSecret=platform-oauth",
+          "--set", "agent-manager.agentChart.semver=>=3.0.0 <4.0.0", "--set-string", "agentManager.migration.image.tag=4.4.0",
+          "--set-string", "agentManager.migration.connectorMove.movedConnectors[0]=slack",
+          "--set-string", f"agentManager.migration.connectorMove.organizationNamespaces[0]={ORG_NS}",
+          "--set-string", f"agentManager.migration.connectorMove.organizationNamespaces[1]={PLAIN_NS}"]
+
+    def scope(*extra):
+        r = connectivity(chart, "kubernetes", *v3, *extra)
+        if r.returncode != 0:
+            fail(f"connectivity render with the connector move:\n{r.stderr[-800:]}")
+        objs = [d for d in yaml.safe_load_all(r.stdout) if d]
+        docs_ = [d for d in objs if d.get("metadata", {}).get("name") == "agent-platform-organization-migrate-scope"]
+        if len(docs_) != 2:
+            fail(f"the connector move renders the migrate scope policy and its binding, got {len(docs_)} objects")
+        for d in docs_:
+            must(kubectl(["apply", "--server-side", "--force-conflicts", "-f", "-"], yaml.safe_dump(d)), f"apply {d['kind']} {d['metadata']['name']}")
+        API.settle(docs_)
+        return objs, docs_
+
+    objs, docs_ = scope()
+    policy = next(d for d in docs_ if d["kind"] == "ValidatingAdmissionPolicy")
+    user = re.search(r"username == '([^']+)'", policy["spec"]["matchConditions"][0]["expression"]).group(1)
+    # Only the operator creates an organization namespace (agent-platform-organization-namespace-names).
+    must(create({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": OTHER_ORG_NS, "labels": {
+        NEW: "other", "agent-platform.giantswarm.io/organization-uid": "00000000-0000-0000-0000-000000000002"}}}, dry=False,
+                as_=f"system:serviceaccount:{RELEASE_NS}:agent-platform-operator"),
+         f"create namespace {OTHER_ORG_NS} as the operator")
+
+    def hr(ns, values):
+        return {"apiVersion": "helm.toolkit.fluxcd.io/v2", "kind": "HelmRelease", "metadata": {"name": "triage", "namespace": ns},
+                "spec": {"interval": "10m", "serviceAccountName": "kagent-flux", "chartRef": {"kind": "OCIRepository", "name": "agent"}, "values": values}}
+    must(create(hr(OTHER_ORG_NS, {"muster": {"requireApproval": True}}), dry=False), f"create a HelmRelease in {OTHER_ORG_NS}")
+    API.settle(docs_)
+
+    def replace(obj):
+        return kubectl(["replace", "-f", "-", "--dry-run=server"], yaml.safe_dump(obj), user)
+    report = lambda ns, name=MOVE_REPORT: {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name, "namespace": ns}}
+    by = "agent-platform-organization-migrate-scope"
+    case("connector move: migrate rewrites a release's values in a named organization namespace", replace(hr(ORG_NS, {"default": "Ask"})))
+    case("connector move: migrate rewrites a release in an organization namespace the move does not name", replace(hr(OTHER_ORG_NS, {"default": "Ask"})), by)
+    case(f"connector move: migrate rewrites a release in {PLAIN_NS}, named but no organization namespace", replace(hr(PLAIN_NS, {"default": "Ask"})), by)
+    case("connector move: the move's report in a named organization namespace", create(report(ORG_NS), as_=user))
+    marked = report(ORG_NS)
+    marked["metadata"]["annotations"] = {"agent-platform.giantswarm.io/agent-chart-ready-major": "3"}
+    case("connector move: the move's report, marked, in a named organization namespace", create(marked, as_=user))
+    case("connector move: the move's report in an organization namespace the move does not name", create(report(OTHER_ORG_NS), as_=user), by)
+    case("connector move: the move's report in the kagent namespace", create(report("kagent"), as_=user))
+    case(f"connector move: the move's report in {PUBLIC_NS}", create(report(PUBLIC_NS), as_=user))
+    case("connector move without the cut-over: the cut-over's report in a named organization namespace",
+         create(report(ORG_NS, "agent-manager-migrate-report"), as_=user), by)
+    case("connector move without the cut-over: the main run's report in the kagent namespace",
+         create(report("kagent", "agent-manager-migrate-report"), as_=user))
+    case(f"connector move without the cut-over: the main run's report in {PUBLIC_NS}",
+         create(report(PUBLIC_NS, "agent-manager-migrate-report"), as_=user))
+    case("connector move: another ConfigMap in the kagent namespace", create(report("kagent", "agent-manager-moved-connectors-probe"), as_=user), by)
+
+    # The runs' probe, the script of their init container, run as the migrate identity.
+    cronjob = next(d for d in objs if d["kind"] == "CronJob" and d["metadata"]["name"].endswith("-moved-connectors"))
+    init = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"].get("initContainers") or []
+    if len(init) != 1:
+        fail(f"the writing run of the connector move has one init container, the probe; got {[c.get('name') for c in init]}")
+    script = init[0]["args"][0]
+
+    def probe(groups):
+        with tempfile.TemporaryDirectory() as d:
+            shim = os.path.join(d, "kubectl")
+            with open(shim, "w") as f:
+                f.write("#!/bin/sh\nexec " + " ".join([os.path.join(API.bin, "kubectl"), "--kubeconfig", API.kubeconfig, "--context", "verify",
+                                                      f"--as={user}"] + [f"--as-group={g}" for g in groups]) + ' "$@"\n')
+            os.chmod(shim, 0o755)
+            r = subprocess.run(["/bin/sh", "-eu", "-c", script], capture_output=True, text=True,
+                               env={**os.environ, "PATH": d + os.pathsep + os.environ.get("PATH", "")})
+            return r.returncode, r.stdout + r.stderr
+
+    def expect_probe(name, rc_out, ok_rc, words):
+        rc, out = rc_out
+        ok = rc == ok_rc and words in out
+        results.append((ok, name))
+        print(("ok:  " if ok else "FAIL:"), name, "|", out.strip().splitlines()[-1] if out.strip() else "")
+    expect_probe("the probe goes on while the policy is in force", probe(("system:masters",)), 0, "is in force")
+    expect_probe("the probe stops when it is refused for another reason (no RBAC)", probe(("system:serviceaccounts",)), 1, "for another reason")
+
+    # With the cut-over too: every organization namespace, both reports.
+    scope("--set", "agentManager.migration.cutover=true")
+    case("connector move and cut-over: the cut-over's report in an organization namespace the move does not name",
+         create(report(OTHER_ORG_NS, "agent-manager-migrate-report"), as_=user))
+    case("connector move and cut-over: the move's report in a named organization namespace", create(report(ORG_NS), as_=user))
+    case("connector move and cut-over: migrate rewrites a release in an organization namespace the move does not name",
+         replace(hr(OTHER_ORG_NS, {"default": "Ask"})))
+
+    for d in docs_:
+        must(kubectl(["delete", d["kind"].lower(), d["metadata"]["name"]]), f"delete {d['kind']} {d['metadata']['name']}")
+    API.settle()
+    expect_probe("the probe stops while the policy is not in force", probe(("system:masters",)), 1, "not in force yet")
+
+
 def prove_worker_access():
     """CONNECT and the ephemeralcontainers subresource are admitted before the
     API server looks for the pod's node, so a Pending pod is enough."""
@@ -1128,6 +1255,7 @@ def main():
         prove_netpol(k8s)
         prove_operator_scope()
         prove_migrate_scope(chart)
+        prove_move_scope(chart)
         prove_worker_access()
         prove_render_check(chart)
         prove_model_manager(chart)

@@ -223,6 +223,72 @@ spec:
       template:
         {{- $preTemplate | nindent 8 }}
 {{- end }}
+{{- with include "agent-platform.kagent.migration.connectorMove" . }}
+{{- $move := fromJson . }}
+{{- /* The run by hand of a connector move to public-agents
+(agentManager.migration.connectorMove, giantswarm/giantswarm#39880): two
+suspended CronJobs that only a person starts, `kubectl create job
+--from=cronjob/<this>` around the move (UPGRADE.md), never the start hook,
+whose script names the main run alone. Each is the main run's pod template
+with the moved connectors as the --moved-connectors argument (an
+agent-manager without the flag fails the run on it rather than renaming
+nothing; agent-platform.kagent.migration.connectorMoveImage fails the render
+below the releases that have it) and the organization namespaces the person
+names as --organization-namespaces (none when the list is empty: the default,
+auto, reads them on the 2.x -> 3.x path only, giantswarm/agent-manager#634),
+in place of the main run's AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES, and
+a report of their own, agent-manager-moved-connectors-report
+(agent-platform.kagent.migration.connectorMoveReport): agent-platform-operator
+reads only the cut-over's report for its ready mark, so a move run never sets
+or removes that mark. The rest of its environment, its identity, labels and
+network policy are the main run's. While
+agent-platform-organization-migrate-scope renders
+(agent-platform.kagent.migration.organizationWrites), an init container first
+proves that the API server enforces it
+(agent-platform.kagent.migration.scopeProbe). The main run's arguments,
+environment and hash never carry the input: a writing run with it between
+step 1 of a move and the move would rename server:<name> and drop it as a
+duplicate of its copy (PRD Q51 d), so setting or changing it starts no run. */ -}}
+{{- include "agent-platform.kagent.migration.connectorMoveImage" $ }}
+{{- $orgs := $move.organizationNamespaces }}
+{{- $moveArgs := list (printf "--moved-connectors=%s" (join "," $move.movedConnectors)) (printf "--organization-namespaces=%s" (ternary (join "," $orgs) "none" (gt (len $orgs) 0))) (printf "--report-configmap=%s" (include "agent-platform.kagent.migration.connectorMoveReport" $)) }}
+{{- $probeNs := ternary $kagentNs "" (eq (include "agent-platform.kagent.migration.organizationWrites" $) "true") }}
+{{- $moveEnv := list }}
+{{- range $env }}
+{{- if ne .name "AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES" }}{{ $moveEnv = append $moveEnv . }}{{ end }}
+{{- end }}
+{{- range $run := list
+      (dict "suffix" "moved-connectors-dry-run" "args" (concat (list "migrate" "--dry-run") $moveArgs) "backoffLimit" 0
+        "about" "agent-manager migrate --dry-run with the moved connectors of agentManager.migration.connectorMove: the report and the diffs, nothing written; run it by hand before the move with kubectl create job --from=cronjob/<this>, never between step 1 and the move with a writing run (UPGRADE.md)")
+      (dict "suffix" "moved-connectors" "args" (concat (list "migrate") $moveArgs) "backoffLimit" 2
+        "about" "agent-manager migrate with the moved connectors of agentManager.migration.connectorMove: renames their server: selectors; run it by hand only after the move, with kubectl create job --from=cronjob/<this> (UPGRADE.md)") }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "agent-platform.kagent.migration.cronJobName" (dict "root" $ "suffix" $run.suffix) }}
+  namespace: {{ $kagentNs }}
+  labels:
+    {{- include "agent-platform.kagent.migration.labels" $ | nindent 4 }}
+  annotations:
+    agent-platform.giantswarm.io/about: {{ $run.about | quote }}
+spec:
+  # Never scheduled and never started by the hook: only by hand.
+  suspend: true
+  schedule: "0 0 31 2 *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    metadata:
+      labels:
+        {{- include "agent-platform.kagent.migration.labels" $ | nindent 8 }}
+    spec:
+      backoffLimit: {{ $run.backoffLimit }}
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 86400
+      template:
+        {{- include "agent-platform.kagent.migration.podTemplate" (dict "root" $ "serviceAccountName" $sa "image" $image "args" $run.args "env" $moveEnv "probeNamespace" $probeNs) | nindent 8 }}
+{{- end }}
+{{- end }}
 ---
 {{ include "agent-platform.hooks.job" (dict
       "root" .
