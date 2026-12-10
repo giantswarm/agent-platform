@@ -65,7 +65,7 @@
   connectivity chart ships no binding of its own.
 - approval: every MCPServer the connectivity chart renders carries explicit
   settings: mcp-kubernetes the Recommended preset (rule Ask, reads Allow, writes
-  Ask), kagent's session tools the Allow all preset (rule Allow, every tool
+  Ask) with exec and port_forward Block, kagent's session tools the Allow all preset (rule Allow, every tool
   Allow); a rule Block renders, a per-tool override reaches spec.approval (also
   from the meta chart's values), null renders none, a value outside the CRD's
   enums or an unknown key fails naming the key.
@@ -702,25 +702,28 @@ def check_approval() -> None:
     for tool in ("get", "list", "describe", "logs", "can_i", "capi_list_clusters"):
         if f"      {tool}: Allow" not in mcpk:
             fail(f"mcp-kubernetes: read-only {tool} must be Allow:\n{mcpk}")
-    for tool in ("create", "apply", "delete", "patch", "scale", "exec", "port_forward"):
+    for tool in ("create", "apply", "delete", "patch", "scale"):
         if f"      {tool}: Ask" not in mcpk:
             fail(f"mcp-kubernetes: mutating {tool} must be Ask:\n{mcpk}")
-    if "Block" in mcpk:
-        fail("mcp-kubernetes: the default blocks nothing")
+    for tool in ("exec", "kubernetes_exec", "port_forward"):
+        if f"      {tool}: Block" not in mcpk:
+            fail(f"mcp-kubernetes: {tool} must be Block:\n{mcpk}")
+    if mcpk.count(": Block") != 3:
+        fail(f"mcp-kubernetes: the default blocks only exec, kubernetes_exec and port_forward:\n{mcpk}")
     kagent = approval_of(render(CONN_DIR, CONN + KAGENT_MCP), "kagent")
     if "    rule: Allow" not in kagent or "Ask" in kagent or "Block" in kagent:
         fail(f"kagent: want the Allow all preset:\n{kagent}")
     for tool in ("list_sessions", "invoke_session", "fork_session", "write_sandbox_file"):
         if f"      {tool}: Allow" not in kagent:
             fail(f"kagent: {tool} must be listed Allow:\n{kagent}")
-    tightened = approval_of(render(CONN_DIR, CONN + MCPK + ["--set", "mcp-kubernetes.mcpServer.approval.tools.exec=Block", "--set", "mcp-kubernetes.mcpServer.managementCluster=lab"]), "lab-mcp-kubernetes")
-    if "      exec: Block" not in tightened:
+    tightened = approval_of(render(CONN_DIR, CONN + MCPK + ["--set", "mcp-kubernetes.mcpServer.approval.tools.delete=Block", "--set", "mcp-kubernetes.mcpServer.managementCluster=lab"]), "lab-mcp-kubernetes")
+    if "      delete: Block" not in tightened:
         fail(f"a per-tool override must reach spec.approval of the family member:\n{tightened}")
     blocked = approval_of(render(CONN_DIR, CONN + MCPK + ["--set", "mcp-kubernetes.mcpServer.approval.rule=Block"]), "mcp-kubernetes")
     if "    rule: Block" not in blocked:
         fail(f"a rule Block must render:\n{blocked}")
-    forwarded = doc(render_meta(["--set", "mcp-kubernetes.mcpServer.approval.tools.exec=Block", "--set", "kagent.controllerRoute.mcp.approval.tools.invoke_session=Ask"]), "HelmRelease", "agent-platform-connectivity")
-    if forwarded is None or "exec: Block" not in forwarded or "invoke_session: Ask" not in forwarded:
+    forwarded = doc(render_meta(["--set", "mcp-kubernetes.mcpServer.approval.tools.delete=Block", "--set", "kagent.controllerRoute.mcp.approval.tools.invoke_session=Ask"]), "HelmRelease", "agent-platform-connectivity")
+    if forwarded is None or "delete: Block" not in forwarded or "invoke_session: Ask" not in forwarded:
         fail("per-connector overrides in the meta chart's values must reach the connectivity release")
     cleared = render(CONN_DIR, CONN + MCPK + ["--set-json", "mcp-kubernetes.mcpServer.approval=null"])
     if approval_of(cleared, "mcp-kubernetes"):

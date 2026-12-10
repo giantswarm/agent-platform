@@ -3969,8 +3969,9 @@ mcp-kubernetes:  # @schema skipProperties: true; additionalProperties: true
     # included, and `tools`, the server's own tool names -> Allow | Ask | Block
     # (at most 512). Written out as the Recommended preset, equal to
     # agent-platform-mcps' kubernetes family (make verify-tool-approval compares
-    # them): read-only tools run, every other one asks, new tools ask until
-    # listed. The deprecated kubernetes_* aliases follow the rule. On a governed
+    # them): read-only tools run, exec and port_forward (with the
+    # kubernetes_exec alias) are blocked, every other one asks, new tools ask
+    # until listed. The other deprecated kubernetes_* aliases follow the rule. On a governed
     # platform muster also asks agents before every tool not on the meta chart's
     # governedServers.mcp-kubernetes safe list. null renders none (not
     # reviewed). Without spec.approval in muster's CRD, muster refuses the
@@ -3998,8 +3999,11 @@ mcp-kubernetes:  # @schema skipProperties: true; additionalProperties: true
         delete: Ask
         patch: Ask
         scale: Ask
-        exec: Ask
-        port_forward: Ask
+        # exec and port_forward stay hidden: a shell in a container and a
+        # tunnel past the API reach beyond what an approval can show.
+        exec: Block
+        kubernetes_exec: Block
+        port_forward: Block
         stop_port_forward_session: Ask
         stop_all_port_forward_sessions: Ask
 

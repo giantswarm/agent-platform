@@ -2050,8 +2050,9 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | mcp-kubernetes.mcpServer.approval.tools.delete | string | `"Ask"` |  |
 | mcp-kubernetes.mcpServer.approval.tools.patch | string | `"Ask"` |  |
 | mcp-kubernetes.mcpServer.approval.tools.scale | string | `"Ask"` |  |
-| mcp-kubernetes.mcpServer.approval.tools.exec | string | `"Ask"` |  |
-| mcp-kubernetes.mcpServer.approval.tools.port_forward | string | `"Ask"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.exec | string | `"Block"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.kubernetes_exec | string | `"Block"` |  |
+| mcp-kubernetes.mcpServer.approval.tools.port_forward | string | `"Block"` |  |
 | mcp-kubernetes.mcpServer.approval.tools.stop_port_forward_session | string | `"Ask"` |  |
 | mcp-kubernetes.mcpServer.approval.tools.stop_all_port_forward_sessions | string | `"Ask"` |  |
 | cloudnative-pg | object | `{}` |  |
