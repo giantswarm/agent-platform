@@ -237,8 +237,9 @@ stored credentials; do not replace it to repair a retry. See
 - **Model**: the cheapest config from the live list that can do the job, never invented — an agent
   on a missing or not-accepted config never boots. No suitable model: a hosted API model with a key is
   `x_agent-manager_set_organization_model` (organization admin with `organization`, and
-  `public: true` for the public namespace's own model and key, or cluster admin without it for the
-  installation's models; the key goes into the credential form it links). Native Vertex models also take nonsecret `projectID` and `location`;
+  `public: true` for the public namespace's own model and key, or without it for the installation's
+  models, by a person whose RBAC allows that write on ModelConfigs in agent-manager's default
+  namespace; the key goes into the credential form it links). Native Vertex models also take nonsecret `projectID` and `location`;
   upload their JSON only in that credential form. Direct Vertex calls are
   unmetered by the LLM gateway. A local or Hugging Face model is model-manager (`agent-platform-tools`); a
   subscription (OAuth) model — `openAI.credentialType: chatgptOAuth`, `apiFormat: responses` — is the
