@@ -56,9 +56,11 @@ Role <run>-flux-reader with exactly those two rules and its RoleBinding to
 the run's ServiceAccount alone, one pair per namespace, and nowhere else:
 - the GitOps namespaces (agentManager.migration.gitopsNamespaces);
 - agentPlatformOrganizations.fluxNamespace while the run reads the
-  organization namespaces: the 3.x preflight, the 3.x cut-over; not on the
-  2.x line without a preflight, not on the 3.x line after the cut-over, not
-  with a remote target;
+  organization namespaces: the 3.x preflight, the 3.x cut-over, the run by
+  hand of a connector move that names organization namespaces (3.x only,
+  giantswarm/giantswarm#39880); not on the 2.x line without a
+  preflight, not on the 3.x line after the cut-over (a connector move that
+  names none included), not with a remote target;
 - one pair where fluxNamespace is one of the GitOps namespaces;
 - a Flux namespace named null (YAML's null, unquoted) keeps the pair in it;
 - none with neither value, with the migration off or with agent-manager off.
@@ -107,6 +109,11 @@ PREFLIGHT = ["--set", f"agentManager.migration.preflightSemver={V3}"]
 # needs the floors verify-agent-chart-line covers.
 LINE_V3 = ["--set", f"agent-manager.agentChart.semver={V3}"]
 CUTOVER = ["--set", "agentManager.migration.cutover=true"]
+# The run by hand of a connector move (giantswarm/giantswarm#39880), with a migrate
+# image that has --moved-connectors, with and without organization namespaces.
+MOVE = ["--set", "agentManager.migration.connectorMove.movedConnectors[0]=slack",
+        "--set-string", "agentManager.migration.image.tag=4.4.0"]
+MOVE_ORGS = ["--set", "agentManager.migration.connectorMove.organizationNamespaces[0]=agents-acme"]
 # agent-manager at the first release that takes tenants.fluxNamespace
 # (agent-platform.agentManager.fluxNamespaceFloor), and at the candidate before it.
 AM_FLOOR = ["--set", "components.agent-manager.versionRange=>=4.2.0-rc.20 <5.0.0-0"]
@@ -280,6 +287,10 @@ def migrate_reader(chart, conn):
          [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], LINE_V3, ["flux-giantswarm"]),
         ("the organizations in commit mode, the 2.x line without a preflight (the run reads no organization namespace)",
          [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [], ["flux-giantswarm"]),
+        ("the organizations in commit mode, the 3.x line after the cut-over, a connector move that names organization namespaces",
+         [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [*LINE_V3, *MOVE, *MOVE_ORGS], ["flux-giantswarm", ORG_FLUX_NS]),
+        ("the organizations in commit mode, the 3.x line after the cut-over, a connector move that names none",
+         [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [*LINE_V3, *MOVE], ["flux-giantswarm"]),
         ("fluxNamespace among the GitOps namespaces", [*ORGS, *COMMIT, *PREFLIGHT, *gitops(FLUX_NS, "flux-team")], [],
          [FLUX_NS, "flux-team"]),
         # A namespace name that YAML reads as null unquoted: the pair stays in it, not in the release namespace.

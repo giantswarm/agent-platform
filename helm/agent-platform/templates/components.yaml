@@ -281,6 +281,7 @@ knowledge:
 {{- include "agent-platform.validateReleaseFloors" . -}}
 {{- include "agent-platform.validateAgentChartLine" . -}}
 {{- include "agent-platform.validateMigrationImage" . -}}
+{{- include "agent-platform.validateConnectorMoveReport" . -}}
 {{- $root := . -}}
 {{- $g := .Values.gitops -}}
 {{- /* Flux is the only render engine. Agents are Flux objects on every path

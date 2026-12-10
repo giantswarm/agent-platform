@@ -3334,6 +3334,28 @@ Emits nothing; fails naming the key and the fix.
 {{- end -}}
 
 {{/*
+The runs by hand of a connector move (agentManager.migration.connectorMove,
+giantswarm/giantswarm#39880) write their report as
+agent-manager-moved-connectors-report, the connectivity chart's
+agent-platform.kagent.migration.connectorMoveReport, so that they never set or
+remove the ready mark agent-platform-operator reads on the cut-over's report
+before it moves an organization's chart source. While movedConnectors is set,
+an operator configured to read that same name
+(agent-platform-operator.agentChart.migrationReport) fails the render. Only
+the meta chart sees both values: a connectivity release rendered alone, or an
+operator configured outside this chart, is not checked. Emits nothing.
+*/}}
+{{- define "agent-platform.validateConnectorMoveReport" -}}
+{{- $move := dig "migration" "connectorMove" dict (.Values.agentManager | default dict) -}}
+{{- if and (kindIs "map" $move) (dig "movedConnectors" list $move) -}}
+{{- $report := dig "agentChart" "migrationReport" "" (index .Values "agent-platform-operator" | default dict) | toString -}}
+{{- if eq $report "agent-manager-moved-connectors-report" -}}
+{{- fail "agent-platform-operator.agentChart.migrationReport is agent-manager-moved-connectors-report, the report of the runs of agentManager.migration.connectorMove: the operator would read their ready mark as the cut-over's and move an organization's chart source on it; leave agent-platform-operator.agentChart.migrationReport unset (agent-manager-migrate-report)" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The release floors depend on one another: the governance floor
 (agent-platform.muster.governanceFloor) gates the binder, the approval block
 and the redirect allowlist that muster's approval enforcement needs, and the
