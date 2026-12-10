@@ -6245,6 +6245,9 @@ governedServers:  # @schema additionalProperties: true
   skill-manager:
     role: skillManager
     safe: [list_skill_sources, list_skills, resolve_skills, get_skill, get_skill_file]
+  connector-manager:
+    role: connectorManager
+    safe: [get_info, list_connectors, get_connector]
   mcp-kubernetes:
     role: infrastructure
     # The write tools (create, apply, delete, patch, scale, exec,
@@ -6257,7 +6260,6 @@ governedServers:  # @schema additionalProperties: true
 governanceExempt:  # @schema additionalProperties: {type: string}
   prometheus: "agent-platform-mcps' prometheus family (mcp-prometheus): every tool reads"
   capi: "agent-platform-mcps' capi family (mcp-kubernetes' CAPI tools): every tool reads"
-  connector-manager: "until slice 6c (giantswarm/giantswarm#39602) names it a governed server with role connectorManager, muster's connectorManager floors carry other tool names; its registration's own approval (rule Ask, reads Allow) asks agents before every write"
 
 tenants:
   platform:
