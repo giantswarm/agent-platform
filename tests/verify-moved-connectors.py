@@ -12,7 +12,8 @@ a person starts instead. Render checks on the connectivity chart (the
 Makefile's MIGRATION_ON and MIGRATION_TENANTS), on the 2.x and the 3.x line
 (organization namespaces named on the 3.x line only):
 
-- the input empty, also with organization namespaces named, renders exactly
+- the input empty, also with organization namespaces named (a name that is
+  no namespace name too), renders exactly
   what no connectorMove renders: no new object, the main run as it was;
 - the input set or changed leaves every other object of the empty render as
   it was (the main run's CronJob, its pod template and so its hash, the start
@@ -165,7 +166,8 @@ def nothing_new_while_empty(line, extra):
     check(not [k for k in by_key(without) if "moved-connectors" in k[2]],
           f"{what}: no object of the move renders")
     for label, more in (("an empty list", ["--set-json", "agentManager.migration.connectorMove.movedConnectors=[]"]),
-                        ("organization namespaces named", ORGS)):
+                        ("organization namespaces named", ORGS),
+                        ("an organization namespace that is no namespace name", lst("organizationNamespaces", ["Agents_Acme"]))):
         got = render(what, *extra, *GITOPS, *more)
         check(got == without, f"{what}, {label}: the render is the render without connectorMove")
 

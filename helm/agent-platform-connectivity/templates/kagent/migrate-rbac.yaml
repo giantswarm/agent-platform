@@ -88,9 +88,9 @@ the named namespaces, so agent-platform-organization-migrate-scope holds these
 writes to them (and to spec.values and the report's name) as during the
 cut-over; no object of the move renders in an organization namespace. A named
 namespace that does not exist, or carries no organization label, no longer
-fails the upgrade: the dry run reads it as empty, and the writing run fails on
-that namespace's writes alone (the API server or the policy refuses them) and
-writes the others.
+fails the upgrade: one that does not exist reads as empty, and the writing run
+fails on that namespace's writes alone (the API server or the policy refuses
+them) and writes the others.
 
 */ -}}
 {{- if (include "agent-platform.kagent.migration" .) }}

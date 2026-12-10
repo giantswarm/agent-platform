@@ -141,7 +141,9 @@ dry run of a ConfigMap of another name than the reports in the given
 namespace (the kagent namespace, where the migration's Role lets the identity
 create ConfigMaps), which the policy refuses. Refused by the policy: migrate
 starts. Admitted, or refused for another reason: the run stops and writes
-nothing. The image is the hooks' kubectl (hooks.kubectlImage); agent-manager's
+nothing. The dry run goes to one API server: on a control plane with several,
+another can load the policy later, so a run starts a minute after the upgrade
+(UPGRADE.md). The image is the hooks' kubectl (hooks.kubectlImage); agent-manager's
 image has no shell. Takes a dict: root, namespace.
 */}}
 {{- define "agent-platform.kagent.migration.scopeProbe" -}}
@@ -307,12 +309,12 @@ fail there before any write.
 {{- end -}}
 {{- $_ := set $out $key ($v | uniq) -}}
 {{- end -}}
+{{- if $out.movedConnectors -}}
 {{- range $out.organizationNamespaces -}}
 {{- if or (gt (len .) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" .)) -}}
 {{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces: %q is no namespace name (a DNS label: lower-case letters, digits and '-', at most 63 characters)" .) -}}
 {{- end -}}
 {{- end -}}
-{{- if $out.movedConnectors -}}
 {{- if and $out.organizationNamespaces (not (include "agent-platform.organizations.enabled" .)) -}}
 {{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces names %s, but agentPlatformOrganizations is off: there are no organization namespaces; leave the list empty" (join ", " $out.organizationNamespaces)) -}}
 {{- end -}}
