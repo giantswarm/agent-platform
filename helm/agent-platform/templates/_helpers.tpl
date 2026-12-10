@@ -918,9 +918,6 @@ schema refuses the key. An installation's own rbac.namespaces stays. */ -}}
 {{- fail (printf "agent-manager.flux.helmReleaseServiceAccount (%s) differs from kagent.fluxServiceAccountName (%s): the agents' HelmReleases have one tenant identity — set kagent.fluxServiceAccountName and leave agent-manager.flux.helmReleaseServiceAccount unset" $own $sa) -}}
 {{- end -}}
 {{- $_ := set $derived "flux" (dict "helmReleaseServiceAccount" $sa) -}}
-{{- with include "agent-platform.agentManager.oauthEncryptionKey" .root -}}
-{{- $_ := set $derived "oauth" (dict "encryptionKey" (dict "secretKeyRef" (dict "name" .))) -}}
-{{- end -}}
 {{- /* agent-manager opens credential-api operations at credential-api's
 in-cluster Service, with a projected token for credential-api's audience, while
 credential-api is on and the agent-manager floor takes the key
@@ -1106,10 +1103,6 @@ agent-manager sets it, from the same release. */ -}}
 {{- $derived = include "agent-platform.defaultAgent.derived" .root | fromJson -}}
 {{- end -}}
 {{- if eq .name "agent-platform-connectivity" -}}
-{{- with include "agent-platform.agentManager.oauthEncryptionKey" .root -}}
-{{- $_ := set $derived "oauthEncryptionKeys" (list (dict "name" . "namespace" (include "agent-platform.componentNamespace" (dict "root" $.root "name" "agent-manager")))) -}}
-{{- $_ := set $derived "agent-manager" (dict "oauth" (dict "encryptionKey" (dict "secretKeyRef" (dict "name" .)))) -}}
-{{- end -}}
 {{- if and (dig "agentgatewayRoute" "a2aServer" "enabled" false (.root.Values.klausGateway | default dict)) (include "agent-platform.componentEnabled" (dict "root" .root "name" "klaus-gateway")) -}}
 {{- $gateway := include "agent-platform.componentDerivedValues" (dict "root" .root "name" "klaus-gateway") | fromJson -}}
 {{- if $gateway.a2aServer -}}
@@ -1275,7 +1268,7 @@ values stay those of a chart without it. */ -}}
 and its block keeps its default. */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" $.root "name" $block) -}}
 {{- with include "agent-platform.changeOver.kagentNamespace" (dict "root" $.root "block" $block) -}}
-{{- $_ := set $derived $block (merge (dict "kagent" (dict "namespace" .)) (index $derived $block | default dict)) -}}
+{{- $_ := set $derived $block (dict "kagent" (dict "namespace" .)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -2279,24 +2272,6 @@ name one Secret. Emits JSON: {name, key}, or {}.
 {{- end -}}
 
 {{/*
-The Secret holding agent-manager's OAuth encryption key, which the
-connectivity release generates in agent-manager's namespace
-(templates/oauth-encryption-keys.yaml there) and agent-manager reads as
-oauth.encryptionKey (OAUTH_ENCRYPTION_KEY_FILE): mcp-oauth derives from it the
-key sealing the MCP requestState of the URL mode elicitations agent-manager
-relays; without it, agent-manager answers them as tool errors. Empty while
-agent-manager or the connectivity release is off, below
-agent-platform.agentManager.encryptionKeyFloor, or names its own Secret in
-oauth.encryptionKey.secretKeyRef or the deprecated oauth.requestStateSecret
-(agent-manager refuses both set).
-*/}}
-{{- define "agent-platform.agentManager.oauthEncryptionKey" -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-platform-connectivity")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.encryptionKeyFloor" .))) (not (dig "oauth" "encryptionKey" "secretKeyRef" "name" "" (index .Values "agent-manager" | default dict))) (not (dig "oauth" "requestStateSecret" "name" "" (index .Values "agent-manager" | default dict))) -}}
-agent-manager-oauth-encryption-key
-{{- end -}}
-{{- end -}}
-
-{{/*
 muster's pin of the workspace-manager's registration, deprecated, with
 provider instances and oauth.enabled while no provider Apps are named
 (agent-platform.workspaceManager.providerApps), which happens only with an
@@ -3232,9 +3207,6 @@ no comment inside the define.
 {{- /* The first agent-manager taking credentials.apiURL, which opens credential-api
 operations (giantswarm/agent-manager#594); empty until it is released. */ -}}
 {{- define "agent-platform.agentManager.credentialApiFloor" -}}{{- end -}}
-{{- /* The first agent-manager taking oauth.encryptionKey, mounted as
-OAUTH_ENCRYPTION_KEY_FILE (giantswarm/agent-manager#648). */ -}}
-{{- define "agent-platform.agentManager.encryptionKeyFloor" -}}4.5.0-rc.1{{- end -}}
 {{- /* The first agent-manager that reads the RemoteMCPServer of an agent
 whose release names a valuesFrom with the first reader that may
 (giantswarm/agent-manager#526): an earlier one reads it with the reader that

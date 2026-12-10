@@ -3314,21 +3314,6 @@
                 }
             }
         },
-        "oauthEncryptionKeys": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                    "name": {
-                        "type": "string"
-                    },
-                    "namespace": {
-                        "type": "string"
-                    }
-                }
-            }
-        },
         "platformPublicNamespace": {
             "type": "object",
             "additionalProperties": false,

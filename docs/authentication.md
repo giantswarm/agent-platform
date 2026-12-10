@@ -182,20 +182,6 @@ example uses that single-replica configuration. An existing plaintext store
 requires a storage migration before enabling encryption. Disabling encryption
 does not decrypt existing records; changing storage mode requires a migration.
 
-### agent-manager's key
-
-The connectivity release generates agent-manager's own key, the Secret
-`agent-manager-oauth-encryption-key` in agent-manager's namespace (entry
-`encryption-key`, 32 random bytes, kept across upgrades and on uninstall).
-agent-manager reads it as `oauth.encryptionKey` (`OAUTH_ENCRYPTION_KEY_FILE`),
-from agent-manager 4.5.0. Like muster, it derives the key sealing the MCP
-`requestState` of the URL mode elicitations it relays from this one key; there
-is no separate request-state key setting. Without a key, agent-manager answers
-those elicitations as tool errors. An installation that sets
-`agent-manager.oauth.encryptionKey.secretKeyRef.name`, or the deprecated
-`agent-manager.oauth.requestStateSecret.name`, keeps its own Secret and no key
-is generated. Changing the key drops every `requestState` in flight.
-
 ## OAuth issuer connectivity
 
 Manager trusted-issuer discovery and JWKS egress uses the endpoint's URL port.

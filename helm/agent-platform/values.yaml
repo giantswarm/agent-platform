@@ -1256,11 +1256,14 @@ components:  # @schema additionalProperties: true
     # prerelease included (agent-platform.agentManager.fluxNamespaceFloor,
     # giantswarm/agent-manager#556); below it, and for a branch build's
     # floor, nothing is derived.
-    # 4.5.0 takes oauth.encryptionKey, the key the connectivity release
-    # generates (agent-platform.agentManager.encryptionKeyFloor,
-    # giantswarm/agent-manager#648); below it, nothing is generated.
+    # 4.6.0 is the floor: its chart generates agent-manager's own OAuth
+    # encryption key (<fullname>-oauth-encryption-key), from which mcp-oauth
+    # derives the key sealing the MCP requestState of the URL mode
+    # elicitations agent-manager relays; agent-manager.oauth.encryptionKey
+    # names a Secret of the installation's own instead
+    # (giantswarm/agent-manager#650).
     # Stable releases only: production installations follow no candidate.
-    versionRange: ">=4.5.0 <5.0.0"
+    versionRange: ">=4.6.0 <5.0.0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1272,10 +1275,8 @@ components:  # @schema additionalProperties: true
     # and manages agents in the kagent namespace. No skill-manager: it calls
     # the skill-manager only when it pins a skill and answers that call
     # unavailable while it is down, so a failed skill-manager never holds it.
-    # After connectivity: its pod mounts the OAuth encryption key Secret the
-    # connectivity release generates (templates/oauth-encryption-keys.yaml there).
     # Each reference is dropped at render time when its component is off.
-    dependsOn: [muster, kagent, agent-platform-connectivity]
+    dependsOn: [muster, kagent]
   skill-manager:  # @schema additionalProperties: true
     chart: skill-manager
     # The skill sources of the Agent Platform (giantswarm/skill-manager,
