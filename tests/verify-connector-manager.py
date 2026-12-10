@@ -21,6 +21,9 @@ case below pins one property of that:
   no ingress policy of its own, the Kubernetes API and the login on Cilium;
 - namespaces.selector is the mcpServerNamespaceSelector muster's release gets, with the
   organizations off and on, after the change-over, and with an own selector of muster's;
+  with muster serving public-agents (its mcpServerNamespaceSelectors from muster
+  5.75.0-rc.1), the organization selector, the list's first entry: no connector in
+  public-agents;
   namespaces.default follows muster.muster.namespace and inKagentNamespace;
 - muster.url and muster.oauthCallbackPath from muster's mcpClient while it is on;
 - commit mode (github.tokenExchange) from muster's token broker client connector-manager: the
@@ -223,13 +226,24 @@ def main(meta: str) -> int:
         expect(muster, selector, f"{what}: muster's mcpServerNamespaceSelector")
         expect(ns.get("selector"), muster, f"{what}: connector-manager's namespaces.selector against muster's")
         expect(ns["default"], rel["muster"]["targetNamespace"], f"{what}: namespaces.default against muster's namespace")
+    # From muster 5.75.0-rc.1 muster serves public-agents too, by a list
+    # (giantswarm/giantswarm#39882); connector-manager takes one selector and
+    # keeps the organizations', the list's first entry.
+    org = {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}
+    rel = releases(meta, [*IDENTITY, *ORGANIZATIONS, "--set", "components.muster.versionRange=>=5.75.0-rc.1 <6.0.0-0"])
+    muster = rel["muster"]["values"]["muster"]
+    expect((muster.get("mcpServerNamespaceSelector"), muster.get("mcpServerNamespaceSelectors")),
+           (None, [org, {"matchLabels": {"kubernetes.io/metadata.name": "public-agents"}}]), "muster serving public-agents: muster's selectors")
+    expect(rel[NAME]["values"]["namespaces"].get("selector"), org,
+           "muster serving public-agents: connector-manager's namespaces.selector, the organization selector without public-agents")
     rel = releases(meta, [*IDENTITY, "--set", "components.muster.inKagentNamespace=true", "--set", "components.kagent.enabled=true", "--set", "kagent.namespaceOverride=kagent"])
     expect(rel[NAME]["values"]["namespaces"], {"default": "kagent"}, "with muster in the kagent namespace, namespaces")
     expect(rel[NAME]["values"]["networkPolicy"]["musterPeers"][0]["namespaceSelector"], {"matchLabels": {"kubernetes.io/metadata.name": "kagent"}},
            "with muster in the kagent namespace, the musterPeers' namespace")
     expect(values(meta, [*IDENTITY, "--set", "muster.muster.namespace=muster-servers"])["namespaces"], {"default": "muster-servers"},
            "with muster.muster.namespace, namespaces")
-    ok("namespaces.selector is muster's own (none, the organizations', after the change-over, an installation's), namespaces.default muster's namespace")
+    ok("namespaces.selector is muster's own (none, the organizations', after the change-over, an installation's), the organizations' while muster "
+       "serves public-agents beside them, namespaces.default muster's namespace")
 
     # --- muster's public URL and callback ----------------------------------------
     vals = values(meta, [*IDENTITY, "--set", "muster.muster.oauth.mcpClient.enabled=true", "--set", "muster.muster.oauth.mcpClient.publicUrl=https://muster.ci.example.com",

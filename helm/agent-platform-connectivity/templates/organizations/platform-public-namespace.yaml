@@ -27,12 +27,28 @@ them off.
     as agentPlatformOrganizations.platformPublicAdmins (a ServiceAccount
     that names no namespace is of muster's own namespace, as in muster's
     binding). The connector admins administer the shared agents' models,
-    egress policies, credentials and members here (muster serves none of
-    the MCPServers here yet: giantswarm/giantswarm#39882). As admins they read no
+    egress policies, credentials, members and connectors (muster's
+    MCPServers) here. muster serves the MCPServers here from the muster
+    floor the meta chart derives muster's list of namespace selectors at
+    (agent-platform.muster.servesPlatformPublic there,
+    giantswarm/giantswarm#39882), and none below it. As admins they read no
     Secret: organizations/platform-public-admission.yaml holds what a writer
     without `get` on Secrets writes here, and
     agent-platform-platform-tenant-credential-refs which Secrets its objects
     name.
+  * agent-platform:muster-secret-reader, muster-secret-reader for muster's
+    ServiceAccount (giantswarm/giantswarm#39882), as agent-platform-operator
+    binds it in every organization namespace: muster reads the key a connector here
+    names in headersFrom or a clientCredentialsSecretRef, with `get` on
+    Secrets only (organizations/clusterrole.yaml), and sends it to the
+    connector. Rendered exactly while the ClusterRole is, from
+    agentPlatformOrganizations.musterSecretReader, which the meta chart
+    derives; otherwise it would name a role that does not exist. Not muster's
+    own rbac.additionalSecretNamespaces: this release depends on muster's, so
+    on a new installation muster's Role would target a namespace that does
+    not exist yet. The name has the prefix agent-platform, which an admin
+    may not create here (agent-platform-platform-public-rolebindings), so no
+    admin's binding takes it first.
   * From the change-over (agent-platform.changeOver,
     giantswarm/giantswarm#39703) on: agent-platform:everyone, every person
     (tenants.platform.users) as agent-platform:platform-user, the binding the
@@ -114,6 +130,24 @@ roleRef:
   name: agent-platform:admin
 subjects:
   {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- with include "agent-platform.organizations.musterSecretReader" $ | fromJson }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agent-platform:{{ .clusterRole }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .clusterRole }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .serviceAccount.name }}
+    namespace: {{ .serviceAccount.namespace }}
 {{- end }}
 {{- with $everyone }}
 ---

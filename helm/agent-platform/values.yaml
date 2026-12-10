@@ -514,6 +514,16 @@ components:  # @schema additionalProperties: true
     # its own namespace without get (giantswarm/muster#2067), so organization
     # admins, who may update but not get Secrets, write connectors with a key;
     # muster reads them through the operator's muster-secret-reader binding.
+    # Next floor, 5.75.0 (once a stable 5.75.0 is released and the owner
+    # agrees; giantswarm/giantswarm#39882): muster takes a list of namespace
+    # selectors, mcpServerNamespaceSelectors (giantswarm/muster#2092, #2097),
+    # which the chart derives with agentPlatformOrganizations.enabled from
+    # that floor on (agent-platform.muster.namespaceSelectorsFloor) so muster
+    # serves the MCPServers of public-agents, and an entry of
+    # outbound.privateHosts may name the namespaces it holds for
+    # (giantswarm/muster#2093), so an in-cluster connector of public-agents is
+    # no private host of every organization's. Until then an installation
+    # holds ">=5.75.0-rc.1 <6.0.0-0" to get both.
     versionRange: ">=5.71.0 <6.0.0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
@@ -2958,8 +2968,13 @@ muster:  # @schema skipProperties: true; additionalProperties: true
   # system:authenticated makes everyone a connector admin. With
   # agentPlatformOrganizations.enabled its subjects (tenants.platformTeam
   # appended) are also agent-platform:admin of the platform public namespace
-  # public-agents: they write its models, egress policies, credentials and
-  # members, and read none of its Secrets. See
+  # public-agents: they write its models, egress policies, credentials,
+  # members and connectors, and read none of its Secrets. Once muster serves
+  # public-agents (a muster floor of 5.75.0-rc.1 or later) and
+  # platformPublicNamespace.changeOver is on, tenants.platformTeam is no
+  # longer appended to mcpServerEditor, and these subjects may not name one of
+  # the team's: muster calls the servers of its own namespace without its
+  # outbound guard (giantswarm/giantswarm#39882). See
   # https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md
   rbac:
     mcpServerEditor:
@@ -6299,6 +6314,12 @@ tenants:
   # release's values). With agentPlatformOrganizations.enabled, muster's
   # mcpserver-editor subjects, this team among them, are also bound to
   # agent-platform:admin in public-agents (agentPlatformOrganizations.platformPublicAdmins).
+  # Once muster serves public-agents (a floor of
+  # components.muster.versionRange at 5.75.0-rc.1 or later) and
+  # platformPublicNamespace.changeOver is on, mcpserver-editor no longer
+  # gets the team: it writes connectors in public-agents, and the render
+  # fails while muster.rbac.mcpServerEditor.subjects names one of its
+  # subjects (giantswarm/giantswarm#39882). workflow-editor still gets it.
   # Empty by default. A group is written as the API server
   # sees it (with the OIDC groups prefix of the installation).
   platformTeam: []  # @schema item: object; itemRequired: [kind, name]; itemProperties: {"apiGroup": {"type": "string"}, "kind": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}}
@@ -6366,7 +6387,12 @@ musterMcpServerViewers: null  # @schema type: [array, null]; item: object; itemR
 # agent-platform.giantswarm.io/organization (muster.mcpServerNamespaceSelector,
 # muster 5.58.0 or later), listed as the person: muster's OAuth server on the
 # dex provider and muster's MCP-server viewers (musterMcpServerViewers, or
-# tenants.platform.users while it is unset) are then required. The
+# tenants.platform.users while it is unset) are then required. From a muster
+# floor of 5.75.0-rc.1 it serves the platform public namespace public-agents
+# too: the chart derives muster.mcpServerNamespaceSelectors, the organization
+# label and public-agents by name, in place of the single selector, and an
+# own muster.muster.mcpServerNamespaceSelector fails the render there
+# (giantswarm/giantswarm#39882). The
 # connectivity chart renders the ClusterRole agent-platform-tenant-flux the
 # operator binds.
 # The switch is the rollout gate, off by default for now: it turns on by default
@@ -6504,7 +6530,9 @@ agentPlatformOrganizations:
   # which this chart derives onto the connectivity release while it is on
   # (agent-platform.operator.musterSecretReader): the operator binds muster's
   # ServiceAccount in every organization namespace to muster-secret-reader
-  # (get on Secrets only), so muster reads the key a connector names there.
+  # (get on Secrets only), so muster reads the key a connector names there;
+  # the connectivity chart binds it in public-agents itself
+  # (giantswarm/giantswarm#39882).
   # Declared for the connectivity chart's schema only: never forwarded as set
   # here (components.agent-platform-connectivity.omitKeys), and an own value
   # fails the render. Leave it unset.
@@ -7348,9 +7376,11 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 #     existingSecret its clientCredentialsSecretRef (key client-secret), a
 #     Secret of the reference's namespace, else muster's, which must be the
 #     manager's too. Without that client commit mode is off.
-# namespaces.default (muster's namespace) and namespaces.selector (exactly the
-# mcpServerNamespaceSelector muster's release gets, none with the
-# organizations off) are derived too, and an own value that differs fails the
+# namespaces.default (muster's namespace) and namespaces.selector (with the
+# organizations on, the organization selector muster serves, also when muster
+# serves public-agents beside it, where connector-manager writes no
+# connector; with them off an own muster.muster.mcpServerNamespaceSelector,
+# else none) are derived too, and an own value that differs fails the
 # render. credentials.apiURL stays empty: this chart derives none of its
 # credential-api settings (docs/credential-api.md).
 # The connectivity release gets networkPolicy.mcpBackends.connector-manager:
