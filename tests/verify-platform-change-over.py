@@ -105,7 +105,12 @@ ppn = _load("platform_public_namespace", "verify-platform-public-namespace.py")
 
 PUBLIC = ppn.PUBLIC
 RBAC = ppn.RBAC
-OVER = ["--set", "platformPublicNamespace.changeOver=true"]
+# The change-over at the chart's default muster range, which closes muster's
+# namespace to tenants.platformTeam: muster's own connector admins name no
+# subject of the team (ppn.SHAPE's repeat its group, which the render refuses
+# then), as UPGRADE.md asks of an installation.
+OVER = ["--set", "platformPublicNamespace.changeOver=true",
+        "--set-json", f"muster.rbac.mcpServerEditor.subjects={json.dumps([s for s in ppn.CONNECTOR_ADMINS if s not in ppn.TEAM])}"]
 # tenants.platform.users with a ServiceAccount that names no namespace and a
 # duplicate: the everyone binding's subjects are the same RBAC identities as
 # the kagent namespace's binding gave them, each once.

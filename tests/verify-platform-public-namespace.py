@@ -31,10 +31,11 @@ that overlap). The two renders must say:
   mcpServerNamespaceSelectors, the organization selector and public-agents by
   name, and no single selector; with the change-over as well, its
   mcpserver-editor binds muster's own subjects without tenants.platformTeam,
-  which keeps workflow-editor and agent-platform:admin in public-agents. Below
-  the floor (the default range, gazelle's >=5.68.0) the change-over changes
-  neither. Then the render fails while muster's own subjects name a subject of
-  the team as an RBAC identity (a group, the team's ServiceAccount without a
+  which keeps workflow-editor and agent-platform:admin in public-agents. The
+  chart's default range (>=5.75.0) is at the floor. Below it (gazelle's
+  >=5.68.0) the change-over changes neither. Then the render fails while
+  muster's own subjects name a subject of the team as an RBAC identity (a
+  group, the team's ServiceAccount without a
   namespace as muster's binding and as the kagent namespace's, the User name
   of a ServiceAccount), naming it, and passes for a ServiceAccount of the same
   name in another namespace, below the floor and without the change-over;
@@ -87,7 +88,7 @@ PUBLIC = "public-agents"
 MUSTER_READER_BINDING = "agent-platform:muster-secret-reader"
 # The muster floor of its list of namespace selectors
 # (agent-platform.muster.namespaceSelectorsFloor, giantswarm/giantswarm#39882),
-# as an installation holds it before a stable 5.75.0.
+# as a release candidate holds it.
 MUSTER_AT = ["--set", "components.muster.versionRange=>=5.75.0-rc.1 <6.0.0-0"]
 OVER = ["--set", "platformPublicNamespace.changeOver=true"]
 ORG_SELECTOR = {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}
@@ -284,7 +285,7 @@ def check_muster_serves(chart, conn):
     own_ids = {("Group", "connector-admins", ""), ("ServiceAccount", "connector-bot", "agent-platform")}
     team = {("Group", "customer:platform", ""), ("Group", "platform-admins", ""), ("ServiceAccount", "builder", "agent-platform")}
     for what, extra, serves, closed in (
-        ("the default muster range, the change-over on", OVER, False, False),
+        ("the default muster range, the change-over on", OVER, True, True),
         ("muster >=5.68.0 <6.0.0, the change-over on", ["--set", "components.muster.versionRange=>=5.68.0 <6.0.0", *OVER], False, False),
         ("muster >=5.75.0-rc.1 <6.0.0-0", MUSTER_AT, True, False),
         ("muster >=5.75.0-rc.1 <6.0.0-0, the change-over on", [*MUSTER_AT, *OVER], True, True),

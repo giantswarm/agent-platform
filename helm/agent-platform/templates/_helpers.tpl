@@ -6484,7 +6484,7 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- end -}}
 {{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
 {{- if not (kindIs "invalid" (dig "mcpServerNamespaceSelectors" nil $m)) -}}
-{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s (an installation holds >=%s <6.0.0-0), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor $listFloor) -}}
+{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s or later (the chart's default range >=5.75.0 <6.0.0 is at it: remove an own components.muster.versionRange), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor) -}}
 {{- end -}}
 {{- end -}}
 {{- $floor := include "agent-platform.muster.organizationsFloor" . -}}
@@ -6548,8 +6548,8 @@ floor of components.muster.versionRange at
 agent-platform.muster.namespaceSelectorsFloor or later, a release candidate of
 its version included (agent-platform.componentFloorAtLeast: with
 gitops.prereleases a floor of 5.75.0 widens to 5.75.0-0 and still holds). The
-chart's default range stays below it until a stable muster 5.75.0 is
-released; an installation holds >=5.75.0-rc.1 <6.0.0-0 to get it before.
+chart's default range, >=5.75.0, is at it; an installation that holds a range
+below it does not get it.
 It is the one condition of three things that go together, so that nobody
 loses mcpserver-editor in muster's namespace while muster does not serve
 public-agents:
