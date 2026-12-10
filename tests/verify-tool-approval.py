@@ -306,7 +306,7 @@ def check_governance() -> None:
 # muster's floors (muster internal/api/governance.go roleFloors): never safe.
 FLOORS = {
     "agentManager": {"set_agent_approval", "set_organization_connector", "add_organization_member", "set_organization_model", "set_organization_egress_policy", "replace_organization_credential"},
-    "connectorManager": {"mcpserver_create", "mcpserver_connect", "mcpserver_set_approval"},
+    "connectorManager": {"create_connector", "update_connector", "set_connector_approval"},
     "toolchainManager": {"approve_source"},
     "modelManager": {"add_backend"},
 }
