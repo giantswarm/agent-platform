@@ -6,7 +6,8 @@ namespaces, labelled agent-platform.giantswarm.io/organization: the network
 policies it copies, the ResourceQuota, the agent chart's OCIRepository, the
 HelmReleases and Agents the erasure deletes, and the curated copies (Agents,
 AgentTemplates, Harnesses, RemoteMCPServers, WorkerPools). It reads the
-platform namespace and writes nothing there. A bug or a leaked operator token
+platform namespace and writes nothing there but the agent chart's
+OCIRepository (below). A bug or a leaked operator token
 then cannot overwrite the platform's policies, add one in kube-system or
 delete the platform's HelmReleases. RoleBindings, ServiceAccounts and
 Kustomizations are agent-platform-organization-operator-objects', namespaces
@@ -19,12 +20,21 @@ of the workers' network policies, and the agent chart's OCIRepository, and no
 other kind this policy matches: no Agent, AgentTemplate or RemoteMCPServer
 copy, no ResourceQuota, no HelmRelease. The namespace carries no organization
 label.
+
+A second, by name: in the kagent namespace the operator creates and updates
+the agent chart's OCIRepository (agent-platform.organizations.chartSource), and
+deletes none: agent-manager creates a namespace's chart source as the caller
+with its first agent, and a platform editor may only read OCIRepositories
+(giantswarm/agent-platform#1267), so the operator keeps the kagent namespace's,
+adopting the one agent-manager created there (giantswarm/agent-platform-operator#96).
 */ -}}
 {{- if include "agent-platform.organizations.enabled" . }}
 {{- $operator := include "agent-platform.organizations.operatorUser" . }}
 {{- $label := include "agent-platform.organizations.label" . }}
 {{- $public := include "agent-platform.platformPublicNamespace" . }}
 {{- $publicKinds := list "harnesses" "workerpools" "networkpolicies" "ciliumnetworkpolicies" "ocirepositories" }}
+{{- $kagentNs := first (include "agent-platform.platformNamespaces" . | fromJsonArray) }}
+{{- $chartSource := include "agent-platform.organizations.chartSource" . }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -70,9 +80,10 @@ spec:
   validations:
     - expression: >-
         (has(namespaceObject.metadata.labels) && {{ squote $label }} in namespaceObject.metadata.labels) ||
-        (request.namespace == {{ squote $public }} && request.resource.resource in {{ printf "['%s']" (join "', '" $publicKinds) }})
+        (request.namespace == {{ squote $public }} && request.resource.resource in {{ printf "['%s']" (join "', '" $publicKinds) }}) ||
+        (request.namespace == {{ squote $kagentNs }} && request.resource.resource == 'ocirepositories' && request.name == {{ squote $chartSource }} && request.operation in ['CREATE', 'UPDATE'])
       reason: Forbidden
-      messageExpression: {{ printf "'the agent-platform-operator writes ' + request.resource.resource + ' only in organization namespaces, and in %s only %s; refused in ' + request.namespace" $public (join ", " $publicKinds) | quote }}
+      messageExpression: {{ printf "'the agent-platform-operator writes ' + request.resource.resource + ' only in organization namespaces, in %s only %s, and in %s only the OCIRepository %s (no delete); refused ' + request.operation + ' ' + request.name + ' in ' + request.namespace" $public (join ", " $publicKinds) $kagentNs $chartSource | quote }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
