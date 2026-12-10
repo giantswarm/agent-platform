@@ -103,7 +103,6 @@ spec:
         enabled: true
       enabled: true
       requestStateSecret:
-        key: key
         name: agent-manager-oauth-encryption-key
     observability:
       otel:
@@ -187,7 +186,6 @@ spec:
           enabled: true
         enabled: true
         requestStateSecret:
-          key: key
           name: agent-manager-oauth-encryption-key
       observability:
         otel:
@@ -1345,9 +1343,7 @@ spec:
         egressGateway:
           privateCIDRs: []
     oauthEncryptionKeys:
-    - key: key
-      manager: agent-manager
-      name: agent-manager-oauth-encryption-key
+    - name: agent-manager-oauth-encryption-key
       namespace: default
     postgres:
       affinity: {}

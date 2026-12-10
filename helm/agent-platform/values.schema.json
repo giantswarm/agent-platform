@@ -3320,12 +3320,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "key": {
-                        "type": "string"
-                    },
-                    "manager": {
-                        "type": "string"
-                    },
                     "name": {
                         "type": "string"
                     },

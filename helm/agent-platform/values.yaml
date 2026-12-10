@@ -5284,10 +5284,8 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
 credentialApi:
   namespace: ""
 
-# Filled by the chart (agent-platform.oauthEncryptionKeys) and forwarded to
-# the connectivity release, which generates each manager's OAuth encryption
-# key; leave it empty.
-oauthEncryptionKeys: []  # @schema item: object; itemProperties: {"manager": {"type": "string"}, "name": {"type": "string"}, "namespace": {"type": "string"}, "key": {"type": "string"}}
+# Filled by the chart for the connectivity release; leave it empty.
+oauthEncryptionKeys: []  # @schema item: object; itemProperties: {"name": {"type": "string"}, "namespace": {"type": "string"}}
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release

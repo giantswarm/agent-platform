@@ -6,10 +6,8 @@ release:
   namespace: agent-platform
 set:
   oauthEncryptionKeys:
-    - manager: agent-manager
-      name: agent-manager-oauth-encryption-key
+    - name: agent-manager-oauth-encryption-key
       namespace: agent-platform
-      key: key
 kubernetesProvider:
   scheme:
     "v1/Secret":
@@ -39,9 +37,6 @@ tests:
       - equal:
           path: metadata.annotations["helm.sh/resource-policy"]
           value: keep
-      - equal:
-          path: metadata.labels["app.kubernetes.io/component"]
-          value: agent-manager
       # base64 of the 44-character base64 form of 32 bytes
       - matchRegex:
           path: data.key

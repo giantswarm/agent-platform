@@ -916,12 +916,8 @@ schema refuses the key. An installation's own rbac.namespaces stays. */ -}}
 {{- fail (printf "agent-manager.flux.helmReleaseServiceAccount (%s) differs from kagent.fluxServiceAccountName (%s): the agents' HelmReleases have one tenant identity — set kagent.fluxServiceAccountName and leave agent-manager.flux.helmReleaseServiceAccount unset" $own $sa) -}}
 {{- end -}}
 {{- $_ := set $derived "flux" (dict "helmReleaseServiceAccount" $sa) -}}
-{{- /* The key sealing the requestState of the URL interactions muster relays,
-which the connectivity release generates (agent-platform.oauthEncryptionKeys). */ -}}
-{{- range (include "agent-platform.oauthEncryptionKeys" .root | fromJson).keys -}}
-{{- if eq .manager "agent-manager" -}}
-{{- $_ := set $derived "oauth" (dict "requestStateSecret" (dict "name" .name "key" .key)) -}}
-{{- end -}}
+{{- with include "agent-platform.agentManager.oauthEncryptionKey" .root -}}
+{{- $_ := set $derived "oauth" (dict "requestStateSecret" (dict "name" .)) -}}
 {{- end -}}
 {{- /* agent-manager opens credential-api operations at credential-api's
 in-cluster Service, with a projected token for credential-api's audience, while
@@ -1108,15 +1104,9 @@ agent-manager sets it, from the same release. */ -}}
 {{- $derived = include "agent-platform.defaultAgent.derived" .root | fromJson -}}
 {{- end -}}
 {{- if eq .name "agent-platform-connectivity" -}}
-{{- with (include "agent-platform.oauthEncryptionKeys" .root | fromJson).keys -}}
-{{- $_ := set $derived "oauthEncryptionKeys" . -}}
-{{- end -}}
-{{- /* The connectivity release's copy of agent-manager's block carries the
-same key reference as the agent-manager release (componentDerivedValues). */ -}}
-{{- range (include "agent-platform.oauthEncryptionKeys" .root | fromJson).keys -}}
-{{- if eq .manager "agent-manager" -}}
-{{- $_ := set $derived "agent-manager" (dict "oauth" (dict "requestStateSecret" (dict "name" .name "key" .key))) -}}
-{{- end -}}
+{{- with include "agent-platform.agentManager.oauthEncryptionKey" .root -}}
+{{- $_ := set $derived "oauthEncryptionKeys" (list (dict "name" . "namespace" (include "agent-platform.componentNamespace" (dict "root" $.root "name" "agent-manager")))) -}}
+{{- $_ := set $derived "agent-manager" (dict "oauth" (dict "requestStateSecret" (dict "name" .))) -}}
 {{- end -}}
 {{- if and (dig "agentgatewayRoute" "a2aServer" "enabled" false (.root.Values.klausGateway | default dict)) (include "agent-platform.componentEnabled" (dict "root" .root "name" "klaus-gateway")) -}}
 {{- $gateway := include "agent-platform.componentDerivedValues" (dict "root" .root "name" "klaus-gateway") | fromJson -}}
@@ -2280,21 +2270,18 @@ name one Secret. Emits JSON: {name, key}, or {}.
 {{- end -}}
 
 {{/*
-The OAuth encryption keys the connectivity release generates and keeps, one
-Secret per manager that takes one (templates/oauth-encryption-keys.yaml there):
-<manager>-oauth-encryption-key in the manager's namespace, entry key.
-agent-manager, from agent-platform.agentManager.requestStateFloor, reads it as
-oauth.requestStateSecret; without a key it answers the URL interactions muster
-relays to it as tool errors. A manager whose block names its own Secret gets
-none. Emits JSON: {"keys": [{manager, name, namespace, key}]}.
+The Secret holding agent-manager's OAuth encryption key, which the
+connectivity release generates in agent-manager's namespace
+(templates/oauth-encryption-keys.yaml there) and agent-manager reads as
+oauth.requestStateSecret: without it, agent-manager answers the URL
+interactions muster relays to it as tool errors. Empty while agent-manager is
+off, below agent-platform.agentManager.requestStateFloor, or names its own
+Secret.
 */}}
-{{- define "agent-platform.oauthEncryptionKeys" -}}
-{{- $keys := list -}}
-{{- $am := index .Values "agent-manager" | default dict -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.requestStateFloor" .))) (not (dig "oauth" "requestStateSecret" "name" "" $am)) -}}
-{{- $keys = append $keys (dict "manager" "agent-manager" "name" "agent-manager-oauth-encryption-key" "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" "agent-manager")) "key" "key") -}}
+{{- define "agent-platform.agentManager.oauthEncryptionKey" -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.requestStateFloor" .))) (not (dig "oauth" "requestStateSecret" "name" "" (index .Values "agent-manager" | default dict))) -}}
+agent-manager-oauth-encryption-key
 {{- end -}}
-{{- dict "keys" $keys | toJson -}}
 {{- end -}}
 
 {{/*

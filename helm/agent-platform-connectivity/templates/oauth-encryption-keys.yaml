@@ -1,12 +1,10 @@
 {{- /*
-The OAuth encryption key of each manager in oauthEncryptionKeys, which the
-meta chart fills (agent-platform.oauthEncryptionKeys): a Secret .name in the
-manager's namespace .namespace whose entry .key is 32 random bytes, base64,
-generated when the Secret lacks the entry (a lookup of the live object). Every
-entry the Secret already holds is kept: a new key breaks every value sealed
-with the old one, and a rotation adds the previous key by hand. No value
-passes through values. Kept on uninstall. A Secret of that name that another
-owner holds is never replaced: the render fails naming the way out.
+The managers' OAuth encryption keys, which the meta chart lists
+(oauthEncryptionKeys): a Secret .name in .namespace whose entry key is 32
+random bytes, base64, generated when the Secret lacks it (a lookup of the live
+object) and kept after: a new key breaks every value sealed with the old one.
+Kept on uninstall. A Secret of that name that another owner holds is never
+replaced: the render fails.
 */ -}}
 {{- range $entry := .Values.oauthEncryptionKeys }}
 {{- $data := dict }}
@@ -14,12 +12,12 @@ owner holds is never replaced: the render fails naming the way out.
 {{- $owner := dig "metadata" "annotations" "meta.helm.sh/release-name" "" . }}
 {{- $ownerNs := dig "metadata" "annotations" "meta.helm.sh/release-namespace" "" . }}
 {{- if or (ne $owner $.Release.Name) (ne $ownerNs $.Release.Namespace) }}
-{{- fail (printf "Secret %s/%s (the %s OAuth encryption key) exists and is not this release's (%s): the render never replaces another owner's key; reference it in the %s block of the agent-platform chart to use it as it is" $entry.namespace $entry.name $entry.manager (ternary (printf "Helm release %s/%s" $ownerNs $owner) "no Helm release" (ne $owner "")) $entry.manager) }}
+{{- fail (printf "Secret %s/%s exists and is not this release's (%s): the render never replaces another owner's key; name it in the manager's own values of the agent-platform chart to use it as it is" $entry.namespace $entry.name (ternary (printf "Helm release %s/%s" $ownerNs $owner) "no Helm release" (ne $owner ""))) }}
 {{- end }}
 {{- $data = .data | default dict }}
 {{- end }}
-{{- if not (hasKey $data $entry.key) }}
-{{- $_ := set $data $entry.key (randBytes 32 | b64enc) }}
+{{- if not (hasKey $data "key") }}
+{{- $_ := set $data "key" (randBytes 32 | b64enc) }}
 {{- end }}
 ---
 apiVersion: v1
@@ -29,7 +27,6 @@ metadata:
   namespace: {{ $entry.namespace }}
   labels:
     {{- include "labels.common" $ | nindent 4 }}
-    app.kubernetes.io/component: {{ $entry.manager }}
   annotations:
     helm.sh/resource-policy: keep
 type: Opaque

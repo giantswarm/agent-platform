@@ -16,7 +16,6 @@ tests:
           path: spec.values.oauth.requestStateSecret
           value:
             name: agent-manager-oauth-encryption-key
-            key: key
       - contains:
           path: spec.dependsOn
           content:
@@ -31,15 +30,12 @@ tests:
       - equal:
           path: spec.values.oauthEncryptionKeys
           value:
-            - manager: agent-manager
-              name: agent-manager-oauth-encryption-key
+            - name: agent-manager-oauth-encryption-key
               namespace: agent-platform
-              key: key
       - equal:
           path: spec.values.agent-manager.oauth.requestStateSecret
           value:
             name: agent-manager-oauth-encryption-key
-            key: key
   - it: keeps the installation's own Secret and generates none
     set:
       agent-manager.oauth.requestStateSecret.name: own-request-state
