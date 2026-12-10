@@ -57,8 +57,8 @@ the run's ServiceAccount alone, one pair per namespace, and nowhere else:
 - the GitOps namespaces (agentManager.migration.gitopsNamespaces);
 - agentPlatformOrganizations.fluxNamespace while the run reads the
   organization namespaces: the 3.x preflight, the 3.x cut-over, the run by
-  hand of a connector move that names organization namespaces (on either
-  line, giantswarm/giantswarm#39880); not on the 2.x line without a
+  hand of a connector move that names organization namespaces (3.x only,
+  giantswarm/giantswarm#39880); not on the 2.x line without a
   preflight, not on the 3.x line after the cut-over (a connector move that
   names none included), not with a remote target;
 - one pair where fluxNamespace is one of the GitOps namespaces;
@@ -289,8 +289,6 @@ def migrate_reader(chart, conn):
          [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [], ["flux-giantswarm"]),
         ("the organizations in commit mode, the 3.x line after the cut-over, a connector move that names organization namespaces",
          [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [*LINE_V3, *MOVE, *MOVE_ORGS], ["flux-giantswarm", ORG_FLUX_NS]),
-        ("the organizations in commit mode, the 2.x line, a connector move that names organization namespaces",
-         [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [*MOVE, *MOVE_ORGS], ["flux-giantswarm", ORG_FLUX_NS]),
         ("the organizations in commit mode, the 3.x line after the cut-over, a connector move that names none",
          [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [*LINE_V3, *MOVE], ["flux-giantswarm"]),
         ("fluxNamespace among the GitOps namespaces", [*ORGS, *COMMIT, *PREFLIGHT, *gitops(FLUX_NS, "flux-team")], [],

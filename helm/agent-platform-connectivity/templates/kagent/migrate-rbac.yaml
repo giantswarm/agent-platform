@@ -87,8 +87,12 @@ agent-platform-organization-migrate-scope holds to spec.values and the
 report's name as during the cut-over. No list on namespaces: the runs name
 them. On the 2.x line migrate also lists the AgentTemplates of each
 organization namespace (its 1.x -> 2.x hop), which this Role does not give, so
-the run fails there before it writes anything (UPGRADE.md). A named namespace
-that does not exist fails the upgrade.
+the render fails there while the list is set
+(agent-platform.kagent.migration.connectorMove). The RoleBinding binds a
+ServiceAccount of another namespace, which
+agent-platform-organization-rolebinding-subjects admits for this binding in
+the named namespaces only. A named namespace that does not exist fails the
+upgrade.
 
 */ -}}
 {{- if (include "agent-platform.kagent.migration" .) }}

@@ -3127,7 +3127,8 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     # namespaces the runs read and write (empty: none), each an existing
     # namespace; the migration's identity gets the cut-over's rights in each,
     # held by agent-platform-organization-migrate-scope, while movedConnectors
-    # is set. Unset both after the move.
+    # is set; only on the agent chart 3.x line (on 2.x the render fails with
+    # the list set). Unset both after the move.
     connectorMove:
       movedConnectors: []
       organizationNamespaces: []

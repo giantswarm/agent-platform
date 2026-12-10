@@ -215,8 +215,12 @@ connector, a JSON object {movedConnectors, organizationNamespaces}, each a list
 of non-empty strings (organizationNamespaces without duplicates); empty
 otherwise, so nothing of the move renders. The entries reach agent-manager as
 they are: its migrate refuses a malformed one before it reads anything. Fails
-on another kind, an empty entry, and organization namespaces while
-agentPlatformOrganizations is off (there are none).
+on another kind, an empty entry, organization namespaces while
+agentPlatformOrganizations is off (there are none), and organization
+namespaces while agent-manager.agentChart.semver is no 3.x line: on the 2.x
+line migrate's 1.x -> 2.x hop lists the AgentTemplates of every namespace it
+reads, which the cut-over's rights (the most the move's Role holds) do not
+give, so the runs would fail there before any write.
 */}}
 {{- define "agent-platform.kagent.migration.connectorMove" -}}
 {{- if include "agent-platform.kagent.migration" . -}}
@@ -240,6 +244,10 @@ agentPlatformOrganizations is off (there are none).
 {{- if $out.movedConnectors -}}
 {{- if and $out.organizationNamespaces (not (include "agent-platform.organizations.enabled" .)) -}}
 {{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces names %s, but agentPlatformOrganizations is off: there are no organization namespaces; leave the list empty" (join ", " $out.organizationNamespaces)) -}}
+{{- end -}}
+{{- $line := dig "agentChart" "semver" "2.x" (include "agent-platform.agentManager.chartValues" . | fromJson) | toString -}}
+{{- if and $out.organizationNamespaces (not (include "agent-platform.kagent.migration.isV3" $line)) -}}
+{{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces names %s, but the agent chart line (agent-manager.agentChart.semver %q) is not 3.x: there migrate's 1.x -> 2.x hop lists the AgentTemplates of each organization namespace, which the move's rights do not give, so the runs would fail before they write anything; leave the list empty (the organizations' releases stay unchecked) or move the line to 3.x first" (join ", " $out.organizationNamespaces) $line) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -266,11 +274,15 @@ line (giantswarm/agent-manager#637) and from 5.0.0-rc.16 on 5.x
 argument, so an older migrate fails the run on the unknown flag instead of
 renaming nothing; and while agentManager.migration.image.tag reads as a
 release version, one below those fails the render here. A tag that does not
-read as one (a digest-like or branch name) passes. Emits nothing.
+read as one (a digest-like or branch name) passes, and so does a branch build
+(X.Y.Z-r<branch-hash>t<time>h<sha>): it carries the last release's version
+and its prerelease sorts by the hash, so it says nothing about the flag, as
+the meta chart reads such a floor. Emits nothing.
 */}}
 {{- define "agent-platform.kagent.migration.connectorMoveImage" -}}
 {{- $tag := toString .Values.agentManager.migration.image.tag -}}
-{{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag) (not (semverCompare ">=4.4.0-rc.1 <5.0.0-0 || >=5.0.0-rc.16" $tag)) -}}
+{{- $release := regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
+{{- if and $release (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $release).Prerelease))) (not (semverCompare ">=4.4.0-rc.1 <5.0.0-0 || >=5.0.0-rc.16" $release)) -}}
 {{- fail (printf "agentManager.migration.connectorMove.movedConnectors is set, but the migrate run's agent-manager (agentManager.migration.image.tag %q) has no --moved-connectors: it needs 4.4.0-rc.1 or later on 4.x, 5.0.0-rc.16 or later on 5.x; raise the floor of components.agent-manager.versionRange or set the tag (that starts the main run once, without the moved connectors)" $tag) -}}
 {{- end -}}
 {{- end -}}
