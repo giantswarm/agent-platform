@@ -3590,8 +3590,11 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
     # that ends a turn whose actor crashed (a sandbox killed for its memory
     # limit): Stop cannot reach a crashed actor, and the session takes its next
     # message, which reverts and resumes the actor, only once the turn has
-    # failed (giantswarm/giantswarm#39917). A turn records an event per tool
-    # call, so only a single command silent for 15 minutes is cut.
+    # failed (giantswarm/giantswarm#39917). It is an inactivity cutoff, not
+    # crash detection: kagent fails any turn that has persisted no event for
+    # this long, so healthy work that stays silent as long (one command or
+    # delegated call running 15 minutes without a tool event) is failed too.
+    # An installation whose agents run such work sets a longer value here.
     stalledTurnTimeout: 15m
     # Voluntary disruption (giantswarm/agent-platform#431): the controller pod
     # holds every streaming turn (A2A SendStreamingMessage, the portal's SSE)

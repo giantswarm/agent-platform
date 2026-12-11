@@ -1089,6 +1089,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.controller.authorization.namespaceSelector | string | `""` |  |
 | kagent.controller.authorization.includeNamespaces | list | `[]` |  |
 | kagent.controller.sessionIdleTTL | string | `"336h"` |  |
+| kagent.controller.stalledTurnTimeout | string | `"15m"` |  |
 | kagent.controller.podAnnotations."karpenter.sh/do-not-disrupt" | string | `"true"` |  |
 | kagent.controller.pdb.enabled | bool | `true` |  |
 | kagent.controller.pdb.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
