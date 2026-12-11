@@ -260,15 +260,18 @@ stored credentials; do not replace it to repair a retry. See
   - An agent's settings only tighten its connectors' (the strictest wins). `Allow` over a
     connector's `Ask` is an **exception** only a connector admin of that connector grants, through
     `set_agent_approval` (it asks the person whenever an agent calls it); a save drops the
-    exceptions the saver may not grant, so say so before saving. `create_agent` and
+    exceptions the saver may not grant, so say so before saving. This grant applies to the
+    agent's tool calls. The connector's OAuth credentials are managed separately. `create_agent` and
     `update_agent_access` refuse such an `Allow` and any `default: Allow`.
   - Check whether `validate_agent` declares the `approval` argument. For a create, send
     the create arguments. For an edit, send `update: true` and the fields to change.
     If a separate approval write is needed, include its `settings` or `default` under
     `approval`. Proceed only with `valid: true` and, for that approval write, an explicit
-    `approvalChecked: true`. An installation without approval preview cannot confirm it.
-    Resolve any `errors`, including approval refusals in `refused`. A valid edit may still
-    report `dropped` grants. Show each entry, connector and reason before saving.
+    `approvalChecked: true` confirming that the proposed approval passed the caller's checks.
+    An installation without approval preview cannot confirm it. Resolve any `errors`, including
+    approval refusals in `refused`. Explain any checks skipped or limited in `notes`.
+    The edit preview lists grants a save would drop in `dropped`. Show each entry, connector
+    and reason before saving.
     Each write checks permissions again and can fail after an earlier write succeeds.
   - `set_agent_approval` takes `settings` (`{"<entry>": "Allow"|"Ask"|"Block"|""}` for entries
     already in `tools`) and `default`. `get_agent`/`list_agents` return the list as `toolSettings`
