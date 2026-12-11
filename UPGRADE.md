@@ -2,6 +2,12 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (remove `governanceExempt` from chart values)
+
+Remove `governanceExempt` from any installation overrides before upgrading.
+The key was used by chart tests. Configure connector tool approval through
+`MCPServer.spec.approval` and agent governance through `governedServers`.
+
 ## \<current\> → \<next\> (muster 5.75.0 by default: muster serves `public-agents`)
 
 The default of `components.muster.versionRange` moves to muster 5.75.0, the first stable release that takes a list of namespace selectors (giantswarm/giantswarm#39882):

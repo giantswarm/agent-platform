@@ -1984,7 +1984,6 @@ components:  # @schema additionalProperties: true
       # The governed servers and the exempt list are the meta chart's too
       # (muster.governance.governedServers and its coverage test).
       - governedServers
-      - governanceExempt
       - credential-api
       # Read by the meta chart alone (merged into the four components' own
       # scheduling knobs before their releases render, agent-platform.scheduling.apply);
@@ -6205,8 +6204,8 @@ governance:  # @schema additionalProperties: false
 # MCPServer it ships: a manager component's <component>.muster.mcpServer.name;
 # kagent; mcp-kubernetes (the connectivity chart's and every agent-platform-mcps
 # kubernetes entry); any other key is a muster server key itself. null drops a
-# source (list it in governanceExempt). make verify-tool-approval fails on a
-# shipped MCPServer in neither place, and on a safe entry that names a floor,
+# source. make verify-tool-approval checks coverage of shipped MCPServers
+# and fails on a safe entry that names a floor,
 # no tool of its server, or starts with a write verb unless a
 # `# safe-write: <tool>: <reason>` comment above `safe:` says why.
 governedServers:  # @schema additionalProperties: true
@@ -6247,12 +6246,6 @@ governedServers:  # @schema additionalProperties: true
     # port_forward, context_use, the stop tools) and the deprecated
     # kubernetes_* aliases ask agents on governed.
     safe: [logs, list_port_forward_sessions, context_list, context_get_current, can_i, api_resources, cluster_health, capi_list_clusters, capi_get_cluster, capi_resolve_cluster, capi_cluster_health, get, list, describe]
-
-# -- Shipped MCPServer sources muster deliberately does not govern, each with its
-# reason. Read by the meta chart's tests only.
-governanceExempt:  # @schema additionalProperties: {type: string}
-  prometheus: "agent-platform-mcps' prometheus family (mcp-prometheus): every tool reads"
-  capi: "agent-platform-mcps' capi family (mcp-kubernetes' CAPI tools): every tool reads"
 
 tenants:
   platform:
