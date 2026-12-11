@@ -6800,8 +6800,7 @@ MCPServer the platform ships for each source of the top-level governedServers
 (agent-platform.muster.governedKeys): its role names the floors muster asks
 agents for in both modes, its safe list the tools agents call unasked on
 governed (every other tool of a governed server asks agents there, new and
-renamed ones too). A source set to null governs nothing (the coverage test,
-tests/verify-tool-approval.py, then wants it in governanceExempt). An own
+renamed ones too). A source set to null governs nothing. An own
 muster.muster.governance.governedServers entry stands for its server key,
 first; an own mode that differs from `governance` fails (single source), and
 so does an own muster.muster.governance.servers (the earlier shape, which

@@ -2423,24 +2423,9 @@
                 }
             }
         },
-        "governanceExempt": {
-            "type": "object",
-            "description": "Shipped MCPServer sources muster deliberately does not govern, each with its reason. Read by the meta chart's tests only.",
-            "properties": {
-                "capi": {
-                    "type": "string"
-                },
-                "prometheus": {
-                    "type": "string"
-                }
-            },
-            "additionalProperties": {
-                "type": "string"
-            }
-        },
         "governedServers": {
             "type": "object",
-            "description": "The servers muster governs (muster.governance.governedServers), per source: `role` (agentManager, connectorManager, sessionManager, modelManager, clusterManager, vmManager, workspaceManager, toolchainManager, skillManager, infrastructure, or a role governance.roleFloors declares) and `safe`, the server's own read tools that agents call unasked on governed (never a floor). Every other tool asks agents on governed. A source renders one entry per MCPServer it ships: a manager component's <component>.muster.mcpServer.name; kagent; mcp-kubernetes (the connectivity chart's and every agent-platform-mcps kubernetes entry); any other key is a muster server key itself. null drops a source (list it in governanceExempt). make verify-tool-approval fails on a shipped MCPServer in neither place, and on a safe entry that names a floor, no tool of its server, or starts with a write verb unless a `# safe-write: <tool>: <reason>` comment above `safe:` says why.",
+            "description": "The servers muster governs (muster.governance.governedServers), per source: `role` (agentManager, connectorManager, sessionManager, modelManager, clusterManager, vmManager, workspaceManager, toolchainManager, skillManager, infrastructure, or a role governance.roleFloors declares) and `safe`, the server's own read tools that agents call unasked on governed (never a floor). Every other tool asks agents on governed. A source renders one entry per MCPServer it ships: a manager component's <component>.muster.mcpServer.name; kagent; mcp-kubernetes (the connectivity chart's and every agent-platform-mcps kubernetes entry); any other key is a muster server key itself. null drops a source. make verify-tool-approval checks coverage of shipped MCPServers and fails on a safe entry that names a floor, no tool of its server, or starts with a write verb unless a `# safe-write: <tool>: <reason>` comment above `safe:` says why.",
             "additionalProperties": true,
             "properties": {
                 "agent-manager": {
