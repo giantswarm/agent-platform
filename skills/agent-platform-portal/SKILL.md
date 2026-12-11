@@ -1,6 +1,6 @@
 ---
 name: agent-platform-portal
-description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies), Usage, Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
+description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail and the phone's bottom bar, the session view, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies), Usage, Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
 metadata:
   version: "1.1.0"
 ---
@@ -11,12 +11,14 @@ The portal's agent pages are the browser front door: sessions with agents, and t
 what agents use. Everything there acts as the signed-in person; what they may not do is not offered
 or is refused. Some parts appear only where the installation runs them, noted below. Point to a
 place by its label in **bold**, the path behind it after an arrow: **Customize** → **Connectors**.
+The same labels hold on a desktop and on a phone.
 
 ## The rail
 
 - **New session** (`/`): pick an agent, write the first message. Where the installation offers them,
   it also picks a workspace and toolchains (`agent-platform-building-blocks`).
-- **Search** (⌘K): find sessions, agents, skills, connectors, models and workflows.
+- **Search** (⌘K; on a phone a page, `/find`): find sessions, agents, skills, connectors, models
+  and workflows.
 - **Sessions**: pinned ones, those waiting for the person (a question or an approval), then the
   latest; **All sessions** (`/sessions`) lists the rest. Only the person's own, never anyone else's.
 - **Customize** (`/customize`): the tabs below.
@@ -27,7 +29,26 @@ place by its label in **bold**, the path behind it after an arrow: **Customize**
   their sign-in.
 - **Platform Portal**: back to the classic portal, only where the installation serves it.
 
+## On a phone
+
+The portal installs as an app (add it to the home screen). Held upright, a bottom bar replaces the
+rail: **New session**, **Sessions**, **Search**, **Customize**, **Profile**; **Usage**, **Platform
+Portal** and the notification inbox are in the **Profile** menu. Held sideways, a slim rail on the
+left, under the logo, holds the same items. Breadcrumbs fold to one "‹ Parent" back row at the top
+of a page.
+
+## The session view
+
+A session's page (`/sessions/<installation>/<session id>`) takes answers to the agent's questions and
+approvals in a card on the composer. The composer shows the session's cost where it is known (not
+on a subscription) and, where the model has a context window, a ring for how full it is; the model,
+tokens and turns are behind it. A round arrow, with a dot when there is new content, jumps to the end
+of the session.
+
 ## Customize
+
+On a desktop the sections are tabs; on a phone **Customize** opens on a list of them, each a page
+of its own with a "‹ Customize" back row.
 
 | Tab | What a person does there |
 |---|---|
