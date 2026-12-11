@@ -7,7 +7,7 @@ release renders (agentgateway.viaMuster). The meta chart turns that release on
 with muster, so for the default values and the examples named below this
 renders the meta chart, takes the agent-platform-mcps HelmRelease's values,
 renders the published agent-platform-mcps chart (components.agent-platform-mcps
-.versionRange) with them and asserts: an HTTPRoute on the data-plane Gateway
+.versionRange, or the branch's declared fallback) with them and asserts: an HTTPRoute on the data-plane Gateway
 whose `/` prefix (a /mcp request included) goes to an AgentgatewayBackend whose
 one MCP target is muster's /mcp. Both charts refuse muster on with that release
 off, and a slice without muster renders no such release.
@@ -16,6 +16,7 @@ Usage: verify-muster-route.py META_CHART CONNECTIVITY_CHART SCRATCH_DIR
 HELM selects the binary. Needs PyYAML; pulls the chart over the network.
 """
 
+import importlib
 import os
 import re
 import subprocess
@@ -23,6 +24,7 @@ import sys
 
 import yaml
 
+component_charts = importlib.import_module("verify-components-charts")
 HELM = os.environ.get("HELM", "helm")
 META, CONNECTIVITY, SCRATCH = sys.argv[1:4]
 BASE = ["--set", "components.flux.enabled=false", "--set", "ingress.parentRefs[0].name=x"]
@@ -66,8 +68,9 @@ def version_range() -> str:
 def pull() -> str:
     dest = os.path.join(SCRATCH, "vmr-chart")
     subprocess.run(["rm", "-rf", dest], check=True)
-    helm("pull", "oci://gsoci.azurecr.io/charts/giantswarm/agent-platform-mcps",
-         "--version", version_range(), "--untar", "--untardir", dest)
+    chart_url = "oci://gsoci.azurecr.io/charts/giantswarm/agent-platform-mcps"
+    version = component_charts.range_chart("agent-platform-mcps", chart_url, version_range())
+    helm("pull", chart_url, "--version", version, "--untar", "--untardir", dest)
     return os.path.join(dest, "agent-platform-mcps")
 
 

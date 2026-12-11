@@ -80,6 +80,7 @@ looked for; the checks that need them say when they are skipped.
 from __future__ import annotations
 
 import atexit
+import json
 import os
 import re
 import shutil
@@ -222,12 +223,23 @@ FULL = [
 
 
 def check_governance() -> None:
-    named = governed_entries(governance(["--set", FLOOR_RANGE,
-                                         "--set", "agent-platform-mcps.mcpServersByName.cluster-tools.group=kubernetes",
-                                         "--set", "agent-platform-mcps.mcpServersByName.cluster-tools.cluster=lab",
-                                         "--set", "agent-platform-mcps.mcpServersByName.cluster-tools.url=https://kubernetes.example.test/mcp"]))
-    if named.get("cluster-tools", {}).get("role") != "infrastructure":
-        fail("a named Kubernetes server must inherit infrastructure governance")
+    kubernetes_server = {"cluster": "lab", "group": "kubernetes", "url": "https://k.example.test/mcp"}
+    named_servers = {
+        "cluster-tools": kubernetes_server,
+        "remote-tools": {**kubernetes_server, "namespace": "monitoring"},
+    }
+    named_args = ["--set", FLOOR_RANGE, "--set-json",
+                  "agent-platform-mcps.mcpServersByName=" + json.dumps(named_servers)]
+    named_entries = governed_entries(governance(named_args))
+    for key in ["cluster-tools", "monitoring/remote-tools"]:
+        if named_entries.get(key, {}).get("role") != "infrastructure":
+            fail(f"a named Kubernetes server must inherit infrastructure governance at {key}")
+    legacy_servers = [{**kubernetes_server, "name": "cluster-tools", "group": "prometheus"},
+                      {**kubernetes_server, "name": "remote-tools", "namespace": "separate"}]
+    mixed = governed_entries(governance(named_args + ["--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(legacy_servers)]))
+    if "cluster-tools" in mixed or any(mixed.get(key, {}).get("role") != "infrastructure"
+                                        for key in ["monitoring/remote-tools", "separate/remote-tools"]):
+        fail("governance must match the effective MCPServer group and namespace across both input formats")
     trusted = governance(["--set", FLOOR_RANGE])
     entries = governed_entries(trusted)
     if "        mode: trusted" not in trusted:

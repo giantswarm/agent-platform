@@ -6741,9 +6741,10 @@ for it while they render.
     sandbox tools), while the kagent component is on;
   - mcp-kubernetes: the connectivity chart's [<managementCluster>-]mcp-kubernetes
     while the mcp-kubernetes component and mcp-kubernetes.mcpServer.enabled are
-    on, and every agent-platform-mcps.mcpServers entry of group kubernetes
-    (its name, else <cluster>-mcp-kubernetes, in its namespace, else the
-    component's);
+    on, and each agent-platform-mcps registration of group kubernetes. A
+    mcpServers list entry uses its name or <cluster>-mcp-kubernetes; a
+    mcpServersByName entry uses its map key. Each uses its namespace or the
+    component's. A matching list entry takes precedence by namespace/name;
   - connector-manager: connector-manager.muster.mcpServer.name (default
     connector-manager) in muster's namespace, where its chart puts its
     MCPServer, while the component and muster are on;
@@ -6782,12 +6783,14 @@ Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $sou
 {{- range $name, $entry := $config.mcpServersByName -}}
 {{- $servers = append $servers (merge (dict "name" $name) $entry) -}}
 {{- end -}}
+{{- $seen := dict -}}
 {{- range $servers -}}
-{{- if eq (toString .group) "kubernetes" -}}
 {{- $name := .name | default (printf "%s-mcp-%s" .cluster .group) -}}
 {{- $key := include "agent-platform.muster.serverKey" (dict "root" $root "namespace" (.namespace | default $mcpsNs) "name" $name) -}}
-{{- if not (has $key $keys) -}}{{- $keys = append $keys $key -}}{{- end -}}
+{{- if and (not (hasKey $seen $key)) (eq (toString .group) "kubernetes") (not (has $key $keys)) -}}
+{{- $keys = append $keys $key -}}
 {{- end -}}
+{{- $_ := set $seen $key true -}}
 {{- end -}}
 {{- end -}}
 {{- else -}}
