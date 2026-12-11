@@ -6741,15 +6741,14 @@ for it while they render.
     sandbox tools), while the kagent component is on;
   - mcp-kubernetes: the connectivity chart's [<managementCluster>-]mcp-kubernetes
     while the mcp-kubernetes component and mcp-kubernetes.mcpServer.enabled are
-    on, and each agent-platform-mcps registration of group kubernetes. A
-    mcpServers list entry uses its name or <cluster>-mcp-kubernetes; a
-    mcpServersByName entry uses its map key. Each uses its namespace or the
-    component's. A matching list entry takes precedence by namespace/name;
+    on;
   - connector-manager: connector-manager.muster.mcpServer.name (default
     connector-manager) in muster's namespace, where its chart puts its
     MCPServer, while the component and muster are on;
-  - any other source is a server key itself (an installation's own server).
-Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $source) | fromJsonArray
+  - any other source without a family is a server key itself.
+The optional family adds matching agent-platform-mcps registrations, whose
+group selects the family. A list entry takes precedence by namespace/name.
+Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $source "family" $family) | fromJsonArray
 */}}
 {{- define "agent-platform.muster.governedKeys" -}}
 {{- $root := .root -}}
@@ -6776,7 +6775,10 @@ Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $sou
 {{- $cluster := dig "mcpServer" "managementCluster" "" $mcpk -}}
 {{- $keys = append $keys (include "agent-platform.muster.serverKey" (dict "root" $root "namespace" $connNs "name" (printf "%smcp-kubernetes" (ternary (printf "%s-" $cluster) "" (ne $cluster ""))))) -}}
 {{- end -}}
-{{- if include "agent-platform.componentEnabled" (dict "root" $root "name" "agent-platform-mcps") -}}
+{{- else if not .family -}}
+{{- $keys = append $keys .source -}}
+{{- end -}}
+{{- if and .family (include "agent-platform.componentEnabled" (dict "root" $root "name" "agent-platform-mcps")) -}}
 {{- $mcpsNs := include "agent-platform.componentNamespace" (dict "root" $root "name" "agent-platform-mcps") -}}
 {{- $config := index $root.Values "agent-platform-mcps" | default dict -}}
 {{- $servers := $config.mcpServers | default list -}}
@@ -6787,14 +6789,11 @@ Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $sou
 {{- range $servers -}}
 {{- $name := .name | default (printf "%s-mcp-%s" .cluster .group) -}}
 {{- $key := include "agent-platform.muster.serverKey" (dict "root" $root "namespace" (.namespace | default $mcpsNs) "name" $name) -}}
-{{- if and (not (hasKey $seen $key)) (eq (toString .group) "kubernetes") (not (has $key $keys)) -}}
+{{- if and (not (hasKey $seen $key)) (eq .group $.family) (not (has $key $keys)) -}}
 {{- $keys = append $keys $key -}}
 {{- end -}}
 {{- $_ := set $seen $key true -}}
 {{- end -}}
-{{- end -}}
-{{- else -}}
-{{- $keys = append $keys .source -}}
 {{- end -}}
 {{- $keys | toJson -}}
 {{- end -}}
@@ -6841,14 +6840,17 @@ Usage: include "agent-platform.muster.governance" $root | fromJson
 {{- range $source, $entry := (.Values.governedServers | default dict) -}}
 {{- if $entry -}}
 {{- if not (kindIs "map" $entry) -}}
-{{- fail (printf "governedServers.%s: want {role, safe} or null, got %v" $source $entry) -}}
+{{- fail (printf "governedServers.%s: want {role, safe, family} or null, got %v" $source $entry) -}}
 {{- end -}}
 {{- range $k, $_ := $entry -}}
-{{- if not (has $k (list "role" "safe")) -}}
-{{- fail (printf "governedServers.%s.%s: unknown key (want role and safe)" $source $k) -}}
+{{- if not (has $k (list "role" "safe" "family")) -}}
+{{- fail (printf "governedServers.%s.%s: unknown key (want role, safe or family)" $source $k) -}}
 {{- end -}}
 {{- end -}}
-{{- range (include "agent-platform.muster.governedKeys" (dict "root" $root "source" $source) | fromJsonArray) -}}
+{{- if and (hasKey $entry "family") (not (kindIs "string" $entry.family)) -}}
+{{- fail (printf "governedServers.%s.family: want a family name" $source) -}}
+{{- end -}}
+{{- range (include "agent-platform.muster.governedKeys" (dict "root" $root "source" $source "family" $entry.family) | fromJsonArray) -}}
 {{- if not (has . $seen) -}}
 {{- $server := dict "server" . "safe" ($entry.safe | default list) -}}
 {{- with $entry.role -}}{{- $_ := set $server "role" . -}}{{- end -}}

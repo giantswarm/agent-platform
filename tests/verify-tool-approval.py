@@ -240,6 +240,14 @@ def check_governance() -> None:
     if "cluster-tools" in mixed or any(mixed.get(key, {}).get("role") != "infrastructure"
                                         for key in ["monitoring/remote-tools", "separate/remote-tools"]):
         fail("governance must match the effective MCPServer group and namespace across both input formats")
+    family_entries = governed_entries(governance(named_args + [
+        "--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(legacy_servers),
+        "--set", "governedServers.mcp-kubernetes.family=",
+        "--set-json", 'governedServers.prometheus-family={"family":"prometheus","role":"infrastructure","safe":["execute_query"]}',
+    ]))
+    if (family_entries.get("cluster-tools", {}).get("safe") != ["execute_query"]
+            or any(key in family_entries for key in ["prometheus-family", "monitoring/remote-tools", "separate/remote-tools"])):
+        fail(f"governance must use the configured family and render only matching servers: {family_entries}")
     trusted = governance(["--set", FLOOR_RANGE])
     entries = governed_entries(trusted)
     if "        mode: trusted" not in trusted:
