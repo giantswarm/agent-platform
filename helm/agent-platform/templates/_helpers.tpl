@@ -3286,6 +3286,15 @@ line refused. One line, no comment inside the define.
 {{- define "agent-platform.agentManager.agentChartV3Floor" -}}4.1.0-rc.1{{- end -}}
 
 {{/*
+The first agent-manager that knows agent chart 4.0: its Session binding and
+reporting compose the platform's tools (preset:agent-platform) as the 4.0
+chart renders them, and its migrate has the 3.x -> 4.x hop. Unset until that
+release exists, which keeps every 4.x line refused. One line, no comment
+inside the define.
+*/}}
+{{- define "agent-platform.agentManager.agentChartV4Floor" -}}{{- end -}}
+
+{{/*
 The tag of agent-manager's image the connectivity chart's migrate run starts
 (agentManager.migration.image.tag): an own tag stands, else the floor of
 components.agent-manager.versionRange, the agent-manager release this chart
@@ -3322,12 +3331,17 @@ Emits nothing; fails naming the key and the fix.
 {{- $v3 := has "3" (include "agent-platform.agentChart.majors" $line | fromJsonArray) -}}
 {{- if and $pre (has "3" (include "agent-platform.agentChart.majors" $pre | fromJsonArray)) -}}{{- $v3 = true -}}{{- end -}}
 {{- $floor := include "agent-platform.agentManager.agentChartV3Floor" . -}}
+{{- $lineMajor := "3" -}}
+{{- if or (has "4" (include "agent-platform.agentChart.majors" $line | fromJsonArray)) (and $pre (has "4" (include "agent-platform.agentChart.majors" $pre | fromJsonArray))) -}}
+{{- $v3 = true -}}{{- $lineMajor = "4" -}}
+{{- $floor = include "agent-platform.agentManager.agentChartV4Floor" . -}}
+{{- end -}}
 {{- if and $v3 $floor -}}
 {{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" $tag) -}}
-{{- fail (printf "agentManager.migration.image.tag %q is not a release version, and agent chart 3.x (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q) needs a migrate run at %s or later: leave the tag empty (the floor of components.agent-manager.versionRange) or name a release" $tag $line $pre $floor) -}}
+{{- fail (printf "agentManager.migration.image.tag %q is not a release version, and agent chart %s.x (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q) needs a migrate run at %s or later: leave the tag empty (the floor of components.agent-manager.versionRange) or name a release" $tag $lineMajor $line $pre $floor) -}}
 {{- end -}}
 {{- if lt ((semver (regexReplaceAll "-.*$" $tag "")).Compare (semver $floor)) 0 -}}
-{{- fail (printf "agentManager.migration.image.tag %q is below agent-platform.agentManager.agentChartV3Floor %s while agent chart 3.x is selected (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q): that release's migrate has no 2.x -> 3.x hop; leave the tag empty (the floor of components.agent-manager.versionRange) or name %s or later" $tag $floor $line $pre $floor) -}}
+{{- fail (printf "agentManager.migration.image.tag %q is below agent-platform.agentManager.agentChartV%sFloor %s while agent chart %s.x is selected (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q): that release's migrate has no %d.x -> %s.x hop; leave the tag empty (the floor of components.agent-manager.versionRange) or name %s or later" $tag $lineMajor $floor $lineMajor $line $pre (sub (atoi $lineMajor) 1) $lineMajor $floor) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -3371,7 +3385,7 @@ installation whose muster the agents call governs them. Emits nothing.
 */}}
 {{- define "agent-platform.validateReleaseFloors" -}}
 {{- if not (include "agent-platform.muster.governanceFloor" .) -}}
-{{- range $name := list "agentManager.toolApprovalFloor" "muster.agentApprovalFloor" "muster.sessionBindingsPortFloor" "agentManager.agentChartV3Floor" "muster.trustedClientsFloor" -}}
+{{- range $name := list "agentManager.toolApprovalFloor" "muster.agentApprovalFloor" "muster.sessionBindingsPortFloor" "agentManager.agentChartV3Floor" "agentManager.agentChartV4Floor" "muster.trustedClientsFloor" -}}
 {{- if include (printf "agent-platform.%s" $name) $ -}}
 {{- fail (printf "agent-platform.%s is set while agent-platform.muster.governanceFloor is unset: the muster approval binder, approval block and redirect allowlist render only from the governance floor, so agent-manager would bind settings that muster refuses from it and no Session would start; set agent-platform.muster.governanceFloor in the same release" $name) -}}
 {{- end -}}
@@ -3519,24 +3533,37 @@ the key and the fix.
 {{- with include "agent-platform.agentChart.nextMajorPreRelease" (dict "range" $range "major" $major) -}}
 {{- fail (printf "agent-manager.agentChart.semver %q admits %s, a pre-release of the next agent chart major: Flux would serve it under a range read as %s.x; bound it below %d.0.0-0" $range . $major (add1 (atoi $major))) -}}
 {{- end -}}
-{{- if not (has $major (list "2" "3")) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q selects agent chart %s.x: this chart renders agents of the 2.x and 3.x lines only" $range $major) -}}
+{{- if not (has $major (list "2" "3" "4")) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q selects agent chart %s.x: this chart renders agents of the 2.x, 3.x and 4.x lines only" $range $major) -}}
 {{- end -}}
-{{- if eq $major "3" -}}
+{{- if eq $major "4" -}}
+{{- $v4Floor := include "agent-platform.agentManager.agentChartV4Floor" . -}}
+{{- if not $v4Floor -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, which gives every agent the platform's tools (preset:agent-platform): this chart does not know yet which agent-manager binds and migrates them (agent-platform.agentManager.agentChartV4Floor is unset); keep the 3.x line until a platform release sets it" $range) -}}
+{{- end -}}
+{{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $v4Floor)) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, but components.agent-manager.versionRange %q admits a release below %s: only agent-manager %s binds a 4.x agent's Sessions with the platform's tools composed in and migrates the 3.x line to 4.x; move components.agent-manager.versionRange to %s or later in the same change" $range (dig "agent-manager" "versionRange" "" .Values.components) $v4Floor $v4Floor $v4Floor) -}}
+{{- end -}}
+{{- $govFloor := include "agent-platform.muster.governanceFloor" . -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (not (and $govFloor (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" $govFloor)))) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, but components.muster.versionRange %q admits a release below %s, the muster that governs agent calls (governance.mode): agent chart 4.0 gives every agent the platform's write tools, which ask only under governance; move components.muster.versionRange to %s or later first" $range (dig "muster" "versionRange" "" .Values.components) $govFloor $govFloor) -}}
+{{- end -}}
+{{- end -}}
+{{- if has $major (list "3" "4") -}}
 {{- $amFloor := include "agent-platform.agentManager.agentChartV3Floor" . -}}
 {{- $musterFloor := include "agent-platform.muster.agentApprovalFloor" . -}}
 {{- if not (and $amFloor $musterFloor) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, which removes muster.requireApproval: this chart does not know yet which releases make that safe — the agent-manager whose migrate rewrites requireApproval to default: Ask (agent-platform.agentManager.agentChartV3Floor) and the muster that enforces default: Ask (agent-platform.muster.agentApprovalFloor) are unset; keep the 2.x line until a platform release sets them" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart %s.x, which removes muster.requireApproval: this chart does not know yet which releases make that safe — the agent-manager whose migrate rewrites requireApproval to default: Ask (agent-platform.agentManager.agentChartV3Floor) and the muster that enforces default: Ask (agent-platform.muster.agentApprovalFloor) are unset; keep the 2.x line until a platform release sets them" $range $major) -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $amFloor)) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, but components.agent-manager.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, and only agent-manager %s's migrate rewrites it to default: Ask before it moves a namespace's chart source; move components.agent-manager.versionRange to %s or later in the same change" $range (dig "agent-manager" "versionRange" "" .Values.components) $amFloor $amFloor $amFloor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart %s.x, but components.agent-manager.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, and only agent-manager %s's migrate rewrites it to default: Ask before it moves a namespace's chart source; move components.agent-manager.versionRange to %s or later in the same change" $range $major (dig "agent-manager" "versionRange" "" .Values.components) $amFloor $amFloor $amFloor) -}}
 {{- end -}}
 {{- if not (and (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" $musterFloor))) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, but muster is off or components.muster.versionRange %q admits a release below %s: chart 3.0 replaces muster.requireApproval with default: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart %s.x, but muster is off or components.muster.versionRange %q admits a release below %s: chart 3.0 replaces muster.requireApproval with default: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range $major (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
 {{- end -}}
 {{- $ownTa := dig "muster" "toolApproval" "enabled" nil $am -}}
 {{- if and (not (kindIs "invalid" $ownTa)) (not $ownTa) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, but agent-manager.muster.toolApproval.enabled is false: an agent migrated from muster.requireApproval to default: Ask would start no Session (agent-manager refuses settings it does not bind); leave the key unset" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart %s.x, but agent-manager.muster.toolApproval.enabled is false: an agent migrated from muster.requireApproval to default: Ask would start no Session (agent-manager refuses settings it does not bind); leave the key unset" $range $major) -}}
 {{- end -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "default-agent") -}}

@@ -2,6 +2,18 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (agent chart 4.x: the platform's tools in every agent)
+
+`agent-manager.agentChart.semver` may name the 4.x line, the second stage of giantswarm/giantswarm#39908. Agent chart 4.0 composes `preset:agent-platform` into every agent's tools: alone where neither `tools` nor `toolset` is set, appended to an explicit list. `[preset:none]` and `muster.enabled: false` are unchanged; no setting is added. The render refuses a 4.x line while `agent-platform.agentManager.agentChartV4Floor` is unset, with `components.agent-manager.versionRange` below it (the agent-manager that binds 4.x Sessions with the preset and migrates 3.x to 4.x), or with muster below `agent-platform.muster.governanceFloor`. The 3.x line's requirements still apply. The values do not change from 3.x to 4.x: migrate rewrites nothing, then moves the chart sources and marks the organizations ready as on 3.x.
+
+### Operator action
+
+- Take the previous stage first, governed by default, so agents' platform writes ask before agents get the tools.
+- Run the preflight: set `agentManager.migration.preflightSemver: ">=4.0.0 <5.0.0"` and start `kubectl -n <kagent namespace> create job --from=cronjob/agent-platform-connectivity-agent-manager-preflight <job name>`. Its report covers the organization namespaces too and gives each release's `platformTools`: `gained`, `listed`, `blocked` (opted out) or `none` (no muster binding). A release whose list is above muster's limits (128 selectors, 8192 bytes) once the preset is added is `failed` and holds its chart source: move some of its selectors into a preset first.
+- To keep an agent without the platform's tools, add `{preset:agent-platform: Block}` to its `tools` before the move. A more specific selector with its own setting still lets those tools through.
+- Move `agent-manager.agentChart.semver` and `components.default-agent.versionRange` to `">=4.0.0 <5.0.0"` together, with `agentManager.migration.cutover: true` while organizations move; unset it afterwards.
+- Sessions running during the move keep the selectors they were bound with; new Sessions get the preset.
+
 ## \<current\> → \<next\> (governed by default; `preset:agent-platform` without muster's core tools)
 
 Two defaults change, the first stage of the platform tools by default ([plan](https://github.com/giantswarm/bumblebee-plans/blob/main/platform-connector-defaults/PRD.md), giantswarm/giantswarm#39908). They ship before agent chart 4.0, which composes `preset:agent-platform` into every agent's tools, so that the platform's writes ask before agents get them:
