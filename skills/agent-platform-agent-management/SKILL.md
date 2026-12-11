@@ -266,6 +266,9 @@ stored credentials; do not replace it to repair a retry. See
     fields of the update. Include the following approval write's `settings` or `default` under
     `approval`. Show the person each `dropped` entry, connector and reason before saving.
     If validation returns `refused`, resolve the refusal before starting the writes.
+    For a new agent with an exception, send the create arguments and the proposed `approval`
+    to `validate_agent`. Create the agent only after it returns both `valid: true` and
+    `approvalChecked: true`. The later approval write checks permissions again.
   - `set_agent_approval` takes `settings` (`{"<entry>": "Allow"|"Ask"|"Block"|""}` for entries
     already in `tools`) and `default`. `get_agent`/`list_agents` return the list as `toolSettings`
     (`tools` stays the kagent MCP bindings), plus `defaultApproval`, `grants` (`grantedBy`) and
