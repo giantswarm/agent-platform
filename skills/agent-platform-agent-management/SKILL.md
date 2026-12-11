@@ -250,7 +250,7 @@ stored credentials; do not replace it to repair a retry. See
 - **Tool approval** (further reading, optional: https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md):
   today a toolset only selects tools; their Allow/Ask/Block settings are the connectors'
   (`agent-platform-tools`). On a **governed** platform every agent-manager tool that is not a read
-  asks the person when an agent calls it; on a trusted one (the default) they run, except the floors
+  asks the person when an agent calls it (governed is the default); on a trusted one they run, except the floors
   that ask in both modes (`set_organization_connector`, `add_organization_member`,
   `set_organization_model`, `set_organization_egress_policy`, `replace_organization_credential`).
   Check the `filter_tools` `approval` of the tool before you promise an outcome.
