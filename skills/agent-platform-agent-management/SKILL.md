@@ -262,6 +262,10 @@ stored credentials; do not replace it to repair a retry. See
     `set_agent_approval` (it asks the person whenever an agent calls it); a save drops the
     exceptions the saver may not grant, so say so before saving. `create_agent` and
     `update_agent_access` refuse such an `Allow` and any `default: Allow`.
+  - When `validate_agent` declares `approval`, preview an edit with `update: true` and the
+    fields of the update. Include the following approval write's `settings` or `default` under
+    `approval`. Show the person each `dropped` entry, connector and reason before saving.
+    If validation returns `refused`, resolve the refusal before starting the writes.
   - `set_agent_approval` takes `settings` (`{"<entry>": "Allow"|"Ask"|"Block"|""}` for entries
     already in `tools`) and `default`. `get_agent`/`list_agents` return the list as `toolSettings`
     (`tools` stays the kagent MCP bindings), plus `defaultApproval`, `grants` (`grantedBy`) and
