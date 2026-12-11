@@ -28,6 +28,10 @@ PVCs — the workspace-manager's volumes — unchanged:
     cloud identity by default: Substrate mounts existing volumes only, so the
     controller answers capability and publish calls alone (both drivers
     answer ControllerPublishVolume Unimplemented, which Substrate skips).
+    Every Session resume that mounts a workspace calls it, so it runs
+    controller.replicas pods (2) rolled one at a time, spread over nodes and
+    zones, at controller.priorityClassName, under a PodDisruptionBudget
+    (controller.podDisruptionBudget, giantswarm/giantswarm#39928).
   * the node plugin: a DaemonSet on the Substrate worker nodes (the WorkerPool
     template's selector and tolerations unless set), the driver in node mode
     on a socket of its own under the kubelet's plugins directory — the
@@ -240,9 +244,12 @@ metadata:
   labels:
     {{- toYaml $controllerLabels | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ $v.controller.replicas | int }}
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- toYaml $controllerSelector | nindent 6 }}
@@ -252,6 +259,22 @@ spec:
         {{- toYaml $controllerPodLabels | nindent 8 }}
     spec:
       serviceAccountName: {{ $c.controllerName }}
+      {{- with $v.controller.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      {{- if $v.controller.spread.enabled }}
+      topologySpreadConstraints:
+        {{- range $v.controller.spread.topologyKeys }}
+        - maxSkew: {{ $v.controller.spread.maxSkew | int }}
+          topologyKey: {{ . }}
+          whenUnsatisfiable: {{ $v.controller.spread.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- toYaml $controllerSelector | nindent 14 }}
+          matchLabelKeys:
+            - pod-template-hash
+        {{- end }}
+      {{- end }}
       {{- with $v.controller.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -383,6 +406,21 @@ spec:
                     matchLabels:
                       podcert.ate.dev/canarying: live
                   path: trust-bundle.pem
+{{- if $v.controller.podDisruptionBudget.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $c.controllerName }}
+  namespace: {{ $ns }}
+  labels:
+    {{- toYaml $controllerLabels | nindent 4 }}
+spec:
+  {{- include "agent-platform.podDisruptionBudget.spec" (dict "path" "workspaces.substrate.csiCompanion.controller.podDisruptionBudget" "pdb" $v.controller.podDisruptionBudget) | nindent 2 }}
+  selector:
+    matchLabels:
+      {{- toYaml $controllerSelector | nindent 6 }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: DaemonSet

@@ -2774,6 +2774,43 @@
                                             "type": "object",
                                             "additionalProperties": true
                                         },
+                                        "podDisruptionBudget": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "enabled": {
+                                                    "type": "boolean"
+                                                },
+                                                "maxUnavailable": {
+                                                    "type": [
+                                                        "null",
+                                                        "integer",
+                                                        "string"
+                                                    ]
+                                                },
+                                                "minAvailable": {
+                                                    "type": [
+                                                        "null",
+                                                        "integer",
+                                                        "string"
+                                                    ]
+                                                },
+                                                "unhealthyPodEvictionPolicy": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "IfHealthyBudget",
+                                                        "AlwaysAllow"
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        "priorityClassName": {
+                                            "type": "string"
+                                        },
+                                        "replicas": {
+                                            "type": "integer",
+                                            "minimum": 1
+                                        },
                                         "resources": {
                                             "type": "object",
                                             "additionalProperties": true,
@@ -2804,6 +2841,33 @@
                                                             "type": "string"
                                                         }
                                                     }
+                                                }
+                                            }
+                                        },
+                                        "spread": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "enabled": {
+                                                    "type": "boolean"
+                                                },
+                                                "maxSkew": {
+                                                    "type": "integer",
+                                                    "minimum": 1
+                                                },
+                                                "topologyKeys": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    },
+                                                    "minItems": 1
+                                                },
+                                                "whenUnsatisfiable": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "ScheduleAnyway",
+                                                        "DoNotSchedule"
+                                                    ]
                                                 }
                                             }
                                         },

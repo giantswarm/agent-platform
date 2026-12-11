@@ -787,7 +787,15 @@ workspace-manager's volumes — unchanged (`templates/workspaces/csi-companion.y
   Service that selects the pod, a client certificate from Substrate's
   pod-identity CA required and exactly one SPIFFE ID admitted,
   `proxy.clientIdentity` (ate-api-server's) — and the Service the registration
-  names as the controller endpoint (`service.port`). The driver is given no
+  names as the controller endpoint (`service.port`). Every Session resume
+  that mounts a workspace calls this controller, so it runs
+  `controller.replicas` pods (2), rolled one at a time (`RollingUpdate`,
+  `maxUnavailable: 0`), spread over nodes and zones (`controller.spread`), at
+  `controller.priorityClassName` (`system-cluster-critical`, the upstream
+  driver charts' controller class) and under a PodDisruptionBudget of
+  `maxUnavailable: 1` (`controller.podDisruptionBudget`). The replicas are
+  interchangeable: no provisioner, no leader election, a serving certificate
+  each. The driver is given no
   cloud identity by default: Substrate mounts existing volumes only, so the
   controller answers capability and publish calls alone. An installation whose
   driver needs one sets `cloudIdentity.aws.roleARN` (the IRSA annotation) or
@@ -1938,6 +1946,17 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | workspaces.substrate.csiCompanion.image.tag | string | `""` |  |
 | workspaces.substrate.csiCompanion.controller.args | list | `[]` |  |
 | workspaces.substrate.csiCompanion.controller.extraArgs | list | `[]` |  |
+| workspaces.substrate.csiCompanion.controller.replicas | int | `2` |  |
+| workspaces.substrate.csiCompanion.controller.priorityClassName | string | `"system-cluster-critical"` |  |
+| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.enabled | bool | `true` |  |
+| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.minAvailable | string | `nil` |  |
+| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.maxUnavailable | int | `1` |  |
+| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
+| workspaces.substrate.csiCompanion.controller.spread.enabled | bool | `true` |  |
+| workspaces.substrate.csiCompanion.controller.spread.topologyKeys[0] | string | `"kubernetes.io/hostname"` |  |
+| workspaces.substrate.csiCompanion.controller.spread.topologyKeys[1] | string | `"topology.kubernetes.io/zone"` |  |
+| workspaces.substrate.csiCompanion.controller.spread.maxSkew | int | `1` |  |
+| workspaces.substrate.csiCompanion.controller.spread.whenUnsatisfiable | string | `"ScheduleAnyway"` |  |
 | workspaces.substrate.csiCompanion.controller.nodeSelector | object | `{}` |  |
 | workspaces.substrate.csiCompanion.controller.tolerations | list | `[]` |  |
 | workspaces.substrate.csiCompanion.controller.resources.requests.cpu | string | `"10m"` |  |
