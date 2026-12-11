@@ -14,7 +14,7 @@
   whose release values carry muster.mcpServer, the connectivity chart's
   MCPServers, agent-platform-mcps' families and, where the component checkouts
   sit beside this repository, every chart that renders an MCPServer) is in
-  governedServers or in governanceExempt; no safe entry is a floor; every safe
+  governedServers or covered by its connector approval; no safe entry is a floor; every safe
   entry names a tool of its server (the connectivity chart's approval maps
   here, the component charts' where their checkouts are beside this one); the
   connectivity and agent-platform-mcps kubernetes maps are equal.
@@ -298,8 +298,8 @@ def check_governance() -> None:
     if "governedServers.model-manager.safe_list: unknown key" not in err:
         fail(f"an unknown key of a source must fail naming it:\n{err}")
     connectivity = doc(render_meta([]), "HelmRelease", "agent-platform-connectivity")
-    if connectivity and ("\n      governance:" in connectivity or "governedServers" in connectivity or "governanceExempt" in connectivity):
-        fail("governance, governedServers and governanceExempt must not reach the connectivity release (omitKeys)")
+    if connectivity and ("\n      governance:" in connectivity or "governedServers" in connectivity):
+        fail("governance and governedServers must not reach the connectivity release (omitKeys)")
     print("ok: governance renders muster's governance configuration (mode, governedServers per shipped server, keys, own entries, null sources), none below the floor, governed below the floor, the earlier shape, unknown keys and conflicting modes fail")
 
 
@@ -325,8 +325,8 @@ def values_block(text: str, key: str) -> list[str]:
     return out
 
 
-def sources(meta_dir: str) -> tuple[dict[str, str], dict[str, str]]:
-    """governedServers source -> role ('' for null) and governanceExempt source -> reason, from values.yaml."""
+def governed_sources(meta_dir: str) -> dict[str, str]:
+    """governedServers source -> role, with an empty role for a disabled source."""
     text = open(os.path.join(meta_dir, "values.yaml")).read()
     governed: dict[str, str] = {}
     cur = None
@@ -339,12 +339,7 @@ def sources(meta_dir: str) -> tuple[dict[str, str], dict[str, str]]:
         m = re.match(r"^    role: (\S+)", l)
         if m and cur:
             governed[cur] = m.group(1)
-    exempt = {}
-    for l in values_block(text, "governanceExempt"):
-        m = re.match(r'^  ([a-z0-9-]+): "(.+)"$', l)
-        if m:
-            exempt[m.group(1)] = m.group(2)
-    return governed, exempt
+    return governed
 
 
 def tools_map(text: str, header: re.Pattern[str]) -> dict[str, str]:
@@ -405,10 +400,12 @@ def check_write_like() -> None:
 
 
 def check_coverage() -> None:
-    governed, exempt = sources(META_DIR)
-    covered = {k for k, role in governed.items() if role} | set(exempt)
-    for k in set(governed) & set(exempt):
-        fail(f"{k} is both governed and exempt")
+    governed = {source: role for source, role in governed_sources(META_DIR).items() if role}
+    # These families expose reads and use connector approval.
+    approval_only_sources = {"capi", "prometheus"}
+    covered = set(governed) | approval_only_sources
+    for source in sorted(governed.keys() & approval_only_sources):
+        fail(f"{source} is declared both governed and approval-only")
     # 1. The meta chart's own picture, everything on.
     meta = render_meta(FULL + ["--set", FLOOR_RANGE, "--set", "components.mcp-kubernetes.enabled=true",
                                *[a for m in MANAGERS if m != "workspace-manager" for a in ("--set", f"components.{m}.enabled=true")],
@@ -443,7 +440,7 @@ def check_coverage() -> None:
                 shipped[repo] = "component chart renders an MCPServer"
     for src, why in sorted(shipped.items()):
         if src not in covered:
-            fail(f"{src} ({why}) ships an MCPServer that is neither in governedServers nor in governanceExempt: govern it with its reads safe, or exempt it with the reason")
+            fail(f"{src} ({why}) ships an MCPServer without coverage: add it to governedServers or verify its connector approval here")
     # 3. The rendered entries: every governed shipped source rendered, no floor is safe.
     rendered = governed_entries(block(doc(meta, "HelmRelease", "muster") or "", "      governance:"))
     for key, e in rendered.items():
@@ -462,6 +459,11 @@ def check_coverage() -> None:
     for repo in seen_siblings:
         text = open(os.path.join(siblings, repo, "helm", repo, "values.yaml")).read()
         if repo == "agent-platform-mcps":
+            families = block(text, "  families:")
+            for source in sorted(approval_only_sources):
+                approval = block(block(families, f"    {source}:"), "      approval:")
+                if not re.search(r"^        rule: Ask\b", approval, re.MULTILINE):
+                    fail(f"agent-platform-mcps family {source} must ask for tools without explicit approval")
             fam = tools_map(text, re.compile(r"^    kubernetes:\s*$"))
             if fam != maps["mcp-kubernetes"]:
                 fail(f"agent-platform-mcps' kubernetes family map differs from the connectivity chart's mcp-kubernetes map: {sorted(set(fam.items()) ^ set(maps['mcp-kubernetes'].items()))}")
@@ -482,7 +484,7 @@ def check_coverage() -> None:
             fail(f"governedServers.{src}.safe names no tool of its server: {unknown} (muster counts them in muster_governance_safe_list_unmatched)")
     missing = sorted(set(MANAGERS) - set(seen_siblings))
     note = f"; component checkouts not found for {missing}, their safe lists not checked against their tools" if missing else ""
-    print(f"ok: every shipped MCPServer source ({len(shipped)}) is governed or exempt, no floor is safe, safe entries name tools of their server ({len(maps)} maps), the two kubernetes maps agree" + note)
+    print(f"ok: every shipped MCPServer source ({len(shipped)}) is governed or covered by connector approval, no floor is safe, safe entries name tools of their server ({len(maps)} maps), the two kubernetes maps agree" + note)
 
 
 def check_approval_config() -> None:
