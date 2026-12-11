@@ -142,9 +142,11 @@ organization admin): create it with a credential field — `credentialHeader` (d
 `Authorization`; Secret `tenant-credential-<name>`, key `token`). Without one it has no credential:
 `replaceCredential` on it does nothing and `x_agent-manager_replace_organization_credential` refuses
 it, as nothing uses that Secret — set `credentialHeader` with `set_organization_connector`. The
-answer is a URL elicitation of the credential form, link in `credentials[].next`; the connector is
-written once the person saves the form. No link: give the person the raw answer, never an
-explanation or a hand-made Secret. Check with `x_agent-manager_list_organization_connectors`
+client opens the credential page requested by MCP URL elicitation. On releases with the
+credential-api URL elicitation change, a client without URL support gets a tool error with no
+link. Report that error to the person. The separate 4.x agent-manager form can still return a
+form link in `credentials[].next`. After the person saves, follow the tool's continuation and
+check with `x_agent-manager_list_organization_connectors`
 (non-empty `credentials`); `core_mcpserver_detect` probes the URL.
 
 Whether an organization's connector is usable, from agent-manager 3.3.0: in
