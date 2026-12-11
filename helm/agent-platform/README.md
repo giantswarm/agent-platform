@@ -1711,8 +1711,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | workspaces.substrate.csiCompanion.controller.replicas | int | `2` |  |
 | workspaces.substrate.csiCompanion.controller.priorityClassName | string | `"system-cluster-critical"` |  |
 | workspaces.substrate.csiCompanion.controller.podDisruptionBudget.enabled | bool | `true` |  |
-| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.minAvailable | string | `nil` |  |
-| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.maxUnavailable | int | `1` |  |
 | workspaces.substrate.csiCompanion.controller.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
 | workspaces.substrate.csiCompanion.controller.spread.enabled | bool | `true` |  |
 | workspaces.substrate.csiCompanion.controller.spread.topologyKeys[0] | string | `"kubernetes.io/hostname"` |  |

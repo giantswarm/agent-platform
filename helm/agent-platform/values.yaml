@@ -6856,20 +6856,26 @@ workspaces:
         # alone, with no provisioner and no leader election, and each pod gets
         # a serving certificate of its own. They roll one at a time
         # (RollingUpdate, maxUnavailable 0), so the old pod serves until the
-        # new one has its certificate and is Ready.
+        # new one is Ready: its driver answers the CSI Probe and its proxy
+        # listens. Unset (a null set here deletes the key) fails the render.
         replicas: 2  # @schema minimum: 1
         # The upstream driver charts' controller class; the node plugin runs
         # at system-node-critical. Empty: none (priority 0).
         priorityClassName: system-cluster-critical
-        # The controller's PodDisruptionBudget, exactly one of minAvailable /
-        # maxUnavailable (an int or a percentage) and unhealthyPodEvictionPolicy
-        # inside the API's enum; enabled: false removes it. maxUnavailable 1
-        # lets a drain evict one replica at a time and never blocks it.
-        podDisruptionBudget:
+        # The controller's PodDisruptionBudget: the keys other than enabled
+        # are the PDB spec as written (minAvailable, maxUnavailable,
+        # unhealthyPodEvictionPolicy). With neither minAvailable nor
+        # maxUnavailable set the template emits maxUnavailable: 1, so a drain
+        # evicts one replica at a time; with one replica already unavailable it
+        # waits for that one to be Ready again (AlwaysAllow only keeps an
+        # unhealthy pod evictable). The default is the template's rather than
+        # a value here, so an installation can set minAvailable instead (a
+        # null set here never reaches the connectivity chart's defaults). The
+        # render refuses another key, both bounds and a policy outside the
+        # API's enum; enabled: false removes the budget.
+        podDisruptionBudget:  # @schema additionalProperties: true
           enabled: true
-          minAvailable: null  # @schema type: [null, integer, string]
-          maxUnavailable: 1  # @schema type: [null, integer, string]
-          unhealthyPodEvictionPolicy: AlwaysAllow  # @schema enum: [IfHealthyBudget, AlwaysAllow]
+          unhealthyPodEvictionPolicy: AlwaysAllow
         # Spread the replicas: one topologySpreadConstraint per key, selecting
         # the controller pods and the revision (matchLabelKeys
         # pod-template-hash, so a rollout spreads the new ReplicaSet against

@@ -29,8 +29,9 @@ PVCs — the workspace-manager's volumes — unchanged:
     controller answers capability and publish calls alone (both drivers
     answer ControllerPublishVolume Unimplemented, which Substrate skips).
     Every Session resume that mounts a workspace calls it, so it runs
-    controller.replicas pods (2) rolled one at a time, spread over nodes and
-    zones, at controller.priorityClassName, under a PodDisruptionBudget
+    controller.replicas pods (2) rolled one at a time, Ready once the driver
+    answers the CSI Probe, spread over nodes and zones, at
+    controller.priorityClassName, under a PodDisruptionBudget
     (controller.podDisruptionBudget, giantswarm/giantswarm#39928).
   * the node plugin: a DaemonSet on the Substrate worker nodes (the WorkerPool
     template's selector and tolerations unless set), the driver in node mode
@@ -80,6 +81,25 @@ node (giantswarm/agent-platform#974). */ -}}
 {{- $_ := set $saAnnotations "azure.workload.identity/client-id" $c.azureClientID }}
 {{- end }}
 {{- $restricted := dict "allowPrivilegeEscalation" false "capabilities" (dict "drop" (list "ALL")) }}
+{{- /* A replica count Helm deleted (a null set through the meta chart) is not a
+value the schema's minimum sees, and nil | int is 0. */ -}}
+{{- if kindIs "invalid" $v.controller.replicas }}
+{{- fail "workspaces.substrate.csiCompanion.controller.replicas is unset; the controller would run no pod and every Session resume that mounts a workspace would fail. A null set through the meta chart deletes the key, so the schema's minimum never sees it; set it to 1 or more" }}
+{{- end }}
+{{- /* The budget's spec: the keys other than enabled as written, with
+maxUnavailable: 1 filled in while neither bound is set. The default is here and
+not in values.yaml, so minAvailable can replace it through the meta chart. The
+block is open in the schema, so the spelling is checked here. */ -}}
+{{- $pdb := dict }}
+{{- range $field, $value := $v.controller.podDisruptionBudget }}
+{{- if not (has $field (list "enabled" "minAvailable" "maxUnavailable" "unhealthyPodEvictionPolicy")) }}
+{{- fail (printf "workspaces.substrate.csiCompanion.controller.podDisruptionBudget.%s is not one of enabled, minAvailable, maxUnavailable, unhealthyPodEvictionPolicy" $field) }}
+{{- end }}
+{{- $_ := set $pdb $field $value }}
+{{- end }}
+{{- if and (kindIs "invalid" $pdb.minAvailable) (kindIs "invalid" $pdb.maxUnavailable) }}
+{{- $_ := set $pdb "maxUnavailable" 1 }}
+{{- end }}
 {{- range $name, $labels := dict $c.controllerName $controllerLabels $c.nodeName $nodeLabels }}
 ---
 apiVersion: v1
@@ -319,6 +339,14 @@ spec:
             timeoutSeconds: 3
             periodSeconds: 10
             failureThreshold: 5
+          # Ready once the driver answers the CSI Probe; the proxy's own
+          # readiness passes before the driver's socket exists.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 9808
+            timeoutSeconds: 3
+            periodSeconds: 5
           volumeMounts:
             - name: socket-dir
               mountPath: /csi
@@ -406,7 +434,7 @@ spec:
                     matchLabels:
                       podcert.ate.dev/canarying: live
                   path: trust-bundle.pem
-{{- if $v.controller.podDisruptionBudget.enabled }}
+{{- if $pdb.enabled }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -416,7 +444,7 @@ metadata:
   labels:
     {{- toYaml $controllerLabels | nindent 4 }}
 spec:
-  {{- include "agent-platform.podDisruptionBudget.spec" (dict "path" "workspaces.substrate.csiCompanion.controller.podDisruptionBudget" "pdb" $v.controller.podDisruptionBudget) | nindent 2 }}
+  {{- include "agent-platform.podDisruptionBudget.spec" (dict "path" "workspaces.substrate.csiCompanion.controller.podDisruptionBudget" "pdb" $pdb) | nindent 2 }}
   selector:
     matchLabels:
       {{- toYaml $controllerSelector | nindent 6 }}

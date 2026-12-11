@@ -781,10 +781,12 @@ workspace-manager's volumes — unchanged (`templates/workspaces/csi-companion.y
   names as the controller endpoint (`service.port`). Every Session resume
   that mounts a workspace calls this controller, so it runs
   `controller.replicas` pods (2), rolled one at a time (`RollingUpdate`,
-  `maxUnavailable: 0`), spread over nodes and zones (`controller.spread`), at
+  `maxUnavailable: 0`) and Ready once the driver answers the CSI Probe,
+  spread over nodes and zones (`controller.spread`), at
   `controller.priorityClassName` (`system-cluster-critical`, the upstream
-  driver charts' controller class) and under a PodDisruptionBudget of
-  `maxUnavailable: 1` (`controller.podDisruptionBudget`). The replicas are
+  driver charts' controller class) and under a PodDisruptionBudget
+  (`controller.podDisruptionBudget`): `maxUnavailable: 1` unless
+  `minAvailable` is set, so a drain evicts one replica at a time. The replicas are
   interchangeable: no provisioner, no leader election, a serving certificate
   each. The driver is given no
   cloud identity by default: Substrate mounts existing volumes only, so the
