@@ -411,8 +411,9 @@ unwritten (giantswarm/agent-manager#546). Empty while the migration is off.
   keeps the organizations' Kustomizations (agents-<name>, public-agents-<name>)
   and their source is the installation's (fluxSource), only while the run
   reads the organization namespaces: the cut-over on the 3.x line
-  (agent-platform.kagent.migration.v3Writes), the 3.x preflight on an
-  earlier line, or the run by hand of a connector move that names them
+  (agent-platform.kagent.migration.v3Writes), a preflight toward
+  another line (agentManager.migration.preflightSemver: 3.x from 2.x, 4.x from
+  3.x, which reads them also after the 3.x cut-over), or the run by hand of a connector move that names them
   (agent-platform.kagent.migration.connectorMoveWrites); the 3.x line without
   the cut-over leaves them alone
   (AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES none, migrate-cronjob.yaml).
@@ -426,7 +427,8 @@ unwritten (giantswarm/agent-manager#546). Empty while the migration is off.
 {{- $out = .Values.agentManager.migration.gitopsNamespaces | default list -}}
 {{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) -}}
 {{- $am := include "agent-platform.agentManager.chartValues" . | fromJson -}}
-{{- $preflight := and (include "agent-platform.kagent.migration.v3Line" .) (not (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am))) -}}
+{{- $pre := dig "migration" "preflightSemver" "" (.Values.agentManager | default dict) | toString -}}
+{{- $preflight := and $pre (include "agent-platform.kagent.migration.isV3" $pre) (ne $pre (dig "agentChart" "semver" "2.x" $am | toString)) -}}
 {{- $readsOrganizations := or (include "agent-platform.kagent.migration.v3Writes" .) (and (include "agent-platform.organizations.enabled" .) $preflight) (include "agent-platform.kagent.migration.connectorMoveWrites" .) -}}
 {{- if and $fluxNs $readsOrganizations (include "agent-platform.organizations.kustomizationReader" . | fromJson).serviceAccount -}}
 {{- $out = append $out $fluxNs -}}

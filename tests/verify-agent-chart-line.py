@@ -67,7 +67,7 @@ BASE = [
 V3 = ">=3.0.0 <4.0.0"
 V4 = ">=4.0.0 <5.0.0"
 LINE = ["--set", f"agent-manager.agentChart.semver={V3}"]
-AM = ["--set", "components.agent-manager.versionRange=>={floor}-rc.1 <5.0.0-0"]
+AM = ["--set", "components.agent-manager.versionRange=>={floor}-rc.1 <6.0.0-0"]
 MUSTER = ["--set", "components.muster.versionRange=>={floor} <6.0.0"]
 DEFAULT_AGENT = ["--set", f"components.default-agent.versionRange={V3}"]
 
@@ -111,6 +111,10 @@ PLACEHOLDERS = list(LAST_WITHOUT)
 TEST_FLOORS = {"muster.agentApprovalFloor": "5.89.0", "agentManager.agentChartV3Floor": "4.6.0",
                "agentManager.toolApprovalFloor": "4.6.0", "muster.governanceFloor": "5.89.0",
                "muster.sessionBindingsPortFloor": "5.89.0", "agentManager.agentChartV4Floor": "5.1.0"}
+# AM admits every floor it is given ({floor}-rc.1 up to 6.0.0).
+for _k, _v in TEST_FLOORS.items():
+    if _k.startswith("agentManager.") and int(_v.split(".")[0]) >= 6:
+        raise SystemExit(f"test floor {_k}={_v} is outside AM's range <6.0.0-0")
 # agent-manager and muster below the chart's own floors (the last lines
 # without the feature).
 BELOW = ["--set", "components.agent-manager.versionRange=>=4.0.0 <4.1.0-0", "--set", "components.muster.versionRange=>=5.66.0 <5.67.0-0"]
@@ -280,6 +284,16 @@ if CONN:
         body = cron[0]
         if "suspend: true" not in body or "- --dry-run" not in body or f"value: '{V3}'" not in body or "AGENT_CHART_SEMVER_FILTER" in body:
             fail(f"the preflight CronJob is suspended, runs migrate --dry-run against the preflight range, without the line's filter:\n{body}")
+    # The 4.x preflight on the 3.x line after its cut-over: the run leaves the
+    # organizations alone, its dry run reads them (their platformTools).
+    r = subprocess.run([*conn_base, *v3, "--set", f"agentManager.migration.preflightSemver={V4}"], capture_output=True, text=True)
+    crons = {("preflight" if "-agent-manager-preflight\n" in d else "migrate"): d
+             for d in r.stdout.split("\n---\n") if "\nkind: CronJob\n" in "\n" + d}
+    org_none = "name: AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES\n"
+    if org_none not in crons.get("migrate", ""):
+        fail(f"the 3.x line after the cut-over: the migrate run leaves the organizations alone:\n{r.stderr[-600:]}")
+    if "preflight" not in crons or org_none in crons["preflight"]:
+        fail("a 4.x preflight on the 3.x line after the cut-over reads the organization namespaces (no AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES)")
     r = subprocess.run([*conn_base], capture_output=True, text=True)
     if "-agent-manager-preflight" in r.stdout:
         fail("without a preflight range no preflight CronJob renders")

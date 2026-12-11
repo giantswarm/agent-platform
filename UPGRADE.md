@@ -9,7 +9,7 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 ### Operator action
 
 - Take the previous stage first, governed by default, so agents' platform writes ask before agents get the tools.
-- Run the preflight: set `agentManager.migration.preflightSemver: ">=4.0.0 <5.0.0"` and start `kubectl -n <kagent namespace> create job --from=cronjob/agent-platform-connectivity-agent-manager-preflight <job name>`. Its report gives each release's `platformTools`: `gained`, `listed`, `blocked` (opted out) or `none` (no muster binding).
+- Run the preflight: set `agentManager.migration.preflightSemver: ">=4.0.0 <5.0.0"` and start `kubectl -n <kagent namespace> create job --from=cronjob/agent-platform-connectivity-agent-manager-preflight <job name>`. Its report covers the organization namespaces too and gives each release's `platformTools`: `gained`, `listed`, `blocked` (opted out) or `none` (no muster binding). A release whose list is above muster's limits (128 selectors, 8192 bytes) once the preset is added is `failed` and holds its chart source: move some of its selectors into a preset first.
 - To keep an agent without the platform's tools, add `{preset:agent-platform: Block}` to its `tools` before the move. A more specific selector with its own setting still lets those tools through.
 - Move `agent-manager.agentChart.semver` and `components.default-agent.versionRange` to `">=4.0.0 <5.0.0"` together, with `agentManager.migration.cutover: true` while organizations move; unset it afterwards.
 - Sessions running during the move keep the selectors they were bound with; new Sessions get the preset.
