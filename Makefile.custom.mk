@@ -4759,6 +4759,13 @@ verify-secret-deletes: ## Assert agent-platform-secret-deletes in every namespac
 	@HELM="$(HELM)" python3 tests/verify-secret-deletes.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 	@echo "ok: $@"
 
+.PHONY: verify-shared-skills-credential
+verify-shared-skills-credential: ## Assert the shared skills credential (giantswarm/giantswarm#39247): the meta chart hands agent-manager and the connectivity release skillManager.sharedCredential (the Secret name and skillManager.sources' URLs) only with the organizations on and an agent-manager floor of 4.9.0, failing the render otherwise and for a source off github.com; on a local API server (tests/apiserver.py, RBAC on, kagent's CRDs at the floor of components.kagent-crds.versionRange), in an organization namespace, an Agent, AgentTemplate or plugin naming the Secret on a listed repository, in any spelling, is admitted, on another host or repository or as a RemoteMCPServer header refused by agent-platform-tenant-credential-refs, the installation's credential still refused and a tenant credential still admitted; only agent-manager's ServiceAccount creates the Secret there (agent-platform-shared-skills-credential) and it creates no other Secret (agent-platform-shared-skills-creator). Needs PyYAML and openssl. HELM selects the binary. Network: gsoci.azurecr.io (kagent-crds), github.com (the envtest binaries, cached in .bin/).
+	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
+	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
+	@HELM="$(HELM)" python3 tests/verify-shared-skills-credential.py $(CHART_DIR) $(CONNECTIVITY_DIR)
+	@echo "ok: $@"
+
 .PHONY: verify-platform-tenant-credential-refs
 verify-platform-tenant-credential-refs: ## Assert agent-platform-platform-tenant-credential-refs asks the authorizer once per distinct Secret name, with server-side dry runs on a local API server (tests/apiserver.py: envtest's etcd and kube-apiserver, RBAC on, kagent's Agent, AgentTemplate and EgressPolicy CRDs at the floor of components.kagent-crds.versionRange): for an agent-platform:editor of the kagent namespace an Agent or AgentTemplate naming one Secret he may get six times, or two distinct ones repeated, is admitted, one he may not get refused; three distinct Secrets are refused by the limit for him and for a cluster-admin, an EgressPolicy too; an Agent written before the policy with six references takes an annotation and a spec change. Every refusal is the policy's own message, never an evaluation error. Needs PyYAML and openssl. HELM selects the binary. Network: gsoci.azurecr.io (kagent-crds), github.com (the envtest binaries, cached in .bin/).
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"

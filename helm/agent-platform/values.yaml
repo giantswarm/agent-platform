@@ -5915,6 +5915,20 @@ skills:
 skillManager:
   sources:  # @schema type: array; item: [string, object]; itemRef: files/skill-repository.schema.json
     - https://github.com/giantswarm/agent-skills
+  # The shared skills credential (giantswarm/giantswarm#39247): with
+  # `enabled`, agent-manager keeps a Secret in every organization namespace
+  # with a token of the skills GitHub App that reads only the repositories of
+  # `sources` (all on github.com, of the App installation's account and
+  # installed there), read-only, renewed hourly. An organization's agent
+  # whose git skills and plugins all come from them boots with it; admission
+  # admits it nowhere else. Turning it on shares those repositories with
+  # everyone who may write or run an agent in any organization of this
+  # installation. Needs `agentPlatformOrganizations.enabled` and
+  # agent-manager 4.9.0 or later.
+  sharedCredential:
+    enabled: false
+    # The Secret's name in every organization namespace.
+    secretName: agent-platform-shared-skills-token
 
 # Values forwarded verbatim to the skill-manager component release
 # (giantswarm/skill-manager). Derived, not set here: sources (from

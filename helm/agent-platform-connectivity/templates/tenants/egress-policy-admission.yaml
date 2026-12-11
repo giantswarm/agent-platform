@@ -66,6 +66,13 @@ a tenant's credential, whatever its name. */}}
 {{- range (include "agent-platform.tenants.installationCredentials" . | fromJsonArray) }}
 {{- $installationCredentials = append $installationCredentials (squote .) }}
 {{- end }}
+{{- /* The shared skills credential and the spellings of its sources'
+URLs (agent-platform.tenants.sharedSkillsCredential). */}}
+{{- $shared := include "agent-platform.tenants.sharedSkillsCredential" . | fromJson }}
+{{- $sharedURLs := list }}
+{{- range ($shared.urls | default list) }}
+{{- $sharedURLs = concat $sharedURLs (list (squote .) (squote (printf "%s/" .)) (squote (printf "%s.git" .)) (squote (printf "%s.git/" .))) }}
+{{- end }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -223,9 +230,17 @@ spec:
     # server and of its token exchange. A client Secret of another namespace
     # is spelled <namespace>/<name>, which no prefix matches.
     {{- include "agent-platform.tenants.musterRefsVariable" . | nindent 4 }}
+    {{- /* The git credentialRefs, without the shared skills credential where
+    it is the credential of a listed skill source (its URL in one of the
+    spellings https://github.com/<owner>/<repo>[.git][/], case aside): named
+    anywhere else, it is a foreign Secret like any other. */}}
     - name: refs
       expression: >-
         variables.sources.filter(s, has(s.source) && has(s.source.git) && has(s.source.git.credentialRef))
+        {{- if $shared.name }}
+        .filter(s, !(has(s.source.git.credentialRef.name) && string(s.source.git.credentialRef.name) == {{ squote $shared.name }} &&
+        has(s.source.git.url) && string(s.source.git.url).lowerAscii() in [{{ join ", " $sharedURLs }}]))
+        {{- end }}
         .map(s, has(s.source.git.credentialRef.name) ? string(s.source.git.credentialRef.name) : '') +
         (request.resource.resource == 'remotemcpservers' && 'headersFrom' in variables.spec ?
         dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && has(h.valueFrom.type) && h.valueFrom.type == 'Secret')
@@ -243,7 +258,7 @@ spec:
     - expression: "variables.releasing || size(variables.foreign) == 0"
       reason: Forbidden
       messageExpression: >-
-        {{ printf "'in an Organization namespace, ' + request.kind.kind + ' ' + request.name + ' may name only tenant credentials, Secrets named %s*%s, as a git credentialRef, a headersFrom Secret or a clientCredentialsSecretRef of its own namespace. Refused for ' + request.userInfo.username + ': ' + variables.foreign.map(n, n == '' ? '<no name>' : n).join(', ') + '. Fix: rename each to a %s* Secret of this namespace or remove it (UPGRADE.md: the migrate run removes the installation skills credential from the platform agents)'" $prefix (ternary " other than the skills credential of the installation" "" (gt (len $installationCredentials) 0)) $prefix }}
+        {{ printf "'in an Organization namespace, ' + request.kind.kind + ' ' + request.name + ' may name only tenant credentials, Secrets named %s*%s, as a git credentialRef, a headersFrom Secret or a clientCredentialsSecretRef of its own namespace. Refused for ' + request.userInfo.username + ': ' + variables.foreign.map(n, n == '' ? '<no name>' : n).join(', ') + '. Fix: rename each to a %s* Secret of this namespace or remove it (UPGRADE.md: the migrate run removes the installation skills credential from the platform agents)%s'" $prefix (ternary " other than the skills credential of the installation" "" (gt (len $installationCredentials) 0)) $prefix (ternary (printf ". The shared skills credential %s passes only as the git credentialRef of a skill or plugin from one of the skill sources of the installation: %s" $shared.name (join ", " ($shared.urls | default list))) "" (not (empty $shared.name))) }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

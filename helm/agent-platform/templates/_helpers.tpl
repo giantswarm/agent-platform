@@ -1086,6 +1086,13 @@ in-process list of URLs (agent-platform.skills.repositories). */ -}}
 {{- else -}}
 {{- $_ := set $derived "skills" (dict "repositories" (include "agent-platform.skills.repositories" (dict "root" .root "consumer" "agent-manager") | fromJson).list) -}}
 {{- end -}}
+{{- /* The shared skills credential of the organization namespaces
+(agent-platform.skills.sharedCredential). */ -}}
+{{- with include "agent-platform.skills.sharedCredential" .root | fromJson -}}
+{{- $skills := get $derived "skills" | default dict -}}
+{{- $_ := set $skills "sharedCredential" . -}}
+{{- $_ := set $derived "skills" $skills -}}
+{{- end -}}
 {{- /* The installation's name in the portal (agent ids are
 <installation>/<namespace>/<name>), which get_info reports: from the release
 that takes the key (agent-platform.agentManager.skillManagerFloor). */ -}}
@@ -1176,6 +1183,13 @@ release generates (agent-platform.skillManager.serviceToken). */ -}}
 {{- with include "agent-platform.agentManager.migrationImageTag" .root -}}
 {{- $amd := get $derived "agentManager" | default dict -}}
 {{- $_ := set $amd "migration" (dict "image" (dict "tag" .)) -}}
+{{- $_ := set $derived "agentManager" $amd -}}
+{{- end -}}
+{{- /* The admission of the shared skills credential in the organization
+namespaces (agent-platform.skills.sharedCredential). */ -}}
+{{- with include "agent-platform.skills.sharedCredential" .root | fromJson -}}
+{{- $amd := get $derived "agentManager" | default dict -}}
+{{- $_ := set $amd "skills" (dict "sharedCredential" .) -}}
 {{- $_ := set $derived "agentManager" $amd -}}
 {{- end -}}
 {{- /* The namespace the agent-manager release installs into, when it is
@@ -7380,6 +7394,52 @@ floor of components.agent-manager.versionRange is this release. One line, no
 comment inside the define.
 */}}
 {{- define "agent-platform.agentManager.skillManagerFloor" -}}2.24.0{{- end -}}
+
+{{/*
+The first agent-manager release that keeps the shared skills credential
+(skills.sharedCredential, giantswarm/giantswarm#39247).
+*/}}
+{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}4.9.0{{- end -}}
+
+{{/*
+The shared skills credential (skillManager.sharedCredential.enabled): a Secret
+agent-manager keeps in every organization namespace with a token of the
+skills GitHub App that reads only the GitHub repositories of
+skillManager.sources, read-only. agent-manager composes it for an
+organization's agent whose git skills and plugins all come from them, and the
+connectivity chart's admission admits it only there. Turning it on shares
+those repositories with everyone who may write or run an agent in any
+organization. JSON {secretName, repositories}; {} while off.
+Usage: include "agent-platform.skills.sharedCredential" $ | fromJson
+*/}}
+{{- define "agent-platform.skills.sharedCredential" -}}
+{{- if dig "sharedCredential" "enabled" false (.Values.skillManager | default dict) -}}
+{{- if not (include "agent-platform.organizations.on" .) -}}
+{{- fail "skillManager.sharedCredential.enabled needs agentPlatformOrganizations.enabled: the shared skills credential is the organization namespaces'" -}}
+{{- end -}}
+{{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) -}}
+{{- fail "skillManager.sharedCredential.enabled needs components.agent-manager: agent-manager keeps the shared skills credential" -}}
+{{- end -}}
+{{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.sharedSkillsFloor" .))) -}}
+{{- fail (printf "skillManager.sharedCredential.enabled needs components.agent-manager.versionRange with a floor of %s or later: earlier releases do not keep the shared skills credential" (include "agent-platform.agentManager.sharedSkillsFloor" .)) -}}
+{{- end -}}
+{{- $repos := list -}}
+{{- range (dig "sources" list (.Values.skillManager | default dict)) -}}
+{{- $url := "" -}}
+{{- if kindIs "map" . }}{{ $url = dig "url" "" . }}{{ else }}{{ $url = toString . }}{{ end -}}
+{{- if not (hasPrefix "https://github.com/" $url) -}}
+{{- fail (printf "skillManager.sharedCredential.enabled: the skill source %s is not on github.com; the shared skills credential is a token of the skills GitHub App" $url) -}}
+{{- end -}}
+{{- if not (has $url $repos) }}{{ $repos = append $repos $url }}{{ end -}}
+{{- end -}}
+{{- if not $repos -}}
+{{- fail "skillManager.sharedCredential.enabled needs skillManager.sources: the shared skills credential reads only those repositories" -}}
+{{- end -}}
+{{- dict "secretName" (dig "sharedCredential" "secretName" "agent-platform-shared-skills-token" .Values.skillManager) "repositories" $repos | toJson -}}
+{{- else -}}
+{{- dict | toJson -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 The first portal (backstage) release that reads skills from the skill-manager

@@ -1606,6 +1606,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | skills.platformSource.enabled | bool | `true` |  |
 | skills.platformSource.ref | string | `""` |  |
 | skillManager.sources[0] | string | `"https://github.com/giantswarm/agent-skills"` |  |
+| skillManager.sharedCredential.enabled | bool | `false` |  |
+| skillManager.sharedCredential.secretName | string | `"agent-platform-shared-skills-token"` |  |
 | skill-manager.fullnameOverride | string | `"skill-manager"` |  |
 | skill-manager.observability.otel.endpoint | string | `"auto"` |  |
 | skill-manager.observability.otel.protocol | string | `"auto"` |  |
