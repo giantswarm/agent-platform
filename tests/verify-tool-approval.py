@@ -614,7 +614,7 @@ def check_agent_manager_tool_approval() -> None:
             fail(f"no agent-manager HelmRelease with {args}")
         return block(hr, "      toolApproval:")
 
-    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
     if release(["--set", am]).split() != ["toolApproval:", "enabled:", "false"]:
         fail(f"below muster's agent approval floor agent-manager must bind no settings (toolApproval.enabled false):\n{release(['--set', am])}")
     on = release(["--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0"])
@@ -747,7 +747,7 @@ def check_approval() -> None:
 # components.muster.versionRange and components.agent-manager.versionRange,
 # so the default render is below every one of them.
 TEST_FLOORS = {"muster.governanceFloor": "5.90.0", "muster.agentApprovalFloor": "5.91.0",
-               "agentManager.toolApprovalFloor": "4.6.0", "muster.sessionBindingsPortFloor": "5.91.0",
+               "agentManager.toolApprovalFloor": "4.89.0", "muster.sessionBindingsPortFloor": "5.91.0",
                "muster.trustedClientsFloor": "5.94.0"}
 
 # A muster below the trusted-clients floor and above the others: one that
@@ -790,7 +790,7 @@ def check_floor_dependencies() -> None:
     governance floor is unset, whichever of them is set; governed mode and role
     floors fail with muster off."""
     dependent = ["agentManager.toolApprovalFloor", "muster.agentApprovalFloor", "muster.sessionBindingsPortFloor", "agentManager.agentChartV3Floor", "muster.trustedClientsFloor"]
-    values = {**TEST_FLOORS, "agentManager.agentChartV3Floor": "4.6.0"}
+    values = {**TEST_FLOORS, "agentManager.agentChartV3Floor": "4.89.0"}
     with tempfile.TemporaryDirectory(prefix="verify-floor-deps-") as tmp:
         for i, name in enumerate(dependent):
             os.makedirs(os.path.join(tmp, str(i)))
@@ -876,7 +876,7 @@ def check_default_agent_release_readable() -> None:
     the kagent namespace agent-manager manages: agent-manager gets get on it
     by name (muster.toolApproval.platformReleases), so a session of the
     default agent can read its tool approval settings for every person."""
-    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
     musters = "components.muster.versionRange=>=5.91.0 <6.0.0-0"
 
     def releases(args: list[str]) -> str:
@@ -912,7 +912,7 @@ def check_release_namespaces() -> None:
     renders, so agents an installation deploys through its own GitOps start
     sessions. An own list is kept and added to; without the default agent
     too; none below the floor."""
-    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
     below = "components.agent-manager.versionRange=>=4.1.0-rc.1 <5.0.0-0"
     musters = "components.muster.versionRange=>=5.91.0 <6.0.0-0"
 
@@ -946,7 +946,7 @@ def check_default_agent_on_remote_target() -> None:
     (muster.toolApproval.platformAgents), the Agent, the release its Flux
     labels name (<Flux namespace>/<target.name>-default-agent) and the
     release's own tools/toolset/default, and no platformReleases."""
-    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
     musters = "components.muster.versionRange=>=5.91.0 <6.0.0-0"
     target = ["--set", "gitops.target.kubeConfig.secretRef.name=wc1-kubeconfig", "--set", "gitops.target.name=wc1",
               "--set", "gitops.namespace=flux-giantswarm"]

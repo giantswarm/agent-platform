@@ -51,7 +51,7 @@ components:
   dicebear:                      { versionRange: "0.3.10" }
   model-manager:                 { versionRange: "2.0.0" }
   credential-api:                { versionRange: "0.8.0" }
-  agent-manager:                 { versionRange: "4.1.6" }
+  agent-manager:                 { versionRange: "4.6.0" }
   # The default agent (components.default-agent): the agent chart.
   default-agent:       { versionRange: "2.6.0" }
   vm-manager:                    { versionRange: "0.30.0" }

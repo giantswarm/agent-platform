@@ -1258,8 +1258,14 @@ components:  # @schema additionalProperties: true
     # prerelease included (agent-platform.agentManager.fluxNamespaceFloor,
     # giantswarm/agent-manager#556); below it, and for a branch build's
     # floor, nothing is derived.
+    # 4.6.0 is the floor: its chart generates agent-manager's own OAuth
+    # encryption key (<fullname>-oauth-encryption-key), from which mcp-oauth
+    # derives the key sealing the MCP requestState of the URL mode
+    # elicitations agent-manager relays; agent-manager.oauth.encryptionKey
+    # names a Secret of the installation's own instead
+    # (giantswarm/agent-manager#650).
     # Stable releases only: production installations follow no candidate.
-    versionRange: ">=4.1.6 <5.0.0"
+    versionRange: ">=4.6.0 <5.0.0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
