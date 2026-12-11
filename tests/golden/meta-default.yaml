@@ -863,6 +863,7 @@ spec:
             cpu: 100m
             memory: 128Mi
         sessionIdleTTL: 336h
+        stalledTurnTimeout: 15m
         substrate:
           ateApiEndpoint: dns:///api.ate-system.svc:443
           atenetRouterURL: http://atenet-router.ate-system.svc:80
