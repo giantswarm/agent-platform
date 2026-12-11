@@ -222,6 +222,12 @@ FULL = [
 
 
 def check_governance() -> None:
+    named = governed_entries(governance(["--set", FLOOR_RANGE,
+                                         "--set", "agent-platform-mcps.mcpServersByName.cluster-tools.group=kubernetes",
+                                         "--set", "agent-platform-mcps.mcpServersByName.cluster-tools.cluster=lab",
+                                         "--set", "agent-platform-mcps.mcpServersByName.cluster-tools.url=https://kubernetes.example.test/mcp"]))
+    if named.get("cluster-tools", {}).get("role") != "infrastructure":
+        fail("a named Kubernetes server must inherit infrastructure governance")
     trusted = governance(["--set", FLOOR_RANGE])
     entries = governed_entries(trusted)
     if "        mode: trusted" not in trusted:

@@ -513,7 +513,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.flux.enabled | bool | `true` |  |
 | components.muster.chart | string | `"muster"` |  |
 | components.muster.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.muster.versionRange | string | `">=5.75.0 <6.0.0"` |  |
+| components.muster.versionRange | string | `">=5.76.0 <6.0.0"` |  |
 | components.muster.valuesFrom | string | `"muster"` |  |
 | components.muster.crds | string | `"CreateReplace"` |  |
 | components.muster.dependsOn[0] | string | `"valkey"` |  |
@@ -536,7 +536,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.valkey.omitKeys[0] | string | `"podDisruptionBudget"` |  |
 | components.agent-platform-mcps.chart | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-mcps.versionRange | string | `">=0.14.0 <0.15.0"` |  |
+| components.agent-platform-mcps.versionRange | string | `">=0.15.0 <0.16.0"` |  |
 | components.agent-platform-mcps.valuesFrom | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.injectGlobal | bool | `false` |  |
 | components.agent-platform-mcps.dependsOn[0] | string | `"muster"` |  |

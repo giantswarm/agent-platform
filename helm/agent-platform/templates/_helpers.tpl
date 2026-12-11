@@ -6777,7 +6777,12 @@ Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $sou
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" $root "name" "agent-platform-mcps") -}}
 {{- $mcpsNs := include "agent-platform.componentNamespace" (dict "root" $root "name" "agent-platform-mcps") -}}
-{{- range (dig "mcpServers" list (index $root.Values "agent-platform-mcps" | default dict)) -}}
+{{- $config := index $root.Values "agent-platform-mcps" | default dict -}}
+{{- $servers := $config.mcpServers | default list -}}
+{{- range $name, $entry := $config.mcpServersByName -}}
+{{- $servers = append $servers (merge (dict "name" $name) $entry) -}}
+{{- end -}}
+{{- range $servers -}}
 {{- if eq (toString .group) "kubernetes" -}}
 {{- $name := .name | default (printf "%s-mcp-%s" .cluster .group) -}}
 {{- $key := include "agent-platform.muster.serverKey" (dict "root" $root "namespace" (.namespace | default $mcpsNs) "name" $name) -}}

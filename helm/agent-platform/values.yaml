@@ -525,7 +525,7 @@ components:  # @schema additionalProperties: true
     # platformPublicNamespace.changeOver the same floor closes muster's own
     # namespace to tenants.platformTeam (agent-platform.muster.closesOwnNamespace).
     # An installation that holds a range below it keeps the single selector.
-    versionRange: ">=5.75.0 <6.0.0"
+    versionRange: ">=5.76.0 <6.0.0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -643,10 +643,7 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.14.0 is the floor: its kubernetes family blocks exec and
-    # port_forward in its tool approval (spec.approval, which needs muster's
-    # tool approval floor), ahead of the servers offering writes.
-    versionRange: ">=0.14.0 <0.15.0"
+    versionRange: ">=0.15.0 <0.16.0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
