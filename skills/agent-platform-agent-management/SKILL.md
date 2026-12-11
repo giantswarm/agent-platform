@@ -262,13 +262,14 @@ stored credentials; do not replace it to repair a retry. See
     `set_agent_approval` (it asks the person whenever an agent calls it); a save drops the
     exceptions the saver may not grant, so say so before saving. `create_agent` and
     `update_agent_access` refuse such an `Allow` and any `default: Allow`.
-  - When `validate_agent` declares `approval`, preview an edit with `update: true` and the
-    fields of the update. Include the following approval write's `settings` or `default` under
-    `approval`. Show the person each `dropped` entry, connector and reason before saving.
-    If validation returns `refused`, resolve the refusal before starting the writes.
-    For a new agent with an exception, send the create arguments and the proposed `approval`
-    to `validate_agent`. Create the agent only after it returns both `valid: true` and
-    `approvalChecked: true`. The later approval write checks permissions again.
+  - Check whether `validate_agent` declares the `approval` argument. For a create, send
+    the create arguments. For an edit, send `update: true` and the fields to change.
+    If a separate approval write is needed, include its `settings` or `default` under
+    `approval`. Proceed only with `valid: true` and, for that approval write, an explicit
+    `approvalChecked: true`. An installation without approval preview cannot confirm it.
+    Resolve any `errors`, including approval refusals in `refused`. A valid edit may still
+    report `dropped` grants. Show each entry, connector and reason before saving.
+    Each write checks permissions again and can fail after an earlier write succeeds.
   - `set_agent_approval` takes `settings` (`{"<entry>": "Allow"|"Ask"|"Block"|""}` for entries
     already in `tools`) and `default`. `get_agent`/`list_agents` return the list as `toolSettings`
     (`tools` stays the kagent MCP bindings), plus `defaultApproval`, `grants` (`grantedBy`) and
