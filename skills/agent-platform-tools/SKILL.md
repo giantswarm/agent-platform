@@ -51,7 +51,10 @@ namespace is `server:<namespace>/<name>`; a bare name selects only a server of m
 namespace; an organization's own connector is no Muster server and no selector reaches it), sent as the `X-Muster-Toolset` header or bound to the session when it starts. `filter_tools`, `describe_tool`, `list_tools` and
 `call_tool` all answer within it; a call outside it is refused with an error naming the toolset. An
 unknown preset is an error on every meta-tool call, never a fall-back to everything. A request without
-any toolset sees the person's whole catalogue — an agent without a toolset has implicit full access.
+any toolset sees the person's whole catalogue. From agent chart 4.0 every agent's toolset gets
+`preset:agent-platform` composed in (an agent without a list gets it alone; `preset:agent-platform:
+Block` opts out, `preset:none` stays chat-only); before 4.0 an agent without a toolset had implicit
+full access.
 
 Inline toolsets allow at most 128 selectors and 8192 UTF-8 bytes when joined with commas, from Muster
 5.63.7 (32 selectors before; the `toolset.maxItems` of `x_agent-manager_create_agent` gives the current
@@ -107,7 +110,8 @@ connector with the connector's credential, not through Muster.
 The Dev Portal calls MCP servers **connectors** (Customize → Connectors). Each is an `MCPServer`
 resource (`muster.giantswarm.io`); `core_mcpserver_list` shows them with their state. A
 platform-shipped one carries the label `agent-platform.giantswarm.io/tool-group` (`agent-platform`:
-the managers and Muster's `core_*` tools; `infrastructure`: the clusters underneath), and the presets
+the managers and kagent's session tools, not Muster's `core_*` tools; `infrastructure`: the
+clusters underneath), and the presets
 of those names select by it; no label means an installation or a person registered it. States:
 
 - **`Auth Required`** is healthy: reachable, waiting for a person's sign-in.
@@ -219,7 +223,7 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
   approving an action or a toolchain source, or changing Muster's configuration (that one asks every
   caller). A **governed** platform also asks an agent before every tool of the platform's own servers
   that is not a read on their safe list, new tools too, and before Muster's own non-read tools. A
-  **trusted** one (the default) leaves those to the connectors' settings. A person is only ever
+  **trusted** one leaves those to the connectors' settings; governed is the default. A person is only ever
   asked by the connectors' settings.
 - Missing prerequisites (Muster's Valkey store, its OAuth server with browser sign-in, a public URL
   on that server's origin) make every asking call refused with the reason, reported as

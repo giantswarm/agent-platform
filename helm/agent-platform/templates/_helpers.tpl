@@ -3364,9 +3364,10 @@ agent chart 3.x line each make agent-manager bind settings muster refuses
 without them. A floor set while the governance floor is unset (a release that
 sets them in two steps) renders agent-manager against a muster wired for none
 of it: no Session starts. Fails naming the floor that is set and the one that
-is missing. Governance itself (governance.mode governed, governance.roleFloors)
-needs muster as a component of this release: with muster off (an external one)
-nothing here would enforce it, so it fails too. Emits nothing.
+is missing. Role floors (governance.roleFloors) need muster as a component of
+this release: with muster off (an external one) they would be dropped, so they
+fail. The mode alone (governed by default) renders nothing without muster: the
+installation whose muster the agents call governs them. Emits nothing.
 */}}
 {{- define "agent-platform.validateReleaseFloors" -}}
 {{- if not (include "agent-platform.muster.governanceFloor" .) -}}
@@ -3377,9 +3378,7 @@ nothing here would enforce it, so it fails too. Emits nothing.
 {{- end -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
-{{- if ne (include "agent-platform.governance" .) "trusted" -}}
-{{- fail (printf "governance.mode %s needs muster as a component of this release (components.muster.enabled): with muster off nothing here enforces governance, so the platform would claim a governed state it does not have; enable components.muster, or keep governance.mode trusted" (include "agent-platform.governance" .)) -}}
-{{- end -}}
+{{- $_ := include "agent-platform.governance" . -}}
 {{- if dig "roleFloors" nil (.Values.governance | default dict) -}}
 {{- fail "governance.roleFloors is set while muster is off (components.muster.enabled): the role floors are rendered into muster's governance configuration, so they would be dropped and the servers of those roles would not ask; enable components.muster, or remove governance.roleFloors" -}}
 {{- end -}}
@@ -6666,8 +6665,8 @@ forwards none of them. One line, no comment inside the define.
 {{- define "agent-platform.muster.governanceFloor" -}}5.67.0-rc.61{{- end -}}
 
 {{/*
-The platform's governance mode (top-level `governance`: trusted, the default,
-or governed), validated: anything else fails the render naming the key.
+The platform's governance mode (top-level `governance`: governed, the default,
+or trusted), validated: anything else fails the render naming the key.
 Usage: include "agent-platform.governance" $root
 */}}
 {{- define "agent-platform.governance" -}}
@@ -6680,7 +6679,7 @@ Usage: include "agent-platform.governance" $root
 {{- fail (printf "governance.%s: unknown key (want mode and roleFloors)" $k) -}}
 {{- end -}}
 {{- end -}}
-{{- $mode := toString ($g.mode | default "trusted") -}}
+{{- $mode := toString ($g.mode | default "governed") -}}
 {{- if not (has $mode (list "trusted" "governed")) -}}
 {{- fail (printf "governance.mode %q: want trusted or governed (Governing tool calls: trusted lets agents create and start agents freely, governed asks a person first)" $mode) -}}
 {{- end -}}
@@ -6882,7 +6881,7 @@ Usage: include "agent-platform.muster.governance" $root | fromJson
 {{- if dig "muster" "governance" nil (.Values.muster | default dict) -}}
 {{- fail "muster.muster.governance is set, but this chart renders muster's governance configuration only from the muster release that reads it (agent-platform.muster.governanceFloor), and none is pinned: a mode passed to muster directly would claim a governed platform that governs nothing. Remove muster.muster.governance; the platform's governance is the governance value (mode, roleFloors)" -}}
 {{- end -}}
-{{- if ne $mode "trusted" -}}
+{{- if and (ne $mode "trusted") (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- if not $floor -}}
 {{- fail (printf "governance.mode %s: no muster release this chart knows reads the governance configuration yet (agent-platform.muster.governanceFloor is unset until one is released and pinned), so nothing would ask agents; keep governance.mode trusted" $mode) -}}
 {{- end -}}

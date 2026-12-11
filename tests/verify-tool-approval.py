@@ -89,7 +89,11 @@ import tempfile
 
 HELM = os.environ.get("HELM", "helm")
 FLOOR_RANGE = ""  # set in main from agent-platform.muster.governanceFloor
-META = ["--set", "components.flux.enabled=false"]
+# The checks below name the mode they test; governed is the chart's default
+# (check_default_governed), trusted here so a render below a floor stays
+# renderable.
+META_DEFAULT = ["--set", "components.flux.enabled=false"]
+META = META_DEFAULT + ["--set", "governance.mode=trusted"]
 CONN = [
     "--namespace", "agent-platform",
     "--set", "ingress.parentRefs[0].name=x",
@@ -808,14 +812,27 @@ def check_floor_dependencies() -> None:
         chart = chart_with_floors(META_DIR, os.path.join(tmp, "ok"), values)
         render(chart, META)
         for args, want in (
-            (["--set", "components.muster.enabled=false", "--set", "governance.mode=governed"], "governance.mode governed needs muster as a component of this release"),
             (["--set", "components.muster.enabled=false", "--set-json", 'governance.roleFloors={"exampleManager":["approve_change"]}'], "governance.roleFloors is set while muster is off"),
         ):
             err = render(chart, META + args, expect_fail=True)
             if want not in err:
                 fail(f"{args}: want {want!r}, got:\n{err}")
         render(chart, META + ["--set", "components.muster.enabled=false"])
-    print("ok: a floor that needs the governance wiring fails the render while the governance floor is unset, naming both; governed mode and role floors fail with muster off, trusted renders")
+        render(chart, META_DEFAULT + ["--set", "components.muster.enabled=false"])
+    print("ok: a floor that needs the governance wiring fails the render while the governance floor is unset, naming both; role floors fail with muster off, either mode renders without muster")
+
+
+def check_default_governed() -> None:
+    """governed is the default: rendered as muster's mode at the floor, a
+    failed render below it, nothing without muster."""
+    out = block(doc(render(META_DIR, META_DEFAULT + ["--set", FLOOR_RANGE]), "HelmRelease", "muster") or "", "      governance:")
+    if "        mode: governed" not in out:
+        fail(f"default governance, want mode governed:\n{out}")
+    err = render(META_DIR, META_DEFAULT, expect_fail=True)
+    if "governance.mode governed needs muster" not in err or "components.muster.versionRange" not in err:
+        fail(f"the governed default below the floor must fail naming components.muster.versionRange:\n{err}")
+    render(META_DIR, META_DEFAULT + ["--set", "components.muster.enabled=false"])
+    print("ok: governed by default at the muster floor, refused below it, nothing rendered without muster")
 
 
 def check_unset_floors_keep_everything_off() -> None:
@@ -1191,6 +1208,7 @@ if __name__ == "__main__":
     META_DIR = with_test_floors(META_DIR, _tmp)
     FLOOR_RANGE = f"components.muster.versionRange=>={governance_floor(META_DIR)} <6.0.0-0"
     check_governance()
+    check_default_governed()
     check_write_like()
     check_coverage()
     check_approval_config()

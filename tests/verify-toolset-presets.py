@@ -24,7 +24,7 @@ import sys
 LABEL_KEY = "agent-platform.giantswarm.io/tool-group"
 PRESETS = {
     "infrastructure": [f"label: {LABEL_KEY}=infrastructure"],
-    "agent-platform": [f"label: {LABEL_KEY}=agent-platform", "pattern: core_*"],
+    "agent-platform": [f"label: {LABEL_KEY}=agent-platform"],
 }
 BUILT_IN = ("read-only", "none", "full")
 

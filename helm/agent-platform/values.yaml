@@ -3086,8 +3086,11 @@ muster:  # @schema skipProperties: true; additionalProperties: true
     # ≥ 0.18.0) and are resolved live on every request, so a new manager or a
     # fourth infrastructure family joins its preset with no values change.
     # Servers registered through the portal carry no label and stay outside
-    # both. The core_* rule is what makes agent-platform the meta agent's
-    # preset; no other shipped preset reaches muster's core tools.
+    # both. Neither reaches muster's core tools (core_*): agent chart 4.0
+    # composes agent-platform into every agent's tools, so the preset holds the
+    # managers only, and a core tool released later never joins the default.
+    # An agent that administers muster selects its core tools deliberately
+    # (tool:core_<name>, or preset:full as the default agent does), governed.
     #
     # An installation adds its own next to these in its gitops values (Helm
     # merges the map): a `test-clusters` preset over `server:` rules, for
@@ -3106,10 +3109,9 @@ muster:  # @schema skipProperties: true; additionalProperties: true
         include:
           - label: agent-platform.giantswarm.io/tool-group=infrastructure
       agent-platform:
-        description: The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager, kagent's session tools and muster's core tools.
+        description: The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager and kagent's session tools; not muster's core tools.
         include:
           - label: agent-platform.giantswarm.io/tool-group=agent-platform
-          - pattern: core_*
     # Prometheus metrics for the GS Observability Platform. The
     # serviceMonitor toggle alone enables the whole scrape path: it
     # implies the prometheus exporter, so the muster chart serves
@@ -6169,10 +6171,13 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
 # agent-platform:workspace-manager-sessions): the manager lists every creator's
 # Sessions for the session directories' cleanup, which no tenant role grants.
 # === Governance mode (Governing tool calls) ===
-# -- The platform's governance (mode and role floors). `trusted` (default) lets
-# agents run what the connectors' settings allow; `governed` also asks a person
+# -- The platform's governance (mode and role floors). `governed` (default)
+# asks a person
 # before an agent runs any tool of a governed server (governedServers) that is
-# not on its safe list, and any muster tool but its reads. In both modes
+# not on its safe list, and any muster tool but its reads; `trusted` lets
+# agents run what the connectors' settings allow. Governed is the default
+# because agent chart 4.0 gives every agent the platform's tools
+# (preset:agent-platform): their writes ask. In both modes
 # muster's built-in floors ask before an agent adds or repoints a connector,
 # changes approval settings, grants access, adds a model, egress origin,
 # credential or backend, approves an action or toolchain source, or changes
@@ -6182,10 +6187,12 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
 # muster.muster.oauth.mcpClient.publicUrl (with mcpClient.enabled for the
 # redirect allowlist); without them muster refuses asking calls with the reason.
 # No agent tool changes the mode. A string here (the earlier scalar) fails the
-# render. See https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md
+# render. A release without muster (components.muster off: the runtime and
+# serving slices) renders no governance: the installation whose muster the
+# agents call governs them. See https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md
 governance:  # @schema additionalProperties: false
-  # -- trusted (the default) or governed; anything else fails the render.
-  mode: trusted  # @schema enum: [trusted, governed]
+  # -- governed (the default) or trusted; anything else fails the render.
+  mode: governed  # @schema enum: [trusted, governed]
   # -- Floors per governance role (muster.governance.roleFloors): role -> tool
   # names that ask agents in both modes on the governed servers of that role,
   # added to muster's built-in floors. A role named here is valid in

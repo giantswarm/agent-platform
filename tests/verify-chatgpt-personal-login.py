@@ -152,7 +152,8 @@ def main(chart: str) -> int:
         (["--set", "workspaces.enabled=false"], "the credential provider off"),
         (["--set", "components.kagent-crds.versionRange=>=1.23.0 <1.25.0", "--set", "kagent.controller.image.repository=giantswarm/kagent/controller",
           "--set", "kagent.controller.auth.mode=insecure"], "the kagent-crds floor"),
-        (["--set", "components.muster.versionRange=>=5.50.0 <6.0.0"], "the muster floor"),
+        # trusted: below the governance floor the governed default refuses the render.
+        (["--set", "components.muster.versionRange=>=5.50.0 <6.0.0", "--set", "governance.mode=trusted"], "the muster floor"),
     ):
         off = meta(chart, [*ON, *flags])
         if "chatgptDeviceCode" in off or "/backend-api/codex/" in off:

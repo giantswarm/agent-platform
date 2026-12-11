@@ -2400,12 +2400,12 @@
         },
         "governance": {
             "type": "object",
-            "description": "The platform's governance (mode and role floors). `trusted` (default) lets agents run what the connectors' settings allow; `governed` also asks a person before an agent runs any tool of a governed server (governedServers) that is not on its safe list, and any muster tool but its reads. In both modes muster's built-in floors ask before an agent adds or repoints a connector, changes approval settings, grants access, adds a model, egress origin, credential or backend, approves an action or toolchain source, or changes muster's configuration. Rendered as muster.governance from agent-platform.muster.governanceFloor; below it `governed` fails the render. Approval needs muster's OAuth server with Dex sign-in, Valkey storage and muster.muster.oauth.mcpClient.publicUrl (with mcpClient.enabled for the redirect allowlist); without them muster refuses asking calls with the reason. No agent tool changes the mode. A string here (the earlier scalar) fails the render. See https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md",
+            "description": "The platform's governance (mode and role floors). `governed` (default) asks a person before an agent runs any tool of a governed server (governedServers) that is not on its safe list, and any muster tool but its reads; `trusted` lets agents run what the connectors' settings allow. Governed is the default because agent chart 4.0 gives every agent the platform's tools (preset:agent-platform): their writes ask. In both modes muster's built-in floors ask before an agent adds or repoints a connector, changes approval settings, grants access, adds a model, egress origin, credential or backend, approves an action or toolchain source, or changes muster's configuration. Rendered as muster.governance from agent-platform.muster.governanceFloor; below it `governed` fails the render. Approval needs muster's OAuth server with Dex sign-in, Valkey storage and muster.muster.oauth.mcpClient.publicUrl (with mcpClient.enabled for the redirect allowlist); without them muster refuses asking calls with the reason. No agent tool changes the mode. A string here (the earlier scalar) fails the render. A release without muster (components.muster off: the runtime and serving slices) renders no governance: the installation whose muster the agents call governs them. See https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md",
             "additionalProperties": false,
             "properties": {
                 "mode": {
                     "type": "string",
-                    "description": "trusted (the default) or governed; anything else fails the render.",
+                    "description": "governed (the default) or trusted; anything else fails the render.",
                     "enum": [
                         "trusted",
                         "governed"

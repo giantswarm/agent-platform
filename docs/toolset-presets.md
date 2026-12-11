@@ -29,20 +29,19 @@ muster:
         include:
           - label: agent-platform.giantswarm.io/tool-group=infrastructure
       agent-platform:
-        description: The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager, kagent's session tools and muster's core tools.
+        description: The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager and kagent's session tools; not muster's core tools.
         include:
           - label: agent-platform.giantswarm.io/tool-group=agent-platform
-          - pattern: core_*
 ```
 
 | Preset | Resolves to | Label stamped by |
 |---|---|---|
 | `infrastructure` | The mcp-kubernetes, mcp-capi and mcp-prometheus families — every management cluster's servers, one selector. | agent-platform-mcps ≥ 0.9.0 (`muster.families.<group>.toolGroup`, default `infrastructure`; per-entry `toolGroup` override) |
-| `agent-platform` | agent-manager, model-manager, vm-manager, cluster-manager, kagent's session tools (`x_kagent_list_sessions`, `x_kagent_invoke_session`, the checkpoint and fork tools: the person's other ready sessions, a message to one, a checkpoint or a fork of one) and muster's `core_*` tools — the meta agent's preset. | agent-manager ≥ 0.3.0, model-manager ≥ 0.18.0 (fixed `agent-platform`; `muster.mcpServer.labels` can override); the connectivity chart's `MCPServer kagent` (`kagent.controllerRoute.mcp`) |
+| `agent-platform` | agent-manager, model-manager, vm-manager, cluster-manager, kagent's session tools (`x_kagent_list_sessions`, `x_kagent_invoke_session`, the checkpoint and fork tools: the person's other ready sessions, a message to one, a checkpoint or a fork of one); not muster's `core_*` tools. Agent chart 4.0 composes it into every agent's tools. | agent-manager ≥ 0.3.0, model-manager ≥ 0.18.0 (fixed `agent-platform`; `muster.mcpServer.labels` can override); the connectivity chart's `MCPServer kagent` (`kagent.controllerRoute.mcp`) |
 
 Each also gets an icon (`icon`, an svg `data:` URI) once the floor of `components.muster.versionRange` is 5.61.0 or later, the release expected to carry giantswarm/muster#1817; an own `icon` wins.
 
-`core_*` is what makes `agent-platform` the meta agent's preset. No other shipped preset reaches muster's core tools; an agent that needs one names it explicitly (`tool:core_workflow_list`) or uses `preset:full`.
+No shipped preset reaches muster's core tools. Agent chart 4.0 composes `preset:agent-platform` into every agent's tools, so a core tool released later must never join it by a pattern. An agent that administers muster names a core tool explicitly (`tool:core_workflow_list`) or uses `preset:full`, as the default agent does; with `governance.mode: governed` (the default) its writes ask. An agent opts out of the platform's tools with `tools: [{preset:agent-platform: Block}]`; a more specific entry (a `server:` or `tool:` of a platform manager with its own setting) still wins over that Block.
 
 ### Requirements
 

@@ -14,7 +14,7 @@ The stricter of the connector's and the agent's setting holds. A person calling 
 
 ## Trusted and governed
 
-`governance.mode` (`trusted`, the default, or `governed`) adds asking for agent callers; it never asks a person using a tool directly.
+`governance.mode` (`governed`, the default, or `trusted`) adds asking for agent callers; it never asks a person using a tool directly. Governed is the default because agent chart 4.0 gives every agent the platform's tools (`preset:agent-platform`): an agent's platform writes ask. A release without muster (`components.muster.enabled: false`) renders no governance; the installation whose muster its agents call governs them. Below the muster release that reads the governance configuration, `governed` fails the render: move `components.muster.versionRange`, or set `trusted`.
 
 - **trusted**: an agent runs what the connector allows. It still asks before it adds or repoints a connector, changes approval settings, grants access or exceptions, authors workflows, or changes muster's configuration (the floors).
 - **governed**: besides the floors, an agent asks before any tool of a governed server that is not on its `safe` list in `governedServers`, so a new or renamed tool asks until someone lists it.
