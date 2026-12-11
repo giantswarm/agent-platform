@@ -36,7 +36,8 @@ new limits, and budget the shared worker pool for its actors and runtime overhea
 A toolset's selector count is the `maxItems` of the `toolset` property in
 `x_agent-manager_create_agent`'s input schema (`describe_tool`); read it there. From Muster 5.63.7 and
 agent chart 2.6.1 it is 128 selectors and 8192 UTF-8 bytes joined with commas; before that, 32.
-agent-manager refuses a toolset over the limits: use a preset. The complete serialized Session binding
+agent-manager refuses a toolset over the limits: use a preset. From agent chart 4.0 the limits count
+the composed `preset:agent-platform`, so 128 selectors without it are one too many. The complete serialized Session binding
 must fit its 16 KiB JSON body limit, including escaped names and other fields.
 
 Where the reference lives — fetch it, never quote it from memory:
@@ -275,6 +276,12 @@ stored credentials; do not replace it to repair a retry. See
     report. An organization stays on chart 2.x (`Ready=False`, `ChartSourceHeld`) until every
     release there is on 3.x values and migrate ran again. The fix is replacing the key with
     `default: Ask`, never deleting it; never write the key.
+  - Agent chart 4.0 composes `preset:agent-platform` into every list that does not name it and is not
+    exactly `[preset:none]`; `get_agent` and `list_agents` report the composed list. To keep an agent
+    off the platform's tools, list the preset with `Block`; removing it is not enough. migrate's
+    3.x → 4.x hop keeps the values and reports per release `platformTools`: `gained`, `listed`,
+    `blocked` or `none` (no Muster binding). A release over the limits once the preset is added is
+    `failed` and stays on 3.x: shorten its list or use a preset.
 - **An organization's connectors**: a kagent `RemoteMCPServer` in the organization namespace
   (`x_agent-manager_set_organization_connector`), not a Muster server, so no `toolset` selector
   reaches it. From agent-manager 3.3.0 (`connectors` in `x_agent-manager_create_agent`'s schema;
