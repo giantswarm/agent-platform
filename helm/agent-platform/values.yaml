@@ -525,7 +525,7 @@ components:  # @schema additionalProperties: true
     # platformPublicNamespace.changeOver the same floor closes muster's own
     # namespace to tenants.platformTeam (agent-platform.muster.closesOwnNamespace).
     # An installation that holds a range below it keeps the single selector.
-    versionRange: ">=5.75.0 <6.0.0"
+    versionRange: ">=5.76.0 <6.0.0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -643,10 +643,7 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.14.0 is the floor: its kubernetes family blocks exec and
-    # port_forward in its tool approval (spec.approval, which needs muster's
-    # tool approval floor), ahead of the servers offering writes.
-    versionRange: ">=0.14.0 <0.15.0"
+    versionRange: ">=0.15.0 <0.16.0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
@@ -1984,8 +1981,7 @@ components:  # @schema additionalProperties: true
       # as its governance configuration (agent-platform.muster.governance);
       # no wiring of the connectivity chart reads it.
       - governance
-      # The governed servers and the exempt list are the meta chart's too
-      # (muster.governance.governedServers and its coverage test).
+      # The meta chart renders the governed servers into Muster's configuration.
       - governedServers
       - credential-api
       # Read by the meta chart alone (merged into the four components' own
@@ -6205,8 +6201,9 @@ governance:  # @schema additionalProperties: false
 # server's own read tools that agents call unasked on governed (never a floor).
 # Every other tool asks agents on governed. A source renders one entry per
 # MCPServer it ships: a manager component's <component>.muster.mcpServer.name;
-# kagent; mcp-kubernetes (the connectivity chart's and every agent-platform-mcps
-# kubernetes entry); any other key is a muster server key itself. null drops a
+# kagent; or the connectivity chart's mcp-kubernetes. Set `family` to include
+# agent-platform-mcps registrations whose `group` selects that family. Other
+# source keys without a family identify a Muster server directly. null drops a
 # source. make verify-tool-approval checks coverage of shipped MCPServers
 # and fails on a safe entry that names a floor,
 # no tool of its server, or starts with a write verb unless a
@@ -6249,6 +6246,7 @@ governedServers:  # @schema additionalProperties: true
     # port_forward, context_use, the stop tools) and the deprecated
     # kubernetes_* aliases ask agents on governed.
     safe: [logs, list_port_forward_sessions, context_list, context_get_current, can_i, api_resources, cluster_health, capi_list_clusters, capi_get_cluster, capi_resolve_cluster, capi_cluster_health, get, list, describe]
+    family: kubernetes
 
 tenants:
   platform:

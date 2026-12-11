@@ -80,6 +80,7 @@ looked for; the checks that need them say when they are skipped.
 from __future__ import annotations
 
 import atexit
+import json
 import os
 import re
 import shutil
@@ -222,6 +223,31 @@ FULL = [
 
 
 def check_governance() -> None:
+    kubernetes_server = {"cluster": "lab", "group": "kubernetes", "url": "https://k.example.test/mcp"}
+    named_servers = {
+        "cluster-tools": kubernetes_server,
+        "remote-tools": {**kubernetes_server, "namespace": "monitoring"},
+    }
+    named_args = ["--set", FLOOR_RANGE, "--set-json",
+                  "agent-platform-mcps.mcpServersByName=" + json.dumps(named_servers)]
+    named_entries = governed_entries(governance(named_args))
+    for key in ["cluster-tools", "monitoring/remote-tools"]:
+        if named_entries.get(key, {}).get("role") != "infrastructure":
+            fail(f"a named Kubernetes server must inherit infrastructure governance at {key}")
+    legacy_servers = [{**kubernetes_server, "name": "cluster-tools", "group": "prometheus"},
+                      {**kubernetes_server, "name": "remote-tools", "namespace": "separate"}]
+    mixed = governed_entries(governance(named_args + ["--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(legacy_servers)]))
+    if "cluster-tools" in mixed or any(mixed.get(key, {}).get("role") != "infrastructure"
+                                        for key in ["monitoring/remote-tools", "separate/remote-tools"]):
+        fail("governance must match the effective MCPServer group and namespace across both input formats")
+    family_entries = governed_entries(governance(named_args + [
+        "--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(legacy_servers),
+        "--set", "governedServers.mcp-kubernetes.family=",
+        "--set-json", 'governedServers.prometheus-family={"family":"prometheus","role":"infrastructure","safe":["execute_query"]}',
+    ]))
+    if (family_entries.get("cluster-tools", {}).get("safe") != ["execute_query"]
+            or any(key in family_entries for key in ["prometheus-family", "monitoring/remote-tools", "separate/remote-tools"])):
+        fail(f"governance must use the configured family and render only matching servers: {family_entries}")
     trusted = governance(["--set", FLOOR_RANGE])
     entries = governed_entries(trusted)
     if "        mode: trusted" not in trusted:
