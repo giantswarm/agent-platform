@@ -3843,6 +3843,18 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "sharedCredential": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        },
+                        "secretName": {
+                            "type": "string"
+                        }
+                    }
+                },
                 "sources": {
                     "type": "array",
                     "items": {

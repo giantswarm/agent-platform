@@ -81,6 +81,9 @@ pinning or reading it answers with the App's sign-in link over MCP, and `403` wi
 `grant_required` over skill-manager's REST API), and a credential Secret in the
 agent's namespace to boot: the agent's `gitAuthSecretName`, else the installation's (`get_info`).
 Without the Secret the skill fetch fails and the agent never boots.
+Where the installation turns on the shared skills credential, an organization's agent whose git
+skills all come from the installation's skill sources (`get_info`: `sharedSkills.sources`) needs no
+Secret of its own; mixing in another private source drops it, and the agent then needs its own.
 
 ## Writing rules
 
