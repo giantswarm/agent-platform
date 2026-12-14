@@ -2463,7 +2463,7 @@ verify-kagent-crds: ## Assert every api.kagent.dev object the connectivity chart
 	@echo "ok: $@"
 
 .PHONY: verify-kagent-database
-verify-kagent-database: ## Assert kagent always has a database (agent-platform.validateKagentDatabase): the kagent chart deploys no PostgreSQL from 1.11 on, so kagent on a range that admits 1.11 or later without the platform's CloudNativePG database (postgres.enabled with postgres.databases.kagent-v2) or an own urlFile or connectionStringSecretRef fails the render naming CloudNativePG as the supported shape; the platform's database forwards its derived Secret and role; a range below 1.11 and kagent off are admitted.
+verify-kagent-database: ## Assert kagent always has a database (agent-platform.validateKagentDatabase): the kagent chart deploys no PostgreSQL, so kagent on without the platform's CloudNativePG database (postgres.enabled with postgres.databases.kagent-v2) or an own readWriteConnectionStringSecretRef fails the render naming CloudNativePG as the supported shape; the platform's database forwards its derived Secret to both logins and its user to both roles, an own reference or role stands per login, a reference set to null is derived; kagent off is admitted.
 	@echo "====> $@ ($(CHART_DIR))"
 	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
 	@python3 tests/verify-kagent-database.py $(CHART_DIR)

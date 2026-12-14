@@ -1985,17 +1985,17 @@ Secret the connectivity release derives for postgres.databases.kagent-v2 in
 the kagent namespace, key uri, and both roles are that user,
 postgres.applicationDatabase.owner. An own value stands. */ -}}
 {{- $kagent := .root.Values.kagent | default dict -}}
-{{- $pg := dig "database" "postgres" dict $kagent -}}
+{{- $pg := dig "database" "postgres" dict $kagent | default dict -}}
 {{- $ref := dict "name" (printf "%s-kagent-v2-app" .root.Values.postgres.clusterName) "key" "uri" -}}
 {{- $refs := dict -}}
 {{- range $k := list "readWriteConnectionStringSecretRef" "ownerConnectionStringSecretRef" -}}
-{{- if not (dig $k "name" "" $pg) -}}{{- $_ := set $refs $k $ref -}}{{- end -}}
+{{- if not (dig "name" "" (get $pg $k | default dict)) -}}{{- $_ := set $refs $k $ref -}}{{- end -}}
 {{- end -}}
 {{- with $refs -}}{{- $_ := set $derived "database" (dict "postgres" .) -}}{{- end -}}
 {{- $role := .root.Values.postgres.applicationDatabase.owner | default "kagent" -}}
 {{- $db := dict -}}
 {{- range $k := list "readWrite" "owner" -}}
-{{- if not (dig "config" "database" $k "role" "" $kagent) -}}{{- $_ := set $db $k (dict "role" $role) -}}{{- end -}}
+{{- if not (dig "role" "" (dig "config" "database" $k dict $kagent | default dict)) -}}{{- $_ := set $db $k (dict "role" $role) -}}{{- end -}}
 {{- end -}}
 {{- with $db -}}{{- $_ := set $derived "config" (dict "database" .) -}}{{- end -}}
 {{- end -}}
@@ -5634,9 +5634,9 @@ fails the render here instead of leaving the controller without a database.
 */ -}}
 {{- define "agent-platform.validateKagentDatabase" -}}
 {{- if eq (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) "true" -}}
-{{- $pg := dig "database" "postgres" dict (.Values.kagent | default dict) -}}
+{{- $pg := dig "database" "postgres" dict (.Values.kagent | default dict) | default dict -}}
 {{- $platform := and .Values.postgres.enabled (ne (dig "databases" "kagent-v2" "enabled" true .Values.postgres) false) -}}
-{{- if and (not $platform) (not (dig "readWriteConnectionStringSecretRef" "name" "" $pg)) -}}
+{{- if and (not $platform) (not (dig "name" "" (get $pg "readWriteConnectionStringSecretRef" | default dict))) -}}
 {{- fail "components.kagent is on without a database: the kagent chart deploys no PostgreSQL. Run kagent on the platform's CloudNativePG database, the supported shape (postgres.enabled: true with postgres.databases.kagent-v2, and the CloudNativePG operator on the cluster or components.cloudnative-pg.enabled: true), or name an own database in kagent.database.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef with kagent.config.database.readWrite.role and owner.role" -}}
 {{- end -}}
 {{- end -}}

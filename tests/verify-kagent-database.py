@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Assert kagent always has a database: the kagent chart deploys no PostgreSQL
-from 1.11 on, so the meta chart refuses kagent on a range that admits 1.11 or
-later without the platform's CloudNativePG database or an own connection
-(agent-platform.validateKagentDatabase).
+"""Assert kagent always has a database: the kagent chart deploys no PostgreSQL,
+so the meta chart refuses kagent on without the platform's CloudNativePG
+database or an own read/write login (agent-platform.validateKagentDatabase).
 
 - refused, naming CloudNativePG as the supported shape: kagent on with
-  postgres.enabled off and no own connection, on the chart's range, on a
-  range across 1.11 and on a prerelease range;
-- refused with postgres.enabled on but postgres.databases.kagent-v2 off;
-- admitted: the platform's database (the derived connectionStringSecretRef and
-  role reach the kagent release), an own urlFile, an own
-  connectionStringSecretRef, a range below 1.11, kagent off.
+  postgres.enabled off and no own login; postgres.enabled on but
+  postgres.databases.kagent-v2 off;
+- the platform's database: both logins (readWriteConnectionStringSecretRef,
+  ownerConnectionStringSecretRef) the derived Secret kagent-pg-kagent-v2-app,
+  key uri, and both roles (config.database.readWrite.role, owner.role) the
+  Cluster's application user; an own Secret reference or role stands; a
+  Secret reference set to null is derived like an unset one;
+- admitted: an own read/write login, kagent off.
 
 Usage: verify-kagent-database.py <meta chart dir>
 Needs PyYAML.
@@ -22,8 +23,10 @@ import yaml
 
 BASE = ["--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
         "--set", "components.kagent.enabled=true", "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
-        "--set", "kagent.controller.auth.audiences[0]=agent-platform"]
-MESSAGE = "whose chart deploys no PostgreSQL: run kagent on the platform's CloudNativePG database, the supported shape"
+        "--set", "kagent.controller.auth.audiences[0]=agent-platform",
+        "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db"]
+MESSAGE = "components.kagent is on without a database: the kagent chart deploys no PostgreSQL"
+DERIVED = {"name": "kagent-pg-kagent-v2-app", "key": "uri"}
 
 
 def render(chart: str, args: list[str]) -> subprocess.CompletedProcess:
@@ -31,48 +34,63 @@ def render(chart: str, args: list[str]) -> subprocess.CompletedProcess:
                           capture_output=True, text=True)
 
 
-def ranged(rng: str) -> list[str]:
-    return ["--set-string", f"components.kagent.versionRange={rng}", "--set-string", f"components.kagent-crds.versionRange={rng}"]
-
-
-def kagent_database(out: str) -> dict:
+def kagent_values(out: str) -> dict:
     for doc in yaml.safe_load_all(out):
         if isinstance(doc, dict) and doc.get("kind") == "HelmRelease" and doc["metadata"]["name"] == "kagent":
-            return ((doc["spec"].get("values") or {}).get("database") or {}).get("postgres") or {}
+            return doc["spec"].get("values") or {}
     sys.exit("FAIL: the render carries no kagent HelmRelease")
 
 
+def admitted(chart: str, what: str, args: list[str]) -> dict:
+    r = render(chart, args)
+    if r.returncode != 0:
+        sys.exit(f"FAIL: {what} is refused\n{r.stderr}")
+    return kagent_values(r.stdout)
+
+
 def main(chart: str) -> int:
-    print("--> refused without a database, naming CloudNativePG")
     for what, args in (
-        ("the chart's range", []),
-        ("a range across 1.11", ranged(">=1.10.0 <1.12.0")),
-        ("a prerelease range", ranged(">=1.11.0-0 <1.12.0-0")),
+        ("no database", []),
         ("postgres.enabled with the kagent-v2 database off", ["--set", "postgres.enabled=true", "--set", "postgres.databases.kagent-v2.enabled=false"]),
     ):
         r = render(chart, args)
         if r.returncode == 0 or MESSAGE not in r.stderr:
             sys.exit(f"FAIL: {what}: the render did not fail naming the supported shape\n{r.stderr}")
-        print(f"ok: {what}")
+        print(f"ok: refused: {what}")
 
-    print("--> admitted with a database")
-    r = render(chart, ["--set", "postgres.enabled=true"])
-    if r.returncode != 0:
-        sys.exit(f"FAIL: the platform's database is refused\n{r.stderr}")
-    pg = kagent_database(r.stdout)
-    if pg.get("connectionStringSecretRef") != {"name": "kagent-pg-kagent-v2-app", "key": "uri"} or pg.get("role") != "kagent":
-        sys.exit(f"FAIL: the platform's database does not reach the kagent release: {pg}")
-    print("ok: the platform's database, its Secret kagent-pg-kagent-v2-app and role kagent forwarded")
+    v = admitted(chart, "the platform's database", ["--set", "postgres.enabled=true"])
+    pg = (v.get("database") or {}).get("postgres") or {}
+    roles = (v.get("config") or {}).get("database") or {}
+    if pg.get("readWriteConnectionStringSecretRef") != DERIVED or pg.get("ownerConnectionStringSecretRef") != DERIVED:
+        sys.exit(f"FAIL: the platform's database does not reach both logins: {pg}")
+    if (roles.get("readWrite") or {}).get("role") != "kagent" or (roles.get("owner") or {}).get("role") != "kagent":
+        sys.exit(f"FAIL: both roles are not the Cluster's application user: {roles}")
+    print("ok: the platform's database: both logins kagent-pg-kagent-v2-app/uri, both roles kagent")
+
+    v = admitted(chart, "own values", ["--set", "postgres.enabled=true",
+                                       "--set", "kagent.database.postgres.ownerConnectionStringSecretRef.name=own-owner",
+                                       "--set", "kagent.config.database.readWrite.role=own_rw"])
+    pg = v["database"]["postgres"]
+    if pg["ownerConnectionStringSecretRef"].get("name") != "own-owner" or pg["readWriteConnectionStringSecretRef"] != DERIVED:
+        sys.exit(f"FAIL: an own owner login does not stand beside the derived read/write one: {pg}")
+    if v["config"]["database"]["readWrite"]["role"] != "own_rw" or v["config"]["database"]["owner"]["role"] != "kagent":
+        sys.exit(f"FAIL: an own read/write role does not stand beside the derived owner role: {v['config']['database']}")
+    print("ok: an own Secret reference and an own role stand per login")
+
+    for key in ("readWriteConnectionStringSecretRef", "ownerConnectionStringSecretRef"):
+        v = admitted(chart, f"{key}: null", ["--set", "postgres.enabled=true", "--set", f"kagent.database.postgres.{key}=null"])
+        if v["database"]["postgres"].get(key) != DERIVED:
+            sys.exit(f"FAIL: {key} set to null is not derived: {v['database']['postgres']}")
+    print("ok: a Secret reference set to null is derived")
+
     for what, args in (
-        ("an own urlFile", ["--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db"]),
-        ("an own connectionStringSecretRef", ["--set", "kagent.database.postgres.connectionStringSecretRef.name=own-db"]),
-        ("a range below 1.11", [*ranged(">=1.10.0 <1.11.0"), "--set", "kagent.controller.image.repository=giantswarm/kagent/controller", "--set", "global.identity.issuerUrl="]),
-        ("kagent off", ["--set", "components.kagent.enabled=false"]),
+        ("an own read/write login", ["--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db"]),
+        ("kagent off", ["--set", "components.kagent.enabled=false", "--set", "components.substrate.enabled=false"]),
     ):
         r = render(chart, args)
         if r.returncode != 0:
             sys.exit(f"FAIL: {what} is refused\n{r.stderr}")
-        print(f"ok: {what}")
+        print(f"ok: admitted: {what}")
     return 0
 
 
