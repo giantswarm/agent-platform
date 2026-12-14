@@ -6849,7 +6849,46 @@ workspaces:
         # chart's.
         args: []  # @schema item: string
         extraArgs: []  # @schema item: string
-        # Scheduling of the controller pod: empty, the cluster's choice (a
+        # Every Session resume that mounts a workspace goes through this
+        # controller (Substrate's AttachVolumes), so one pod is an outage
+        # whenever its node is drained or replaced. Its replicas are
+        # interchangeable: the driver answers capability and publish calls
+        # alone, with no provisioner and no leader election, and each pod gets
+        # a serving certificate of its own. They roll one at a time
+        # (RollingUpdate, maxUnavailable 0), so the old pod serves until the
+        # new one is Ready: its driver answers the CSI Probe and its proxy
+        # listens. Unset (a null set here deletes the key) fails the render.
+        replicas: 2  # @schema minimum: 1
+        # The upstream driver charts' controller class; the node plugin runs
+        # at system-node-critical. Empty: none (priority 0).
+        priorityClassName: system-cluster-critical
+        # The controller's PodDisruptionBudget: the keys other than enabled
+        # are the PDB spec as written (minAvailable, maxUnavailable,
+        # unhealthyPodEvictionPolicy). With neither minAvailable nor
+        # maxUnavailable set the template emits maxUnavailable: 1, so a drain
+        # evicts one replica at a time; with one replica already unavailable it
+        # waits for that one to be Ready again (AlwaysAllow only keeps an
+        # unhealthy pod evictable). The default is the template's rather than
+        # a value here, so an installation can set minAvailable instead (a
+        # null set here never reaches the connectivity chart's defaults). The
+        # render refuses another key, both bounds and a policy outside the
+        # API's enum; enabled: false removes the budget.
+        podDisruptionBudget:  # @schema additionalProperties: true
+          enabled: true
+          unhealthyPodEvictionPolicy: AlwaysAllow
+        # Spread the replicas: one topologySpreadConstraint per key, selecting
+        # the controller pods and the revision (matchLabelKeys
+        # pod-template-hash, so a rollout spreads the new ReplicaSet against
+        # itself). ScheduleAnyway: two pods on one node beat one pod, and a
+        # single-node or single-zone cluster still schedules both.
+        spread:
+          enabled: true
+          topologyKeys:  # @schema minItems: 1; item: string
+            - kubernetes.io/hostname
+            - topology.kubernetes.io/zone
+          maxSkew: 1  # @schema minimum: 1
+          whenUnsatisfiable: ScheduleAnyway  # @schema enum: [ScheduleAnyway, DoNotSchedule]
+        # Scheduling of the controller pods: empty, the cluster's choice (a
         # Karpenter installation names on-demand capacity here).
         nodeSelector: {}  # @schema additionalProperties: true
         tolerations: []
