@@ -604,7 +604,7 @@ def ocirepository(namespace, labelled=True):
 
 
 def workerpool(namespace, sandbox_class="gvisor", name=POOL, replicas=2):
-    return {"apiVersion": "ate.dev/v1alpha1", "kind": "WorkerPool", "metadata": {"name": name, "namespace": namespace},
+    return {"apiVersion": "ate.dev/v1", "kind": "WorkerPool", "metadata": {"name": name, "namespace": namespace},
             "spec": {"replicas": replicas, "workerImage": "ghcr.io/x/ateom:1", "sandboxClass": sandbox_class,
                      "template": {"labels": {"team": "x"}, "serviceAccountName": "workers"}}}
 

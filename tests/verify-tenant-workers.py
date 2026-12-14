@@ -298,7 +298,7 @@ def check_admission(docs, pool="kagent-default", prefix="agent-platform-organiza
     if not any(f"!request.name.startsWith('{pool}-')" in v["expression"] for v in policy["validations"]):
         fail(f"{workers_policy}: no validation refuses exec into the workers of the WorkerPool {pool} ({pool}-*)")
     policy, binding = policies[copy_policy]
-    if policy.get("paramKind") != {"apiVersion": "ate.dev/v1alpha1", "kind": "WorkerPool"}:
+    if policy.get("paramKind") != {"apiVersion": "ate.dev/v1", "kind": "WorkerPool"}:
         fail(f"{copy_policy}: the parameter is not a WorkerPool: {policy.get('paramKind')}")
     if binding.get("paramRef") != {"name": pool, "namespace": "kagent", "parameterNotFoundAction": "Deny"}:
         fail(f"{copy_policy}: the parameter is not the platform WorkerPool kagent/{pool}, refused when missing: {binding.get('paramRef')}")
