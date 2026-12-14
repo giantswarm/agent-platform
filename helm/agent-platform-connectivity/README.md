@@ -1671,6 +1671,8 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | postgres.backup.schedule | string | `"0 0 2 * * *"` |  |
 | postgres.backup.immediate | bool | `true` |  |
 | postgres.backup.suspend | bool | `false` |  |
+| postgres.backup.kagentUpgradeGate.enabled | bool | `true` |  |
+| postgres.backup.kagentUpgradeGate.timeoutSeconds | int | `3600` |  |
 | postgres.backup.serverName | string | `""` |  |
 | postgres.backup.objectStore.existingName | string | `""` |  |
 | postgres.backup.objectStore.destinationPath | string | `""` |  |

@@ -1,7 +1,7 @@
 {{- /*
 The identity the hook Jobs of this release run as (templates/_hooks.tpl): a
 ServiceAccount in the release namespace, a ClusterRole on what has no
-namespace of its own and Roles on the Secrets and ConfigMaps the hooks write.
+namespace of its own and Roles on the objects the hooks read or write.
 
 The ClusterRole: get and create on namespaces (the substrate-namespaces Job),
 the podcert signers' ClusterTrustBundles the bootstrap publishes (get, list,
@@ -15,11 +15,13 @@ ConfigMap: on a management cluster every workload cluster's kubeconfig is a
 Secret.
 
 The Roles (agent-platform.hooks.secretGrants): one per namespace a hook writes,
-at that hook's events only, on exactly the names it reads or writes. The one
-unnamed rule is the bootstrap's create of its CA and JWT pools and
+at that hook's events only, on exactly the names it reads or writes. The
+unnamed rules are the bootstrap's create of its CA and JWT pools and
 ate-api-server's authentication config: a POST names no object in its URL, so
 RBAC cannot narrow it, and naming it would mean server-side apply, which needs
-patch on the pools and so the power to replace a signing root. The databases
+patch on the pools and so the power to replace a signing root; and the kagent
+upgrade backup's create and get of CNPG Backups, whose names carry the time
+they are taken (a Backup holds no credential). The databases
 hook writes only by server-side apply, whose create the apiserver authorizes
 with the object's name, so its create is on its names.
 Weight -3: after the substrate-namespaces Job (-4) created the namespaces the
@@ -145,7 +147,7 @@ metadata:
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 rules:
   {{- range $grant.rules }}
-  - apiGroups: [""]
+  - apiGroups: [{{ .group | default "" | quote }}]
     resources: [{{ .resource | quote }}]
     {{- with .names }}
     resourceNames: {{ toJson . }}

@@ -76,6 +76,21 @@ layerSelector:
 {{- end -}}
 
 {{/*
+The Helm timeout of the connectivity release while its pre-upgrade hook backs
+up the kagent database (postgres.backup.kagentUpgradeGate in the connectivity
+chart): the hook waits up to timeoutSeconds, and Helm waits for hooks within
+the release timeout. Empty while the hook does not render.
+*/}}
+{{- define "agent-platform.kagentUpgradeGateTimeout" -}}
+{{- $pg := .Values.postgres | default dict -}}
+{{- $b := $pg.backup | default dict -}}
+{{- $kagentDb := get ($pg.databases | default dict) "kagent-v2" | default dict -}}
+{{- if and $pg.enabled $b.enabled (dig "kagentUpgradeGate" "enabled" false $b) (ne (dig "enabled" true $kagentDb) false) (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) -}}
+{{- printf "%ds" (add (int (dig "kagentUpgradeGate" "timeoutSeconds" 3600 $b)) 300) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Whether a component is enabled — reads `components.<name>.enabled`, the single
 on/off switch. `name` is the components.<key> name, which equals the component's
 chart name and is therefore what a dependsOn entry references. A component with

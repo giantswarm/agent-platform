@@ -1798,6 +1798,34 @@ the Cluster renders AND postgres.backup.enabled is set.
 {{- if and .Values.postgres.enabled .Values.postgres.backup.enabled -}}true{{- end -}}
 {{- end -}}
 
+{{/*
+The kagent 2.0 upgrade backup (templates/postgres/kagent-upgrade-backup.yaml):
+a JSON object {namespace, cluster, method, deployment, timeout} while
+backups, postgres.backup.kagentUpgradeGate, kagent and its kagent-v2 database
+are on, else empty. postgres.namespace is the kagent namespace
+(templates/kagent/validate.yaml), so the Cluster and the controller Deployment
+share it.
+*/}}
+{{- define "agent-platform.postgres.kagentUpgradeGate" -}}
+{{- $b := .Values.postgres.backup -}}
+{{- if and (include "agent-platform.postgres.backupEnabled" .) (dig "kagentUpgradeGate" "enabled" false $b) (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) -}}
+{{- $kagentDb := false -}}
+{{- range include "agent-platform.postgres.databases" . | fromJsonArray -}}
+{{- if eq .key "kagent-v2" -}}{{- $kagentDb = true -}}{{- end -}}
+{{- end -}}
+{{- if $kagentDb -}}
+{{- $kagent := .Values.kagent | default dict -}}
+{{- dict
+      "namespace" (.Values.postgres.namespace | default .Release.Namespace)
+      "cluster" .Values.postgres.clusterName
+      "method" $b.method
+      "deployment" (printf "%s-controller" ($kagent.fullnameOverride | default "kagent"))
+      "timeout" (int (dig "kagentUpgradeGate" "timeoutSeconds" 3600 $b))
+    | toJson -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* "aws" or "azure" while postgres.backup.crossplane renders the store, else "". */}}
 {{- define "agent-platform.postgres.crossplane" -}}
 {{- $b := .Values.postgres.backup -}}

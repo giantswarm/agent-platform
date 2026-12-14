@@ -246,9 +246,10 @@ spec:
 {{- end -}}
 
 {{/*
-The Secrets and ConfigMaps each hook Job reads or writes, by namespace: the
-Roles of the hook identity (templates/substrate/hooks-rbac.yaml). A JSON array
-of {purpose, namespace, events, rules: [{resource, names, verbs}]}. A rule
+The objects each hook Job reads or writes, by namespace: the Roles of the hook
+identity (templates/substrate/hooks-rbac.yaml). A JSON array of {purpose,
+namespace, events, rules: [{group, resource, names, verbs}]}; group defaults
+to the core group. A rule
 without names is the bootstrap's create: a POST names no object, so RBAC cannot
 narrow it. A server-side apply authorizes the create it makes with the object's
 name, so the SSA-only databases hook holds create on its names alone.
@@ -292,6 +293,12 @@ name, so the SSA-only databases hook holds create on its names alone.
 {{- end -}}
 {{- $out = append $out (dict "purpose" "postgres-databases" "namespace" $ns "events" "post-install,post-upgrade" "rules" $rules) -}}
 {{- end -}}
+{{- end -}}
+{{- with include "agent-platform.postgres.kagentUpgradeGate" . -}}
+{{- $gate := fromJson . -}}
+{{- $out = append $out (dict "purpose" "kagent-upgrade-backup" "namespace" $gate.namespace "events" "pre-upgrade" "rules" (list
+      (dict "group" "postgresql.cnpg.io" "resource" "backups" "names" list "verbs" (list "create" "get"))
+      (dict "group" "apps" "resource" "deployments" "names" (list $gate.deployment) "verbs" (list "get")))) -}}
 {{- end -}}
 {{- with include "agent-platform.workspaceManager.signinKeysOrphan" . -}}
 {{- $out = append $out (dict "purpose" "signin-keys-cleanup" "namespace" $.Release.Namespace "events" "post-install,post-upgrade" "rules" (list
