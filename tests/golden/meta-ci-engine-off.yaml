@@ -335,14 +335,6 @@ spec:
         maxSkew: 1
         topologyKey: kubernetes.io/hostname
         whenUnsatisfiable: ScheduleAnyway
-      - labelSelector:
-          matchLabels:
-            agentgateway: agentgateway
-        matchLabelKeys:
-        - pod-template-hash
-        maxSkew: 1
-        topologyKey: topology.kubernetes.io/zone
-        whenUnsatisfiable: ScheduleAnyway
     backstage:
       backstage:
         args:
@@ -1901,14 +1893,6 @@ spec:
       - pod-template-hash
       maxSkew: 1
       topologyKey: kubernetes.io/hostname
-      whenUnsatisfiable: ScheduleAnyway
-    - labelSelector:
-        matchLabels:
-          agentgateway: agentgateway
-      matchLabelKeys:
-      - pod-template-hash
-      maxSkew: 1
-      topologyKey: topology.kubernetes.io/zone
       whenUnsatisfiable: ScheduleAnyway
 ---
 # Source: agent-platform/templates/components.yaml

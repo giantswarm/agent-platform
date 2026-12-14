@@ -5154,23 +5154,17 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     # schema, which closes controller.podDisruptionBudget
     # (additionalProperties: false; giantswarm/agentgateway#139).
     replicaCount: 2
-  # Spread the controller pods across nodes and zones, so one node or one zone
-  # lost takes one of them. The `agentgateway` label is the controller's own:
-  # the data-plane pods share its name and instance labels. ScheduleAnyway: two
-  # pods on one node beat one pod, and a single-node lab still schedules both.
-  # matchLabelKeys adds the revision hash to the selector, so a rollout spreads
-  # the new ReplicaSet against itself rather than against the pods it replaces.
+  # Spread the controller pods across nodes. The `agentgateway` label is the
+  # controller's own: the data-plane pods share its name and instance labels.
+  # Add a topology.kubernetes.io/zone constraint on a pool whose nodes all
+  # carry that label; on nodes without it the scheduler ignores the node
+  # spread as well. ScheduleAnyway: two pods on one node beat one pod, and a
+  # single-node lab still schedules both. matchLabelKeys adds the revision
+  # hash to the selector, so a rollout spreads the new ReplicaSet against
+  # itself rather than against the pods it replaces.
   topologySpreadConstraints:
     - maxSkew: 1
       topologyKey: kubernetes.io/hostname
-      whenUnsatisfiable: ScheduleAnyway
-      labelSelector:
-        matchLabels:
-          agentgateway: agentgateway
-      matchLabelKeys:
-        - pod-template-hash
-    - maxSkew: 1
-      topologyKey: topology.kubernetes.io/zone
       whenUnsatisfiable: ScheduleAnyway
       labelSelector:
         matchLabels:

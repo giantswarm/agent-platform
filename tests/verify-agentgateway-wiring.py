@@ -14,9 +14,10 @@ It also holds the controller at two or more replicas (controller.replicaCount):
 the data plane fetches its config over xDS, and a data-plane pod rescheduled
 onto a rebooted node waits for a controller to answer. And it holds the two
 pods apart: the chart root's topologySpreadConstraints spread them across
-kubernetes.io/hostname and topology.kubernetes.io/zone, selected by the
-controller's own `agentgateway: agentgateway` label (the data-plane pods share
-its name and instance labels) and the pod-template-hash.
+kubernetes.io/hostname, selected by the controller's own
+`agentgateway: agentgateway` label (the data-plane pods share its name and
+instance labels) and the pod-template-hash. More constraints (a zone one) may
+sit beside it; each is held to the same selector.
 
 And it holds the images: the block names the agentgateway line's release IN
 FULL — controller.image and proxy.image at the line's nested repositories
@@ -123,9 +124,8 @@ def main(path: str) -> int:
         if "- pod-template-hash" not in c:
             sys.exit(f"FAIL: the controller spread on {key} has no matchLabelKeys pod-template-hash; a rollout would be spread against the pods it replaces")
         keys.add(key)
-    for want in ("kubernetes.io/hostname", "topology.kubernetes.io/zone"):
-        if want not in keys:
-            sys.exit(f"FAIL: no topologySpreadConstraints entry on {want} forwarded to the agentgateway chart; both controller pods can land on one {want.split('/')[-1]}")
+    if "kubernetes.io/hostname" not in keys:
+        sys.exit("FAIL: no topologySpreadConstraints entry on kubernetes.io/hostname forwarded to the agentgateway chart; both controller pods can land on one node")
     return 0
 
 

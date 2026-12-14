@@ -1234,7 +1234,7 @@ verify-dataplane-ha: ## Assert the agentgateway data plane's availability shape:
 	@echo "--> no data plane (muster off): no AgentgatewayParameters at all"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) $(NO_DATA_PLANE) >$(VERIFY_TMP)/vha-direct.out 2>&1 || { cat $(VERIFY_TMP)/vha-direct.out; exit 1; }
 	@if grep -q 'kind: AgentgatewayParameters' $(VERIFY_TMP)/vha-direct.out; then echo "FAIL: AgentgatewayParameters renders without the agentgateway data plane"; exit 1; else echo "ok: none without a data plane"; fi
-	@echo "--> the meta chart forwards the keys at the same defaults, and two controller replicas spread across nodes and zones"
+	@echo "--> the meta chart forwards the keys at the same defaults, and two controller replicas spread across nodes"
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml $(ENGINE_OFF) >$(VERIFY_TMP)/vha-meta.out 2>&1 || { cat $(VERIFY_TMP)/vha-meta.out; exit 1; }
 	@awk '/^kind: HelmRelease$$/{h=1} h&&/^  name: agent-platform-connectivity$$/{f=1} f&&/^---/{exit} f' $(VERIFY_TMP)/vha-meta.out >$(VERIFY_TMP)/vha-meta-conn.out
 	@awk '/^    gateway:$$/{f=1;print;next} f&&/^    [a-zA-Z]/{exit} f' $(VERIFY_TMP)/vha-meta-conn.out >$(VERIFY_TMP)/vha-meta-gw.out

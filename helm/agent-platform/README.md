@@ -1461,11 +1461,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentgateway.topologySpreadConstraints[0].whenUnsatisfiable | string | `"ScheduleAnyway"` |  |
 | agentgateway.topologySpreadConstraints[0].labelSelector.matchLabels.agentgateway | string | `"agentgateway"` |  |
 | agentgateway.topologySpreadConstraints[0].matchLabelKeys[0] | string | `"pod-template-hash"` |  |
-| agentgateway.topologySpreadConstraints[1].maxSkew | int | `1` |  |
-| agentgateway.topologySpreadConstraints[1].topologyKey | string | `"topology.kubernetes.io/zone"` |  |
-| agentgateway.topologySpreadConstraints[1].whenUnsatisfiable | string | `"ScheduleAnyway"` |  |
-| agentgateway.topologySpreadConstraints[1].labelSelector.matchLabels.agentgateway | string | `"agentgateway"` |  |
-| agentgateway.topologySpreadConstraints[1].matchLabelKeys[0] | string | `"pod-template-hash"` |  |
 | agentgateway.inferenceExtension.enabled | bool | `true` |  |
 | agentgateway.proxy.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentgateway.proxy.image.repository | string | `"giantswarm/agentgateway-upstream/agentgateway"` |  |
