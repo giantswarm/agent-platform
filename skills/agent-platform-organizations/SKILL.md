@@ -43,13 +43,14 @@ an argument.
 
 The list holds every organization the person can access. A person with cluster-wide rights reaches
 all of them, with the same `permissions` everywhere. `member: true` marks the person's own
-organizations: the person or one of their groups holds one of its roles (admin, editor or user, as
-`x_agent-manager_list_organization_members` lists them). When the person says "my organization"
-or "my team's", pick from those. Show the ones with `member: false` only when
-asked, and say the person reaches them through wider rights, not as a member. A missing `member`
-is not known: treat that organization as possibly theirs. `member` grants and refuses nothing; what
-the person may do there is `permissions` (`updateOrganization`, `listAgents`, `createAgents`; an
-agent-manager before the rename answers `manage` and `member` inside `permissions` instead).
+organizations: a RoleBinding in the organization namespace names the person or one of their
+groups. When the person says "my organization" or "my team's", pick from those. Show the ones with
+`member: false` only when asked, and say the person reaches them through wider rights, not as a
+member. A missing `member` is not known: treat that organization as possibly theirs. A member added
+in mode commit counts once the pull request is merged and Flux has applied it. `member` grants and
+refuses nothing; what the person may do there is `permissions` (`updateOrganization`,
+`listAgents`, `createAgents`; an agent-manager before the rename answers `manage` and `member`
+inside `permissions` instead).
 
 | You mean | Arguments |
 |---|---|
