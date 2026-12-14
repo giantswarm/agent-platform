@@ -522,7 +522,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.muster.ownedCrds[0] | string | `"mcpservers.muster.giantswarm.io"` |  |
 | components.agentgateway.chart | string | `"agentgateway"` |  |
 | components.agentgateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agentgateway.versionRange | string | `">=2.8.0 <3.0.0"` |  |
+| components.agentgateway.versionRange | string | `">=2.8.25 <3.0.0"` |  |
 | components.agentgateway.valuesFrom | string | `"agentgateway"` |  |
 | components.agentgateway.enabled | bool | `true` |  |
 | components.agentgateway.ownedCrds[0] | string | `"agentgatewaypolicies.agentgateway.dev"` |  |
@@ -1456,6 +1456,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentgateway.controller.image.repository | string | `"giantswarm/agentgateway-upstream/controller"` |  |
 | agentgateway.controller.image.tag | string | `"2.6.10"` |  |
 | agentgateway.controller.replicaCount | int | `2` |  |
+| agentgateway.controller.podDisruptionBudget.maxUnavailable | int | `1` |  |
+| agentgateway.controller.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
 | agentgateway.topologySpreadConstraints[0].maxSkew | int | `1` |  |
 | agentgateway.topologySpreadConstraints[0].topologyKey | string | `"kubernetes.io/hostname"` |  |
 | agentgateway.topologySpreadConstraints[0].whenUnsatisfiable | string | `"ScheduleAnyway"` |  |

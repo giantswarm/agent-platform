@@ -594,7 +594,7 @@ verify-meta: ## Assert the app-of-apps meta-package render (pure renderer with t
 	@echo "ok: flux render"
 	@echo "--> agentgateway 2.x wiring: forwarded values are FLAT and carry no umbrella-only key"
 	@./tests/verify-agentgateway-wiring.py $(VERIFY_TMP)/ap-flux.out
-	@$(FLOORS) floor agentgateway --min 2.8.0 >/dev/null || { echo "FAIL: components.agentgateway.versionRange must floor at or above 2.8.0 (the flattened chart line: the packaging release whose CRDs are upstream v1.6.0, the agentgateway line's base)"; exit 1; }
+	@$(FLOORS) floor agentgateway --min 2.8.25 >/dev/null || { echo "FAIL: components.agentgateway.versionRange must floor at or above 2.8.25 (the first packaging release whose values schema admits keys inside controller.podDisruptionBudget, giantswarm/agentgateway#139; the agentgateway block sets the controller's budget)"; exit 1; }
 	@grep -qF "semver: \"$$($(FLOORS) range agentgateway)\"" $(VERIFY_TMP)/ap-flux.out || { echo "FAIL: the agentgateway OCIRepository does not carry components.agentgateway.versionRange"; exit 1; }
 	@echo "ok: agentgateway 2.x wiring"
 	@echo "--> the kagent line's wiring: kagent + kagent-crds on the line's release range, one build (tag + Harness digest), flat forwarded values with no umbrella-only or retired key"
@@ -1128,7 +1128,7 @@ define vha_must_fail_schema
 	else echo "ok: $(1)"; fi
 endef
 .PHONY: verify-dataplane-ha
-verify-dataplane-ha: ## Assert the agentgateway data plane's availability shape: two replicas, a PodDisruptionBudget (maxUnavailable 1 from the template), a hostname spread and a whole resource budget (cpu + memory on BOTH sides, not only ephemeral-storage: CPU_LIMIT is a resourceFieldRef on this container's own limits.cpu, and an unset limit resolves against the node's allocatable capacity) by default on the AgentgatewayParameters, the pod selector following gateway.name, one constraint per topologyKeys entry, the knobs off, minAvailable and a percentage passed through — also through the meta chart, where a null never reaches the connectivity defaults — the guards (both budget fields, every zero-eviction budget, a fractional or non-percentage value, spread without a key, the schema minimums and the whenUnsatisfiable enum), none without a data plane, the meta chart forwarding the keys at the same defaults and two controller replicas.
+verify-dataplane-ha: ## Assert the agentgateway data plane's availability shape: two replicas, a PodDisruptionBudget (maxUnavailable 1 from the template), a hostname spread and a whole resource budget (cpu + memory on BOTH sides, not only ephemeral-storage: CPU_LIMIT is a resourceFieldRef on this container's own limits.cpu, and an unset limit resolves against the node's allocatable capacity) by default on the AgentgatewayParameters, the pod selector following gateway.name, one constraint per topologyKeys entry, the knobs off, minAvailable and a percentage passed through — also through the meta chart, where a null never reaches the connectivity defaults — the guards (both budget fields, every zero-eviction budget, a fractional or non-percentage value, spread without a key, the schema minimums and the whenUnsatisfiable enum), none without a data plane, the meta chart forwarding the keys at the same defaults and two controller replicas, spread across nodes, with a PodDisruptionBudget of maxUnavailable 1.
 	@echo "====> $@ ($(CONNECTIVITY_DIR))"
 	@echo "--> default: replicas 2, PDB maxUnavailable 1, one hostname spread constraint selecting the data-plane pods"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(LLM_VM) >$(VERIFY_TMP)/vha-on.out 2>&1 || { cat $(VERIFY_TMP)/vha-on.out; exit 1; }
@@ -1234,7 +1234,7 @@ verify-dataplane-ha: ## Assert the agentgateway data plane's availability shape:
 	@echo "--> no data plane (muster off): no AgentgatewayParameters at all"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) $(NO_DATA_PLANE) >$(VERIFY_TMP)/vha-direct.out 2>&1 || { cat $(VERIFY_TMP)/vha-direct.out; exit 1; }
 	@if grep -q 'kind: AgentgatewayParameters' $(VERIFY_TMP)/vha-direct.out; then echo "FAIL: AgentgatewayParameters renders without the agentgateway data plane"; exit 1; else echo "ok: none without a data plane"; fi
-	@echo "--> the meta chart forwards the keys at the same defaults, and two controller replicas spread across nodes"
+	@echo "--> the meta chart forwards the keys at the same defaults, and two controller replicas spread across nodes under a budget"
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml $(ENGINE_OFF) >$(VERIFY_TMP)/vha-meta.out 2>&1 || { cat $(VERIFY_TMP)/vha-meta.out; exit 1; }
 	@awk '/^kind: HelmRelease$$/{h=1} h&&/^  name: agent-platform-connectivity$$/{f=1} f&&/^---/{exit} f' $(VERIFY_TMP)/vha-meta.out >$(VERIFY_TMP)/vha-meta-conn.out
 	@awk '/^    gateway:$$/{f=1;print;next} f&&/^    [a-zA-Z]/{exit} f' $(VERIFY_TMP)/vha-meta-conn.out >$(VERIFY_TMP)/vha-meta-gw.out
@@ -1246,7 +1246,7 @@ verify-dataplane-ha: ## Assert the agentgateway data plane's availability shape:
 	@grep -q 'cpu:' $(VERIFY_TMP)/vha-meta-res-limits.out || { echo "FAIL: the meta chart does not forward a cpu limit for the data plane; its forwarded copy shadows the connectivity default, so an installation's container renders without one"; exit 1; }
 	@grep -q 'memory:' $(VERIFY_TMP)/vha-meta-res-limits.out || { echo "FAIL: the meta chart does not forward a memory limit for the data plane; its forwarded copy shadows the connectivity default"; exit 1; }
 	@./tests/verify-agentgateway-wiring.py $(VERIFY_TMP)/vha-meta.out
-	@echo "ok: forwarded + controller replicas and spread"
+	@echo "ok: forwarded + controller replicas, spread and budget"
 	@echo "All data-plane availability behaviors verified."
 
 DPT_VM := $(VM)

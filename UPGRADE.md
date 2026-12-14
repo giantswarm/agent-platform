@@ -2,9 +2,25 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (the agentgateway controller gets a PodDisruptionBudget; agentgateway chart floor 2.8.25)
+
+The meta chart forwards `controller.podDisruptionBudget` to the agentgateway release: `maxUnavailable: 1`, `unhealthyPodEvictionPolicy: AlwaysAllow`. The packaging chart renders it as the spec of a `policy/v1` PodDisruptionBudget `agentgateway-controller` in the platform namespace, selecting the controller's own labels (with `agentgateway: agentgateway`, which the data-plane pods do not carry). A drain evicts one of the two controller pods at a time, so the data plane always has a controller that serves xDS; a controller pod that is not Ready stays evictable. The default of `components.agentgateway.versionRange` moves to 2.8.25, the first packaging release whose values schema admits keys inside `controller.podDisruptionBudget` (giantswarm/agentgateway#139); through 2.8.24 the schema refuses them and the release fails to render:
+
+| Component | Before | After |
+|---|---|---|
+| agentgateway | `>=2.8.0 <3.0.0` | `>=2.8.25 <3.0.0` |
+
+The pinned BOM (`examples/customer-bom.yaml`) moves agentgateway to `2.8.25`.
+
+### Operator action
+
+- **None**, unless an installation pins the agentgateway chart below 2.8.25 (its own `components.agentgateway.versionRange`): move the pin to 2.8.25 or later first, or the agentgateway HelmRelease fails on the values schema.
+- **Recognising it worked**: `kubectl -n <release namespace> get pdb agentgateway-controller` shows `MAX UNAVAILABLE 1` and `ALLOWED DISRUPTIONS 1` with both controller pods Ready.
+- **A single-node cluster**: a drain of its one node evicts the first controller pod, its replacement cannot schedule on the cordoned node, and the second eviction is refused until the drain times out (the same as the data plane's budget). Set `agentgateway.controller.podDisruptionBudget: null` there to render no budget.
+
 ## \<current\> → \<next\> (the agentgateway controller pods spread across nodes)
 
-The meta chart forwards a `topologySpreadConstraints` entry to the agentgateway release: `kubernetes.io/hostname`, `maxSkew: 1`, `whenUnsatisfiable: ScheduleAnyway`, selecting the controller's own label `agentgateway: agentgateway` (the data-plane pods share its name and instance labels) and `matchLabelKeys: [pod-template-hash]`. The two controller pods now land on separate nodes where the cluster has room. A budget for the controller is not part of this: the packaging chart's values schema still closes `controller.podDisruptionBudget` (giantswarm/agentgateway#139).
+The meta chart forwards a `topologySpreadConstraints` entry to the agentgateway release: `kubernetes.io/hostname`, `maxSkew: 1`, `whenUnsatisfiable: ScheduleAnyway`, selecting the controller's own label `agentgateway: agentgateway` (the data-plane pods share its name and instance labels) and `matchLabelKeys: [pod-template-hash]`. The two controller pods now land on separate nodes where the cluster has room. Their budget is the next section's.
 
 ### Operator action
 
