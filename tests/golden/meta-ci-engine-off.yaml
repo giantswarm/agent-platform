@@ -1423,6 +1423,9 @@ spec:
           tags: {}
         enabled: false
         immediate: true
+        kagentUpgradeGate:
+          enabled: true
+          timeoutSeconds: 3600
         method: plugin
         networkPolicy:
           cidrs: []
@@ -3223,8 +3226,9 @@ spec:
     remediation:
       retries: 5
   upgrade:
-    remediation:
-      retries: 5
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 5m
   driftDetection:
     mode: enabled
   dependsOn:

@@ -1557,6 +1557,9 @@ spec:
           tags: {}
         enabled: false
         immediate: true
+        kagentUpgradeGate:
+          enabled: true
+          timeoutSeconds: 3600
         method: plugin
         networkPolicy:
           cidrs: []
