@@ -31,7 +31,7 @@ place by its label in **bold**, the path behind it after an arrow: **Customize**
 
 | Tab | What a person does there |
 |---|---|
-| **Agents** | Browse and favourite agents, open one, **Use this agent** to start a session, **New agent** (a wizard: Details, Skills, Tools, Review). Edit, update skills or delete, where allowed. An agent's Overview says **Platform tools: On**, **Off** or **Partly on**; on an agent chart 4.x agent, removing the platform's preset in the Tools step saves it with a Block. |
+| **Agents** | Browse and favourite agents, open one, **Use this agent** to start a session, **New agent** (a wizard: Details, Skills, Tools, Review). Edit, update skills or delete, where allowed. An agent's Overview says **Platform tools: On** or **Off** where that is certain, and nothing where settings make it partial (the Tools tab shows each tool); on an agent chart 4.x agent, removing the platform's preset in the Tools step saves it with a Block. |
 | **Skills** | Browse the skill catalogue; **Add skill** and **Edit** open a pull request as the person. |
 | **Connectors** | The MCP servers (`agent-platform-building-blocks`): sign in to one, browse and run its tools, **Add connector**. The **Owner** filter narrows the list to the platform's or one organization's. Muster and the platform's own connectors are hidden at first: the menu beside **Add connector** has **Show platform connectors** (`?platform=show`); while hidden they are out of the filters and counts. |
 
