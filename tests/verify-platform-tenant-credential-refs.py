@@ -57,7 +57,7 @@ def fail(msg):
 def render(chart):
     r = subprocess.run([HELM, "template", "t", chart, "--namespace", "agent-platform",
                         "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                        "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+                        "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
                         "--set", "components.kagent.enabled=true", "--set", f"kagent.namespaceOverride={KAGENT}"],
                        capture_output=True, text=True)
     if r.returncode != 0:

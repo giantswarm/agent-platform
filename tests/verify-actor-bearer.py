@@ -33,7 +33,7 @@ BASE = [
     "--set", "components.kagent.enabled=true",
     "--set", "components.agent-manager.enabled=true",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", f"muster.muster.oauth.server.baseUrl={AUDIENCE}",
 ]
 

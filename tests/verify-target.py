@@ -58,7 +58,7 @@ FLEET_APIS = [
 ]
 # Makefile.custom.mk's VM: the ingress guard satisfied, the Harness's
 # snapshot store set, the fleet's API groups served.
-VM = ["--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", *FLEET_APIS]
+VM = ["--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", *FLEET_APIS]
 ENGINE_OFF = ["--set", "components.flux.enabled=false"]
 # The installation's Dex, a platform input every slice is layered over: the
 # runtime slice's kagent controller (the kagent-extensions binary) identifies
@@ -78,7 +78,7 @@ KNOB_KEY = ["--set", "gitops.target.kubeConfig.secretRef.key=value"]
 CONN_FULL = [
     *VM,
     "--set", "components.agentgateway.enabled=true",
-    "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "components.substrate.enabled=true",
+    "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "components.substrate.enabled=true",
     "--set", "components.substrate-crds.enabled=true", "--set", "networkPolicy.musterInClusterMcpPorts[0]=8080",
 ]
 # Makefile.custom.mk's WIRING_BACKSTAGE: the portal on, whose CSP carries the avatars host.
@@ -515,7 +515,7 @@ def check_muster_url(meta: str) -> None:
     base = ["--namespace", "org-acme", "-f", f"{meta}/ci/ci-values.yaml", *ENGINE_OFF, *KNOB, *PLATFORM,
             "--set", "global.identity.clientId=agent-platform", "--set", "gitops.targetNamespace=ai",
             "--set", "components.kagent.enabled=true", "--set", "kagent.harness.snapshotLocation=s3://ci/kagent",
-            "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+            "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
             "--set", "muster.muster.oauth.server.enabled=true", "--set", "muster.muster.oauth.server.baseUrl=https://muster.ci.example.com",
             "--set", "components.toolchain-manager.enabled=true"]
     consumers = {
