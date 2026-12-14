@@ -177,8 +177,8 @@ kagent moves to its 2.0 line (kagent v1.0.x, upstream's GA line) and Agent Subst
 
 | Component | Before | After |
 |---|---|---|
-| kagent | `>=1.34.0 <1.35.0` | `>=2.0.0 <3.0.0` |
-| kagent-crds | `>=1.34.0 <1.35.0` | `>=2.0.0 <3.0.0` |
+| kagent | `>=1.34.0 <1.35.0` | `>=2.0.0 <2.1.0` |
+| kagent-crds | `>=1.34.0 <1.35.0` | `>=2.0.0 <2.1.0` |
 | substrate | `>=1.18.0 <1.19.0` | `>=2.0.0 <2.1.0` |
 | substrate-crds | `>=1.18.0 <1.19.0` | `>=2.0.0 <2.1.0` |
 | substrate-podcert | none | `>=2.0.0 <2.1.0` |

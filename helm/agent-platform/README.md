@@ -551,7 +551,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-mcps.dependsOn[1] | string | `"agentgateway"` |  |
 | components.kagent.chart | string | `"kagent"` |  |
 | components.kagent.repository | string | `"oci://gsoci.azurecr.io/giantswarm/kagent/helm"` |  |
-| components.kagent.versionRange | string | `">=2.0.0 <3.0.0"` |  |
+| components.kagent.versionRange | string | `">=2.0.0 <2.1.0"` |  |
 | components.kagent.valuesFrom | string | `"kagent"` |  |
 | components.kagent.dependsOn[0] | string | `"kagent-crds"` |  |
 | components.kagent.dependsOn[1] | string | `"substrate-crds"` |  |
@@ -561,23 +561,24 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.kagent.valuesSourceObjects[0].kind | string | `"ConfigMap"` |  |
 | components.kagent.valuesSourceObjects[0].name | string | `"kagent-images"` |  |
 | components.kagent.omitKeys[0] | string | `"controllerRoute"` |  |
-| components.kagent.omitKeys[1] | string | `"controller.auth"` |  |
-| components.kagent.omitKeys[2] | string | `"controller.authorization"` |  |
-| components.kagent.omitKeys[3] | string | `"harness"` |  |
-| components.kagent.omitKeys[4] | string | `"harnesses"` |  |
-| components.kagent.omitKeys[5] | string | `"otel"` |  |
-| components.kagent.omitKeys[6] | string | `"controller.vpa"` |  |
-| components.kagent.omitKeys[7] | string | `"fluxServiceAccountName"` |  |
-| components.kagent.omitKeys[8] | string | `"oauth2ProxyIngress"` |  |
-| components.kagent.omitKeys[9] | string | `"remoteMcpServers"` |  |
-| components.kagent.omitKeys[10] | string | `"uiRoute"` |  |
-| components.kagent.omitKeys[11] | string | `"substrateWorkerPool.podDisruptionBudget"` |  |
-| components.kagent.omitKeys[12] | string | `"substrateWorkerPool.priorityClass"` |  |
+| components.kagent.omitKeys[1] | string | `"chatgptLogin"` |  |
+| components.kagent.omitKeys[2] | string | `"controller.auth"` |  |
+| components.kagent.omitKeys[3] | string | `"controller.authorization"` |  |
+| components.kagent.omitKeys[4] | string | `"harness"` |  |
+| components.kagent.omitKeys[5] | string | `"harnesses"` |  |
+| components.kagent.omitKeys[6] | string | `"otel"` |  |
+| components.kagent.omitKeys[7] | string | `"controller.vpa"` |  |
+| components.kagent.omitKeys[8] | string | `"fluxServiceAccountName"` |  |
+| components.kagent.omitKeys[9] | string | `"oauth2ProxyIngress"` |  |
+| components.kagent.omitKeys[10] | string | `"remoteMcpServers"` |  |
+| components.kagent.omitKeys[11] | string | `"uiRoute"` |  |
+| components.kagent.omitKeys[12] | string | `"substrateWorkerPool.podDisruptionBudget"` |  |
+| components.kagent.omitKeys[13] | string | `"substrateWorkerPool.priorityClass"` |  |
 | components.kagent.omitEmptyKeys[0] | string | `"substrateWorkerPool.workerImage"` |  |
 | components.kagent.enabled | bool | `false` |  |
 | components.kagent-crds.chart | string | `"kagent-crds"` |  |
 | components.kagent-crds.repository | string | `"oci://gsoci.azurecr.io/giantswarm/kagent/helm"` |  |
-| components.kagent-crds.versionRange | string | `">=2.0.0 <3.0.0"` |  |
+| components.kagent-crds.versionRange | string | `">=2.0.0 <2.1.0"` |  |
 | components.kagent-crds.valuesFrom | string | `"kagent-crds"` |  |
 | components.kagent-crds.injectGlobal | bool | `false` |  |
 | components.kagent-crds.ownedCrds[0] | string | `"modelconfigs.api.kagent.dev"` |  |

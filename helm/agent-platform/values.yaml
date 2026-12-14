@@ -692,10 +692,11 @@ components:  # @schema additionalProperties: true
     # chart (kagent-crds below), no values schema.
     repository: oci://gsoci.azurecr.io/giantswarm/kagent/helm
     # The line's 2.0 releases: kagent v1.0.x (upstream's GA line) with the
-    # carried patches, on the Substrate 2.0 line. A minor or a patch of the
-    # line keeps the chart values and the CRD contract this chart forwards; a
-    # major is the line's own breaking change, so the ceiling is the next
-    # major. Flux resolves the range with Masterminds semver, which skips every
+    # carried patches, on the Substrate 2.0 line. A patch of the line is
+    # carried patches or a rebuild on the same upstream pin; a re-pin onto
+    # another upstream release is at least a minor, so the ceiling is the next
+    # minor (tests/verify-kagent-wiring.py holds the range to one upstream
+    # version), and moving it is the re-pin. Flux resolves the range with Masterminds semver, which skips every
     # prerelease while no bound of the range carries one, so the range carries
     # no `-0` (the dev channel is a consumer's `-0` range plus a semverFilter,
     # README "Dev channel"). The build's image tag and the built-in Harness
@@ -706,7 +707,7 @@ components:  # @schema additionalProperties: true
     # the 1.x line converts the database once (the chart's migration job,
     # kagent.migrationJob) and the CRs (kagent-crds' conversion) and has no
     # way back but a restore (UPGRADE.md).
-    versionRange: ">=2.0.0 <3.0.0"
+    versionRange: ">=2.0.0 <2.1.0"
     valuesFrom: kagent
     # The CRDs come first — its own (the render refuses kagent on without
     # kagent-crds — agent-platform.validateKagentCrds) and Substrate's (the
@@ -773,6 +774,9 @@ components:  # @schema additionalProperties: true
     # they are forwarded.
     omitKeys:
       - controllerRoute
+      # The ChatGPT login's EgressPolicy, the connectivity release's
+      # (agent-platform.chatgpt.personalLogin).
+      - chatgptLogin
       # The kagent-extensions settings' inputs
       # (agent-platform.kagent.extensions); the 2.0 chart has no such keys.
       - controller.auth
@@ -825,7 +829,7 @@ components:  # @schema additionalProperties: true
     # `enabled: false` with kagent on fails the render. Its CR conversion
     # from the 1.x line is on (kagent-crds: below).
     repository: oci://gsoci.azurecr.io/giantswarm/kagent/helm
-    versionRange: ">=2.0.0 <3.0.0"
+    versionRange: ">=2.0.0 <2.1.0"
     valuesFrom: kagent-crds
     # The chart takes only its conversion block; nothing reads `global`.
     injectGlobal: false
