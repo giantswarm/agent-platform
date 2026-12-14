@@ -44,8 +44,9 @@ that overlap). The two renders must say:
 - from the muster floor 5.78.0-rc.1 (also 5.78.0 with gitops.prereleases,
   giantswarm/giantswarm#39884) muster's release gets platformNamespaces
   [public-agents]: muster exposes the connectors there without the namespace,
-  with the names they had in muster's namespace. Below it, the chart's default
-  range among them, and with the organizations off it gets none; an own
+  with the names they had in muster's namespace. The chart's default range
+  (>=5.78.0) is at the floor. Below it and with the organizations off it gets
+  none; an own
   muster.muster.platformNamespaces fails the render where it differs, or where
   the chart derives none (muster's chart below the floor refuses the key);
 - the Helm ServiceAccount (kagent.fluxServiceAccountName) is there with the
@@ -289,8 +290,8 @@ def check_platform_names(chart, conn):
     """From the muster floor 5.78.0-rc.1 (6.0.0-rc.76 on the 6.x line), while muster
     serves public-agents and it is not muster's own namespace,
     muster's release gets platformNamespaces [public-agents]: the connectors there
-    keep the names they had in muster's namespace (x_slack_<tool>). Below it, at
-    the chart's default range among them, and with the organizations off, it gets
+    keep the names they had in muster's namespace (x_slack_<tool>); the chart's
+    default range is at the floor. Below it and with the organizations off it gets
     none; an own muster.muster.platformNamespaces fails the render where it
     differs, or where the chart derives none (muster's chart below the floor has
     a closed schema)."""
@@ -301,7 +302,7 @@ def check_platform_names(chart, conn):
         ("muster >=5.78.0-rc.1 <6.0.0-0 with its own matching platformNamespaces",
          [*MUSTER_NAMES_AT, "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'], True, [PUBLIC]),
         ("the muster list floor >=5.75.0-rc.1 <6.0.0-0", MUSTER_AT, True, None),
-        ("the default muster range", [], True, None),
+        ("the default muster range (>=5.78.0 <6.0.0)", [], True, [PUBLIC]),
         ("muster >=5.68.0 <6.0.0", ["--set", "components.muster.versionRange=>=5.68.0 <6.0.0"], True, None),
         ("the organizations off at the platformNamespaces floor", MUSTER_NAMES_AT, False, None),
         # The 6.0.0 release candidates before giantswarm/muster#2142 refuse the key.
