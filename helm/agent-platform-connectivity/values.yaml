@@ -1321,26 +1321,12 @@ agent-platform-mcps:  # @schema skipProperties: true; additionalProperties: true
 # The kagent.dev + kmcp CRDs ship with the kagent app chart itself (app-owned
 # CRDs), so enabling kagent installs them too.
 #
-# When postgres.enabled is true, configure the CNPG DSN wiring below so kagent
-# uses the platform Postgres instead of its bundled instance. The controller's
-# database is kagent_v2 (postgres.databases); this chart derives its
-# connection Secret `kagent-pg-kagent-v2-app` in the kagent namespace from the
-# Cluster's bootstrap Secret. Mount its `uri` key:
-#
-#   kagent:
-#     database:
-#       postgres:
-#         urlFile: /etc/cnpg/uri       # POSTGRES_DATABASE_URL_FILE
-#         vectorEnabled: true          # mirror of postgres.vector.enabled
-#         bundled: { enabled: false }  # disable bundled postgres:18.3-alpine
-#     controller:
-#       volumes:
-#         - name: cnpg-dsn
-#           secret:
-#             secretName: kagent-pg-kagent-v2-app
-#             items: [{ key: uri, path: uri }]
-#       volumeMounts:
-#         - { name: cnpg-dsn, mountPath: /etc/cnpg, readOnly: true }
+# With postgres.enabled the controller's database is kagent_v2
+# (postgres.databases): this chart derives its connection Secret
+# `kagent-pg-kagent-v2-app` in the kagent namespace from the Cluster's bootstrap
+# Secret, and the meta chart names its `uri` key in
+# kagent.database.postgres.readWriteConnectionStringSecretRef and
+# ownerConnectionStringSecretRef.
 # kagent is forwarded verbatim to the kagent component release (an upstream
 # chart with many more keys than mirrored here), so unknown keys must stay
 # allowed.
@@ -2198,9 +2184,9 @@ postgres:
     # (giantswarm/agent-platform#346): the new controller refuses the 0.10
     # schema (goose against the 0.10 schema_migrations table) and no
     # conversation history is migrated, so it starts on a fresh database on
-    # the same Cluster — the kagent controller mounts
-    # <clusterName>-kagent-v2-app's `uri` as database.postgres.urlFile (the
-    # fleet template's secretName). The 0.10 database `kagent` stays untouched
+    # the same Cluster — the kagent controller reads
+    # <clusterName>-kagent-v2-app's `uri` through its connection Secret
+    # references. The 0.10 database `kagent` stays untouched
     # for 30 days, then is dropped (UPGRADE.md).
     kagent-v2:
       enabled: true
@@ -2229,6 +2215,16 @@ postgres:
     # Take the first backup as soon as the ScheduledBackup exists.
     immediate: true
     suspend: false
+    # The backup taken before kagent 2.0 migrates its database in place, which
+    # has no way back without one: while the kagent controller Deployment still
+    # runs a 1.x kagent chart, a pre-upgrade hook Job of the connectivity release
+    # (which the kagent release depends on) creates an on-demand Backup of the
+    # Cluster with method, waits until its phase is completed and fails the
+    # upgrade when it fails or outlasts timeoutSeconds. Off, the backup is the
+    # operator's (UPGRADE.md).
+    kagentUpgradeGate:
+      enabled: true
+      timeoutSeconds: 3600  # @schema minimum: 60
     # The Barman server name, the folder under destinationPath. Defaults to
     # postgres.clusterName. Give a cluster restored from this store a new name
     # when it archives back into the same store, so the two histories stay apart.

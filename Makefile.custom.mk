@@ -3914,6 +3914,14 @@ verify-substrate-store: ## Assert Agent Substrate's snapshot store (kagent.harne
 	@echo "ok: guards"
 	@echo "====> $@ passed"
 
+.PHONY: verify-kagent-upgrade-backup
+verify-postgres: verify-kagent-upgrade-backup
+verify-kagent-upgrade-backup: ## Assert the backup before kagent 2.0 migrates its database: with postgres.backup on, the connectivity chart renders the pre-upgrade hook Job <release>-kagent-upgrade-backup (activeDeadlineSeconds timeoutSeconds + 120) and a Role in the kagent namespace with create and get on CNPG Backups and get on the kagent-controller Deployment; run against a stub kubectl, its script does nothing without the Deployment or on a 2.x helm.sh/chart label, creates a plugin Backup of the Cluster and waits for completed on a 1.x or unlabelled one, and fails with a failed Backup; method volumeSnapshot creates a volumeSnapshot Backup; nothing renders with postgres.backup, kagentUpgradeGate, the kagent-v2 database or kagent off; the meta chart sets the connectivity release's timeout to timeoutSeconds + 300s unless an own timeout is set. Needs PyYAML.
+	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
+	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
+	@python3 tests/verify-kagent-upgrade-backup.py $(CHART_DIR) $(CONNECTIVITY_DIR)
+	@echo "====> $@ passed"
+
 .PHONY: verify-postgres-kagent-v2
 verify-postgres: verify-postgres-kagent-v2
 verify-postgres-kagent-v2: ## Assert the kagent_v2 database entry (#346): the CNPG Database (name, owner, vector, retain) on the platform Cluster, the 30-day drop of the 0.10 database (applicationDatabase.ensure), the entry reaching the connectivity databases hook (its mechanism is verify-postgres' own, #342) to feed the derived Secret kagent-pg-kagent-v2-app, the controller mount example, the meta chart's forwarding, and the entry's component/postgres gating.

@@ -3457,13 +3457,13 @@ agent-platform-mcps:  # @schema skipProperties: true; additionalProperties: true
 #
 # kagent's database: the kagent chart deploys no PostgreSQL, so kagent runs on
 # the platform's CloudNativePG Cluster (postgres.enabled), the supported shape,
-# or on an own database through kagent.database.postgres.urlFile or
-# connectionStringSecretRef; anything else fails the render
-# (agent-platform.validateKagentDatabase). On the Cluster the controller's
-# database is kagent_v2 (postgres.databases): the connectivity chart derives its
-# connection Secret `kagent-pg-kagent-v2-app` in the kagent namespace, and the
-# meta chart forwards it as connectionStringSecretRef with the role
-# postgres.applicationDatabase.owner.
+# or on an own database through
+# kagent.database.postgres.readWriteConnectionStringSecretRef; anything else
+# fails the render (agent-platform.validateKagentDatabase). On the Cluster the
+# controller's database is kagent_v2 (postgres.databases): the connectivity
+# chart derives its connection Secret `kagent-pg-kagent-v2-app` in the kagent
+# namespace, and the meta chart names it in both connection Secret references
+# with the role postgres.applicationDatabase.owner.
 # kagent is forwarded verbatim to the kagent component release (an upstream
 # chart with many more keys than mirrored here), so unknown keys must stay
 # allowed.
@@ -4757,6 +4757,16 @@ postgres:
     # Take the first backup as soon as the ScheduledBackup exists.
     immediate: true
     suspend: false
+    # The backup taken before kagent 2.0 migrates its database in place, which
+    # has no way back without one: while the kagent controller Deployment still
+    # runs a 1.x kagent chart, a pre-upgrade hook Job of the connectivity release
+    # (which the kagent release depends on) creates an on-demand Backup of the
+    # Cluster with method, waits until its phase is completed and fails the
+    # upgrade when it fails or outlasts timeoutSeconds. Off, the backup is the
+    # operator's (UPGRADE.md).
+    kagentUpgradeGate:
+      enabled: true
+      timeoutSeconds: 3600  # @schema minimum: 60
     # The Barman server name, the folder under destinationPath. Defaults to
     # postgres.clusterName. Give a cluster restored from this store a new name
     # when it archives back into the same store, so the two histories stay apart.

@@ -401,6 +401,9 @@ namespace, where the policies and bindings name its ServiceAccount
 {{- if and (eq $key "agent-platform-operator") (not $c.targetNamespace) }}
 {{- $c = set (deepCopy $c) "targetNamespace" (dig "agent-platform-connectivity" "targetNamespace" "" $root.Values.components) }}
 {{- end }}
+{{- if and (eq $key "agent-platform-connectivity") (not $c.timeout) }}
+{{- with include "agent-platform.kagentUpgradeGateTimeout" $root }}{{- $c = set (deepCopy $c) "timeout" . }}{{- end }}
+{{- end }}
 {{- $child := include "agent-platform.childName" (dict "root" $root "name" $name) }}
 {{- /* passthrough values */ -}}
 {{- $vals := dict }}

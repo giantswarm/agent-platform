@@ -622,6 +622,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.substrate-atelet.valuesFromRefs[0].optional | bool | `true` |  |
 | components.substrate-atelet.omitEmptyKeys[0] | string | `"atelet.imageCache.pinnedImages"` |  |
 | components.substrate-atelet.timeout | string | `"15m"` |  |
+| components.substrate-atelet.upgradeStrategy.name | string | `"RetryOnFailure"` |  |
+| components.substrate-atelet.upgradeStrategy.retryInterval | string | `"5m"` |  |
 | components.google-access-token-credential-provider.chart | string | `"google-access-token-credential-provider"` |  |
 | components.google-access-token-credential-provider.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
 | components.google-access-token-credential-provider.versionRange | string | `">=0.3.0 <0.4.0"` |  |
@@ -1386,6 +1388,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | postgres.backup.schedule | string | `"0 0 2 * * *"` |  |
 | postgres.backup.immediate | bool | `true` |  |
 | postgres.backup.suspend | bool | `false` |  |
+| postgres.backup.kagentUpgradeGate.enabled | bool | `true` |  |
+| postgres.backup.kagentUpgradeGate.timeoutSeconds | int | `3600` |  |
 | postgres.backup.serverName | string | `""` |  |
 | postgres.backup.objectStore.existingName | string | `""` |  |
 | postgres.backup.objectStore.destinationPath | string | `""` |  |
