@@ -3768,7 +3768,7 @@ verify-substrate-store: ## Assert Agent Substrate's snapshot store (kagent.harne
 	@if grep -q 'snapshotStore' $(VERIFY_TMP)/vss-meta-kagent.out; then echo "FAIL: the store block is forwarded to the kagent chart (components.kagent.omitKeys harness.snapshotStore)"; exit 1; fi
 	@awk '/^  name: substrate$$/,/^---/' $(VERIFY_TMP)/vss-meta.out >$(VERIFY_TMP)/vss-meta-substrate.out
 	@[ "$$(grep -c 'eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/giantswarm-ci-substrate' $(VERIFY_TMP)/vss-meta-substrate.out)" = "2" ] || { echo "FAIL: the role annotation does not reach both substrate ServiceAccounts"; cat $(VERIFY_TMP)/vss-meta-substrate.out; exit 1; }
-	@for k in atelet ateApiServer; do sed -n "/^    $$k:/,/^    [a-zA-Z]*:/p" $(VERIFY_TMP)/vss-meta-substrate.out | grep -q 'eks.amazonaws.com/role-arn' || { echo "FAIL: substrate.$$k.serviceAccount.annotations lacks the role"; exit 1; }; done
+	@for k in atelet ateApi; do sed -n "/^    $$k:/,/^    [a-zA-Z]*:/p" $(VERIFY_TMP)/vss-meta-substrate.out | grep -q 'eks.amazonaws.com/role-arn' || { echo "FAIL: substrate.$$k.serviceAccount.annotations lacks the role"; exit 1; }; done
 	@awk '/^  name: agent-platform-connectivity$$/,/^---/' $(VERIFY_TMP)/vss-meta.out | grep -q 'bucketName: giantswarm-ci-substrate' || { echo "FAIL: the store block does not reach the connectivity release"; exit 1; }
 	@$(SUBSTRATE_STORE_META) --set kagent.harness.snapshotStore.prefix= 2>&1 | grep -q 'snapshotLocation: s3://giantswarm-ci-substrate$$' || { echo "FAIL: an empty prefix does not derive s3://<bucket>"; exit 1; }
 	@$(SUBSTRATE_STORE_META) --set kagent.harness.snapshotLocation=s3://giantswarm-ci-substrate/kagent >/dev/null 2>&1 || { echo "FAIL: an explicit location that agrees with the store is refused"; exit 1; }
@@ -3848,11 +3848,12 @@ verify-substrate-store: ## Assert Agent Substrate's snapshot store (kagent.harne
 	@awk '/^  name: kagent$$/,/^---/' $(VERIFY_TMP)/vss-meta-capz.out | grep -q 'snapshotLocation: s3://giantswarm-ci-substrate/kagent' || { echo "FAIL: the location is not derived from the container and the prefix"; exit 1; }
 	@if awk '/^  name: kagent$$/,/^---/' $(VERIFY_TMP)/vss-meta-capz.out | grep -q 's3proxy'; then echo "FAIL: the façade block is forwarded to the kagent chart"; exit 1; fi
 	@awk '/^  name: substrate$$/,/^---/' $(VERIFY_TMP)/vss-meta-capz.out >$(VERIFY_TMP)/vss-meta-capz-substrate.out
-	@[ "$$(grep -c 'value: http://substrate-s3proxy.default.svc:80' $(VERIFY_TMP)/vss-meta-capz-substrate.out)" = "2" ] || { echo "FAIL: AWS_ENDPOINT_URL does not reach both substrate components"; cat $(VERIFY_TMP)/vss-meta-capz-substrate.out; exit 1; }
-	@[ "$$(grep -c 'name: substrate-s3proxy' $(VERIFY_TMP)/vss-meta-capz-substrate.out)" = "4" ] || { echo "FAIL: the key pair Secret is not read by both components"; exit 1; }
+	@[ "$$(grep -c 'value: http://substrate-s3proxy.default.svc:80' $(VERIFY_TMP)/vss-meta-capz-substrate.out)" = "1" ] || { echo "FAIL: AWS_ENDPOINT_URL does not reach the object store plugin once"; cat $(VERIFY_TMP)/vss-meta-capz-substrate.out; exit 1; }
+	@sed -n '/^    objectStorePlugin:/,/^    [a-zA-Z]*:/p' $(VERIFY_TMP)/vss-meta-capz-substrate.out | grep -q 'value: http://substrate-s3proxy.default.svc:80' || { echo "FAIL: AWS_ENDPOINT_URL is not in substrate.objectStorePlugin.extraEnv"; exit 1; }
+	@[ "$$(grep -c 'name: substrate-s3proxy' $(VERIFY_TMP)/vss-meta-capz-substrate.out)" = "2" ] || { echo "FAIL: the key pair Secret is not read by the object store plugin"; exit 1; }
 	@if grep -q 'eks.amazonaws.com/role-arn' $(VERIFY_TMP)/vss-meta-capz-substrate.out; then echo "FAIL: capz derives an IRSA annotation"; exit 1; fi
 	@awk '/^  name: agent-platform-connectivity$$/,/^---/' $(VERIFY_TMP)/vss-meta-capz.out | grep -q 'ephemeral-storage: 1Gi' || { echo "FAIL: the meta chart's default s3proxy.resources (ephemeral-storage) does not reach the connectivity release"; exit 1; }
-	@$(SUBSTRATE_STORE_META_CAPZ) --set 'substrate.atelet.extraEnv[0].name=FOO' --set 'substrate.atelet.extraEnv[0].value=bar' 2>&1 | awk '/^  name: substrate$$/,/^---/' | grep -q 'name: FOO' || { echo "FAIL: an installation's own atelet extraEnv entry is dropped by the derivation"; exit 1; }
+	@$(SUBSTRATE_STORE_META_CAPZ) --set 'substrate.objectStorePlugin.extraEnv[0].name=FOO' --set 'substrate.objectStorePlugin.extraEnv[0].value=bar' 2>&1 | awk '/^  name: substrate$$/,/^---/' | grep -q 'name: FOO' || { echo "FAIL: an installation's own objectStorePlugin extraEnv entry is dropped by the derivation"; exit 1; }
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml $(ENGINE_OFF) $(SUBSTRATE_STORE_S3PROXY) 2>&1 | awk '/^  name: kagent$$/,/^---/' | grep -q 'snapshotLocation: s3://ate-snapshots/kagent' || { echo "FAIL: the façade alone does not derive the location at the meta chart"; exit 1; }
 	@echo "ok: the meta chart wires the façade"
 	@echo "--> guards"
@@ -3860,8 +3861,8 @@ verify-substrate-store: ## Assert Agent Substrate's snapshot store (kagent.harne
 	@grep -q 'kagent.harness.snapshotLocation (s3://other/agents) differs from the location kagent.harness.snapshotStore renders (s3://giantswarm-ci-substrate/kagent)' $(VERIFY_TMP)/vss-g1.out || { echo "FAIL: the location guard does not name both"; cat $(VERIFY_TMP)/vss-g1.out; exit 1; }
 	@if $(HELM) template t $(CONNECTIVITY_DIR) -f $(SUBSTRATE_STORE_CI) --set kagent.harness.snapshotLocation=s3://other/agents >$(VERIFY_TMP)/vss-g1c.out 2>&1; then echo "FAIL: connectivity rendered a disagreeing explicit snapshotLocation"; exit 1; fi
 	@grep -q 'differs from the location kagent.harness.snapshotStore renders' $(VERIFY_TMP)/vss-g1c.out || { echo "FAIL: the connectivity location guard is silent"; exit 1; }
-	@if $(SUBSTRATE_STORE_META) --set 'substrate.ateApiServer.serviceAccount.annotations.eks\.amazonaws\.com/role-arn=arn:aws:iam::123456789012:role/other' >$(VERIFY_TMP)/vss-g2.out 2>&1; then echo "FAIL: a disagreeing explicit role annotation rendered"; exit 1; fi
-	@grep -q 'substrate.ateApiServer.serviceAccount.annotations\[eks.amazonaws.com/role-arn\] (arn:aws:iam::123456789012:role/other) differs from the IRSA role' $(VERIFY_TMP)/vss-g2.out || { echo "FAIL: the role guard does not name the key"; cat $(VERIFY_TMP)/vss-g2.out; exit 1; }
+	@if $(SUBSTRATE_STORE_META) --set 'substrate.ateApi.serviceAccount.annotations.eks\.amazonaws\.com/role-arn=arn:aws:iam::123456789012:role/other' >$(VERIFY_TMP)/vss-g2.out 2>&1; then echo "FAIL: a disagreeing explicit role annotation rendered"; exit 1; fi
+	@grep -q 'substrate.ateApi.serviceAccount.annotations\[eks.amazonaws.com/role-arn\] (arn:aws:iam::123456789012:role/other) differs from the IRSA role' $(VERIFY_TMP)/vss-g2.out || { echo "FAIL: the role guard does not name the key"; cat $(VERIFY_TMP)/vss-g2.out; exit 1; }
 	@if $(HELM) template t $(CONNECTIVITY_DIR) -f $(SUBSTRATE_STORE_CI) --set kagent.harness.snapshotStore.crossplane.provider=azure >$(VERIFY_TMP)/vss-g3.out 2>&1; then echo "FAIL: provider azure rendered"; exit 1; fi
 	@grep -q 'provider=azure is not supported' $(VERIFY_TMP)/vss-g3.out || { echo "FAIL: the provider guard is silent"; exit 1; }
 	@for p in aws capz; do \
@@ -3894,8 +3895,8 @@ verify-substrate-store: ## Assert Agent Substrate's snapshot store (kagent.harne
 	@grep -q 'differs from what kagent.harness.snapshotStore.crossplane.capz renders' $(VERIFY_TMP)/vss-g11.out || { echo "FAIL: the s3proxy.azure guard is silent"; exit 1; }
 	@if $(SUBSTRATE_STORE_META_CAPZ) --set substrate.rustfs.enabled=true >$(VERIFY_TMP)/vss-g12.out 2>&1; then echo "FAIL: the bundled store rendered next to the façade"; exit 1; fi
 	@grep -q 'substrate.rustfs.enabled is on while' $(VERIFY_TMP)/vss-g12.out || { echo "FAIL: the rustfs guard is silent"; exit 1; }
-	@if $(SUBSTRATE_STORE_META_CAPZ) --set 'substrate.ateApiServer.extraEnv[0].name=AWS_ENDPOINT_URL' --set 'substrate.ateApiServer.extraEnv[0].value=http://other' >$(VERIFY_TMP)/vss-g13.out 2>&1; then echo "FAIL: an own AWS_ENDPOINT_URL rendered next to the derived one"; exit 1; fi
-	@grep -q 'substrate.ateApiServer.extraEnv names AWS_ENDPOINT_URL' $(VERIFY_TMP)/vss-g13.out || { echo "FAIL: the extraEnv guard is silent"; exit 1; }
+	@if $(SUBSTRATE_STORE_META_CAPZ) --set 'substrate.objectStorePlugin.extraEnv[0].name=AWS_ENDPOINT_URL' --set 'substrate.objectStorePlugin.extraEnv[0].value=http://other' >$(VERIFY_TMP)/vss-g13.out 2>&1; then echo "FAIL: an own AWS_ENDPOINT_URL rendered next to the derived one"; exit 1; fi
+	@grep -q 'substrate.objectStorePlugin.extraEnv names AWS_ENDPOINT_URL' $(VERIFY_TMP)/vss-g13.out || { echo "FAIL: the extraEnv guard is silent"; exit 1; }
 	@if $(HELM) template t $(CONNECTIVITY_DIR) -f $(CONNECTIVITY_DIR)/ci/test-substrate-values.yaml --set kagent.harness.snapshotLocation= --set kagent.harness.snapshotStore.s3proxy.enabled=true >$(VERIFY_TMP)/vss-g14.out 2>&1; then echo "FAIL: the façade alone rendered without an account"; exit 1; fi
 	@grep -q 's3proxy.azure.endpoint is required' $(VERIFY_TMP)/vss-g14.out || { echo "FAIL: the façade's account guard is silent"; exit 1; }
 	@if $(HELM) template t $(CONNECTIVITY_DIR) -f $(CONNECTIVITY_DIR)/ci/test-substrate-values.yaml $(SUBSTRATE_STORE_S3PROXY) --set kagent.harness.snapshotStore.s3proxy.azure.endpoint=azurite:10000 >$(VERIFY_TMP)/vss-g15.out 2>&1; then echo "FAIL: an endpoint without a scheme rendered"; exit 1; fi
