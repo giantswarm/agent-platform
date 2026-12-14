@@ -331,6 +331,20 @@ def check_platform_names(chart, conn):
         check(r.returncode != 0 and needle in r.stderr and "muster.muster.platformNamespaces" in r.stderr,
               f"{what}: the render fails naming muster.muster.platformNamespaces "
               f"({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
+    # The organizations off: an own value travels unchanged to a muster chart
+    # that takes the key, and fails the render below the floor.
+    m = on_.docs(on_.meta(chart, *SHAPE, *MUSTER_NAMES_AT, "--set-json", 'muster.muster.platformNamespaces=["shared"]'),
+                 "meta, the organizations off with an own platformNamespaces at the floor")
+    got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
+    check(got == ["shared"], f"the organizations off at the floor: an own platformNamespaces travels unchanged ({got})")
+    for what, extra in (
+        ("the organizations off, an own platformNamespaces below the floor", ["--set-json", 'muster.muster.platformNamespaces=["shared"]']),
+        ("the organizations off, an own empty platformNamespaces below the floor", ["--set-json", "muster.muster.platformNamespaces=[]"]),
+    ):
+        r = on_.meta(chart, *SHAPE, *extra)
+        check(r.returncode != 0 and "whose chart refuses the key" in r.stderr and "muster.muster.platformNamespaces" in r.stderr,
+              f"{what}: the render fails naming muster.muster.platformNamespaces "
+              f"({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
 
 
 def check_muster_serves(chart, conn):

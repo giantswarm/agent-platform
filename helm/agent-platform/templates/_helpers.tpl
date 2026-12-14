@@ -6439,7 +6439,9 @@ The organizations' label is the same one the connectivity chart's policies
 select the organization namespaces by, and only the operator sets it
 (agent-platform-organization-labels). With the switch off an own
 muster.muster.mcpServerNamespaceSelector or mcpServerNamespaceSelectors
-travels unchanged. The render fails, naming what is missing, when the switch
+travels unchanged, and an own muster.muster.platformNamespaces too, but the
+render fails while the muster floor is below
+agent-platform.muster.takesPlatformNamespaces. The render fails, naming what is missing, when the switch
 is on and:
   * an own muster.muster.mcpServerNamespaceSelector differs from the derived
     one, or is set at all from the floor: mergeOverwrite cannot remove it, so
@@ -6472,6 +6474,11 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 */}}
 {{- define "agent-platform.muster.organizations" -}}
 {{- if not (include "agent-platform.organizations.on" .) -}}
+{{- /* With the switch off an own platformNamespaces travels unchanged, but only to a muster chart that takes it (any value, an empty list too: an earlier chart has a closed schema without the key). */ -}}
+{{- $ownPlatform := dig "muster" "platformNamespaces" nil (.Values.muster | default dict) -}}
+{{- if and (not (kindIs "invalid" $ownPlatform)) (not (include "agent-platform.muster.takesPlatformNamespaces" .)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but components.muster.versionRange (%q) is below muster %s on the 5.x line or %s on the 6.x line, whose chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the range's floor" (toJson $ownPlatform) (dig "muster" "versionRange" "" .Values.components) (include "agent-platform.muster.platformNamespacesFloor" .) (include "agent-platform.muster.platformNamespacesFloor6" .)) -}}
+{{- end -}}
 {{- dict | toJson -}}
 {{- else -}}
 {{- $m := dig "muster" dict (.Values.muster | default dict) | default dict -}}
