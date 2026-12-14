@@ -42,12 +42,14 @@ gives it; agent-manager finds the namespace. The namespace in an answer is a det
 an argument.
 
 The list holds every organization the person can reach. A person with cluster-wide rights reaches
-all of them. `membership` (`role`, `via` user or group, `subject`) marks the ones whose role
-bindings name the person or one of their groups: their own organizations. When the person says "my
-organization" or "my team's", pick from those. Show the others only when asked, and when doing so,
-say the person reaches them through wider rights, not membership. `membership` grants and refuses
-nothing. When no organization carries it (an older agent-manager, or it could not be read), go by
-the whole list as before.
+all of them. `membership` marks the ones the person is a member of: their own entry of
+`list_organization_members` (`kind`, `name`, `role`, `binding`), the one with the highest role,
+where a role binding names the person, one of their groups or their ServiceAccount. When the person
+says "my organization" or "my team's", pick from those. Show the others only when asked, and say
+the person reaches them through wider rights, not as a member. `membership` grants and refuses
+nothing. Only when the listing says `membershipKnown` does an organization without `membership`
+mean the person is not a member; otherwise (an older agent-manager, or it could not read one), go by
+the whole list.
 
 | You mean | Arguments |
 |---|---|
