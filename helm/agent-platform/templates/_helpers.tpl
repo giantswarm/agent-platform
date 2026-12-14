@@ -6592,10 +6592,10 @@ The first muster release of the 6.x line that takes muster.platformNamespaces
 {{- define "agent-platform.muster.platformNamespacesFloor6" -}}6.0.0-rc.76{{- end -}}
 
 {{/*
-"true" when every muster release components.muster.versionRange admits takes
-muster.platformNamespaces, else empty. Each alternative of the range (split on
-"||") needs a floor (agent-platform.semverRangeFloor), at the floor of its
-line:
+"true" when the floor of each alternative of components.muster.versionRange
+(split on "||") is at or above the release that takes muster.platformNamespaces
+on its line, else empty. An alternative without a floor
+(agent-platform.semverRangeFloor) never holds. The floor of its line:
   - 5.x and below: agent-platform.muster.platformNamespacesFloor, its
     pre-release ignored as agent-platform.componentFloorAtLeast does, so a
     floor of 5.78.0 widened to 5.78.0-0 by gitops.prereleases holds (5.78.0's
@@ -6604,6 +6604,13 @@ line:
     its release candidate number, because the 6.0.0 release candidates before
     it refuse the key; a floor without a pre-release counts as widened to -0
     with gitops.prereleases, so 6.0.0 then does not hold.
+The limit: it reads the floors only, as every muster floor of this chart does.
+An alternative with a pre-release floor and a plain <6.0.0 bound (Flux then
+admits 6.0.0 release candidates), or a bound above 6.0.0-0, also admits the
+6.0.0 release candidates before agent-platform.muster.platformNamespacesFloor6,
+which refuse the key. Flux takes the newest admitted tag, which takes it; only
+a registry whose newest such tag is older fails, loudly, at the muster
+release. Hold a 5.x release candidate floor with <6.0.0-0.
 Usage: include "agent-platform.muster.takesPlatformNamespaces" .
 */}}
 {{- define "agent-platform.muster.takesPlatformNamespaces" -}}
