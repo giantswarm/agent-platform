@@ -157,7 +157,7 @@ metadata:
 spec:
   failurePolicy: Fail
   paramKind:
-    apiVersion: ate.dev/v1alpha1
+    apiVersion: ate.dev/v1
     kind: WorkerPool
   matchConstraints:
     namespaceSelector:

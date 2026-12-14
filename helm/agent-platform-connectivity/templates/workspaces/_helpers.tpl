@@ -261,13 +261,13 @@ Truthy when the CSIDriverConfig renders (templates/workspaces/csidriverconfig.ya
 workspaces on, a driver registered (workspaces.substrate.csiDriver.name, or the
 companion's), and Substrate's CRDs there — the substrate component on (this
 release dependsOn substrate-crds, which renders them) or the cluster serving
-ate.dev/v1alpha1 CSIDriverConfig (a Substrate the installation provides). The
+ate.dev/v1 CSIDriverConfig (a Substrate the installation provides). The
 network policy that admits ate-api-server's egress to the controller endpoint
 follows it.
 */}}
 {{- define "agent-platform.workspaces.csiDriverConfig.enabled" -}}
 {{- if and (include "agent-platform.workspaces.enabled" .) ((include "agent-platform.workspaces.csiDriver.resolved" . | fromJson).name | default "") -}}
-{{- if or (include "agent-platform.substrate.enabled" .) (.Capabilities.APIVersions.Has "ate.dev/v1alpha1/CSIDriverConfig") }}true{{ end -}}
+{{- if or (include "agent-platform.substrate.enabled" .) (.Capabilities.APIVersions.Has "ate.dev/v1/CSIDriverConfig") }}true{{ end -}}
 {{- end -}}
 {{- end -}}
 

@@ -823,7 +823,7 @@ def egress_policy(ns, secret):
 
 
 def workerpool(ns):
-    return {"apiVersion": "ate.dev/v1alpha1", "kind": "WorkerPool", "metadata": {"name": POOL, "namespace": ns},
+    return {"apiVersion": "ate.dev/v1", "kind": "WorkerPool", "metadata": {"name": POOL, "namespace": ns},
             "spec": {"replicas": 1, "workerImage": "ghcr.io/x/ateom:1", "sandboxClass": "gvisor",
                      "template": {"labels": {"team": "x"}, "serviceAccountName": "workers"}}}
 

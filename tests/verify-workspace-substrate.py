@@ -14,7 +14,7 @@ property:
   false without usePodIdentity; an empty node socket and server name are left
   out; the meta chart forwards the block to the connectivity release;
 - the gate: nothing with the switch off, without a name, or without Substrate's
-  CRDs (substrate off and ate.dev/v1alpha1 CSIDriverConfig not served); a
+  CRDs (substrate off and ate.dev/v1 CSIDriverConfig not served); a
   cluster that serves the API renders it with the component off;
 - Cilium: ate-api-server's egress admits the cluster on the controller
   endpoint's port exactly while the object renders;
@@ -42,7 +42,7 @@ LIVE_CONTEXT = os.environ.get("LIVE_CONTEXT", "")
 FIXTURE = "tests/fixtures/workspaces-substrate-values.yaml"
 DRIVER = "nfs.csi.k8s.io"
 ENDPOINT = "tcp://csi-nfs-controller.agentlab-workspaces.svc.cluster.local:50051"
-API = "ate.dev/v1alpha1/CSIDriverConfig"
+API = "ate.dev/v1/CSIDriverConfig"
 CI = ["--set", "components.flux.enabled=false"]
 # muster's credential provider releases an instance while workspaces and Substrate are on
 # (agent-platform.validateWorkspaceAuth): the fixtures name no provider instance to pin,
@@ -148,8 +148,8 @@ def main() -> int:
             "  tls:\n    enabled: true\n    usePodIdentity: true\n    serverName: \"csi-nfs-controller.agentlab-workspaces.svc\"\n")
     if spec(found[DRIVER]) != want:
         fail(f"the CSIDriverConfig's spec is off:\n{found[DRIVER]}")
-    if "apiVersion: ate.dev/v1alpha1\n" not in found[DRIVER] or "namespace:" in found[DRIVER]:
-        fail(f"the CSIDriverConfig is not a cluster-scoped ate.dev/v1alpha1 object:\n{found[DRIVER]}")
+    if "apiVersion: ate.dev/v1\n" not in found[DRIVER] or "namespace:" in found[DRIVER]:
+        fail(f"the CSIDriverConfig is not a cluster-scoped ate.dev/v1 object:\n{found[DRIVER]}")
     plain = configs(conn(["-f", FIXTURE, *SUBSTRATE, "--set", f"{CSI}.tls.enabled=false", "--set", f"{CSI}.nodeSocketOverride=", "--set", f"{CSI}.tls.serverName="]))
     if spec(plain[DRIVER]) != f"spec:\n  driverName: {DRIVER}\n  controllerEndpoint: \"{ENDPOINT}\"\n  tls:\n    enabled: false\n":
         fail(f"tls off, no node socket and no server name render another spec:\n{plain[DRIVER]}")

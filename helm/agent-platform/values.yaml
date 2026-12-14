@@ -6903,7 +6903,7 @@ workspaces:
   # cluster-scoped CSIDriverConfig named after the driver. The connectivity
   # release renders that object from csiDriver while workspaces are on, its
   # name is set and Substrate's CRDs are there (components.substrate, or a
-  # cluster that serves ate.dev/v1alpha1 CSIDriverConfig), and admits
+  # cluster that serves ate.dev/v1 CSIDriverConfig), and admits
   # ate-api-server's egress to the controller endpoint's port (Cilium flavour).
   # Empty, nothing renders and a Session cannot mount a workspace.
   substrate:
