@@ -3201,40 +3201,6 @@ Usage: include "agent-platform.muster.credentialProvider" . | fromJson
 {{- $provider | toJson -}}
 {{- end -}}
 
-{{/*
-kagent's reserved actor-JWT provider `muster` (kagent.controller.session
-.actorJWTProviders.muster, the kagent line from 1.17.0): while muster trusts the
-actor JWT (agent-platform.muster.credentialProvider's actorBearer on), kagent
-adds `muster` to every Session admitted with a workspace grant, and to every
-Session a binding caller (agent-manager's start_session) creates without one,
-and compiles it
-into an actor_jwt rule on muster's host, so Substrate's egress gateway hands
-muster the Session Actor's JWT and muster serves the Session's person.
-hostname is the host of the in-cluster MCP URL every agent's RemoteMCPServer
-targets (agent-platform.musterMcpUrl); audience is the one muster verifies, its
-own actorBearer.audience, else its oauth.server.baseUrl. An own key of the
-kagent block's muster entry stands. Emits JSON, {} with the actor bearer or
-muster off, or without an audience (kagent's controller refuses an entry
-without one, and muster verifies none then).
-Usage: include "agent-platform.kagent.musterActorJWTProvider" . | fromJson
-*/}}
-{{- define "agent-platform.kagent.musterActorJWTProvider" -}}
-{{- $entry := dict -}}
-{{- $bearer := (include "agent-platform.muster.credentialProvider" . | fromJson).actorBearer | default dict -}}
-{{- $url := include "agent-platform.musterMcpUrl" . -}}
-{{- if and $bearer.enabled $url -}}
-{{- $muster := dig "muster" dict (.Values.muster | default dict) | default dict -}}
-{{- $audience := $bearer.audience | default (dig "oauth" "server" "baseUrl" "" $muster) -}}
-{{- $own := dig "controller" "session" "actorJWTProviders" "muster" dict (.Values.kagent | default dict) | default dict -}}
-{{- $entry = mergeOverwrite (dict "hostname" (urlParse $url).hostname "audience" $audience) $own -}}
-{{- end -}}
-{{- if $entry.audience -}}
-{{- $entry | toJson -}}
-{{- else -}}
-{}
-{{- end -}}
-{{- end -}}
-
 
 {{/*
 A person's own ChatGPT login (giantswarm/giantswarm#38687): codex turns of a
@@ -3821,17 +3787,6 @@ must admit only releases that do. Emits nothing; fails naming the key and the fi
 {{- end -}}
 
 {{/*
-The first release of the kagent line (giantswarm/kagent-upstream) whose chart
-takes controller.session.admission.jwt: the jwt Session admission a create
-that names a volume source passes with the workspace-manager's grant. An
-earlier chart ignores the block, so with the admission derived (below) every
-Session naming a workspace volume would be refused: the render fails under
-that floor (agent-platform.validateSessionAdmission). One line, no comment
-inside the define.
-*/}}
-{{- define "agent-platform.kagent.sessionAdmissionFloor" -}}1.6.0{{- end -}}
-
-{{/*
 The workspace-manager's key set as kagent's controller reads it in-cluster:
 http://<workspace-manager.fullnameOverride>.<the manager's namespace>.svc:<workspace-manager.service.port>/.well-known/jwks.json
 — the Service the connectivity chart's policies target (its name and port as
@@ -3896,16 +3851,13 @@ Usage: include "agent-platform.kagent.sessionAdmission" . | fromJson
 {{/*
 The guards of kagent's jwt Session admission, run while the kagent component
 renders (agent-platform.componentDerivedValues):
-- with the admission derived, the kagent range's floor is at least
-  agent-platform.kagent.sessionAdmissionFloor, the first chart that takes the
-  block (an earlier one ignores it and refuses every Session naming a volume);
 - with the admission derived, the grants have an issuer: workspace-manager
   .oauth.baseURL or global.domain (the manager refuses to start without one);
 - with the admission derived, kagent.controller.auth.userIdClaim is email, the
   claim the workspace-manager names the person by in every grant's sub, which
   the controller compares with the caller that claim derives: another claim
   admits nobody;
-- without it, an own kagent.controller.session.admission.jwt names all three
+- without it, an own kagent.config.sessions.admission.jwt names all three
   of jwksURL, issuer and audience or none: the kagent chart refuses a part.
 Emits nothing; fails naming the key and the fix.
 */}}
@@ -4553,18 +4505,8 @@ inside the define.
 {{- define "agent-platform.kagent.extensionsFloor" -}}1.26.2{{- end -}}
 
 {{/*
-The first release of the kagent line whose controller mounts the tool images a
-Session is created with (controller.sessionToolImageRepositories and
-sessionToolImageEgressOrigins; giantswarm/kagent-upstream#879). One line, no
-comment inside the define.
-*/}}
-{{- define "agent-platform.kagent.sessionToolImagesFloor" -}}1.26.0{{- end -}}
-
-{{/*
 The repositories the kagent controller admits a Session's tool images from,
-while the toolchain-manager component is on and components.kagent.versionRange
-is at least agent-platform.kagent.sessionToolImagesFloor (a release candidate of
-it included): the registry of every toolchain source the installation offers
+while the toolchain-manager component is on: the registry of every toolchain source the installation offers
 (toolchain-manager.sources and additionalSources), as {repositories: [...]}, or
 {} otherwise; the kagent release takes it as
 config.sessions.toolImageRepositories. An own
@@ -8497,15 +8439,6 @@ release candidates' schemas refuse the key. One line, no comment inside the
 define.
 */}}
 {{- define "agent-platform.agentManager.fluxNamespaceFloor" -}}4.2.0-rc.20{{- end -}}
-
-{{/*
-The first release of the Substrate line (giantswarm/substrate) whose chart
-takes atelet.imagePullSecrets (the credentials atelet pulls actor images
-with, a Session's tool images among them). From it on (a release candidate of
-it included) the chart derives it from toolchain-manager.registryPullSecret.
-One line, no comment inside the define.
-*/}}
-{{- define "agent-platform.substrate.ateletPullSecretsFloor" -}}1.18.0{{- end -}}
 
 {{/*
 The first release of the toolchain-manager line (giantswarm/toolchain-manager)
