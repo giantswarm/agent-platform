@@ -8,12 +8,11 @@ with its Actor's JWT instead of the person's forwarded token:
 - the muster release's credentialProvider is on with actorBearer on and
   Substrate's issuer, and releases nothing (no releasable, no gitUsers);
 - the agent-manager release gets muster.actorBearer: true;
-- the kagent release lists the actor-JWT provider muster (muster's in-cluster
-  host, muster's audience).
+- the kagent release lists no actor-JWT provider: on the 2.0 line the muster
+  RemoteMCPServer names its audience (spec.actorJwt).
 
 An own muster.muster.credentialProvider.actorBearer.enabled: false (passed to
-muster as written), muster's OAuth server off or kagent off derive none of the
-three.
+muster as written), muster's OAuth server off or kagent off derive neither.
 
 Usage: verify-actor-bearer.py <meta chart dir>
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
@@ -89,9 +88,8 @@ def assert_bound(rels: dict) -> None:
             fail(f"workspaces off: muster's credentialProvider carries {key}, it must release nothing\n{provider}")
     if not re.search(r"^\s+actorBearer: true$", block(rels["agent-manager"], "muster"), re.M):
         fail(f"workspaces off: the agent-manager release lacks muster.actorBearer: true\n{rels['agent-manager']}")
-    jwt = block(block(rels["kagent"], "actorJWTProviders"), "muster")
-    if f"audience: {AUDIENCE}" not in jwt or not re.search(r"hostname: muster\.", jwt):
-        fail(f"workspaces off: the kagent release does not list the actor-JWT provider muster for {AUDIENCE}\n{rels['kagent']}")
+    if block(rels["kagent"], "actorJWTProviders"):
+        fail(f"workspaces off: the kagent release lists actor-JWT providers, which the 2.0 controller does not read\n{rels['kagent']}")
 
 
 def assert_unbound(rels: dict, why: str) -> None:
@@ -107,7 +105,7 @@ def assert_unbound(rels: dict, why: str) -> None:
 def main() -> int:
     chart = sys.argv[1]
     assert_bound(releases(chart))
-    ok("workspaces off, Substrate on: muster serves the actor bearer and releases nothing, agent-manager binds, kagent lists muster's actor-JWT provider")
+    ok("workspaces off, Substrate on: muster serves the actor bearer and releases nothing, agent-manager binds, kagent lists no actor-JWT provider")
     assert_unbound(releases(chart, "--set", "muster.muster.credentialProvider.actorBearer.enabled=false"), "an own actorBearer.enabled false")
     ok("an own muster.muster.credentialProvider.actorBearer.enabled false turns the three off")
     assert_unbound(releases(chart, "--set", "muster.muster.oauth.server.enabled=false"), "muster's OAuth server off")
