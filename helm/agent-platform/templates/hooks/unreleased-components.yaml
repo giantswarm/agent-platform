@@ -33,13 +33,17 @@ as the namespace's default ServiceAccount, no retry (backoffLimit 0).
 {{- range $name := keys $unreleased | sortAlpha }}
 {{- $u := index $unreleased $name }}
 {{- $c := index $.Values.components $name | default dict }}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" $ "name" $name)) (eq ($c.versionRange | default "") $u.versionRange) (not $c.semverFilter) }}
+{{- /* Only now, on the recorded range: admitPrereleases fails on a range
+without a version, which a component that does not count may carry. */ -}}
 {{- $widened := false }}
-{{- if and $.Values.gitops.prereleases $c.versionRange (ne (toString $c.prereleases) "false") }}
+{{- if and $.Values.gitops.prereleases (ne (toString $c.prereleases) "false") }}
 {{- $widened = (include "agent-platform.admitPrereleases" (dict "range" (toString $c.versionRange) "key" (printf "components.%s.versionRange" $name)) | fromJson).admits }}
 {{- end }}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" $ "name" $name)) (eq ($c.versionRange | default "") $u.versionRange) (not $c.semverFilter) (not $widened) }}
+{{- if not $widened }}
 {{- $names = append $names $name }}
 {{- $waits = append $waits (printf "%s %s (components.%s.versionRange %q admits no published chart)" $name $u.waitsFor $name $u.versionRange) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if and $dev $waits (eq (include "agent-platform.engineEnabled" .) "true") }}
