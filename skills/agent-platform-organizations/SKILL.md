@@ -41,6 +41,14 @@ Every agent-manager tool takes an organization by its name, as `x_agent-manager_
 gives it; agent-manager finds the namespace. The namespace in an answer is a detail to show, never
 an argument.
 
+The list holds every organization the person can reach. A person with cluster-wide rights reaches
+all of them. `membership` (`role`, `via` user or group, `subject`) marks the ones whose role
+bindings name the person or one of their groups: their own organizations. When the person says "my
+organization" or "my team's", pick from those. Show the others only when asked, and when doing so,
+say the person reaches them through wider rights, not membership. `membership` grants and refuses
+nothing. When no organization carries it (an older agent-manager, or it could not be read), go by
+the whole list as before.
+
 | You mean | Arguments |
 |---|---|
 | An organization's agents, members, models, connectors, egress policies, credentials | `organization: <name>` |
