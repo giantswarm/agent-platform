@@ -1253,6 +1253,12 @@ agent-manager sets it, from the same release. */ -}}
 {{- with (include "agent-platform.kagent.authentication" .root | fromJson).auth -}}
 {{- $_ := set $derived "kagent" (dict "controller" (dict "auth" (dict "audiences" .audiences))) -}}
 {{- end -}}
+{{- /* The ChatGPT login's EgressPolicy (agent-platform.chatgpt.personalLogin). */ -}}
+{{- with (include "agent-platform.chatgpt.personalLogin" .root | fromJson).egress -}}
+{{- $kagent := get $derived "kagent" | default dict -}}
+{{- $_ := set $kagent "chatgptLogin" . -}}
+{{- $_ := set $derived "kagent" $kagent -}}
+{{- end -}}
 {{- /* The controller's ingress peers, which the connectivity release's
 NetworkPolicy admits to the API port (kagent/controller-authorization.yaml). */ -}}
 {{- with (include "agent-platform.kagent.authorization" .root | fromJson).networkPolicy -}}
@@ -3231,72 +3237,62 @@ Usage: include "agent-platform.kagent.musterActorJWTProvider" . | fromJson
 
 
 {{/*
-A person's own ChatGPT login (giantswarm/giantswarm#38687): a ModelConfig with
-credentialType chatgptOAuth and no apiKeySecret, declared with the agents, is
-the model "ChatGPT (your subscription)", whose codex turns run on the ChatGPT
-subscription the Session's person connected in muster. The ModelConfig is the
-only switch: wherever the platform carries the login, this chart derives:
+A person's own ChatGPT login (giantswarm/giantswarm#38687): codex turns of a
+keyless OpenAI ModelConfig whose baseUrl is the ChatGPT Codex backend,
+https://chatgpt.com/backend-api/codex, run on the ChatGPT subscription the
+Session's person connected in muster. Wherever the platform carries the login,
+this chart derives:
 - muster's provider App `chatgpt` (muster.providerApps, flow
   chatgptDeviceCode: OpenAI's device-code sign-in, the Codex CLI's public
   client), which keeps each person's login as their grant, refreshes it as its
-  only refresher and releases its access token to the egress gateway as
-  ate-secret://<authority>/chatgpt/api for a Session bound to that person;
-- kagent's installation provider `chatgpt` (controller.session
-  .actorJWTProviders.chatgpt: host chatgpt.com, path prefix /backend-api/codex/,
-  scheme Bearer), which every bound Session is admitted with and the egress
-  gateway resolves by credential URI at muster's authority.
-An own key of the kagent block's chatgpt entry stands; an own muster App named
-chatgpt stands in place of the derived one.
+  only refresher and releases its access token to the egress gateway for a
+  Session bound to that person;
+- the connectivity release's EgressPolicy `chatgpt` in the kagent namespace
+  (kagent.chatgptLogin, kagent/chatgpt-egresspolicy.yaml): https://chatgpt.com
+  with the Authorization header served by muster's credential provider
+  (credentialProvider muster's authority, path chatgpt/api) under
+  /backend-api/codex/ only, which an Agent on the model names in its
+  egressPolicyRefs.
+An own muster App named chatgpt stands in place of the derived one.
 The platform carries the login when all of these hold, and the chart derives
-nothing otherwise (a chatgptOAuth ModelConfig there finds no login at run time):
+nothing otherwise:
 - kagent and muster are on;
-- muster's credential provider is on (workspaces.enabled with Substrate on,
-  agent-platform.muster.credentialProvider) and kagent's Session admission is
-  derived (a grant signing key, agent-platform.kagent.sessionAdmission), which
-  carries the credential authority the provider resolves at;
+- muster's credential provider is on (agent-platform.muster.credentialProvider),
+  which the egress gateway resolves the login through;
 - muster keeps tokens encrypted (muster.muster.oauth.server.encryptionKey): a
   person's ChatGPT login is never stored unencrypted;
 - muster's OAuth client role is on (muster.muster.oauth.mcpClient.enabled),
   which the muster chart needs for any provider App;
-- components.kagent.versionRange and components.kagent-crds.versionRange admit
-  no release before agent-platform.kagent.chatgptPersonalLoginFloor (a
-  ModelConfig without apiKeySecret, the credential-URI Session provider), and
-  components.muster.versionRange none before agent-platform.muster.chatgptAppFloor
-  (the device-code App).
-Emits JSON {app, provider}, or {}.
+- components.muster.versionRange admits no release before
+  agent-platform.muster.chatgptAppFloor (the device-code App).
+Emits JSON {app, egress: {authority, origin, pathPrefix, path}}, or {}.
 Usage: include "agent-platform.chatgpt.personalLogin" . | fromJson
 */}}
 {{- define "agent-platform.chatgpt.personalLogin" -}}
 {{- $on := and (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- if $on -}}
-{{- $on = and ((.Values.workspaces | default dict).enabled) ((include "agent-platform.muster.credentialProvider" . | fromJson).enabled) (include "agent-platform.kagent.sessionAdmission" . | fromJson) -}}
+{{- $on = (include "agent-platform.muster.credentialProvider" . | fromJson).enabled -}}
 {{- end -}}
 {{- $muster := dig "muster" dict (.Values.muster | default dict) | default dict -}}
 {{- $on = and $on (dig "oauth" "server" "encryptionKey" false $muster) (dig "oauth" "mcpClient" "enabled" false $muster) -}}
 {{- if $on -}}
-{{- range $c, $floor := dict "kagent" (include "agent-platform.kagent.chatgptPersonalLoginFloor" $) "kagent-crds" (include "agent-platform.kagent.chatgptPersonalLoginFloor" $) "muster" (include "agent-platform.muster.chatgptAppFloor" $) -}}
-{{- $have := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig $c "versionRange" "" $.Values.components) | default "0.0.0") "" -}}
-{{- if lt ((semver $have).Compare (semver $floor)) 0 -}}{{- $on = false -}}{{- end -}}
-{{- end -}}
+{{- $have := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "muster" "versionRange" "" $.Values.components) | default "0.0.0") "" -}}
+{{- if lt ((semver $have).Compare (semver (include "agent-platform.muster.chatgptAppFloor" $))) 0 -}}{{- $on = false -}}{{- end -}}
 {{- end -}}
 {{- if $on -}}
-{{- $own := dig "controller" "session" "actorJWTProviders" "chatgpt" dict (.Values.kagent | default dict) | default dict -}}
-{{- $provider := mergeOverwrite (dict "hostname" "chatgpt.com" "pathPrefix" "/backend-api/codex/" "scheme" "Bearer") $own -}}
-{{- dict "app" (dict "name" "chatgpt" "flow" "chatgptDeviceCode") "provider" $provider | toJson -}}
+{{- $authority := dig "muster" "credentialProvider" "authority" "muster.giantswarm.io" (.Values.muster | default dict) -}}
+{{- $egress := dict "authority" $authority "origin" "https://chatgpt.com" "pathPrefix" "/backend-api/codex/" "path" "chatgpt/api" -}}
+{{- dict "app" (dict "name" "chatgpt" "flow" "chatgptDeviceCode") "egress" $egress | toJson -}}
 {{- else -}}
 {}
 {{- end -}}
 {{- end -}}
 
 {{/*
-The first kagent release (and its kagent-crds) that admits a ChatGPT login
-without apiKeySecret and admits every bound Session with a credential-URI
-provider (giantswarm/kagent-upstream#823), and the first muster release with the
-ChatGPT provider App that files the person's grant (giantswarm/muster#1639,
-giantswarm/muster#1653). One line each, no comment inside
-the define.
+The first muster release with the ChatGPT provider App that files the
+person's grant (giantswarm/muster#1639, giantswarm/muster#1653). One line, no
+comment inside the define.
 */}}
-{{- define "agent-platform.kagent.chatgptPersonalLoginFloor" -}}1.24.0{{- end -}}
 {{- define "agent-platform.muster.chatgptAppFloor" -}}5.52.5{{- end -}}
 {{/*
 The guards of the workspace-manager's provider authorization, while workspaces

@@ -254,8 +254,9 @@ stored credentials; do not replace it to repair a retry. See
   installation's models; the key goes into the credential form it links). Native Vertex models also take nonsecret `projectID` and `location`;
   upload their JSON only in that credential form. Direct Vertex calls are
   unmetered by the LLM gateway. A local or Hugging Face model is model-manager (`agent-platform-tools`); a
-  subscription (OAuth) model — `openAI.credentialType: chatgptOAuth`, `apiFormat: responses` — is the
-  platform's configuration in git, which no tool writes.
+  subscription model — a keyless OpenAI model on `https://chatgpt.com/backend-api/codex`, `apiFormat:
+  responses`, whose agents name the EgressPolicy `chatgpt` — is the platform's configuration in git,
+  which no tool writes.
 - **Toolset**: the smallest that does the job; `preset:none` for chat only; the broadest preset only
   on an explicit request. An own-account (OAuth) connector without `grantScope: subject` needs a
   sign-in in each of the agent's conversations (`agent-platform-tools`); say so before choosing it.
