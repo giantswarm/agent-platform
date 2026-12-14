@@ -95,7 +95,7 @@ CONN = [
     "--namespace", "agent-platform",
     "--set", "ingress.parentRefs[0].name=x",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "global.domain=ci.example.com",
     "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
     "--set", "global.identity.clientId=platform",
@@ -215,7 +215,7 @@ FULL = [
     "--set", "global.gatewayApi.parentRefs[0].name=example-gateway",
     "--set", "model-manager.ollama.endpoint=http://ollama.example.com:11434",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "postgres.enabled=true",
     "--set", "components.kagent.enabled=true",
     "--set", "components.agent-manager.enabled=true",
@@ -475,10 +475,12 @@ def check_coverage() -> None:
             shipped[{"kagent": "kagent", "mcp-kubernetes": "mcp-kubernetes"}.get(m.group(1), m.group(1))] = "connectivity chart MCPServer"
     for g in ("kubernetes", "prometheus", "capi"):
         shipped[{"kubernetes": "mcp-kubernetes"}.get(g, g)] = "agent-platform-mcps family"
-    # 2. The component charts beside this repository.
+    # 2. Configured component charts beside this repository.
     siblings = os.environ.get("COMPONENT_CHECKOUTS") or os.path.dirname(os.path.abspath(os.path.join(META_DIR, "..", "..")))
+    vtext = open(os.path.join(META_DIR, "values.yaml")).read()
+    charts = set(re.findall(r"^    chart: [\"']?([a-z0-9-]+)", "\n".join(values_block(vtext, "components")), re.M))
     seen_siblings = []
-    for repo in sorted(os.listdir(siblings)) if os.path.isdir(siblings) else []:
+    for repo in sorted(charts):
         tdir = os.path.join(siblings, repo, "helm", repo, "templates")
         if repo == "agent-platform" or not os.path.isdir(tdir):
             continue
@@ -517,7 +519,6 @@ def check_coverage() -> None:
                 fail(f"agent-platform-mcps' kubernetes family map differs from the connectivity chart's mcp-kubernetes map: {sorted(set(fam.items()) ^ set(maps['mcp-kubernetes'].items()))}")
         else:
             maps[repo] = tools_map(text, re.compile(r"^  mcpServer:\s*$"))
-    vtext = open(os.path.join(META_DIR, "values.yaml")).read()
     for src, why in write_like_safe(vtext).items():
         fail(f"governedServers.{src}.safe: {why}")
     for src, role in governed.items():
@@ -670,7 +671,7 @@ def check_agent_manager_tool_approval() -> None:
     on = release(["--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0"])
     if on.split() != ["toolApproval:", "enabled:", "true", "releaseNamespaces:", "-", "default"]:
         fail(f"from both floors agent-manager must bind approval settings, the platform's GitOps namespace trusted:\n{on}")
-    if release([]):
+    if release(["--set", BELOW_MANAGER_APPROVAL]):
         fail("below agent-manager's tool approval floor its chart takes no muster.toolApproval")
     own = release(["--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0", "--set", "agent-manager.muster.toolApproval.enabled=false"])
     if "true" in own:
@@ -685,7 +686,7 @@ def check_session_bindings() -> None:
         "--set", "components.kagent.enabled=true",
         "--set", "components.agent-manager.enabled=true",
         "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-        "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+        "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
         "--set", "muster.muster.oauth.server.baseUrl=https://muster.ci.example.com",
     ]
     floor = ["--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0"]
@@ -761,19 +762,22 @@ def check_approval() -> None:
     if mcpk.count(": Block") != 3:
         fail(f"mcp-kubernetes: the default blocks only exec, kubernetes_exec and port_forward:\n{mcpk}")
     kagent = approval_of(render(CONN_DIR, CONN + KAGENT_MCP), "kagent")
-    if "    rule: Allow" not in kagent or "Ask" in kagent or "Block" in kagent:
-        fail(f"kagent: want the Allow all preset:\n{kagent}")
-    for tool in ("list_sessions", "invoke_session", "fork_session", "write_sandbox_file"):
+    if "    rule: Allow" not in kagent or "Block" in kagent or kagent.count(": Ask") != 2:
+        fail(f"kagent: want Allow with Ask on the two deletes only:\n{kagent}")
+    for tool in ("list_agents", "list_sessions", "invoke_agent", "fork_session", "write_sandbox_file"):
         if f"      {tool}: Allow" not in kagent:
             fail(f"kagent: {tool} must be listed Allow:\n{kagent}")
+    for tool in ("delete_session", "delete_session_checkpoint"):
+        if f"      {tool}: Ask" not in kagent:
+            fail(f"kagent: {tool} must be listed Ask:\n{kagent}")
     tightened = approval_of(render(CONN_DIR, CONN + MCPK + ["--set", "mcp-kubernetes.mcpServer.approval.tools.delete=Block", "--set", "mcp-kubernetes.mcpServer.managementCluster=lab"]), "lab-mcp-kubernetes")
     if "      delete: Block" not in tightened:
         fail(f"a per-tool override must reach spec.approval of the family member:\n{tightened}")
     blocked = approval_of(render(CONN_DIR, CONN + MCPK + ["--set", "mcp-kubernetes.mcpServer.approval.rule=Block"]), "mcp-kubernetes")
     if "    rule: Block" not in blocked:
         fail(f"a rule Block must render:\n{blocked}")
-    forwarded = doc(render_meta(["--set", "mcp-kubernetes.mcpServer.approval.tools.delete=Block", "--set", "kagent.controllerRoute.mcp.approval.tools.invoke_session=Ask"]), "HelmRelease", "agent-platform-connectivity")
-    if forwarded is None or "delete: Block" not in forwarded or "invoke_session: Ask" not in forwarded:
+    forwarded = doc(render_meta(["--set", "mcp-kubernetes.mcpServer.approval.tools.delete=Block", "--set", "kagent.controllerRoute.mcp.approval.tools.invoke_agent=Ask"]), "HelmRelease", "agent-platform-connectivity")
+    if forwarded is None or "delete: Block" not in forwarded or "invoke_agent: Ask" not in forwarded:
         fail("per-connector overrides in the meta chart's values must reach the connectivity release")
     cleared = render(CONN_DIR, CONN + MCPK + ["--set-json", "mcp-kubernetes.mcpServer.approval=null"])
     if approval_of(cleared, "mcp-kubernetes"):
@@ -786,10 +790,10 @@ def check_approval() -> None:
         err = render(CONN_DIR, CONN + MCPK + args, expect_fail=True)
         if want not in err:
             fail(f"{args}: want {want!r}, got:\n{err}")
-    err = render(CONN_DIR, CONN + KAGENT_MCP + ["--set", "kagent.controllerRoute.mcp.approval.tools.invoke_session=never"], expect_fail=True)
-    if "kagent.controllerRoute.mcp.approval.tools.invoke_session" not in err:
+    err = render(CONN_DIR, CONN + KAGENT_MCP + ["--set", "kagent.controllerRoute.mcp.approval.tools.invoke_agent=never"], expect_fail=True)
+    if "kagent.controllerRoute.mcp.approval.tools.invoke_agent" not in err:
         fail(f"kagent: an invalid value must fail naming the key:\n{err}")
-    print("ok: mcp-kubernetes carries the Recommended settings, kagent the Allow all settings, a Block rule renders, overrides reach spec.approval (also from the meta chart), null renders none, invalid values fail naming the key")
+    print("ok: mcp-kubernetes carries the Recommended settings, kagent Allow with Ask on the two deletes, a Block rule renders, overrides reach spec.approval (also from the meta chart), null renders none, invalid values fail naming the key")
 
 
 # Test values for the floors this file's checks need, set in a copy of the
@@ -799,6 +803,7 @@ def check_approval() -> None:
 TEST_FLOORS = {"muster.governanceFloor": "5.90.0", "muster.agentApprovalFloor": "5.91.0",
                "agentManager.toolApprovalFloor": "4.89.0", "muster.sessionBindingsPortFloor": "5.91.0",
                "muster.trustedClientsFloor": "5.94.0"}
+BELOW_MANAGER_APPROVAL = f"components.agent-manager.versionRange=>=4.6.0 <{TEST_FLOORS['agentManager.toolApprovalFloor']}"
 
 # A muster below the trusted-clients floor and above the others: one that
 # issued handoff tickets without the workload review and the sign-in
@@ -914,7 +919,7 @@ DEFAULT_AGENT_ON = [
     "--set", "global.gatewayApi.parentRefs[0].name=example-gateway",
     "--set", "model-manager.ollama.endpoint=http://ollama.example.com:11434",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "postgres.enabled=true",
     "--set", "components.kagent.enabled=true",
     "--set", "components.agent-manager.enabled=true",
@@ -950,7 +955,7 @@ def check_default_agent_release_readable() -> None:
         fail(f"the default agent's release lives in gitops.namespace:\n{got}")
     if releases(["--set", am, "--set", musters, "--set", "components.default-agent.enabled=false"]):
         fail("no default agent, no platform release to read")
-    if releases([]):
+    if releases(["--set", BELOW_MANAGER_APPROVAL, "--set", musters]):
         fail("below agent-manager's tool approval floor its chart takes no muster.toolApproval")
     print("ok: agent-manager may get the default agent's release (muster.toolApproval.platformReleases: <Flux namespace>/default-agent, with the Agent kagent/default-agent it renders) from its tool approval floor, none without the default agent or below the floor")
 

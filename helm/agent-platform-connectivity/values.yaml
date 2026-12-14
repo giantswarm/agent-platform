@@ -1829,7 +1829,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # Expose the kagent controller API through agentgateway: an AgentgatewayBackend
   # (h2c to the controller) and a GRPCRoute in the release namespace, matched by
   # gRPC service (controllerRoute.grpc.services) —
-  # kagent.api.v1alpha1.{AgentService, AgentTemplateService, HarnessService,
+  # kagent.api.v1.{AgentService, AgentTemplateService, HarnessService,
   # ModelService, SessionService, SystemService} and lf.a2a.v1.A2AService — never by path prefix (the
   # controller has no REST). Native gRPC over HTTP/2 from the public hostname
   # and from the in-cluster agentgateway Service
@@ -1858,16 +1858,16 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # controller before 2.1.1 translated a service-only match into an exact
       # path no request has). Either shape outranks the MCP catch-all route.
       services:
-        kagent.api.v1alpha1.AgentService: []
-        kagent.api.v1alpha1.AgentTemplateService: []
-        kagent.api.v1alpha1.HarnessService: []
-        kagent.api.v1alpha1.ModelService: []
-        kagent.api.v1alpha1.SessionService: []
-        kagent.api.v1alpha1.SystemService: []
+        kagent.api.v1.AgentService: []
+        kagent.api.v1.AgentTemplateService: []
+        kagent.api.v1.HarnessService: []
+        kagent.api.v1.ModelService: []
+        kagent.api.v1.SessionService: []
+        kagent.api.v1.SystemService: []
         lf.a2a.v1.A2AService: []
-    # kagent's MCP server (the controller's /mcp: list_sessions, the
-    # ready sessions the caller may see, invoke_session, a message to
-    # one of them through the A2A gateway, and the checkpoint and fork tools)
+    # kagent's MCP server (the controller's /mcp: list_agents, the session
+    # and task tools, invoke_agent, a message to one of the caller's sessions
+    # through the A2A gateway, and the checkpoint, fork and sandbox tools)
     # registered with muster as
     # MCPServer kagent in the agent-platform tool group, so every session with
     # the agent-platform toolset preset lists and messages the person's other
@@ -1880,7 +1880,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       enabled: true
       pathPrefix: /kagent/mcp
       # Seconds muster waits for one call (MCPServer spec.timeout, 1-300).
-      # invoke_session answers when the receiving session's turn ends,
+      # invoke_agent answers when the receiving session's turn ends,
       # so the default is the CRD's maximum; a longer turn runs through the
       # MCP Tasks extension.
       timeout: 300
@@ -1904,10 +1904,21 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       approval:
         rule: Allow
         tools:
+          list_agents: Allow
           list_sessions: Allow
-          invoke_session: Allow
+          create_session: Allow
+          get_session: Allow
+          rename_session: Allow
+          # Deleting a Session deletes its history and its workspace
+          # directory: the person confirms it.
+          delete_session: Ask
+          invoke_agent: Allow
+          list_tasks: Allow
+          get_task: Allow
           create_session_checkpoint: Allow
           list_session_checkpoints: Allow
+          get_session_checkpoint: Allow
+          delete_session_checkpoint: Ask
           fork_session: Allow
           list_sandbox_templates: Allow
           create_sandbox: Allow
