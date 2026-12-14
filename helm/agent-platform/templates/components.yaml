@@ -270,6 +270,7 @@ knowledge:
 {{- include "agent-platform.validatePlatformChangeOver" . -}}
 {{- include "agent-platform.validateMusterConnectorAdmins" . -}}
 {{- include "agent-platform.validateDefaultAgentPlacement" . -}}
+{{- include "agent-platform.validateAgentgatewayControllerBudget" . -}}
 {{- include "agent-platform.validateWorkspaceAuth" . -}}
 {{- include "agent-platform.validateKagentLineCrossing" . -}}
 {{- include "agent-platform.validateKagentDatabase" . -}}

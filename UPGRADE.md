@@ -17,6 +17,7 @@ The pinned BOM (`examples/customer-bom.yaml`) moves agentgateway to `2.8.25`.
 - **None**, unless an installation pins the agentgateway chart below 2.8.25 (its own `components.agentgateway.versionRange`): move the pin to 2.8.25 or later first, or the agentgateway HelmRelease fails on the values schema.
 - **Recognising it worked**: `kubectl -n <release namespace> get pdb agentgateway-controller` shows `MAX UNAVAILABLE 1` and `ALLOWED DISRUPTIONS 1` with both controller pods Ready.
 - **A single-node cluster**: a drain of its one node evicts the first controller pod, its replacement cannot schedule on the cordoned node, and the second eviction is refused until the drain times out (the same as the data plane's budget). Set `agentgateway.controller.podDisruptionBudget: null` there to render no budget.
+- **Changing the budget**: the block is the budget's spec, with no `enabled` key; `podDisruptionBudget: null` removes it. `minAvailable` needs `maxUnavailable: null` beside it, since the default `maxUnavailable: 1` stays otherwise. The render refuses `enabled`, `selector` and any other key, both fields, neither, and a policy outside the API's enum.
 
 ## \<current\> → \<next\> (the agentgateway controller pods spread across nodes)
 

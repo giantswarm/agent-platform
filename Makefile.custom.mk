@@ -1247,6 +1247,8 @@ verify-dataplane-ha: ## Assert the agentgateway data plane's availability shape:
 	@grep -q 'memory:' $(VERIFY_TMP)/vha-meta-res-limits.out || { echo "FAIL: the meta chart does not forward a memory limit for the data plane; its forwarded copy shadows the connectivity default"; exit 1; }
 	@./tests/verify-agentgateway-wiring.py $(VERIFY_TMP)/vha-meta.out
 	@echo "ok: forwarded + controller replicas, spread and budget"
+	@echo "--> the controller budget's guard: the packaging chart renders agentgateway.controller.podDisruptionBudget as the spec unchecked, so the meta chart refuses what the API server would"
+	@HELM="$(HELM)" ./tests/verify-agentgateway-controller-budget.py $(CHART_DIR)
 	@echo "All data-plane availability behaviors verified."
 
 DPT_VM := $(VM)

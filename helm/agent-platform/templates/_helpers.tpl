@@ -489,6 +489,46 @@ off: the key has one value. It reads the key only where the entry exists.
 {{- end -}}
 
 {{/*
+Fail the render for an agentgateway.controller.podDisruptionBudget the
+packaging chart would turn into a budget the API server refuses: that chart
+renders the block as the PDB's spec as written and checks none of it, so the
+agentgateway release would fail on apply instead. The same guards as the
+connectivity chart's data-plane budget (gateway.parameters.podDisruptionBudget):
+a key that is not a spec field this block passes through (`enabled` and
+`selector` among them: null is the off switch, and the chart adds the
+controller's selector), both budget fields or neither, and a policy outside the
+API's enum. A null at any level deletes the key before this reads it, so
+`podDisruptionBudget: null` (no budget) and `maxUnavailable: null` beside a
+minAvailable pass.
+*/}}
+{{- define "agent-platform.validateAgentgatewayControllerBudget" -}}
+{{- $pdb := dig "controller" "podDisruptionBudget" dict (.Values.agentgateway | default dict) | default dict -}}
+{{- $fields := list "minAvailable" "maxUnavailable" "unhealthyPodEvictionPolicy" -}}
+{{- range $field, $value := $pdb -}}
+{{- if eq $field "enabled" -}}
+{{- fail "agentgateway.controller.podDisruptionBudget.enabled is not a key of this block: the packaging chart renders the block as the PodDisruptionBudget's spec, which has no enabled field. Set agentgateway.controller.podDisruptionBudget: null for no budget" -}}
+{{- else if not (has $field $fields) -}}
+{{- fail (printf "agentgateway.controller.podDisruptionBudget.%s is not one of the PodDisruptionBudget spec fields this block passes through (%s); the packaging chart renders the block as the spec and adds the controller's selector itself" $field (join ", " $fields)) -}}
+{{- end -}}
+{{- end -}}
+{{- if $pdb -}}
+{{- $hasMin := not (kindIs "invalid" $pdb.minAvailable) -}}
+{{- $hasMax := not (kindIs "invalid" $pdb.maxUnavailable) -}}
+{{- if and $hasMin $hasMax -}}
+{{- fail "agentgateway.controller.podDisruptionBudget sets both minAvailable and maxUnavailable; a PodDisruptionBudget takes one of them. Set agentgateway.controller.podDisruptionBudget.maxUnavailable: null beside minAvailable" -}}
+{{- end -}}
+{{- if not (or $hasMin $hasMax) -}}
+{{- fail "agentgateway.controller.podDisruptionBudget sets neither minAvailable nor maxUnavailable; set one of them, or agentgateway.controller.podDisruptionBudget: null for no budget" -}}
+{{- end -}}
+{{- with $pdb.unhealthyPodEvictionPolicy -}}
+{{- if not (has . (list "IfHealthyBudget" "AlwaysAllow")) -}}
+{{- fail (printf "agentgateway.controller.podDisruptionBudget.unhealthyPodEvictionPolicy=%q is not a PodDisruptionBudget eviction policy (IfHealthyBudget, AlwaysAllow); Kubernetes rejects the budget" .) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 agent-manager's entry of the operator's additionalRoleBindings
 (giantswarm/giantswarm#39706), as JSON {clusterRole, serviceAccount:
 {namespace, name}}, or {} while off. The reason: with tool approval on,

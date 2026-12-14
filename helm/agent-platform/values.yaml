@@ -5165,7 +5165,10 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     # chart renders this block as the budget's spec as written and adds the
     # selector itself, the controller's selector labels (with `agentgateway:
     # agentgateway`, which the data-plane pods do not carry): set no selector
-    # here.
+    # here. There is no `enabled` key: `podDisruptionBudget: null` removes the
+    # budget, and minAvailable needs `maxUnavailable: null` beside it. The
+    # render refuses any other key, both fields, neither, and a policy outside
+    # the API's enum (agent-platform.validateAgentgatewayControllerBudget).
     podDisruptionBudget:
       maxUnavailable: 1
       unhealthyPodEvictionPolicy: AlwaysAllow
