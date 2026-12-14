@@ -245,9 +245,9 @@ def check_one_build(values: dict[str, list[str]], kagent_range: str, conn_kagent
              "empty-valued selector label (giantswarm/agent-platform#418)")
     # The worker image is the meta chart's derivation from its own Substrate pin
     # (giantswarm/agent-platform#466; tests/verify-worker-image.py holds the rule).
-    worker = re.search(r"^workerImage: gsoci\.azurecr\.io/giantswarm/substrate/ateom-gvisor:(\S+)$", "\n".join(values.get("substrateWorkerPool", [])), re.M)
+    worker = re.search(r"^workerImage: gsoci\.azurecr\.io/giantswarm/substrate/ateworker-gvisor:(\S+)$", "\n".join(values.get("substrateWorkerPool", [])), re.M)
     if not worker:
-        fail("kagent.substrateWorkerPool.workerImage is not forwarded as gsoci.azurecr.io/giantswarm/substrate/ateom-gvisor:<the floor of "
+        fail("kagent.substrateWorkerPool.workerImage is not forwarded as gsoci.azurecr.io/giantswarm/substrate/ateworker-gvisor:<the floor of "
              "components.substrate.versionRange>; the chart derives the worker from its own Substrate pin so the worker and the atelet "
              "are one Substrate release whatever kagent build the range admits (giantswarm/agent-platform#466)")
     if worker.group(1) != substrate_range.split()[0].lstrip(">="):
