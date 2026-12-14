@@ -2025,6 +2025,9 @@ components:  # @schema additionalProperties: true
       # release derived (networkPolicy.mcpBackends.toolchain-manager), so the
       # connectivity chart never sees the block.
       - toolchain-manager
+      # The podcertificate-controller's values (components.substrate-podcert);
+      # no wiring reads them.
+      - substrate-podcert
       # The connector-manager's values (components.connector-manager); its
       # wiring, muster's egress to its MCP port and its pods' egress, reaches
       # the connectivity release derived

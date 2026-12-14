@@ -1,0 +1,33 @@
+{{- /*
+A person's own ChatGPT login (kagent.chatgptLogin, which the meta chart
+derives while the platform carries the login: agent-platform.chatgpt
+.personalLogin). An Agent whose codex model is a keyless OpenAI ModelConfig
+with baseUrl https://chatgpt.com/backend-api/codex names this EgressPolicy in
+spec.egressPolicyRefs: the egress gateway replaces the Authorization
+placeholder codex sends with the access token muster's credential provider
+releases for the Session's person, on the Codex backend's path only. A person
+who has not connected ChatGPT gets the gateway's refusal, and no turn runs on
+anybody else's account.
+*/ -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent") }}
+{{- with dig "chatgptLogin" dict (.Values.kagent | default dict) }}
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: chatgpt
+  namespace: {{ $.Values.kagent.namespaceOverride | default $.Release.Namespace }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+spec:
+  destinations:
+    - origin: {{ .origin | quote }}
+      authentication:
+        header: Authorization
+        prefix: "Bearer "
+        pathPrefix: {{ .pathPrefix | quote }}
+        credentialProvider:
+          name: {{ .authority | quote }}
+          path: {{ .path | quote }}
+{{- end }}
+{{- end }}
