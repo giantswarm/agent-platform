@@ -6424,6 +6424,16 @@ namespace's, each to a person whom Kubernetes RBAC lets list mcpservers there
     namespace public-agents as an organization's namespace too. The API server
     sets the name label, and nobody can change it. The list replaces the
     single key: muster refuses both.
+  * with it, from the muster floor
+    agent-platform.muster.platformNamespacesFloor, {"platformNamespaces":
+    ["public-agents"]} (giantswarm/giantswarm#39884): muster exposes the
+    tools, prompts and resources of public-agents' servers without the
+    namespace, x_slack_<tool> and not x_public-agents_slack_<tool>, as before
+    the connectors moved there; the server keys (public-agents/slack, in
+    server: selectors) keep it. A server of muster's namespace that exposes
+    the same names keeps them, and the one of public-agents reads Failed
+    while it exists (giantswarm/muster#2142). Below that floor the names keep
+    the namespace.
 The organizations' label is the same one the connectivity chart's policies
 select the organization namespaces by, and only the operator sets it
 (agent-platform-organization-labels). With the switch off an own
@@ -6436,6 +6446,10 @@ is on and:
   * an own muster.muster.mcpServerNamespaceSelectors (an empty list is none)
     differs from the derived list, or is set at all below the floor, where
     the chart derives the single selector;
+  * an own muster.muster.platformNamespaces differs from the derived one, or
+    is set at all (an empty list too) where the chart derives none: below
+    agent-platform.muster.platformNamespacesFloor muster's chart refuses the
+    key;
   * the floor of components.muster.versionRange is below
     agent-platform.muster.organizationsFloor, whose chart takes the selector
     (an earlier chart refuses the key);
@@ -6505,8 +6519,23 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- if not $viewers -}}
 {{- fail "agentPlatformOrganizations.enabled needs muster's MCP-server viewers, musterMcpServerViewers (or tenants.platform.users while musterMcpServerViewers is unset): muster lists the MCP servers of its own namespace as the person, and with no subject there the connectivity release binds nobody to list them (agent-platform:mcpserver-viewer)" -}}
 {{- end -}}
+{{- $platformFloor := include "agent-platform.muster.platformNamespacesFloor" . -}}
+{{- $platform := list -}}
+{{- if and $list (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" $platformFloor)) -}}
+{{- $platform = list (include "agent-platform.platformPublicNamespace" .) -}}
+{{- end -}}
+{{- $ownPlatform := dig "platformNamespaces" nil $m -}}
+{{- if and $platform $ownPlatform (ne (toJson $ownPlatform) (toJson $platform)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) differs from the one agentPlatformOrganizations.enabled derives (%s): muster exposes the servers of public-agents without the namespace, and of no other namespace — leave muster.muster.platformNamespaces unset" (toJson $ownPlatform) (toJson $platform)) -}}
+{{- end -}}
+{{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
+{{- if and (not $platform) (not (kindIs "invalid" $ownPlatform)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but below muster %s (components.muster.versionRange %q) or while muster does not serve public-agents the chart derives none, and muster's chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the range's floor to %s or later, from which the chart derives it itself" (toJson $ownPlatform) $platformFloor (dig "muster" "versionRange" "" .Values.components) $platformFloor) -}}
+{{- end -}}
 {{- if $list -}}
-{{- dict "mcpServerNamespaceSelectors" $list | toJson -}}
+{{- $out := dict "mcpServerNamespaceSelectors" $list -}}
+{{- with $platform -}}{{- $_ := set $out "platformNamespaces" . -}}{{- end -}}
+{{- $out | toJson -}}
 {{- else -}}
 {{- dict "mcpServerNamespaceSelector" $selector | toJson -}}
 {{- end -}}
@@ -6539,6 +6568,14 @@ release scopes an entry of outbound.privateHosts to some namespaces
 (giantswarm/muster#2093). One line, no comment inside the define.
 */}}
 {{- define "agent-platform.muster.namespaceSelectorsFloor" -}}5.75.0-rc.1{{- end -}}
+
+{{/*
+The first muster release that takes muster.platformNamespaces, the namespaces
+whose servers it exposes without the namespace segment (giantswarm/muster#2142;
+on the 5.68 line by the backport giantswarm/muster#2143, first in 5.78.0-rc.1).
+One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.muster.platformNamespacesFloor" -}}5.78.0-rc.1{{- end -}}
 
 {{/*
 "true" while muster serves the platform public namespace public-agents

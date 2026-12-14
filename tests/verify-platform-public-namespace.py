@@ -41,6 +41,13 @@ that overlap). The two renders must say:
   name in another namespace, below the floor and without the change-over;
 - with the organizations off at that floor, muster's release gets neither
   selector key, and mcpserver-editor keeps tenants.platformTeam;
+- from the muster floor 5.78.0-rc.1 (also 5.78.0 with gitops.prereleases,
+  giantswarm/giantswarm#39884) muster's release gets platformNamespaces
+  [public-agents]: muster exposes the connectors there without the namespace,
+  with the names they had in muster's namespace. Below it, the chart's default
+  range among them, and with the organizations off it gets none; an own
+  muster.muster.platformNamespaces fails the render where it differs, or where
+  the chart derives none (muster's chart below the floor refuses the key);
 - the Helm ServiceAccount (kagent.fluxServiceAccountName) is there with the
   Role of the kagent namespace, bound to it alone;
 - agent-manager migrate manages it (AGENT_MANAGER_MANAGED_NAMESPACES) and holds
@@ -90,6 +97,10 @@ MUSTER_READER_BINDING = "agent-platform:muster-secret-reader"
 # (agent-platform.muster.namespaceSelectorsFloor, giantswarm/giantswarm#39882),
 # as a release candidate holds it.
 MUSTER_AT = ["--set", "components.muster.versionRange=>=5.75.0-rc.1 <6.0.0-0"]
+# The muster floor of platformNamespaces
+# (agent-platform.muster.platformNamespacesFloor, giantswarm/giantswarm#39884),
+# as a release candidate holds it.
+MUSTER_NAMES_AT = ["--set", "components.muster.versionRange=>=5.78.0-rc.1 <6.0.0-0"]
 OVER = ["--set", "platformPublicNamespace.changeOver=true"]
 ORG_SELECTOR = {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}
 PUBLIC_SELECTOR = {"matchLabels": {"kubernetes.io/metadata.name": "public-agents"}}
@@ -274,6 +285,45 @@ def check_agent_manager_namespace(chart, conn, m):
     check(got == "managers", f"agent-manager in a namespace of its own: the connectivity release gets agentManager.namespace managers ({got})")
 
 
+def check_platform_names(chart, conn):
+    """From the muster floor 5.78.0-rc.1, while muster serves public-agents,
+    muster's release gets platformNamespaces [public-agents]: the connectors there
+    keep the names they had in muster's namespace (x_slack_<tool>). Below it, at
+    the chart's default range among them, and with the organizations off, it gets
+    none; an own muster.muster.platformNamespaces fails the render where it
+    differs, or where the chart derives none (muster's chart below the floor has
+    a closed schema)."""
+    for what, extra, on, want in (
+        ("muster >=5.78.0-rc.1 <6.0.0-0", MUSTER_NAMES_AT, True, [PUBLIC]),
+        ("muster >=5.78.0 <6.0.0 with gitops.prereleases",
+         ["--set", "components.muster.versionRange=>=5.78.0 <6.0.0", "--set", "gitops.prereleases=true"], True, [PUBLIC]),
+        ("muster >=5.78.0-rc.1 <6.0.0-0 with its own matching platformNamespaces",
+         [*MUSTER_NAMES_AT, "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'], True, [PUBLIC]),
+        ("the muster list floor >=5.75.0-rc.1 <6.0.0-0", MUSTER_AT, True, None),
+        ("the default muster range", [], True, None),
+        ("muster >=5.68.0 <6.0.0", ["--set", "components.muster.versionRange=>=5.68.0 <6.0.0"], True, None),
+        ("the organizations off at the platformNamespaces floor", MUSTER_NAMES_AT, False, None),
+    ):
+        m = on_.docs(on_.meta(chart, *(on_.ON if on else []), *SHAPE, *extra), f"meta, {what}")
+        got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
+        check(got == want, f"{what}: muster's release gets platformNamespaces {want} ({got})")
+    for what, extra, needle in (
+        ("an own platformNamespaces that names another namespace at the floor",
+         [*MUSTER_NAMES_AT, "--set-json", 'muster.muster.platformNamespaces=["shared"]'],
+         "differs from the one agentPlatformOrganizations.enabled derives"),
+        ("an own platformNamespaces below the floor",
+         [*MUSTER_AT, "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'],
+         "is set, but below muster 5.78.0-rc.1"),
+        ("an own empty platformNamespaces below the floor",
+         [*MUSTER_AT, "--set-json", "muster.muster.platformNamespaces=[]"],
+         "is set, but below muster 5.78.0-rc.1"),
+    ):
+        r = on_.meta(chart, *on_.ON, *SHAPE, *extra)
+        check(r.returncode != 0 and needle in r.stderr and "muster.muster.platformNamespaces" in r.stderr,
+              f"{what}: the render fails naming muster.muster.platformNamespaces "
+              f"({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
+
+
 def check_muster_serves(chart, conn):
     """One condition (agent-platform.muster.servesPlatformPublic): from the muster
     floor 5.75.0-rc.1 muster serves public-agents beside the organization
@@ -380,6 +430,7 @@ def main():
     check_agent_manager_namespace(chart, conn, m)
     check_own_admins(chart)
     check_muster_serves(chart, conn)
+    check_platform_names(chart, conn)
     failed = [w for ok, w in results if not ok]
     print(f"{len(results) - len(failed)}/{len(results)} checks as expected")
     if failed:
