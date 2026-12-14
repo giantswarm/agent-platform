@@ -32,7 +32,7 @@ that overlap). The two renders must say:
   name, and no single selector; with the change-over as well, its
   mcpserver-editor binds muster's own subjects without tenants.platformTeam,
   which keeps workflow-editor and agent-platform:admin in public-agents. The
-  chart's default range (>=5.75.0) is at the floor. Below it (gazelle's
+  chart's default range is at the floor. Below it (gazelle's
   >=5.68.0) the change-over changes neither. Then the render fails while
   muster's own subjects name a subject of the team as an RBAC identity (a
   group, the team's ServiceAccount without a
@@ -45,7 +45,7 @@ that overlap). The two renders must say:
   giantswarm/giantswarm#39884) muster's release gets platformNamespaces
   [public-agents]: muster exposes the connectors there without the namespace,
   with the names they had in muster's namespace. The chart's default range
-  (>=5.78.0) is at the floor. Below it and with the organizations off it gets
+  is at the floor. Below it and with the organizations off it gets
   none; an own
   muster.muster.platformNamespaces fails the render where it differs, or where
   the chart derives none (muster's chart below the floor refuses the key);
@@ -342,7 +342,7 @@ def check_platform_names(chart, conn):
     # The organizations off: the chart derives none, so an own value fails.
     for what, extra in (
         ("the organizations off, an own platformNamespaces at the floor", [*MUSTER_NAMES_AT, "--set-json", 'muster.muster.platformNamespaces=["shared"]']),
-        ("the organizations off, an own empty platformNamespaces below the floor", ["--set-json", "muster.muster.platformNamespaces=[]"]),
+        ("the organizations off, an own empty platformNamespaces at the default range", ["--set-json", "muster.muster.platformNamespaces=[]"]),
     ):
         r = on_.meta(chart, *SHAPE, *extra)
         check(r.returncode != 0 and "agentPlatformOrganizations.enabled is off" in r.stderr and "muster.muster.platformNamespaces" in r.stderr,
