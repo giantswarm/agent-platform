@@ -100,7 +100,7 @@ Usage: include "agent-platform.componentEnabled" (dict "root" $root "name" "agen
 {{- /* An `enabled: null` is no switch: Helm keeps a null only for a key the
        chart's values do not default, the entries below that follow another. */ -}}
 {{- if and (hasKey $c "enabled") (not (kindIs "invalid" $c.enabled)) }}{{- $on = $c.enabled }}
-{{- else if has .name (list "kagent-crds" "substrate" "substrate-crds" "google-access-token-credential-provider") }}
+{{- else if has .name (list "kagent-crds" "substrate" "substrate-crds" "substrate-podcert" "substrate-atelet" "google-access-token-credential-provider") }}
 {{- /* The kagent line ships its CRDs as their own chart and has no runtime
        without Agent Substrate; without an explicit switch these follow
        components.kagent, so a consumer turns on kagent and gets its CRDs, its
@@ -964,9 +964,9 @@ overwrite would hide a values file that still spells the old key.
     on the other side of a toolchain: agent-manager toolchains.repository (the
     first source's registry, an own value stands) and
     toolchains.registryConfig.secretName (an own value must agree), and
-    substrate atelet.imagePullSecrets (after the installation's own entries),
-    each from the floor of that component's line that takes the key; kagent's
-    controller.sessionToolImageRepositories comes from
+    substrate-atelet atelet.registryCredentialSecrets (after the
+    installation's own entries), each from the floor of that component's line
+    that takes the key; kagent's config.sessions.toolImageRepositories comes from
     agent-platform.kagent.sessionToolImages.
   connector-manager: the login (oauth.resourceServer.authorizationServers,
     oauth.resourceServer.trustedIssuers, and oauth.authorizationServer.openIDProvider where global.identity
@@ -993,19 +993,18 @@ overwrite would hide a values file that still spells the old key.
     trustedAudiences, baseURL) is not derived here but on the shaped values
     (agent-platform.identity.apply), so the connectivity release guards and
     wires the same block.
-  substrate: atelet.serviceAccount.annotations and
-    ateApiServer.serviceAccount.annotations gain eks.amazonaws.com/role-arn,
+  substrate, substrate-atelet: atelet.serviceAccount.annotations and
+    ateApi.serviceAccount.annotations gain eks.amazonaws.com/role-arn,
     the IRSA role the store block renders, while it does (a differing explicit
-    role fails the render); atelet.extraEnv and ateApiServer.extraEnv gain the
+    role fails the render); objectStorePlugin.extraEnv gains the
     S3 environment of the s3proxy façade (capz, or the façade alone) next to
-    an installation's own entries (one of the derived names fails the render);
-    postgres.connectionStringSecretRef, on the platform Cluster —
-    the derived CNPG connection Secret <postgres.clusterName>-<key>-app
-    (key uri) the connectivity release's hook writes into ate-system for the
+    an installation's own entries (one of the derived names fails the render).
+  substrate: postgres.readWriteConnectionStringSecretRef and
+    ownerConnectionStringSecretRef, on the platform Cluster — the derived CNPG
+    connection Secret <postgres.clusterName>-<key>-app (key uri) the
+    connectivity release's hook writes into ate-system for the
     postgres.databases entry postgres.substrateDatabase names
-    (agent-platform.substrate.postgresMode; the
-    `auto` of substrate.postgres.enabled itself is resolved by
-    agent-platform.shape.apply, with the other cluster-shape knobs), and
+    (agent-platform.substrate.postgresMode), and
     postgres.readWriteRole and postgres.ownerRole, both the role that Secret
     logs in as (postgres.applicationDatabase.owner): ate-api-server runs
     SET ROLE on every connection, and the chart's default `postgres` is a
@@ -1016,14 +1015,16 @@ overwrite would hide a values file that still spells the old key.
     agent-platform.giantswarm.io/organization (an entry added when none names ate-golden; a
     different selector there fails the render), and an ownNamespaceSelector
     entry on the same label, each derived entry once; a Substrate floor below
-    1.12.0 fails the render. Always ateController.gvisorWorker.followRelease:
-    true, so ate-controller runs every gVisor pool on its own release's
-    ateom-gvisor and the workers follow the release Flux resolves, patches
-    included (giantswarm/agent-platform#822; an own false fails the render). Its
-    atelet.imageCache.pinnedImages is NOT derived here: the kagent release's
+    1.12.0 fails the render. atenetRouter.ingressAllowedSPIFFEIDs, while
+    kagent is on: the kagent controller's ServiceAccount, the router's one
+    mTLS client (an own list stands).
+  substrate-atelet: substrateReleaseName, the substrate release's name, and
+    atelet.registryCredentialSecrets with toolchain-manager.registryPullSecret
+    after the installation's own entries, while the toolchain-manager is on.
+    Its atelet.imageCache.pinnedImages is NOT derived here: the kagent release's
     ConfigMap kagent-images feeds it through the HelmRelease's valuesFrom
-    (components.substrate.valuesFromRefs), so no copy of a digest lives here.
-Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson
+    (components.substrate-atelet.valuesFromRefs), so no copy of a digest lives here.
+Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key) | fromJson
 */}}
 {{- /* What muster and agent-manager take while connector-manager runs beside
 muster: their own connector writes refuse, naming the tools that write
@@ -2206,28 +2207,14 @@ where the installation's models are. */ -}}
 {{- if and (eq .name "model-manager") (not (dig "github" "oauthClient" "existingSecret" "" (index .root.Values "model-manager" | default dict))) (not (dig "muster" "oauth" "server" "enabled" true (.root.Values.muster | default dict))) -}}
 {{- $_ := set $derived "oauth" (dict "enabled" false) -}}
 {{- end -}}
-{{- if eq .name "model-manager" -}}
-{{- $model := index .root.Values "model-manager" | default dict -}}
-{{- $oauth := get $derived "oauth" | default dict -}}
-{{- $storage := dig "oauth" "storage" dict $model -}}
-{{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
-{{- $valkey := include "agent-platform.valkeyACLUserStorage" . | fromJson -}}
-{{- $storage = dict "type" "valkey" "valkey" $valkey -}}
-{{- if include "agent-platform.modelManager.usesTopLevelStorage" $.root -}}
-{{- $_ := set $oauth "storage" $storage -}}
-{{- else -}}
-{{- $_ := set $oauth "authorizationServer" (dict "storage" $storage) -}}
-{{- end -}}
-{{- $_ := set $derived "oauth" $oauth -}}
-{{- end -}}
-{{- $floor := include "agent-platform.semverRangeFloor" (dig "model-manager" "versionRange" "" .root.Values.components) -}}
-{{- if and $floor (ge ((semver $floor).Compare (semver "2.2.0-rc.26")) 0) (gt (int (dig "replicaCount" 1 $model)) 1) (dig "enabled" (dig "oauth" "enabled" true $model) $oauth) (eq (dig "type" "" $storage) "valkey") (dig "valkey" "username" "" $storage) (dig "valkey" "keyPrefix" "" $storage) (not (hasKey (dig "jobs" dict $model) "shared")) -}}
-{{- $_ := set $derived "jobs" (dict "shared" true) -}}
-{{- end -}}
-{{- end -}}
-{{- if and (eq .name "substrate") (eq (include "agent-platform.substrateStore.crossplane" .root) "aws") -}}
+{{- /* The substrate and substrate-atelet releases read the one substrate
+block (components.substrate-atelet), so the store's identity, its S3
+environment and atelet's registry credentials reach both: atelet's keys take
+effect in the atelet release, ate-api-server's in the substrate release. */ -}}
+{{- $substrateRelease := has .name (list "substrate" "substrate-atelet") -}}
+{{- if and $substrateRelease (eq (include "agent-platform.substrateStore.crossplane" .root) "aws") -}}
 {{- $arn := include "agent-platform.substrateStore.awsRoleArn" .root -}}
-{{- range $key := list "atelet" "ateApiServer" -}}
+{{- range $key := list "atelet" "ateApi" -}}
 {{- $own := dig $key "serviceAccount" "annotations" "eks.amazonaws.com/role-arn" "" ($.root.Values.substrate | default dict) -}}
 {{- if and $own (ne $own $arn) -}}
 {{- fail (printf "substrate.%s.serviceAccount.annotations[eks.amazonaws.com/role-arn] (%s) differs from the IRSA role kagent.harness.snapshotStore renders (%s): the store block names the role (crossplane.aws.roleName, else the bucket name) — leave the annotation unset" $key $own $arn) -}}
@@ -2235,55 +2222,65 @@ where the installation's models are. */ -}}
 {{- $_ := set $derived $key (dict "serviceAccount" (dict "annotations" (dict "eks.amazonaws.com/role-arn" $arn))) -}}
 {{- end -}}
 {{- end -}}
-{{- if and (eq .name "substrate") (include "agent-platform.substrateStore.s3proxy" .root) -}}
+{{- if and $substrateRelease (include "agent-platform.substrateStore.s3proxy" .root) -}}
+{{- /* The object store plugin moves the snapshots for atelet and
+ate-api-server and reads the S3 environment; atelet's and ate-api-server's
+own environment no longer reaches it. */ -}}
 {{- $env := include "agent-platform.substrateStore.s3proxyEnv" .root | fromJsonArray -}}
 {{- $names := list -}}{{- range $env -}}{{- $names = append $names .name -}}{{- end -}}
-{{- range $key := list "atelet" "ateApiServer" -}}
-{{- $own := dig $key "extraEnv" list ($.root.Values.substrate | default dict) -}}
+{{- $own := dig "objectStorePlugin" "extraEnv" list ($.root.Values.substrate | default dict) -}}
 {{- range $own -}}
 {{- if has .name $names -}}
-{{- fail (printf "substrate.%s.extraEnv names %s, which kagent.harness.snapshotStore derives for the s3proxy façade (AWS_ENDPOINT_URL, AWS_REGION, AWS_S3_USE_PATH_STYLE and the key pair from the Secret substrate-s3proxy) — leave the S3 variables to the store block" $key .name) -}}
+{{- fail (printf "substrate.objectStorePlugin.extraEnv names %s, which kagent.harness.snapshotStore derives for the s3proxy façade (AWS_ENDPOINT_URL, AWS_REGION, AWS_S3_USE_PATH_STYLE and the key pair from the Secret substrate-s3proxy) — leave the S3 variables to the store block" .name) -}}
 {{- end -}}
 {{- end -}}
-{{- $_ := set $derived $key (dict "extraEnv" (concat $own $env)) -}}
-{{- end -}}
+{{- $_ := set $derived "objectStorePlugin" (dict "extraEnv" (concat $own $env)) -}}
 {{- end -}}
 {{- if and (eq .name "substrate") (eq (include "agent-platform.substrate.postgresMode" .root) "cnpg") -}}
+{{- /* Both logins read the Secret the connectivity release derives for the
+Substrate database, key uri, and both roles are its user: the CNPG Cluster has
+one application user, which owns the tables. An own Secret reference stands. */ -}}
 {{- $ref := dict "name" (include "agent-platform.substrate.databaseSecretName" .root) "key" "uri" -}}
-{{- $own := dig "postgres" "connectionStringSecretRef" dict (.root.Values.substrate | default dict) -}}
-{{- $ownName := dig "name" "" $own -}}
-{{- $ownKey := dig "key" "" $own -}}
-{{- if or (and $ownName (ne $ownName $ref.name)) (and $ownKey (ne $ownKey $ref.key)) -}}
-{{- fail (printf "substrate.postgres.connectionStringSecretRef (%s/%s) differs from the Secret the connectivity release derives for postgres.databases.%s (%s/%s): leave it unset — it follows postgres.clusterName and postgres.substrateDatabase — or name an external database in substrate.postgres.readWriteConnectionString" $ownName $ownKey (include "agent-platform.substrate.databaseKey" .root) $ref.name $ref.key) -}}
+{{- $out := dict -}}
+{{- range $k := list "readWriteConnectionStringSecretRef" "ownerConnectionStringSecretRef" -}}
+{{- if not (dig "name" "" (dig "postgres" $k dict ($.root.Values.substrate | default dict) | default dict)) -}}
+{{- $_ := set $out $k $ref -}}
+{{- end -}}
 {{- end -}}
 {{- $role := .root.Values.postgres.applicationDatabase.owner | default "kagent" -}}
 {{- range $key := list "readWriteRole" "ownerRole" -}}
 {{- $ownRole := dig "postgres" $key "" ($.root.Values.substrate | default dict) -}}
 {{- if and $ownRole (ne $ownRole $role) -}}
-{{- fail (printf "substrate.postgres.%s (%s) differs from the role the derived DSN logs in as, postgres.applicationDatabase.owner (%s): ate-api-server runs SET ROLE on every connection and the Cluster's application role is not a member of another — leave it unset" $key $ownRole $role) -}}
+{{- fail (printf "substrate.postgres.%s (%s) differs from the role the derived connection string logs in as, postgres.applicationDatabase.owner (%s): ate-api-server runs SET ROLE on every connection and the Cluster's application role is not a member of another — leave it unset" $key $ownRole $role) -}}
 {{- end -}}
+{{- $_ := set $out $key $role -}}
 {{- end -}}
-{{- $_ := set $derived "postgres" (dict "connectionStringSecretRef" $ref "readWriteRole" $role "ownerRole" $role) -}}
+{{- $_ := set $derived "postgres" $out -}}
 {{- end -}}
 {{- if eq .name "substrate" -}}
-{{- /* The workers run the release the control plane runs
-(giantswarm/agent-platform#822): ate-controller starts every gVisor pool on
-its own release's ateom-gvisor, so a Substrate patch Flux resolves within the
-range rolls the pool with the atelet, no chart release. Set here rather than
-left to the Substrate chart's default; an own false fails the render. */ -}}
-{{- if eq (toString (dig "ateController" "gvisorWorker" "followRelease" true (.root.Values.substrate | default dict))) "false" -}}
-{{- fail "substrate.ateController.gvisorWorker.followRelease is false: the workers would run the WorkerPool's spec.workerImage (the floor of components.substrate.versionRange) while the atelet runs the release Flux resolves, so a Substrate patch would run a newer atelet beside an older worker — leave it unset; the chart sets it (giantswarm/agent-platform#822)" -}}
+{{- if dig "ateController" "gvisorWorker" "followRelease" nil (.root.Values.substrate | default dict) | kindIs "invalid" | not -}}
+{{- fail "substrate.ateController.gvisorWorker.followRelease is gone from the Substrate chart: the WorkerPool's spec.workerImage, which this chart derives from the floor of components.substrate.versionRange, is what the workers run — remove the key" -}}
 {{- end -}}
-{{- $_ := set $derived "ateController" (dict "gvisorWorker" (dict "followRelease" true)) -}}
+{{- /* The atenet router admits only the mTLS clients it names: the kagent
+controller's ServiceAccount, by its pod identity's SPIFFE ID. An own list
+stands. */ -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent")) (not (dig "atenetRouter" "ingressAllowedSPIFFEIDs" list (.root.Values.substrate | default dict))) -}}
+{{- $kagent := .root.Values.kagent | default dict -}}
+{{- $sa := dig "controller" "serviceAccount" "name" "" $kagent | default (printf "%s-controller" ($kagent.fullnameOverride | default "kagent")) -}}
+{{- $_ := set $derived "atenetRouter" (dict "ingressAllowedSPIFFEIDs" (list (printf "spiffe://cluster.local/ns/%s/sa/%s" (include "agent-platform.kagent.namespace" .root) $sa))) -}}
+{{- end -}}
+{{- end -}}
+{{- if eq .name "substrate-atelet" -}}
+{{- /* atelet's objects keep the names the substrate release grants by. */ -}}
+{{- $_ := set $derived "substrateReleaseName" (include "agent-platform.childName" (dict "root" .root "name" "substrate")) -}}
 {{- /* atelet pulls a Session's tool images with
 toolchain-manager.registryPullSecret, after the installation's own entries,
-while the toolchain-manager is on, from the Substrate floor that takes the key
-(agent-platform.substrate.ateletPullSecretsFloor). */ -}}
+while the toolchain-manager is on. */ -}}
 {{- $pullSecret := (include "agent-platform.toolchains.registries" .root | fromJson).pullSecret -}}
-{{- if and $pullSecret (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "substrate" "version" (include "agent-platform.substrate.ateletPullSecretsFloor" .root))) -}}
+{{- if $pullSecret -}}
 {{- $atelet := get $derived "atelet" | default dict -}}
-{{- $own := dig "atelet" "imagePullSecrets" list (.root.Values.substrate | default dict) -}}
-{{- $_ := set $atelet "imagePullSecrets" (uniq (concat $own (list (dict "name" $pullSecret)))) -}}
+{{- $own := dig "atelet" "registryCredentialSecrets" list (.root.Values.substrate | default dict) -}}
+{{- $_ := set $atelet "registryCredentialSecrets" (uniq (concat $own (list (dict "name" $pullSecret)))) -}}
 {{- $_ := set $derived "atelet" $atelet -}}
 {{- end -}}
 {{- end -}}
@@ -4302,35 +4299,29 @@ Usage: include "agent-platform.omitPath" (dict "vals" $vals "path" "a.b")
 {{- end -}}
 
 {{/*
-Where Agent Substrate's control-plane database lives: "bundled" (the substrate
-chart's single-instance StatefulSet — substrate.postgres.enabled true, or `auto`
-while neither of the other two applies), "external" (an explicit
-substrate.postgres.readWriteConnectionString, or substrate.postgres.connectionStringSecretRef
-naming a Secret that holds one), "cnpg" (the platform's CNPG Cluster,
-postgres.enabled, through the postgres.databases entry postgres.substrateDatabase
-names and its derived Secret),
-or "" when none of the three holds (substrate.postgres.enabled false without a
-Cluster or a connection string) — which validateSubstrate refuses. The
-connectivity chart carries the same helper and resolves `auto` the same way.
+Where Agent Substrate's control-plane database lives: "cnpg" (the platform's
+CNPG Cluster, postgres.enabled, through the postgres.databases entry
+postgres.substrateDatabase names and its derived Secret), "external"
+(substrate.postgres.readWriteConnectionStringSecretRef names a Secret), or ""
+when neither holds, which validateSubstrate refuses: the Substrate chart deploys
+no PostgreSQL. The keys of the earlier chart's bundled and DSN shapes fail the
+render. The connectivity chart carries the same helper.
 Usage: include "agent-platform.substrate.postgresMode" .
 */}}
 {{- define "agent-platform.substrate.postgresMode" -}}
 {{- $sub := .Values.substrate | default dict -}}
-{{- $bundled := dig "postgres" "enabled" "auto" $sub | toString -}}
-{{- if dig "postgres" "connectionString" "" $sub -}}
-{{- fail "substrate.postgres.connectionString is gone from the Substrate chart since 1.6.0, which reads substrate.postgres.readWriteConnectionString (and ownerConnectionString, defaulting to it): rename the key" -}}
+{{- $pg := dig "postgres" dict $sub | default dict -}}
+{{- if eq (toString (dig "enabled" "" $pg)) "true" -}}
+{{- fail "substrate.postgres.enabled is true, but the Substrate chart deploys no PostgreSQL: run Substrate on the platform's CloudNativePG database (postgres.enabled with the postgres.databases entry postgres.substrateDatabase names), or name an external database in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef" -}}
 {{- end -}}
-{{- $conn := dig "postgres" "readWriteConnectionString" "" $sub -}}
-{{- $ref := dig "postgres" "connectionStringSecretRef" dict $sub -}}
-{{- $refOn := or (dig "enabled" false $ref) (dig "name" "" $ref) -}}
+{{- range $k := list "connectionString" "readWriteConnectionString" "connectionStringSecretRef" -}}
+{{- if dig $k "" $pg -}}
+{{- fail (printf "substrate.postgres.%s is gone from the Substrate chart, which reads each login's connection string from a Secret: name them in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef ({name, key})" $k) -}}
+{{- end -}}
+{{- end -}}
 {{- $cnpg := and .Values.postgres.enabled (ne (dig "databases" (include "agent-platform.substrate.databaseKey" .) "enabled" true .Values.postgres) false) -}}
-{{- if not (has $bundled (list "auto" "true" "false")) -}}
-{{- fail (printf "substrate.postgres.enabled must be one of auto, true, false (got %s)" $bundled) -}}
-{{- end -}}
-{{- if or (eq $bundled "true") (and (eq $bundled "auto") (not $conn) (not $cnpg) (not $refOn)) -}}bundled
-{{- else if $conn -}}external
-{{- else if $cnpg -}}cnpg
-{{- else if $refOn -}}external
+{{- if $cnpg -}}cnpg
+{{- else if dig "readWriteConnectionStringSecretRef" "name" "" $pg -}}external
 {{- end -}}
 {{- end -}}
 
@@ -4489,7 +4480,7 @@ snapshotLocation agreeing with the derived one.
 {{- $mode := include "agent-platform.substrateStore.mode" . -}}
 {{- if $xp.enabled -}}
 {{- if not (has $xp.provider (list "aws" "capz")) -}}
-{{- fail (printf "kagent.harness.snapshotStore.crossplane.provider=%s is not supported; the chart provisions the snapshot store on aws (S3 + IRSA) and capz (Azure Blob behind the s3proxy façade, Workload Identity) — elsewhere name the store in kagent.harness.snapshotLocation and its access in substrate.atelet.extraEnv / substrate.ateApiServer.extraEnv, or front an Azure Blob account provisioned by hand with kagent.harness.snapshotStore.s3proxy" $xp.provider) -}}
+{{- fail (printf "kagent.harness.snapshotStore.crossplane.provider=%s is not supported; the chart provisions the snapshot store on aws (S3 + IRSA) and capz (Azure Blob behind the s3proxy façade, Workload Identity) — elsewhere name the store in kagent.harness.snapshotLocation and its access in substrate.objectStorePlugin.extraEnv, or front an Azure Blob account provisioned by hand with kagent.harness.snapshotStore.s3proxy" $xp.provider) -}}
 {{- end -}}
 {{- range $k := list "providerConfigRef" "region" -}}
 {{- if not (index $xp $k) -}}
@@ -4611,11 +4602,12 @@ run it.
     nor kagent.harness.snapshotStore.crossplane: the platform Harness's
     snapshotPolicy.location is the installation's snapshot store — an S3 bucket
     on CAPA with IRSA (the store block provisions it), an S3-compatible store
-    with its endpoint in substrate.atelet.extraEnv, a lab's in-cluster store —
-    and has no default.
-  * Substrate on with no control-plane database: neither the bundled
-    StatefulSet, nor an explicit readWriteConnectionString, nor the platform's CNPG
-    Cluster with the postgres.databases entry postgres.substrateDatabase names.
+    with its endpoint in substrate.objectStorePlugin.extraEnv, a lab's
+    in-cluster store — and has no default.
+  * Substrate on with no control-plane database: neither an external
+    database's Secret (substrate.postgres.readWriteConnectionStringSecretRef)
+    nor the platform's CNPG Cluster with the postgres.databases entry
+    postgres.substrateDatabase names.
   * Substrate on the platform's CNPG Cluster with postgres.substrateDatabase
     naming no postgres.databases entry.
   * Substrate on under a LIVE render (the Helm CLI, --dry-run=server,
@@ -4641,13 +4633,13 @@ run it.
 {{- fail "components.substrate.enabled is true but components.substrate-crds.enabled is not: the substrate chart's WorkerPool, SandboxConfig and CSIDriverConfig objects need the ate.dev CRDs the substrate-crds chart renders; turn both on" -}}
 {{- end -}}
 {{- if and $kagent (not (include "agent-platform.kagent.snapshotLocation" .)) -}}
-{{- fail "kagent.harness.snapshotLocation is required when components.kagent is on: the Substrate snapshot location the platform Harness writes the actors' snapshots to (snapshotPolicy.location), an object-store URL such as s3://<bucket>/<prefix> — the installation's S3 bucket (IRSA on CAPA; kagent.harness.snapshotStore.crossplane provisions it and derives the location), an S3-compatible store with its endpoint and credentials in substrate.atelet.extraEnv, or a lab's in-cluster store (substrate.rustfs.enabled: true, s3://ate-snapshots/<prefix>)" -}}
+{{- fail "kagent.harness.snapshotLocation is required when components.kagent is on: the Substrate snapshot location the platform Harness writes the actors' snapshots to (snapshotPolicy.location), an object-store URL such as s3://<bucket>/<prefix> — the installation's S3 bucket (IRSA on CAPA; kagent.harness.snapshotStore.crossplane provisions it and derives the location), an S3-compatible store with its endpoint and credentials in substrate.objectStorePlugin.extraEnv, or a lab's in-cluster store (substrate.rustfs.enabled: true, s3://ate-snapshots/<prefix>)" -}}
 {{- end -}}
 {{- if $substrate -}}
 {{- include "agent-platform.substrate.validateRange" . -}}
 {{- end -}}
 {{- if and $substrate (not (include "agent-platform.substrate.postgresMode" .)) -}}
-{{- fail "components.substrate is on but Agent Substrate's control plane has no database: turn postgres.enabled on (the platform's CNPG Cluster; the postgres.databases entry postgres.substrateDatabase names renders the Database and the connectivity release derives the connection Secret), or substrate.postgres.enabled (the chart's bundled single-instance StatefulSet, a lab's shape), or name an external database in substrate.postgres.connectionStringSecretRef (a Secret in ate-system holding the connection string) or substrate.postgres.readWriteConnectionString" -}}
+{{- fail "components.substrate is on but Agent Substrate's control plane has no database, and the Substrate chart deploys none: turn postgres.enabled on (the platform's CNPG Cluster; the postgres.databases entry postgres.substrateDatabase names renders the Database and the connectivity release derives the connection Secret), or name an external database in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef (Secrets in ate-system holding the connection strings)" -}}
 {{- end -}}
 {{- if and $substrate (eq (include "agent-platform.substrate.postgresMode" .) "cnpg") -}}
 {{- include "agent-platform.substrate.validateDatabaseKey" . -}}
@@ -4759,7 +4751,7 @@ agent-platform.validateSubstrate while components.substrate is on.
 {{- end -}}
 {{- end -}}
 {{- if not $ok -}}
-{{- fail (printf "components.substrate.versionRange %q does not confine one Substrate release and its patches: the kagent WorkerPool's worker image (ateom-gvisor) follows the range's floor, the atelet follows the release Flux resolves, and only a minor of the line changes the runtime contract the two share — so the range is one exact version (1.0.0) or a floor with the ceiling of its own minor and no -0 bound (>=1.0.0 <1.1.0 — a -0 anywhere makes Flux evaluate the line's dev builds against the range); a worker and an atelet of different contracts boot no golden actor (giantswarm/agent-platform#466)" $range) -}}
+{{- fail (printf "components.substrate.versionRange %q does not confine one Substrate release and its patches: the kagent WorkerPool's worker image (ateworker-gvisor) follows the range's floor, the atelet follows the release Flux resolves, and only a minor of the line changes the runtime contract the two share — so the range is one exact version (1.0.0) or a floor with the ceiling of its own minor and no -0 bound (>=1.0.0 <1.1.0 — a -0 anywhere makes Flux evaluate the line's dev builds against the range); a worker and an atelet of different contracts boot no golden actor (giantswarm/agent-platform#466)" $range) -}}
 {{- end -}}
 {{- end -}}
 
@@ -6369,13 +6361,6 @@ the CEL API's. */ -}}
 {{- end -}}
 {{- if kindIs "map" (dig "controller" "vpa" nil (index $v "kagent" | default dict)) -}}
 {{- $_ := set (index $v "kagent" "controller" "vpa") "enabled" $controllerVpa -}}
-{{- end -}}
-{{- /* substrate.postgres.enabled: `auto` resolved to the boolean the substrate
-chart takes — bundled iff neither the platform Cluster nor a connection string
-holds (agent-platform.substrate.postgresMode); the substrate release and the
-connectivity release both read the resolved value. */ -}}
-{{- if kindIs "map" (dig "postgres" nil (index $v "substrate" | default dict)) -}}
-{{- $_ := set (index $v "substrate" "postgres") "enabled" (eq (include "agent-platform.substrate.postgresMode" $root) "bundled") -}}
 {{- end -}}
 {{- include "agent-platform.shape.otlp" (dict "root" $root "values" $v) -}}
 {{- /* klausGateway.refusals.enabled: auto | true | false, resolved to the
@@ -10445,9 +10430,9 @@ certSecretRef:
 {{- $_ := set $snapshots "region" "us-east-1" -}}
 {{- $_ := set $snapshots "credentials" (dict "existingSecret" (include "agent-platform.organizations.operator" . | fromJson).snapshotSecret) -}}
 {{- else -}}
-{{- range dig "ateApiServer" "extraEnv" list $substrate -}}
+{{- range dig "objectStorePlugin" "extraEnv" list $substrate -}}
 {{- if eq .name "AWS_ENDPOINT_URL" -}}
-{{- $_ := set $snapshots "endpoint" (required "substrate.ateApiServer.extraEnv AWS_ENDPOINT_URL needs a value" .value) -}}
+{{- $_ := set $snapshots "endpoint" (required "substrate.objectStorePlugin.extraEnv AWS_ENDPOINT_URL needs a value" .value) -}}
 {{- else if eq .name "AWS_S3_USE_PATH_STYLE" -}}
 {{- $_ := set $snapshots "usePathStyle" (eq .value "true") -}}
 {{- else if eq .name "AWS_REGION" -}}

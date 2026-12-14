@@ -56,7 +56,7 @@ NO_DATA_PLANE := --set components.muster.enabled=false --set components.agentgat
 # The installation's Dex beside kagent: the kagent controller (the kagent-extensions
 # binary) identifies people by its tokens.
 KAGENT_IDENTITY := --set global.identity.issuerUrl=https://dex.ci.example.com --set global.identity.clientId=agent-platform
-VM := --set ingress.parentRefs[0].name=x --set kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents --set kagent.database.postgres.urlFile=/etc/kagent-db/uri --set kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db $(FLEET_APIS)
+VM := --set ingress.parentRefs[0].name=x --set kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents --set kagent.database.postgres.urlFile=/etc/kagent-db/uri --set kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db --set substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db $(FLEET_APIS)
 # Agent Substrate on, as the meta chart forwards it (the two Substrate entries
 # follow components.kagent there; the connectivity chart reads the roster).
 SUBSTRATE_ON := --set components.substrate.enabled=true --set components.substrate-crds.enabled=true

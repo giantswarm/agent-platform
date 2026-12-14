@@ -259,7 +259,7 @@ name, so the SSA-only databases hook holds create on its names alone.
 {{- if include "agent-platform.substrate.enabled" . -}}
 {{- $events := "pre-install,pre-upgrade" -}}
 {{- $out = append $out (dict "purpose" "substrate-bootstrap" "namespace" (include "agent-platform.substrate.podcertNamespace" .) "events" $events "rules" (list
-      (dict "resource" "secrets" "names" (list "service-dns-ca-pool" "pod-identity-ca-pool") "verbs" (list "get"))
+      (dict "resource" "secrets" "names" (list "service-dns-ca-pool" "pod-identity-ca-pool" "postgres-ca-pool") "verbs" (list "get"))
       $create)) -}}
 {{- $out = append $out (dict "purpose" "substrate-bootstrap" "namespace" (include "agent-platform.substrate.namespace" .) "events" $events "rules" (list
       (dict "resource" "secrets" "names" (list "actor-id-jwt-pool" "actor-id-ca-pool" "egress-mitm-ca-pool") "verbs" (list "get"))

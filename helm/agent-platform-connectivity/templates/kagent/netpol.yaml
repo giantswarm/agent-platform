@@ -146,7 +146,7 @@ spec:
             io.kubernetes.pod.namespace: {{ include "agent-platform.substrate.namespace" . }}
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "8443"
               protocol: TCP
     {{- end }}
     {{- with (include "agent-platform.kagent.authenticationJwks" . | fromJson) }}

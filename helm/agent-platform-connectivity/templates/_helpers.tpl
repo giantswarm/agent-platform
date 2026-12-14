@@ -2058,7 +2058,7 @@ snapshotLocation agreeing with the derived one.
 {{- $mode := include "agent-platform.substrateStore.mode" . -}}
 {{- if $xp.enabled -}}
 {{- if not (has $xp.provider (list "aws" "capz")) -}}
-{{- fail (printf "kagent.harness.snapshotStore.crossplane.provider=%s is not supported; the chart provisions the snapshot store on aws (S3 + IRSA) and capz (Azure Blob behind the s3proxy façade, Workload Identity) — elsewhere name the store in kagent.harness.snapshotLocation and its access in substrate.atelet.extraEnv / substrate.ateApiServer.extraEnv, or front an Azure Blob account provisioned by hand with kagent.harness.snapshotStore.s3proxy" $xp.provider) -}}
+{{- fail (printf "kagent.harness.snapshotStore.crossplane.provider=%s is not supported; the chart provisions the snapshot store on aws (S3 + IRSA) and capz (Azure Blob behind the s3proxy façade, Workload Identity) — elsewhere name the store in kagent.harness.snapshotLocation and its access in substrate.objectStorePlugin.extraEnv, or front an Azure Blob account provisioned by hand with kagent.harness.snapshotStore.s3proxy" $xp.provider) -}}
 {{- end -}}
 {{- range $k := list "providerConfigRef" "region" -}}
 {{- if not (index $xp $k) -}}
@@ -2299,32 +2299,26 @@ Truthy when the platform runs Agent Substrate: the substrate component is on
 {{- end -}}
 
 {{/*
-Where Substrate's control-plane database lives: "bundled" (the substrate chart's
-StatefulSet — substrate.postgres.enabled true, or `auto` while neither of the
-other two applies), "external" (an explicit substrate.postgres.readWriteConnectionString,
-or connectionStringSecretRef naming the Secret that holds one),
-"cnpg" (the platform's CNPG Cluster, through the postgres.databases entry
-postgres.substrateDatabase names and its derived Secret), or "" for none — the meta chart refuses the last and resolves
-`auto` to the boolean the substrate chart takes; this chart's guard says the
-same on its own render.
+Where Substrate's control-plane database lives: "cnpg" (the platform's CNPG
+Cluster, through the postgres.databases entry postgres.substrateDatabase names
+and its derived Secret), "external" (substrate.postgres
+.readWriteConnectionStringSecretRef names a Secret), or "" for none, which the
+meta chart refuses and this chart's guard refuses on its own render.
 */}}
 {{- define "agent-platform.substrate.postgresMode" -}}
 {{- $sub := .Values.substrate | default dict -}}
-{{- $bundled := dig "postgres" "enabled" "auto" $sub | toString -}}
-{{- if dig "postgres" "connectionString" "" $sub -}}
-{{- fail "substrate.postgres.connectionString is gone from the Substrate chart since 1.6.0, which reads substrate.postgres.readWriteConnectionString (and ownerConnectionString, defaulting to it): rename the key" -}}
+{{- $pg := dig "postgres" dict $sub | default dict -}}
+{{- if eq (toString (dig "enabled" "" $pg)) "true" -}}
+{{- fail "substrate.postgres.enabled is true, but the Substrate chart deploys no PostgreSQL: run Substrate on the platform's CloudNativePG database (postgres.enabled with the postgres.databases entry postgres.substrateDatabase names), or name an external database in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef" -}}
 {{- end -}}
-{{- $conn := dig "postgres" "readWriteConnectionString" "" $sub -}}
-{{- $ref := dig "postgres" "connectionStringSecretRef" dict $sub -}}
-{{- $refOn := or (dig "enabled" false $ref) (dig "name" "" $ref) -}}
+{{- range $k := list "connectionString" "readWriteConnectionString" "connectionStringSecretRef" -}}
+{{- if dig $k "" $pg -}}
+{{- fail (printf "substrate.postgres.%s is gone from the Substrate chart, which reads each login's connection string from a Secret: name them in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef ({name, key})" $k) -}}
+{{- end -}}
+{{- end -}}
 {{- $cnpg := and .Values.postgres.enabled (ne (dig "databases" (include "agent-platform.substrate.databaseKey" .) "enabled" true .Values.postgres) false) -}}
-{{- if not (has $bundled (list "auto" "true" "false")) -}}
-{{- fail (printf "substrate.postgres.enabled must be one of auto, true, false (got %s)" $bundled) -}}
-{{- end -}}
-{{- if or (eq $bundled "true") (and (eq $bundled "auto") (not $conn) (not $cnpg) (not $refOn)) -}}bundled
-{{- else if $conn -}}external
-{{- else if $cnpg -}}cnpg
-{{- else if $refOn -}}external
+{{- if $cnpg -}}cnpg
+{{- else if dig "readWriteConnectionStringSecretRef" "name" "" $pg -}}external
 {{- end -}}
 {{- end -}}
 
