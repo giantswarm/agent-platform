@@ -1,0 +1,72 @@
+{{- /*
+The kagent controller runs the kagent-extensions binary, which authenticates a
+ServiceAccount token with a TokenReview and authorizes every call with a
+SubjectAccessReview. The kagent chart grants neither while
+config.server.auth.serviceAccount is unset (the binary refuses to start with
+it set) and metrics are served without TLS, so this chart grants both to the
+controller's ServiceAccount.
+
+The controller trusts the person its authenticator names, so its API port
+admits only the platform's callers: kagent.controller.networkPolicy.from,
+which the meta chart derives (the agentgateway data plane, Substrate's egress
+gateway, workspace-manager, klaus-gateway and agent-platform-operator, each
+while on) and to which an installation adds its own peers.
+*/ -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent") }}
+{{- $kagent := .Values.kagent | default dict }}
+{{- $kagentNs := $kagent.namespaceOverride | default .Release.Namespace }}
+{{- $fullname := $kagent.fullnameOverride | default "kagent" }}
+{{- $sa := dig "controller" "serviceAccount" "name" "" $kagent | default (printf "%s-controller" $fullname) }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "name" . }}-kagent-controller-reviews
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "name" . }}-kagent-controller-reviews
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "name" . }}-kagent-controller-reviews
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ $kagentNs }}
+{{- $from := dig "controller" "networkPolicy" "from" list $kagent }}
+{{- if and .Values.networkPolicy.enabled $from }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-controller
+  namespace: {{ $kagentNs }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kagent
+      app.kubernetes.io/component: controller
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- toYaml $from | nindent 8 }}
+      ports:
+        - port: 8083
+          protocol: TCP
+{{- end }}
+{{- end }}

@@ -102,8 +102,8 @@ Workspaces, base URL {{ $wmBase }} (routed: /.well-known/jwks.json):
 {{- end }}
 {{- end }}
 {{- with (include "agent-platform.kagent.sessionAdmission" . | fromJson) }}
-{{- if .jwksURL }}
-  kagent's Session admission: a Session naming a workspace volume is admitted with a grant the key set {{ .jwksURL }} verifies (issuer {{ .issuer }}, audience {{ .audience }}), naming the caller by email
+{{- if .jwksUrl }}
+  kagent's Session admission: a Session naming a workspace volume is admitted with a grant the key set {{ .jwksUrl }} verifies (issuer {{ .issuer }}, audience {{ .audience }}), naming the caller by email
 {{- end }}
 {{- end }}
 {{- end }}
