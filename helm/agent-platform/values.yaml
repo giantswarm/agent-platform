@@ -986,7 +986,13 @@ components:  # @schema additionalProperties: true
         optional: true
     omitEmptyKeys:
       - atelet.imageCache.pinnedImages
+    # The atelet DaemonSet rolls one node at a time; on 20+ nodes that exceeds
+    # helm-controller's 5m default, and a rollback would roll every node again,
+    # so the release retries instead (components.substrate's reasons).
     timeout: 15m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+    upgradeStrategy:  # @schema additionalProperties: true
+      name: RetryOnFailure  # @schema enum: [RemediateOnFailure, RetryOnFailure]
+      retryInterval: 5m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
   google-access-token-credential-provider:  # @schema additionalProperties: true
     chart: google-access-token-credential-provider
     # The Google access-token credential provider: an Agent Substrate

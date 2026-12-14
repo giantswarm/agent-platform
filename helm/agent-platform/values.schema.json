@@ -1416,6 +1416,23 @@
                             "type": "string",
                             "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
                         },
+                        "upgradeStrategy": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "enum": [
+                                        "RemediateOnFailure",
+                                        "RetryOnFailure"
+                                    ]
+                                },
+                                "retryInterval": {
+                                    "type": "string",
+                                    "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
+                                }
+                            }
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },

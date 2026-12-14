@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Assert the child HelmReleases' timeout and upgrade strategy in a meta render.
 
-The substrate release carries spec.timeout 15m (a cold roll of 20+ atelet nodes
-plus the WorkerPool exceeds helm-controller's 5m default) and the upgrade
+The substrate and substrate-atelet releases carry spec.timeout 15m (a cold roll
+of 20+ atelet nodes exceeds helm-controller's 5m default) and the upgrade
 strategy RetryOnFailure every 5m with no remediation block: Flux's rollback
 remediation stalls a release whose rollback target is gone, and every
 dependant with it (giantswarm/agent-platform#1367). Every other child keeps
@@ -64,6 +64,8 @@ def main() -> int:
         if name == "substrate" and remediate:
             want = ("15m", None, {"retries": retries})
         elif name == "substrate":
+            want = ("15m", {"name": "RetryOnFailure", "retryInterval": "5m"}, None)
+        elif name == "substrate-atelet":
             want = ("15m", {"name": "RetryOnFailure", "retryInterval": "5m"}, None)
         else:
             want = (None, None, {"retries": retries})
