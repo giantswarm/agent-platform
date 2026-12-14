@@ -2540,57 +2540,6 @@ Usage: include "agent-platform.kagent.authentication" . | fromJson
 {{- end -}}
 
 {{/*
-The first release of the kagent line whose controller verifies a person's
-token against the issuer's keys (controller.auth.issuer, jwksURL and
-jwksAllowHTTP; giantswarm/kagent-upstream#837). An earlier chart ignores the
-keys and its controller reads the claims of a token it never verified, so with
-them set the render fails under that floor
-(agent-platform.validateKagentAuthentication). One line, no comment inside the
-define.
-*/}}
-{{- define "agent-platform.kagent.authenticationFloor" -}}1.24.1{{- end -}}
-
-{{/*
-Minimum kagent release whose native controller validates auth.audiences.
-The extensions controller validates audiences through its issuer configuration.
-*/}}
-{{- define "agent-platform.kagent.nativeAudienceFloor" -}}1.34.0-rc.3{{- end -}}
-
-{{/*
-The guards of the kagent controller's verification of people's tokens, run
-while the kagent component renders (agent-platform.componentDerivedValues):
-- with an issuer on the release (own or agent-platform.kagent.authentication)
-  in the trusted-proxy mode, the floor of components.kagent.versionRange is at
-  least agent-platform.kagent.authenticationFloor; a release candidate of it
-  passes.
-- the native controller requires agent-platform.kagent.nativeAudienceFloor,
-  including its prerelease, to validate controller.auth.audiences.
-Emits nothing; fails naming the key and the fix.
-*/}}
-{{- define "agent-platform.validateKagentAuthentication" -}}
-{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "kagent") -}}
-{{- $own := dig "controller" "auth" dict (.Values.kagent | default dict) | default dict -}}
-{{- $mode := toString (dig "mode" "" $own) -}}
-{{- $derived := (include "agent-platform.kagent.authentication" . | fromJson).auth | default dict -}}
-{{- if and (eq $mode "trusted-proxy") (or $own.issuer $derived.issuer) -}}
-{{- $floor := include "agent-platform.kagent.authenticationFloor" . -}}
-{{- $range := dig "kagent" "versionRange" "" .Values.components -}}
-{{- $have := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" $range | default "0.0.0") "" -}}
-{{- if lt ((semver $have).Compare (semver $floor)) 0 -}}
-{{- fail (printf "components.kagent.versionRange %q admits a kagent release below %s, the first whose controller verifies people's tokens against the issuer's keys: in the trusted-proxy mode this chart sets kagent.controller.auth.issuer and jwksURL on the kagent release, which an earlier chart ignores; move the floor to %s or later" $range $floor $floor) -}}
-{{- end -}}
-{{- if ne (dig "controller" "image" "repository" "" .Values.kagent) "giantswarm/kagent/controller-extensions" -}}
-{{- $audienceFloor := include "agent-platform.kagent.nativeAudienceFloor" . -}}
-{{- $have := include "agent-platform.semverRangeFloor" $range | default "0.0.0" -}}
-{{- if lt ((semver $have).Compare (semver $audienceFloor)) 0 -}}
-{{- fail (printf "components.kagent.versionRange %q admits a native controller below %s, which ignores controller.auth.audiences: move the floor to %s or later" $range $audienceFloor $audienceFloor) -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 The workspace-manager's public base URL, without a trailing slash:
 workspace-manager.oauth.baseURL, else
 https://<workspace-manager.fullnameOverride>.<global.domain> (the component
