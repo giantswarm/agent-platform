@@ -6439,9 +6439,8 @@ The organizations' label is the same one the connectivity chart's policies
 select the organization namespaces by, and only the operator sets it
 (agent-platform-organization-labels). With the switch off an own
 muster.muster.mcpServerNamespaceSelector or mcpServerNamespaceSelectors
-travels unchanged, and an own muster.muster.platformNamespaces too, but the
-render fails while the muster floor is below
-agent-platform.muster.takesPlatformNamespaces. The render fails, naming what is missing, when the switch
+travels unchanged; an own muster.muster.platformNamespaces fails the render
+then: the chart derives none. The render fails, naming what is missing, when the switch
 is on and:
   * an own muster.muster.mcpServerNamespaceSelector differs from the derived
     one, or is set at all from the floor: mergeOverwrite cannot remove it, so
@@ -6474,10 +6473,10 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 */}}
 {{- define "agent-platform.muster.organizations" -}}
 {{- if not (include "agent-platform.organizations.on" .) -}}
-{{- /* With the switch off an own platformNamespaces travels unchanged, but only to a muster chart that takes it (any value, an empty list too: an earlier chart has a closed schema without the key). */ -}}
+{{- /* With the switch off muster serves no namespace but its own, and the chart derives no platformNamespaces: an own value (an empty list too) fails, as it does where the chart derives none with the switch on. */ -}}
 {{- $ownPlatform := dig "muster" "platformNamespaces" nil (.Values.muster | default dict) -}}
-{{- if and (not (kindIs "invalid" $ownPlatform)) (not (include "agent-platform.muster.takesPlatformNamespaces" .)) -}}
-{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but components.muster.versionRange (%q) is below muster %s on the 5.x line or %s on the 6.x line, whose chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the range's floor" (toJson $ownPlatform) (dig "muster" "versionRange" "" .Values.components) (include "agent-platform.muster.platformNamespacesFloor" .) (include "agent-platform.muster.platformNamespacesFloor6" .)) -}}
+{{- if not (kindIs "invalid" $ownPlatform) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but agentPlatformOrganizations.enabled is off: muster serves no namespace but its own, and the chart derives muster.platformNamespaces itself once the organizations are on: leave muster.muster.platformNamespaces unset" (toJson $ownPlatform)) -}}
 {{- end -}}
 {{- dict | toJson -}}
 {{- else -}}
@@ -6593,24 +6592,39 @@ The first muster release of the 6.x line that takes muster.platformNamespaces
 {{- define "agent-platform.muster.platformNamespacesFloor6" -}}6.0.0-rc.76{{- end -}}
 
 {{/*
-"true" when the floor of components.muster.versionRange takes
-muster.platformNamespaces, else empty: on the 5.x line from
-agent-platform.muster.platformNamespacesFloor, a release candidate of its
-version included (agent-platform.componentFloorAtLeast, so a floor of 5.78.0
-widened to 5.78.0-0 by gitops.prereleases holds); on the 6.x line from
-agent-platform.muster.platformNamespacesFloor6, compared with its release
-candidate number, because the 6.0.0 release candidates before it refuse the
-key.
+"true" when every muster release components.muster.versionRange admits takes
+muster.platformNamespaces, else empty. Each alternative of the range (split on
+"||") needs a floor (agent-platform.semverRangeFloor), at the floor of its
+line:
+  - 5.x and below: agent-platform.muster.platformNamespacesFloor, its
+    pre-release ignored as agent-platform.componentFloorAtLeast does, so a
+    floor of 5.78.0 widened to 5.78.0-0 by gitops.prereleases holds (5.78.0's
+    first release candidate takes the key);
+  - 6.x and later: agent-platform.muster.platformNamespacesFloor6, compared with
+    its release candidate number, because the 6.0.0 release candidates before
+    it refuse the key; a floor without a pre-release counts as widened to -0
+    with gitops.prereleases, so 6.0.0 then does not hold.
 Usage: include "agent-platform.muster.takesPlatformNamespaces" .
 */}}
 {{- define "agent-platform.muster.takesPlatformNamespaces" -}}
-{{- $raw := include "agent-platform.semverRangeFloor" (dig "muster" "versionRange" "" .Values.components) -}}
-{{- if $raw -}}
-{{- if lt ((semver $raw).Major | int) 6 -}}
-{{- include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" (include "agent-platform.muster.platformNamespacesFloor" .)) -}}
-{{- else if ge ((semver $raw).Compare (semver (include "agent-platform.muster.platformNamespacesFloor6" .))) 0 -}}true
+{{- $range := toString (dig "muster" "versionRange" "" .Values.components) -}}
+{{- $widened := dig "prereleases" false (.Values.gitops | default dict) -}}
+{{- $floor5 := semver (regexReplaceAll "-.*$" (include "agent-platform.muster.platformNamespacesFloor" .) "") -}}
+{{- $floor6 := semver (include "agent-platform.muster.platformNamespacesFloor6" .) -}}
+{{- $ok := and (trim $range) true -}}
+{{- range $alt := splitList "||" $range -}}
+{{- $raw := include "agent-platform.semverRangeFloor" $alt -}}
+{{- if not $raw -}}
+{{- $ok = false -}}
+{{- else if lt ((semver $raw).Major | int) 6 -}}
+{{- if lt ((semver (regexReplaceAll "-.*$" $raw "")).Compare $floor5) 0 -}}{{- $ok = false -}}{{- end -}}
+{{- else -}}
+{{- $v := $raw -}}
+{{- if and $widened (not (contains "-" $raw)) -}}{{- $v = printf "%s-0" $raw -}}{{- end -}}
+{{- if lt ((semver $v).Compare $floor6) 0 -}}{{- $ok = false -}}{{- end -}}
 {{- end -}}
 {{- end -}}
+{{- if $ok -}}true{{- end -}}
 {{- end -}}
 
 {{/*

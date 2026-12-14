@@ -307,6 +307,13 @@ def check_platform_names(chart, conn):
         # The 6.0.0 release candidates before giantswarm/muster#2142 refuse the key.
         ("muster >=6.0.0-rc.75 <7.0.0-0, before the 6.x floor", ["--set", "components.muster.versionRange=>=6.0.0-rc.75 <7.0.0-0"], True, None),
         ("muster >=6.0.0-rc.76 <7.0.0-0, the 6.x floor", ["--set", "components.muster.versionRange=>=6.0.0-rc.76 <7.0.0-0"], True, [PUBLIC]),
+        # Every alternative of the range and its widened form meet their line's floor.
+        ("muster >=5.78.0-rc.1 <6.0.0-0 || 6.0.0-rc.75", ["--set", "components.muster.versionRange=>=5.78.0-rc.1 <6.0.0-0 || 6.0.0-rc.75"], True, None),
+        ("muster >=5.78.0-rc.1 <6.0.0-0 || >=6.0.0-rc.76 <7.0.0-0",
+         ["--set", "components.muster.versionRange=>=5.78.0-rc.1 <6.0.0-0 || >=6.0.0-rc.76 <7.0.0-0"], True, [PUBLIC]),
+        ("muster >=6.0.0 <7.0.0 with gitops.prereleases (6.0.0-0 admits rc.75)",
+         ["--set", "components.muster.versionRange=>=6.0.0 <7.0.0", "--set", "gitops.prereleases=true"], True, None),
+        ("muster >=6.0.0 <7.0.0", ["--set", "components.muster.versionRange=>=6.0.0 <7.0.0"], True, [PUBLIC]),
         # muster refuses its own namespace as a platform namespace.
         ("muster's own namespace public-agents at the floor", [*MUSTER_NAMES_AT, "--set", f"muster.muster.namespace={PUBLIC}"], True, None),
     ):
@@ -331,18 +338,13 @@ def check_platform_names(chart, conn):
         check(r.returncode != 0 and needle in r.stderr and "muster.muster.platformNamespaces" in r.stderr,
               f"{what}: the render fails naming muster.muster.platformNamespaces "
               f"({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
-    # The organizations off: an own value travels unchanged to a muster chart
-    # that takes the key, and fails the render below the floor.
-    m = on_.docs(on_.meta(chart, *SHAPE, *MUSTER_NAMES_AT, "--set-json", 'muster.muster.platformNamespaces=["shared"]'),
-                 "meta, the organizations off with an own platformNamespaces at the floor")
-    got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
-    check(got == ["shared"], f"the organizations off at the floor: an own platformNamespaces travels unchanged ({got})")
+    # The organizations off: the chart derives none, so an own value fails.
     for what, extra in (
-        ("the organizations off, an own platformNamespaces below the floor", ["--set-json", 'muster.muster.platformNamespaces=["shared"]']),
+        ("the organizations off, an own platformNamespaces at the floor", [*MUSTER_NAMES_AT, "--set-json", 'muster.muster.platformNamespaces=["shared"]']),
         ("the organizations off, an own empty platformNamespaces below the floor", ["--set-json", "muster.muster.platformNamespaces=[]"]),
     ):
         r = on_.meta(chart, *SHAPE, *extra)
-        check(r.returncode != 0 and "whose chart refuses the key" in r.stderr and "muster.muster.platformNamespaces" in r.stderr,
+        check(r.returncode != 0 and "agentPlatformOrganizations.enabled is off" in r.stderr and "muster.muster.platformNamespaces" in r.stderr,
               f"{what}: the render fails naming muster.muster.platformNamespaces "
               f"({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
 
