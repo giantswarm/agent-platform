@@ -255,6 +255,7 @@ These are the main non-component settings. Component switches are in [Enabling a
 | `agent-platform-mcps.mcpServers` | `[]` | MCP servers rendered as `MCPServer` / `AgentgatewayBackend` CRs. |
 | `extraObjects` | `[]` | Extra manifests, rendered through `tpl`. |
 | `gitops.hooks.image` / `gitops.hooks.helmImage` | `gsoci.azurecr.io/giantswarm/kubectl` / `alpine-k8s` | Images for the hook Jobs. |
+| `gitops.verify.enabled` | `false` | Checks every chart source's cosign signature against the CircleCI project that publishes the chart. See [Chart signatures](#chart-signatures). |
 
 ## Components
 
@@ -791,6 +792,40 @@ To mirror the charts themselves, set `components.<name>.repository`. `make verif
 ## Security
 
 The controller renders the agentgateway data-plane pod, not Helm. The chart patches it through `AgentgatewayParameters` with restricted-PSS `securityContext` fields and `gateway.parameters.serviceType: ClusterIP`. Set `LoadBalancer` there when no front Gateway exposes the data plane.
+
+### Chart signatures
+
+Giant Swarm signs every chart it publishes keyless with cosign, in the CircleCI pipeline of the repository that builds it. The signing certificate names that repository's CircleCI project: issuer `https://oidc.circleci.com`, subject `https://circleci.com/api/v2/projects/<project-id>/pipeline-definitions/<definition-id>`. An installation that deploys only charts their publisher signed turns the check on:
+
+```yaml
+gitops:
+  verify:
+    enabled: true
+```
+
+Every OCIRepository the chart renders then carries `spec.verify`: provider `cosign`, keyless, with one `matchOIDCIdentity` entry. A component's source matches the project in `components.<name>.signingProject`, and the self-management source matches `gitops.self.signingProject`. `values.yaml` carries the project of every component chart. The subject pins the project and accepts any of its pipeline definitions, because a project gets new definitions over time. It also accepts `nil`, the definition a pipeline started by a legacy scheduled trigger signs with, as `modelServing.imageVerification` does. A signature from any other CircleCI project does not pass, Giant Swarm's other projects included.
+
+- **A failed check fails closed.** source-controller stores only a verified revision. If a release is unsigned or signed by another project, its source goes `SourceVerified=False` and keeps its last verified artifact, so the component stays on the chart it runs. If a component's first revision fails, the component does not install. A release that its publisher shipped unsigned holds the component until the next signed release.
+- **Every source, or the render fails.** With the switch on, an enabled component without a `signingProject` fails the render and names the key, for example a component an installation adds. Set the project of the chart's publisher, read from a signed release as shown below.
+- **Requirements.** Flux 2.8 or later: source-controller 1.8 is the first to read cosign v3 bundles, which Giant Swarm publishes as OCI referrers (`application/vnd.dev.sigstore.bundle.v0.3+json`). source-controller must also reach Sigstore's public trust root and transparency log. On a mirror (`gitops.mirror`), copy the signatures with the charts: `oras cp -r` copies the referrers, and a copy by digest keeps a signature valid.
+- **Development builds.** A chart pushed by hand, for example to an `insecure` lab registry, carries no signature. Leave the check off there.
+
+To read the project of a signed release and prove the identity before you set it:
+
+```bash
+ref=gsoci.azurecr.io/charts/giantswarm/valkey:0.4.22
+dig=$(crane digest "$ref"); repo=${ref%:*}
+for b in $(oras discover --format json "$repo@$dig" | jq -r '.referrers[] | select(.artifactType | test("sigstore.bundle")) | .digest'); do
+  layer=$(oras manifest fetch "$repo@$b" | jq -r '.layers[0].digest')
+  oras blob fetch --output - "$repo@$layer" | jq -r '.verificationMaterial.certificate.rawBytes' \
+    | base64 -d | openssl x509 -inform DER -noout -ext subjectAltName
+done
+cosign verify --certificate-oidc-issuer-regexp '^https://oidc\.circleci\.com$' \
+  --certificate-identity-regexp '^https://circleci\.com/api/v2/projects/<project-id>/pipeline-definitions/([a-f0-9-]+|nil)$' \
+  "$repo@$dig" >/dev/null && echo verified
+```
+
+`make verify-source-signatures` asserts the render: no `verify` by default, and with the switch on one `verify` block per source with its own chart's project.
 
 ## CRD lifecycle
 

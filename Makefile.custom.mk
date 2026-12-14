@@ -3159,6 +3159,12 @@ verify-mirror: ## Assert the air-gapped mirror (giantswarm/agent-platform#1259):
 	@HELM=$(HELM) python3 tests/verify-mirror.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 	@echo "ok: $@"
 
+.PHONY: verify-source-signatures
+verify-source-signatures: ## Assert the signature check of the chart sources (gitops.verify): off by default, no OCIRepository carries verify; every chart entry of components and gitops.self names a CircleCI project UUID (signingProject); on, every OCIRepository (components, the connectivity release's exact-version one, self-management) carries one verify block, cosign keyless with the CircleCI issuer and its own chart's project, for the default values and every ci/ and examples/ values file over ci/ci-values.yaml, and on the mirror; on, the render is the default plus those blocks; on, an enabled component or the self-management source without a project, or with one that is not a UUID, fails naming the key, while a disabled component or the switch off renders. HELM selects the binary.
+	@echo "====> $@ ($(CHART_DIR))"
+	@HELM=$(HELM) python3 tests/verify-source-signatures.py $(CHART_DIR)
+	@echo "ok: $@"
+
 .PHONY: verify-auto
 verify-auto: ## Assert the cluster-shape knobs: `auto` resolves by served API group once, the fleet shape equals the explicit fleet values byte for byte, the vanilla shape has no Kyverno / Cilium / monitor / Envoy-only object, every component copy follows the one detection, explicit values win.
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"

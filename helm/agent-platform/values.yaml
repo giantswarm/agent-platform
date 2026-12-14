@@ -265,6 +265,9 @@ gitops:
     # the next stable release and every other branch's dev builds. Empty
     # (default) filters nothing.
     semverFilter: ""
+    # The CircleCI project that signs this chart (giantswarm/agent-platform's),
+    # checked with gitops.verify: see components.<name>.signingProject.
+    signingProject: de1d76d1-d309-4718-adbc-073950255b71
     # Interval the self HelmRelease reconciles; its OCIRepository polls on
     # gitops.sourceInterval. A values Secret change is picked up at once
     # (watch label).
@@ -295,6 +298,23 @@ gitops:
     # OCIRepository; empty renders none. The images are pulled by the nodes:
     # their container runtime trusts the CA and holds the credentials.
     certSecretRef: ""
+  # Signature check of every chart source this chart renders (docs/reference.md
+  # "Chart signatures"). Giant Swarm signs each chart keyless with cosign in
+  # CircleCI, as the CircleCI project of the repository that publishes it.
+  verify:
+    # true: every component's OCIRepository and the self-management one carry
+    # spec.verify (provider cosign, issuer https://oidc.circleci.com, the
+    # subject of the source's signingProject, any of its pipelines), so
+    # source-controller stores only a revision that project signed. An unsigned
+    # revision, or one signed by any other project, fails closed: the source
+    # goes SourceVerified=False and its component stays on the last verified
+    # chart (one that has none does not install). The render fails when an
+    # enabled component, or the self-management source, names no
+    # signingProject. Needs Flux 2.8 or later (cosign v3 bundles), Sigstore's
+    # public trust root and transparency log reachable from source-controller,
+    # and, on a mirror, the signatures copied with the charts. false (default)
+    # renders no verify.
+    enabled: false
   # install/upgrade remediation retries for every child HelmRelease. Lets the
   # children self-heal transient/ordering failures (e.g. a component installs
   # before another has created its namespace) instead of stalling after one
@@ -352,6 +372,11 @@ gitops:
 #   insecure     — plain-HTTP registry (OCIRepository.spec.insecure), for a lab's
 #       in-cluster registry (the ATS pushes the charts under test to one). Never
 #       for a public registry.
+#   signingProject — the CircleCI project (its UUID) that signs the chart: the
+#       project in the subject of the chart's cosign certificate,
+#       https://circleci.com/api/v2/projects/<uuid>/pipeline-definitions/<uuid>.
+#       One per publishing repository, so only that repository's pipelines
+#       pass. Read only with gitops.verify.enabled.
 #   semverFilter — Go regexp the OCI tags must match BEFORE versionRange is
 #       evaluated (OCIRepository.spec.ref.semverFilter); unset = every tag.
 #       Selects a dev channel: the dev builds of one branch (see "Dev channel"
@@ -418,6 +443,7 @@ components:  # @schema additionalProperties: true
   muster:  # @schema additionalProperties: true
     chart: muster
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 9dc015e2-2adb-40f3-8c00-edcb97f367ef
     # muster v5 is the current line, and this range crosses that major
     # deliberately. The muster values below still set
     # observability.metrics.prometheus.prometheusRule, which the muster chart
@@ -595,6 +621,7 @@ components:  # @schema additionalProperties: true
     # chart root), shipping the agentgateway.dev CRDs in its own crds/ dir
     # (app-owned CRDs).
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 8f52a644-69e2-4fb7-9ab9-35f28d0ca251
     # 2.0.0 flattened the chart: upstream keys moved from `agentgateway.*` to the
     # chart root, so the forwarded block is no longer nested (no valuesKey) and
     # the 1.x range cannot be used with this wiring. The floor is 2.2.2, the
@@ -645,6 +672,7 @@ components:  # @schema additionalProperties: true
     # installations' egress, breaking the chart fetch (sardine, cedar, alligator,
     # finch, …). The same chart/version is mirrored to gsoci.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 85d690ff-9a3d-446e-8ee6-0a559858d610
     versionRange: "0.4.x"
     valuesFrom: valkey
     enabled: true
@@ -656,6 +684,7 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 0fc8bba8-1402-44ab-82a8-b64e28743c55
     versionRange: ">=0.15.0 <0.16.0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
@@ -687,6 +716,7 @@ components:  # @schema additionalProperties: true
     # Upstream's chart shape: keys at the chart root, the CRDs as their own
     # chart (kagent-crds below), no values schema.
     repository: oci://gsoci.azurecr.io/giantswarm/kagent/helm
+    signingProject: ed495676-d39e-49ff-9041-6dc2d51940ac
     # The line's 1.0 releases. A patch of the line is carried patches or a
     # rebuild on the same upstream pin and never changes a runtime contract
     # (the Harness template's shape, the CRD fields this chart forwards); a
@@ -878,6 +908,7 @@ components:  # @schema additionalProperties: true
     # `enabled: false` with kagent on fails the render. Its kmcp-crds and
     # substrate-crds subcharts stay off (kagent-crds: below).
     repository: oci://gsoci.azurecr.io/giantswarm/kagent/helm
+    signingProject: ed495676-d39e-49ff-9041-6dc2d51940ac
     versionRange: ">=1.34.0 <1.35.0"
     valuesFrom: kagent-crds
     # The chart takes only its two subchart switches; nothing reads `global`.
@@ -947,6 +978,7 @@ components:  # @schema additionalProperties: true
     # (https://idp.<namespace>.svc) muster verifies a Session's actor JWT
     # against (muster.credentialProvider.actorBearer, on with Substrate).
     repository: oci://gsoci.azurecr.io/giantswarm/substrate/helm
+    signingProject: dceec9f0-c899-40e3-86a5-567738e470ee
     versionRange: ">=1.18.0 <1.19.0"
     # Follows gitops.prereleases like every component: from 1.4.0 on the
     # line's ate-controller runs every gVisor pool on the ateom-gvisor of the
@@ -976,6 +1008,7 @@ components:  # @schema additionalProperties: true
     # — so this release installs with a real readiness wait and no
     # installDisableWait. The kagent release comes after it.
     repository: oci://gsoci.azurecr.io/giantswarm/substrate/helm
+    signingProject: dceec9f0-c899-40e3-86a5-567738e470ee
     versionRange: ">=1.18.0 <1.19.0"
     valuesFrom: substrate
     injectGlobal: false
@@ -1045,6 +1078,7 @@ components:  # @schema additionalProperties: true
     # reads the selector grants agentPlatformOrganizations.enabled derives (an
     # older plugin refuses its policy file at start).
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: fc6ec2d5-7a3b-4e07-b665-ddf4aaff0fe4
     versionRange: ">=0.3.0 <0.4.0"
     valuesFrom: google-access-token-credential-provider
     injectGlobal: false
@@ -1053,6 +1087,7 @@ components:  # @schema additionalProperties: true
   klaus-gateway:  # @schema additionalProperties: true
     chart: klaus-gateway
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 1a769a63-7a51-4389-b03f-e740e80f3da7
     # The line speaks kagent API v2: A2A v1 over gRPC through the controller
     # GRPCRoute this line renders (klausGateway.a2a.url is a grpc:// target),
     # AgentTemplate discovery, one AgentInstance per thread
@@ -1120,6 +1155,7 @@ components:  # @schema additionalProperties: true
   agent-sandbox:  # @schema additionalProperties: true
     chart: agent-sandbox
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 856c99bc-73ba-4546-b665-f6d1d7668f7b
     versionRange: "0.2.x"
     enabled: false
     injectGlobal: false              # strict values.schema.json
@@ -1145,6 +1181,7 @@ components:  # @schema additionalProperties: true
     # in model-manager's namespace; nothing here names a serving endpoint. An
     # installation that does not want it sets enabled: false.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 61ba5e30-cb78-4c07-8567-f5a855915d59
     # 2.0 uses helm-mcp-lib values and native network-policy rules.
     versionRange: ">=2.0.0 <3.0.0"
     valuesFrom: model-manager
@@ -1161,6 +1198,7 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 6831f3e5-77d0-436e-9896-f9485a275cf5
     # The values below are for the 0.9 line: it takes credential values only,
     # opens an operation where a manager's ServiceAccount holds
     # credential-api:manager (bound per namespace) and takes the platform
@@ -1183,6 +1221,7 @@ components:  # @schema additionalProperties: true
     # agents as Flux HelmReleases of the agent chart, as REST and MCP. Off by
     # default: it needs the kagent component and Flux on the cluster.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 50f4e997-98a0-45a7-be8e-167ce445682f
     # agent-manager 1.x, 2.x and 3.x are the kagent API v2 line (kagent.dev/v1alpha3
     # AgentTemplates through the Generic agent chart 1.x, the agent unit); 0.x
     # composes agents for kagent 0.10 (v1alpha2) and never meets this chart.
@@ -1301,6 +1340,7 @@ components:  # @schema additionalProperties: true
     # false leaves it out, and agent-manager falls back to its own
     # (deprecated) skill discovery.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 81782398-7ced-42e7-b1bc-3b8f6c96260c
     # From 0.3.0 it checks a private repository only with the
     # person's grant (github.tokenExchange) and fails on github.enabled
     # without it. The ceiling is the next minor: a skill-manager minor rolls
@@ -1326,6 +1366,7 @@ components:  # @schema additionalProperties: true
     # are on; false leaves it out.
     chart: agent
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 050a4425-174c-4e3c-b606-8a56dd807794
     # The agent chart line, moved with agent-manager.agentChart.semver
     # (make verify-default-agent; another major fails the render,
     # agent-platform.validateAgentChartLine). The floor is 2.6.0, whose empty
@@ -1371,6 +1412,7 @@ components:  # @schema additionalProperties: true
     # user of each VM's own, the guest image fetched from a published artifact
     # at pod start. Off by default: KVM nodes are not universal.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 016f005c-c313-4094-9e10-661519466d2e
     # 0.22.0 carries serviceMonitor.enabled / .labels (giantswarm/vm-manager#73,
     # giantswarm/giantswarm#36711); the floor before it, 0.20.2, is the first
     # release the generated CircleCI pipeline publishes whole — image and
@@ -1416,6 +1458,7 @@ components:  # @schema additionalProperties: true
     # them through muster as the signed-in user. Off by default until the KaaS
     # components are on the cluster (giantswarm/giantswarm#37636).
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 88689081-bb66-4d7e-8f8c-10eaf99db71e
     # 0.4.2 is the first release that carries the muster registration, the OAuth
     # resource server and the identity contract (global.identity, global.domain)
     # this chart forwards AND tolerates a cluster without the Cluster API group
@@ -1457,6 +1500,7 @@ components:  # @schema additionalProperties: true
     # follows the one switch workspaces.enabled (below), and an explicit value
     # that disagrees with it fails the render (agent-platform.validateWorkspaces).
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 9b8c16e5-6d9a-405c-81ea-51dc7bef98e7
     # oauth.dex.allowPrivateURLs has no effect from 0.15.9:
     # its Dex client reaches a private issuer and follows
     # HTTP_PROXY, HTTPS_PROXY and NO_PROXY without it, so the default below is
@@ -1510,6 +1554,7 @@ components:  # @schema additionalProperties: true
     # (tools appear as x_toolchain-manager_<tool>). Off by default: toolchains
     # are an installation's opt-in.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 174ee307-81cb-4b0a-bc14-78c6da896b1b
     # The floor is 0.5.0: create_toolchain, toolchain_build_status,
     # published[] per toolchain, deprecate_toolchain, which asks agent-manager
     # through muster which agents and Sessions use a toolchain (muster.mcpUrl
@@ -1545,6 +1590,7 @@ components:  # @schema additionalProperties: true
     # or in a pull request, as the signed-in person, through muster only
     # (x_connector-manager_<tool>). Off by default.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 3d645b68-07d1-42a9-bcda-1fd9738d4dc7
     # 0.4.0 is the floor (giantswarm/giantswarm#39961). From 0.3.0
     # (giantswarm/connector-manager#81) its tools take organization and
     # public in place of namespace, as agent-manager's do, and refuse a call
@@ -1582,6 +1628,7 @@ components:  # @schema additionalProperties: true
     # (agent-platform-operator, its chart's name), and another targetNamespace
     # fails the render.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 81b08c3b-46bc-4d61-bcfa-0d1ef664f76a
     # A 0.8.x or 0.9.x release rolls in without a change here; the next
     # minor, 0.10.0, is outside the range. 0.1.0
     # carries the CRD, the curated
@@ -1680,6 +1727,7 @@ components:  # @schema additionalProperties: true
     # Agent Platform pages. Needs global.domain and global.identity set (the
     # values below mount the platform credentials Secret by that name).
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 2b1bef9e-9f76-442d-be6f-960d3173757e
     # The Dev Portal from 1.0.0 is the kagent API v2 line (AgentTemplates
     # through the kagent controller's gRPC API); 0.244.x is the portal of
     # kagent 0.10 and never meets this chart. The complete v2 portal is 2.0.0
@@ -1730,6 +1778,7 @@ components:  # @schema additionalProperties: true
     # identity for kube-apiserver access. Registered with
     # muster through an MCPServer CR the connectivity chart renders.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: b688a156-bd8a-47e9-9499-7c3ff16324bf
     # The mcp-kubernetes block below leaves the issuer, client, Secret and CA
     # to the chart's global.identity fallbacks. OAuth consent uses encrypted
     # shared state, and MCP requests require resource access tokens.
@@ -1758,6 +1807,7 @@ components:  # @schema additionalProperties: true
     # app and keeps this off. The chart renders its CRDs as templates
     # (crds.create), so they upgrade with the release.
     repository: oci://gsoci.azurecr.io/giantswarm/cloudnative-pg/charts
+    signingProject: 0a65bbac-fae8-4aca-bc8c-23d51903006b
     # One chart minor is one operator line (0.29.x ships CNPG 1.30), and an
     # operator upgrade rolls every instance pod it manages, so the range holds
     # the minor: moving to the next CNPG line is a deliberate edit here, not a
@@ -1779,6 +1829,7 @@ components:  # @schema additionalProperties: true
     # because its 4.5 MB of CRD YAML did not fit next to everything else in
     # one Helm release Secret; as its own release it does.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: eb15737f-78a0-49c6-91f9-c5cb0f1cae63
     # The kserve charts come from one repository and move together; the
     # forwarded blocks below assume their key shape (createSharedResources,
     # controller.deploymentMode, llmisvc.controller.metricsSecure and
@@ -1803,6 +1854,7 @@ components:  # @schema additionalProperties: true
     # (kserve-llmisvc-resources.kserve.createSharedResources below) — and
     # ships the Gateway API Inference Extension CRDs as templates.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: eb15737f-78a0-49c6-91f9-c5cb0f1cae63
     versionRange: "0.7.x"
     valuesFrom: kserve-llmisvc-resources
     enabled: false
@@ -1826,6 +1878,7 @@ components:  # @schema additionalProperties: true
     # LLMInferenceService CRDs only (the configs are CRs of theirs), not the
     # controller.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: eb15737f-78a0-49c6-91f9-c5cb0f1cae63
     # kserve.llmisvcConfigs.tracing (from 0.6.0, giantswarm/kserve#99) and
     # .rolloutStrategy (from 0.7.0, giantswarm/kserve#101) are what the
     # kserve-runtime-configs: block below and the derived endpoint set.
@@ -1891,6 +1944,7 @@ components:  # @schema additionalProperties: true
   gpu-operator:  # @schema additionalProperties: true
     chart: gpu-operator
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 29b207a2-9fbd-4fb0-9b64-5e81548992ff
     # 1.x is the wrapper chart's line (1.3.0 ships operator 26.3.1): the
     # wrapper moves the operator, the platform follows the line.
     versionRange: "1.x"
@@ -1933,6 +1987,7 @@ components:  # @schema additionalProperties: true
   gateway-api-crds:  # @schema additionalProperties: true
     chart: gateway-api-crds
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 675225e5-eeac-4f6a-a50c-8f6a82378217
     versionRange: ">=1.9.1 <2.0.0"
     # The chart of another team (apps-to-teams-mapping): the chart writes no
     # application.giantswarm.io/team, so team-stamper keeps the mapped team.
@@ -1949,6 +2004,7 @@ components:  # @schema additionalProperties: true
     # Self-hosted DiceBear avatar API + the public avatar HTTPRoute. Lives in its
     # own repo/chart (giantswarm/dicebear); pulled here by range like every component.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: 44a4cd0d-228f-4706-be09-d9356c241f9a
     versionRange: "0.3.x"
     valuesFrom: dicebear
     # Strict values.schema.json (additionalProperties:false); the chart consumes
@@ -1961,6 +2017,7 @@ components:  # @schema additionalProperties: true
   agent-platform-connectivity:  # @schema additionalProperties: true
     chart: agent-platform-connectivity
     repository: oci://gsoci.azurecr.io/charts/giantswarm
+    signingProject: de1d76d1-d309-4718-adbc-073950255b71
     # This repo's own wiring chart, released off the same tag as this chart:
     # two charts, one commit, one version. Its version IS this chart's version
     # (releasedWithChart — the OCIRepository's exact semver, re-resolved by
