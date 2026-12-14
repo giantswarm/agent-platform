@@ -5159,18 +5159,22 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     # node going away never takes both.
     replicaCount: 2
     # PodDisruptionBudget on the controller pods: a drain evicts one pod at a
-    # time, never both. maxUnavailable rather than minAvailable, so a lone
-    # replica stays evictable; AlwaysAllow keeps a pod that is not Ready
-    # evictable, so a broken controller does not hold its node. The packaging
-    # chart renders this block as the budget's spec as written and adds the
-    # selector itself, the controller's selector labels (with `agentgateway:
-    # agentgateway`, which the data-plane pods do not carry): set no selector
-    # here. There is no `enabled` key: `podDisruptionBudget: null` removes the
-    # budget, and minAvailable needs `maxUnavailable: null` beside it. The
-    # render refuses any other key, both fields, neither, and a policy outside
-    # the API's enum (agent-platform.validateAgentgatewayControllerBudget).
-    podDisruptionBudget:
-      maxUnavailable: 1
+    # time, never both. With neither minAvailable nor maxUnavailable set the
+    # budget is maxUnavailable: 1 -- maxUnavailable rather than minAvailable,
+    # so a lone replica stays evictable, and filled in by the meta chart rather
+    # than set here, so a minAvailable an installation sets replaces it.
+    # AlwaysAllow keeps a pod that is not Ready evictable, so a broken
+    # controller does not hold its node. `enabled: false` removes the budget.
+    # The meta chart forwards the budget's spec without `enabled` (the
+    # packaging chart renders the block as the spec as written and adds the
+    # controller's selector labels, with `agentgateway: agentgateway`, which
+    # the data-plane pods do not carry). The render refuses any other key, both
+    # fields, a value Kubernetes rejects, a budget that allows no eviction
+    # against replicaCount, and, while the budget is on, a
+    # components.agentgateway.versionRange floor below 2.8.25
+    # (agent-platform.agentgateway.controllerBudget.apply).
+    podDisruptionBudget:  # @schema additionalProperties: true
+      enabled: true
       unhealthyPodEvictionPolicy: AlwaysAllow
   # Spread the controller pods across nodes. The `agentgateway` label is the
   # controller's own: the data-plane pods share its name and instance labels.

@@ -4,7 +4,7 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 
 ## \<current\> → \<next\> (the agentgateway controller gets a PodDisruptionBudget; agentgateway chart floor 2.8.25)
 
-The meta chart forwards `controller.podDisruptionBudget` to the agentgateway release: `maxUnavailable: 1`, `unhealthyPodEvictionPolicy: AlwaysAllow`. The packaging chart renders it as the spec of a `policy/v1` PodDisruptionBudget `agentgateway-controller` in the platform namespace, selecting the controller's own labels (with `agentgateway: agentgateway`, which the data-plane pods do not carry). A drain evicts one of the two controller pods at a time, so the data plane always has a controller that serves xDS; a controller pod that is not Ready stays evictable. The default of `components.agentgateway.versionRange` moves to 2.8.25, the first packaging release whose values schema admits keys inside `controller.podDisruptionBudget` (giantswarm/agentgateway#139); through 2.8.24 the schema refuses them and the release fails to render:
+The meta chart forwards `controller.podDisruptionBudget` to the agentgateway release: `maxUnavailable: 1`, `unhealthyPodEvictionPolicy: AlwaysAllow`, built from `agentgateway.controller.podDisruptionBudget` (`enabled: true` by default). The packaging chart renders it as the spec of a `policy/v1` PodDisruptionBudget `agentgateway-controller` in the platform namespace, selecting the controller's own labels (with `agentgateway: agentgateway`, which the data-plane pods do not carry). A drain evicts one of the two controller pods at a time, so the data plane always has a controller that serves xDS; a controller pod that is not Ready stays evictable. The default of `components.agentgateway.versionRange` moves to 2.8.25, the first packaging release whose values schema admits keys inside `controller.podDisruptionBudget` (giantswarm/agentgateway#139); through 2.8.24 the schema refuses them and the release fails to render:
 
 | Component | Before | After |
 |---|---|---|
@@ -14,10 +14,10 @@ The pinned BOM (`examples/customer-bom.yaml`) moves agentgateway to `2.8.25`.
 
 ### Operator action
 
-- **None**, unless an installation pins the agentgateway chart below 2.8.25 (its own `components.agentgateway.versionRange`): move the pin to 2.8.25 or later first, or the agentgateway HelmRelease fails on the values schema.
+- **None**, unless an installation pins the agentgateway chart below 2.8.25 (its own `components.agentgateway.versionRange`): the render then fails, naming the range. Move the pin to 2.8.25 or later, or set `agentgateway.controller.podDisruptionBudget.enabled: false`.
 - **Recognising it worked**: `kubectl -n <release namespace> get pdb agentgateway-controller` shows `MAX UNAVAILABLE 1` and `ALLOWED DISRUPTIONS 1` with both controller pods Ready.
-- **A single-node cluster**: a drain of its one node evicts the first controller pod, its replacement cannot schedule on the cordoned node, and the second eviction is refused until the drain times out (the same as the data plane's budget). Set `agentgateway.controller.podDisruptionBudget: null` there to render no budget.
-- **Changing the budget**: the block is the budget's spec, with no `enabled` key; `podDisruptionBudget: null` removes it. `minAvailable` needs `maxUnavailable: null` beside it, since the default `maxUnavailable: 1` stays otherwise. The render refuses `enabled`, `selector` and any other key, both fields, neither, and a policy outside the API's enum.
+- **A single-node cluster**: a drain of its one node evicts the first controller pod, its replacement cannot schedule on the cordoned node, and the second eviction is refused until the drain times out (the same as the data plane's budget). Set `agentgateway.controller.podDisruptionBudget.enabled: false` there to render no budget.
+- **Changing the budget**: `minAvailable` replaces the default `maxUnavailable: 1`; no null is needed. The render refuses `selector` and any other key, both bounds, a value Kubernetes rejects, and a budget that allows no eviction against `agentgateway.controller.replicaCount` (`maxUnavailable: 0`, `minAvailable: 2` of two replicas).
 
 ## \<current\> → \<next\> (the agentgateway controller pods spread across nodes)
 

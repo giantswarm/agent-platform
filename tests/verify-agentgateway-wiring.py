@@ -22,8 +22,9 @@ budget (controller.podDisruptionBudget, the PDB's spec as the packaging chart
 renders it, with the controller's own selector added there): maxUnavailable 1
 and no minAvailable, so a drain evicts one pod at a time and the budget never
 refuses every eviction, unhealthyPodEvictionPolicy AlwaysAllow, so a pod that
-is not Ready never holds its node, and no selector of its own, which would
-replace the chart's.
+is not Ready never holds its node, no selector of its own, which would
+replace the chart's, and no `enabled`: the meta chart builds the spec from its
+switch and forwards no block while it is off.
 
 And it holds the images: the block names the agentgateway line's release IN
 FULL — controller.image and proxy.image at the line's nested repositories
@@ -138,6 +139,8 @@ def main(path: str) -> int:
     pdb = nested_children(controller, "podDisruptionBudget")
     if not pdb:
         sys.exit("FAIL: no controller.podDisruptionBudget forwarded to the agentgateway chart; a drain may evict both controller pods at once")
+    if "enabled" in pdb:
+        sys.exit("FAIL: controller.podDisruptionBudget forwards `enabled`; the packaging chart renders the block as the PodDisruptionBudget's spec, which has no such field, and the apply is refused")
     if "selector" in pdb:
         sys.exit("FAIL: controller.podDisruptionBudget sets a selector; the packaging chart adds the controller's own selector labels, and a second one replaces them")
     if "minAvailable" in pdb or pdb.get("maxUnavailable") != "1":

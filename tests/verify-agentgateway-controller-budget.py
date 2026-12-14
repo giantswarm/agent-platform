@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-"""Assert the meta chart's guard on agentgateway.controller.podDisruptionBudget.
+"""Assert the controller budget the meta chart builds for the agentgateway release.
 
-The packaging chart renders that block as the controller PodDisruptionBudget's
-spec as written and checks none of it, so a budget the API server refuses
-fails the agentgateway release on apply, long after a clean render. The meta
-chart refuses those budgets at render time
-(agent-platform.validateAgentgatewayControllerBudget). Asserted here, with an
-installation's values file over the defaults:
+agentgateway.controller.podDisruptionBudget has the interface of the chart's
+other budgets (enabled, minAvailable, maxUnavailable,
+unhealthyPodEvictionPolicy). The packaging chart renders the block it receives
+as the PodDisruptionBudget's spec as written and checks none of it, so the
+meta chart builds that spec (agent-platform.agentgateway.controllerBudget.apply)
+and refuses at render time what the API server or the packaging chart's schema
+would refuse on apply. Asserted here, with an installation's values file over
+the defaults:
 
-- the default forwards maxUnavailable: 1 with AlwaysAllow;
-- minAvailable: 1 alone is refused (the default maxUnavailable stays beside
-  it), and the message says to set maxUnavailable: null;
-- minAvailable: 1 with maxUnavailable: null forwards the single-field budget;
-- enabled: false is refused, and the message names podDisruptionBudget: null;
-- podDisruptionBudget: null forwards no budget;
-- a selector, neither budget field and a policy outside the API's enum are
-  refused.
+- the default forwards maxUnavailable: 1 with AlwaysAllow, and no `enabled`;
+- enabled: false forwards no budget (no operator path needs a null: a null in
+  inline HelmRelease values does not survive a JSON merge patch,
+  giantswarm/agent-platform#418);
+- minAvailable alone replaces the default maxUnavailable;
+- both bounds, a value Kubernetes rejects, a budget that allows no eviction
+  against agentgateway.controller.replicaCount, a block that is not a map, an
+  unknown key and a non-boolean `enabled` are refused, each naming the fix;
+- a components.agentgateway.versionRange floor below 2.8.25 is refused while
+  the budget is on and accepted while it is off.
 
 Stdlib only, like the other render checks (the CI image has no PyYAML).
 
@@ -29,16 +33,21 @@ import subprocess
 import sys
 import tempfile
 
-PDB = "agentgateway:\n  controller:\n    podDisruptionBudget:"
+P = "agentgateway.controller.podDisruptionBudget"
 
 
-def render(chart: str, overlay: str | None) -> subprocess.CompletedProcess:
+def overlay(body: str) -> str:
+    """An installation's values for the budget block, indented under it."""
+    return "agentgateway:\n  controller:\n    podDisruptionBudget:" + body + "\n"
+
+
+def render(chart: str, values: str | None) -> subprocess.CompletedProcess:
     cmd = [os.environ.get("HELM", "helm"), "template", "t", chart,
            "-f", os.path.join(chart, "ci", "ci-values.yaml"),
            "--set", "components.flux.enabled=false"]
     with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
-        if overlay is not None:
-            f.write(overlay)
+        if values is not None:
+            f.write(values)
             f.flush()
             cmd += ["-f", f.name]
         return subprocess.run(cmd, capture_output=True, text=True)
@@ -64,8 +73,8 @@ def forwarded_budget(manifest: str) -> list[str] | None:
     sys.exit("FAIL: no agentgateway HelmRelease in the render")
 
 
-def renders(chart: str, case: str, overlay: str | None, want: list[str] | None) -> None:
-    out = render(chart, overlay)
+def renders(chart: str, case: str, values: str | None, want: list[str] | None) -> None:
+    out = render(chart, values)
     if out.returncode != 0:
         sys.exit(f"FAIL: {case}: the render failed:\n{out.stderr}")
     got = forwarded_budget(out.stdout)
@@ -74,35 +83,65 @@ def renders(chart: str, case: str, overlay: str | None, want: list[str] | None) 
     print(f"ok: {case}")
 
 
-def refused(chart: str, case: str, overlay: str, message: str) -> None:
-    out = render(chart, overlay)
+def refused(chart: str, case: str, values: str, message: str) -> None:
+    out = render(chart, values)
     if out.returncode == 0:
-        sys.exit(f"FAIL: {case} rendered; the agentgateway release would fail on apply")
+        sys.exit(f"FAIL: {case} rendered; the agentgateway release would fail on apply or hang a drain")
     if message not in out.stderr:
         sys.exit(f"FAIL: {case} failed for the wrong reason:\n{out.stderr}")
     print(f"ok: {case} is refused")
 
 
+DEFAULT = ["maxUnavailable: 1", "unhealthyPodEvictionPolicy: AlwaysAllow"]
+OLD_RANGE = 'components:\n  agentgateway:\n    versionRange: ">=2.8.0 <3.0.0"\n'
+FLOOR = (f"{P}.enabled is true but the floor of components.agentgateway.versionRange (\">=2.8.0 <3.0.0\") is below 2.8.25, "
+         "the first agentgateway chart whose values schema admits the budget (giantswarm/agentgateway#139): "
+         f"raise the range's floor to 2.8.25, or set {P}.enabled: false")
+
+
 def main(chart: str) -> int:
-    renders(chart, "the default forwards maxUnavailable: 1 with AlwaysAllow", None,
-            ["maxUnavailable: 1", "unhealthyPodEvictionPolicy: AlwaysAllow"])
-    refused(chart, "minAvailable: 1 alone", f"{PDB}\n      minAvailable: 1\n",
-            "agentgateway.controller.podDisruptionBudget sets both minAvailable and maxUnavailable; "
-            "a PodDisruptionBudget takes one of them. Set agentgateway.controller.podDisruptionBudget.maxUnavailable: null beside minAvailable")
-    renders(chart, "minAvailable: 1 with maxUnavailable: null forwards minAvailable alone",
-            f"{PDB}\n      minAvailable: 1\n      maxUnavailable: null\n",
+    renders(chart, "the default forwards maxUnavailable: 1 with AlwaysAllow and no enabled", None, DEFAULT)
+    renders(chart, "enabled: false forwards no budget", overlay("\n      enabled: false"), None)
+    renders(chart, "minAvailable: 1 alone replaces the default maxUnavailable", overlay("\n      minAvailable: 1"),
             ["minAvailable: 1", "unhealthyPodEvictionPolicy: AlwaysAllow"])
-    refused(chart, "enabled: false", f"{PDB}\n      enabled: false\n",
-            "agentgateway.controller.podDisruptionBudget.enabled is not a key of this block: "
-            "the packaging chart renders the block as the PodDisruptionBudget's spec, which has no enabled field. "
-            "Set agentgateway.controller.podDisruptionBudget: null for no budget")
-    renders(chart, "podDisruptionBudget: null forwards no budget", f"{PDB} null\n", None)
-    refused(chart, "a selector", f"{PDB}\n      selector:\n        matchLabels:\n          app: x\n",
-            "agentgateway.controller.podDisruptionBudget.selector is not one of the PodDisruptionBudget spec fields this block passes through")
-    refused(chart, "neither budget field", f"{PDB}\n      maxUnavailable: null\n",
-            "agentgateway.controller.podDisruptionBudget sets neither minAvailable nor maxUnavailable")
-    refused(chart, "unhealthyPodEvictionPolicy: Never", f"{PDB}\n      unhealthyPodEvictionPolicy: Never\n",
-            "is not a PodDisruptionBudget eviction policy (IfHealthyBudget, AlwaysAllow)")
+    renders(chart, 'minAvailable: "50%" of two replicas forwards it', overlay('\n      minAvailable: "50%"'),
+            ["minAvailable: 50%", "unhealthyPodEvictionPolicy: AlwaysAllow"])
+    renders(chart, "maxUnavailable: 1 set explicitly forwards it", overlay("\n      maxUnavailable: 1"), DEFAULT)
+    renders(chart, "a prerelease range on the 2.8.25 floor is accepted",
+            'components:\n  agentgateway:\n    versionRange: ">=2.8.25-0 <3.0.0-0"\n', DEFAULT)
+    renders(chart, "a range floor below 2.8.25 is accepted with the budget off", OLD_RANGE + overlay("\n      enabled: false"), None)
+
+    refused(chart, "a range floor below 2.8.25 with the budget on", OLD_RANGE, FLOOR)
+    refused(chart, "both minAvailable and maxUnavailable", overlay("\n      minAvailable: 1\n      maxUnavailable: 1"),
+            f"{P} sets both minAvailable and maxUnavailable; a PodDisruptionBudget takes one of them. "
+            "Remove maxUnavailable: with neither set the budget is maxUnavailable: 1")
+    for value in ("0", '"0%"'):
+        refused(chart, f"maxUnavailable: {value}", overlay(f"\n      maxUnavailable: {value}"),
+                "allows no eviction; every node drain would hang on the controller. "
+                f"Set 1, or {P}.enabled: false for no budget")
+    refused(chart, "minAvailable: 2 of two replicas", overlay("\n      minAvailable: 2"),
+            f"{P}.minAvailable=2 is not below agentgateway.controller.replicaCount=2; the budget would allow no eviction")
+    for value in ('"100%"', '"60%"'):
+        refused(chart, f"minAvailable: {value} of two replicas", overlay(f"\n      minAvailable: {value}"),
+                "of agentgateway.controller.replicaCount=2 rounds up to every replica; the budget would allow no eviction")
+    refused(chart, "maxUnavailable: 1.5", overlay("\n      maxUnavailable: 1.5"),
+            f"{P}.maxUnavailable=1.5 is not a whole number; Kubernetes rejects the budget")
+    refused(chart, "maxUnavailable: half", overlay("\n      maxUnavailable: half"),
+            f'{P}.maxUnavailable="half" is neither an integer nor a percentage from 0% to 100%')
+    refused(chart, "maxUnavailable: -1", overlay("\n      maxUnavailable: -1"),
+            f"{P}.maxUnavailable=-1 is negative; Kubernetes rejects the budget")
+    refused(chart, "maxUnavailable: true", overlay("\n      maxUnavailable: true"),
+            f"{P}.maxUnavailable=true is neither an integer nor a percentage from 0% to 100%")
+    for value in ("''", "Never"):
+        refused(chart, f"unhealthyPodEvictionPolicy: {value}", overlay(f"\n      unhealthyPodEvictionPolicy: {value}"),
+                "is not a PodDisruptionBudget eviction policy (IfHealthyBudget, AlwaysAllow)")
+    for value in ("false", "true", '""', "[]"):
+        refused(chart, f"podDisruptionBudget: {value}", overlay(f" {value}"),
+                f"is not a map; set {P}.enabled: false for no budget")
+    refused(chart, "a selector", overlay("\n      selector:\n        matchLabels:\n          app: x"),
+            f"{P}.selector is not one of enabled, minAvailable, maxUnavailable, unhealthyPodEvictionPolicy")
+    refused(chart, 'enabled: "false"', overlay('\n      enabled: "false"'),
+            f"{P}.enabled=false is not true or false; set {P}.enabled: false for no budget")
     return 0
 
 
