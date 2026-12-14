@@ -2,10 +2,11 @@
 The Agent Substrate bootstrap: what the substrate chart mounts but does not
 render, minted once by a pre-install / pre-upgrade hook Job and kept.
 
-  * the CA pools service-dns-ca-pool and pod-identity-ca-pool in
-    podcertificate-controller-system — the podcertificate-controller signs the
-    Substrate pods' PodCertificateRequests from them — and the two signers'
-    ClusterTrustBundles servicedns.podcert.ate.dev:identity:primary-bundle and
+  * the CA pools service-dns-ca-pool, pod-identity-ca-pool and postgres-ca-pool
+    in podcertificate-controller-system — the podcertificate-controller signs
+    the Substrate pods' PodCertificateRequests from them, the PostgreSQL client
+    certificates from the third, and does not start without all three — and
+    the first two signers' ClusterTrustBundles servicedns.podcert.ate.dev:identity:primary-bundle and
     podidentity.podcert.ate.dev:identity:primary-bundle, the roots of those
     pools as PEM, which every Substrate pod projects as its trust anchor for
     ate-api-server and its peers;
@@ -112,10 +113,11 @@ jwt_pool() {
 }
 ca_pool service-dns-ca-pool
 ca_pool pod-identity-ca-pool
+ca_pool postgres-ca-pool
 ca_pool actor-id-ca-pool
 ca_pool egress-mitm-ca-pool ec
 jwt_pool actor-id-jwt-pool
-echo "candidates minted for 4 CA pools and 1 JWT authority pool"
+echo "candidates minted for 5 CA pools and 1 JWT authority pool"
 {{- end -}}
 
 {{- /* The namespaces the bootstrap writes into: a Role cannot precede its
@@ -196,6 +198,7 @@ trust_bundle() {
 }
 ca_pool "$pc_ns" service-dns-ca-pool
 ca_pool "$pc_ns" pod-identity-ca-pool
+ca_pool "$pc_ns" postgres-ca-pool
 trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity
 trust_bundle "$pc_ns" pod-identity-ca-pool podidentity.podcert.ate.dev/identity
 jwt_pool "$ns" actor-id-jwt-pool

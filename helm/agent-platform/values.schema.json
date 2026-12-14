@@ -1340,12 +1340,6 @@
                         "injectGlobal": {
                             "type": "boolean"
                         },
-                        "omitEmptyKeys": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        },
                         "repository": {
                             "type": "string"
                         },
@@ -1372,6 +1366,55 @@
                                     "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
                                 }
                             }
+                        },
+                        "valuesFrom": {
+                            "type": "string"
+                        },
+                        "versionRange": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "substrate-atelet": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "chart": {
+                            "type": "string"
+                        },
+                        "dependsOn": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "driftDetection": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "mode": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "injectGlobal": {
+                            "type": "boolean"
+                        },
+                        "omitEmptyKeys": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "repository": {
+                            "type": "string"
+                        },
+                        "targetNamespace": {
+                            "type": "string"
+                        },
+                        "timeout": {
+                            "type": "string",
+                            "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
                         },
                         "valuesFrom": {
                             "type": "string"
@@ -1408,6 +1451,45 @@
                     "properties": {
                         "chart": {
                             "type": "string"
+                        },
+                        "injectGlobal": {
+                            "type": "boolean"
+                        },
+                        "repository": {
+                            "type": "string"
+                        },
+                        "targetNamespace": {
+                            "type": "string"
+                        },
+                        "valuesFrom": {
+                            "type": "string"
+                        },
+                        "versionRange": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "substrate-podcert": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "chart": {
+                            "type": "string"
+                        },
+                        "dependsOn": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "driftDetection": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "mode": {
+                                    "type": "string"
+                                }
+                            }
                         },
                         "injectGlobal": {
                             "type": "boolean"
@@ -3888,6 +3970,10 @@
             "additionalProperties": true
         },
         "substrate-crds": {
+            "type": "object",
+            "additionalProperties": true
+        },
+        "substrate-podcert": {
             "type": "object",
             "additionalProperties": true
         },

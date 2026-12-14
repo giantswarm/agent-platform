@@ -25,8 +25,8 @@ what (the substrate chart's arguments and Service definitions):
         outbound traffic is tunnelled to atenet-egress, so the actors' egress
         allow-list lives on atenet-egress and the worker pods reach only the
         egress gateway, the atenet dns and the cluster DNS.
-  kagent controller ──▶ ate-api :443 (actor lifecycle), atenet-router :8080
-        (a turn's ingress, atenetRouterURL); atenet-router ──▶ ate-api :443
+  kagent controller ──▶ ate-api :443 (actor lifecycle), atenet-router :8443
+        (a turn's ingress over mTLS, config.substrate.routerUrl); atenet-router ──▶ ate-api :443
         (which worker hosts the actor), the worker :443 (its tunnel) and :8443
         (its mTLS CONNECT listener, through which the A2A request reaches the
         actor).
@@ -391,7 +391,7 @@ spec:
     {{- end }}
 ---
 # atenet-router: a turn's ingress. The kagent controller sends it the request
-# (atenetRouterURL, Service port 80 → 8080); it asks ate-api which worker hosts
+# over mTLS (config.substrate.routerUrl, Service port 443 → 8443); it asks ate-api which worker hosts
 # the actor and reaches the actor through that worker: the A2A request is
 # tunnelled through the worker's mTLS CONNECT listener on 8443 (ateom
 # `--atunnel-connect-listen-address :8443`, the router's `connectTargetPort`),
@@ -418,7 +418,7 @@ spec:
             io.kubernetes.pod.namespace: {{ $kagentNs }}
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "8443"
               protocol: TCP
     {{- end }}
     - fromEntities:
@@ -1073,7 +1073,7 @@ spec:
               app.kubernetes.io/component: controller
               app.kubernetes.io/name: kagent
       ports:
-        - port: 8080
+        - port: 8443
           protocol: TCP
     {{- end }}
     - ports:
