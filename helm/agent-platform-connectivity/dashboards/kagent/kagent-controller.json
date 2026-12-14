@@ -64,7 +64,7 @@
           "showLineNumbers": false,
           "showMiniMap": false
         },
-        "content": "The **kagent controller** is the Kubernetes control plane of the Agent Platform's agent runtime: a gRPC/A2A API server (the `kagent.api.v1alpha1.*` and `lf.a2a.v1.A2AService` services) plus two controller-runtime controllers, `mcpserver-catalog` and `remotemcpserver`, which discover `MCPServer` and `RemoteMCPServer` objects.\n\n**gRPC** is the API surface every client (the UI, klaus-gateway, agent-manager) calls through. **Controllers** and **Workqueue** are the two registered controllers' reconcile loops. **Process & Go runtime** is the controller binary itself: CPU, memory, goroutines, GC, open file descriptors.\n\nEvery panel reads the `kagent-controller-metrics` scrape job. The rows stay hidden on an installation without kagent, or before its first scrape.",
+        "content": "The **kagent controller** is the Kubernetes control plane of the Agent Platform's agent runtime: a gRPC/A2A API server (the `kagent.api.v1.*` and `lf.a2a.v1.A2AService` services) plus two controller-runtime controllers, `mcpserver-catalog` and `remotemcpserver`, which discover `MCPServer` and `RemoteMCPServer` objects.\n\n**gRPC** is the API surface every client (the UI, klaus-gateway, agent-manager) calls through. **Controllers** and **Workqueue** are the two registered controllers' reconcile loops. **Process & Go runtime** is the controller binary itself: CPU, memory, goroutines, GC, open file descriptors.\n\nEvery panel reads the `kagent-controller-metrics` scrape job. The rows stay hidden on an installation without kagent, or before its first scrape.",
         "mode": "markdown"
       },
       "pluginVersion": "12.1.0",
