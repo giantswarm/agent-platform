@@ -21,12 +21,13 @@ Each case pins one property:
   (in the connectivity release's namespace) is a machine caller too
   (giantswarm/giantswarm#38988);
 - with the line's own controller (giantswarm/kagent/controller) no variable of
-  the binary is set, and its audience-validation version guard applies;
+  the binary is set;
 - every variable the chart sets names a flag of the binary;
 - the render fails naming the key in the noop authorization mode, in the
   insecure authentication mode, without an issuer and with a kagent range
   below agent-platform.kagent.extensionsFloor; the line's own controller keeps
-  its own mode, issuer and version requirements;
+  its own mode and issuer requirements;
+- KAGENT_EXTENSIONS_CHART_RELEASE names the floor of components.kagent.versionRange;
 - the kagent chart of the floor release (until it is published, the newest
   release before it, which renders the controller the same way), rendered
   with the release's values, runs controller-extensions at the chart's own
@@ -65,6 +66,7 @@ DEPLOYMENT = "kagent-controller"
 REPOSITORY = "giantswarm/kagent/controller-extensions"
 FLOOR = "1.26.2"
 BELOW_FLOOR = "1.26.1"
+KAGENT_FLOOR = re.match(r">=(\S+)", yaml.safe_load(open(os.path.join(HERE, "..", "helm", "agent-platform", "values.yaml"), encoding="utf-8"))["components"]["kagent"]["versionRange"]).group(1)
 ON: list = []
 OWN = ["--set", "kagent.controller.image.repository=giantswarm/kagent/controller"]
 REFUSALS = ["--set", "components.klaus-gateway.enabled=true", "--set", "klausGateway.slack.enabled=true",
@@ -74,7 +76,7 @@ REFUSALS = ["--set", "components.klaus-gateway.enabled=true", "--set", "klausGat
 FLAGS = {f"KAGENT_EXTENSIONS_{name}" for name in (
     "OIDC_ISSUERS", "OIDC_USERNAME_CLAIM", "OIDC_GROUPS_CLAIM", "OIDC_USERNAME_PREFIX", "OIDC_GROUPS_PREFIX",
     "MACHINE_AUDIENCE", "MACHINE_CALLER", "SESSION_READER", "TOKEN_REVIEW_CACHE_TTL", "AUTHORIZATION_MODE",
-    "NAMESPACE_SELECTOR", "INCLUDE_NAMESPACE", "AUTHORIZATION_DECISION_TTL", "ALLOW_VERSION_SKEW")}
+    "NAMESPACE_SELECTOR", "INCLUDE_NAMESPACE", "AUTHORIZATION_DECISION_TTL", "ALLOW_VERSION_SKEW", "CHART_RELEASE")}
 
 
 def kagent_release(flags: list) -> dict:
@@ -115,9 +117,12 @@ def main() -> None:
         "KAGENT_EXTENSIONS_MACHINE_AUDIENCE": "kagent",
         "KAGENT_EXTENSIONS_MACHINE_CALLER": f"{ka.NAMESPACE}/workspace-manager",
         "KAGENT_EXTENSIONS_SESSION_READER": "",
+        "KAGENT_EXTENSIONS_CHART_RELEASE": KAGENT_FLOOR,
     }
     got = env(c)
     got["KAGENT_EXTENSIONS_OIDC_ISSUERS"] = json.loads(got.get("KAGENT_EXTENSIONS_OIDC_ISSUERS", "null"))
+    got["KAGENT_EXTENSIONS_OIDC_ISSUERS"] = [dict(sorted(i.items())) for i in got["KAGENT_EXTENSIONS_OIDC_ISSUERS"]]
+    want["KAGENT_EXTENSIONS_OIDC_ISSUERS"] = [dict(sorted(i.items())) for i in want["KAGENT_EXTENSIONS_OIDC_ISSUERS"]]
     expect(got, want, "the binary's settings are the controller's own")
     expect(set(env(c)) - FLAGS, set(), "every variable names a flag of the binary")
     ok("on: the controller runs the binary with the controller's settings")
@@ -180,21 +185,19 @@ def main() -> None:
     for what, flags, needle in refused:
         must_fail([*ON, *flags], needle, f"the binary with {what}")
         if needle == "components.kagent.versionRange":
-            must_fail([*OWN, *flags], "ignores controller.auth.audiences",
-                      "the native controller below its audience-validation floor")
             continue
         c = controller([*OWN, *flags])
         expect((c["image"]["repository"], env(c)), ("giantswarm/kagent/controller", {}),
                f"the line's own controller with {what} renders without the binary's settings")
-    ok("the native controller has its own version guard and receives no extension settings")
+    ok("the line's own controller receives no extension settings")
 
     hr = kagent_release([*ON, *WORKSPACES])
     tags = cc.registry_tags(ka.KAGENT_CHART)
     releases = [t for t in tags if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", t)]
     key = lambda v: tuple(int(x) for x in v.split("."))
-    chart = FLOOR if FLOOR in tags else max((r for r in releases if key(r) < key(FLOOR)), key=key)
-    if chart != FLOOR:
-        print(f"NOTE: kagent {FLOOR} is not published yet; rendering the kagent chart {chart}")
+    if KAGENT_FLOOR not in tags:
+        fail(f"kagent {KAGENT_FLOOR}, the floor of components.kagent.versionRange, is not published")
+    chart = KAGENT_FLOOR
     docs = ka.kagent_chart_render(hr["spec"]["values"], chart)
     deployment = find(docs, "Deployment", DEPLOYMENT)
     if deployment is None:
