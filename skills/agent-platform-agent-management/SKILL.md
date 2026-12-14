@@ -278,7 +278,9 @@ stored credentials; do not replace it to repair a retry. See
     `default: Ask`, never deleting it; never write the key.
   - Agent chart 4.0 composes `preset:agent-platform` into every list that does not name it and is not
     exactly `[preset:none]`; `get_agent` and `list_agents` report the composed list. To keep an agent
-    off the platform's tools, list the preset with `Block`; removing it is not enough. migrate's
+    off the platform's tools, list the preset with `Block`; removing it is not enough. A more specific
+    entry with its own setting (`server:` or `tool:` of a platform server) still wins over that Block:
+    check for one before saying the agent is off them. migrate's
     3.x → 4.x hop keeps the values and reports per release `platformTools`: `gained`, `listed`,
     `blocked` or `none` (no Muster binding). A release over the limits once the preset is added is
     `failed` and stays on 3.x: shorten its list or use a preset.
