@@ -2475,7 +2475,7 @@ verify-llm-rate-limit: ## Assert the LLM endpoint's rate limits (giantswarm/gian
 	@python3 tests/verify-llm-rate-limit.py $(CONNECTIVITY_DIR) $(CHART_DIR)
 	@echo "ok: $@"
 
-verify-kagent-harness: ## Assert the platform Harness is the kagent chart's since 4.8.0: the connectivity chart renders none, the meta chart forwards the GS policy only (create, snapshot location, KAGENT_PROPAGATE_TOKEN, the admission label; no image by default, an override digest when set) and kagent.harnesses reaches the kagent release unchanged (empty by default: no further Harness; the coding-agents values a claude, a codex and a BYO omp entry), agent-manager.harness.egress the agent-manager release with an entry for every coding Harness.
+verify-kagent-harness: ## Assert the Harnesses of the 2.0 shape: the connectivity chart renders none by default and the BYO omp entry of kagent.harnesses as a byo Harness (image, command, display name, snapshot location); the meta chart writes the kagent release's harnesses map (the platform Harness kagent with its compaction, git's inert helper and the mirrors, the snapshot location; the claude and codex built-ins from kagent.harnesses, claude without nonessential traffic), config.telemetry following the exporters with the 0.5s timeout, no null; with workspaces the forge CLI defaults reach every Harness and explicit values override them; agent-manager.harness.egress has an entry for every coding Harness.
 	@echo "====> $@ ($(CONNECTIVITY_DIR))"
 	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
 	@python3 tests/verify-kagent-harness.py $(CONNECTIVITY_DIR) $(CHART_DIR)
