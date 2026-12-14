@@ -5715,9 +5715,12 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
     # only with agent-manager and muster at their floors
     # (agent-platform.agentManager.agentChartV3Floor,
     # agent-platform.muster.agentApprovalFloor), agent-manager's tool approval on
-    # and the default agent's range on 3.x, moved together
-    # (make verify-agent-chart-line). Both floors are unset until those releases
-    # exist, so every 3.x range is refused for now (UPGRADE.md).
+    # and the default agent's range on 3.x, moved together. 4.x composes the
+    # platform's tools (preset:agent-platform) into every agent and renders
+    # only with agent-manager at agent-platform.agentManager.agentChartV4Floor
+    # (unset until that release exists, so every 4.x range is refused) and
+    # muster at agent-platform.muster.governanceFloor (make
+    # verify-agent-chart-line, UPGRADE.md).
     semver: ">=2.6.0 <3.0.0"
   # Deprecated: set skillManager.sources. Read only while agent-manager does
   # not pin through the skill-manager (components.skill-manager off, or

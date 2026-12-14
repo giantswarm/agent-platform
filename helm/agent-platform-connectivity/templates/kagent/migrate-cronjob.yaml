@@ -195,7 +195,10 @@ the agent chart line moves, as UPGRADE.md says. Named
 characters a CronJob's name may have. */ -}}
 {{- $pre := list }}
 {{- range $env }}
-{{- if eq .name "AGENT_CHART_SEMVER" }}{{- $pre = append $pre (dict "name" "AGENT_CHART_SEMVER" "value" (toString $.Values.agentManager.migration.preflightSemver)) }}{{- else if ne .name "AGENT_CHART_SEMVER_FILTER" }}{{- $pre = append $pre . }}{{- end }}
+{{- /* Not the line's filter, and not the 3.x line's "leave the organizations
+alone" after its cut-over: the dry run reads them, so its report names every
+organization release (and its platformTools) before the next cut-over. */ -}}
+{{- if eq .name "AGENT_CHART_SEMVER" }}{{- $pre = append $pre (dict "name" "AGENT_CHART_SEMVER" "value" (toString $.Values.agentManager.migration.preflightSemver)) }}{{- else if not (has .name (list "AGENT_CHART_SEMVER_FILTER" "AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES")) }}{{- $pre = append $pre . }}{{- end }}
 {{- end }}
 {{- $preTemplate := include "agent-platform.kagent.migration.podTemplate" (dict "root" $ "serviceAccountName" $sa "image" $image "args" (list "migrate" "--dry-run") "env" $pre) }}
 ---
@@ -235,7 +238,7 @@ agent-manager without the flag fails the run on it rather than renaming
 nothing; agent-platform.kagent.migration.connectorMoveImage fails the render
 below the releases that have it) and the organization namespaces the person
 names as --organization-namespaces (none when the list is empty: the default,
-auto, reads them on the 2.x -> 3.x path only, giantswarm/agent-manager#634),
+auto, reads them from the 2.x -> 3.x path on, giantswarm/agent-manager#634),
 in place of the main run's AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES, and
 a report of their own, agent-manager-moved-connectors-report
 (agent-platform.kagent.migration.connectorMoveReport): agent-platform-operator
