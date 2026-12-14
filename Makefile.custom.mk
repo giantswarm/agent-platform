@@ -1661,7 +1661,7 @@ sync-unreleased: ## Write Chart.yaml's agent-platform.giantswarm.io/unreleased f
 	@python3 tests/verify-components-charts.py $(CHART_DIR) --write
 
 .PHONY: verify-unreleased
-verify-unreleased: ## Assert that a dev build whose Chart.yaml names a component release it waits for (agent-platform.giantswarm.io/unreleased) is refused at once by the pre-install,pre-upgrade hook <release>-waits-for-<component>-<version> (weight -11, no retry; its script, run here, names the component, the version and the range), and that nothing is refused without the annotation, on a release or release candidate, with the engine off, the component off, another range, a dev channel or the release candidates gitops.prereleases admits (a component with prereleases: false is still refused). Offline. HELM selects the binary.
+verify-unreleased: ## Assert that a dev build whose Chart.yaml names a component release it waits for (agent-platform.giantswarm.io/unreleased) is refused at once by the pre-install,pre-upgrade hook <release>-waits-for-<component>-<version> (weight -11, no retry; its script, run here, names the component, the version and the range), and that nothing is refused without the annotation, on a release or release candidate, with the engine off, the component off, another range or a dev channel. Offline. HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR))"
 	@HELM="$(HELM)" python3 tests/verify-unreleased.py $(CHART_DIR)
 	@echo "a dev build waiting for a component release refuses its install."

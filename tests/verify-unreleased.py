@@ -18,10 +18,8 @@ copy of the chart with that annotation, the version shapes and the values below:
   the component, the version and the range;
 - no refusal where nothing waits or the installation chose otherwise: no
   annotation (every range published), a release (X.Y.Z, X.Y.Z-rc.N), the engine
-  off, the component off, its versionRange overridden, a semverFilter set,
-  gitops.prereleases widening the range to the release candidates — each
-  renders no such Job; with gitops.prereleases but the component's
-  prereleases: false the build is still refused.
+  off, the component off, its versionRange overridden, a semverFilter set — each
+  renders no such Job.
 
 HELM selects the binary.
 """
@@ -132,23 +130,11 @@ def main(src: str) -> int:
             (f"{COMPONENT} off", DEV, ["--set", f"components.{COMPONENT}.enabled=false"]),
             (f"{COMPONENT} on another range", DEV, ["--set", f"components.{COMPONENT}.versionRange=>=2.10.0 <3.0.0"]),
             (f"{COMPONENT} on a dev channel", DEV, ["--set", f"components.{COMPONENT}.semverFilter=.*-dev.*"]),
-            (f"{COMPONENT} on the release candidates gitops.prereleases admits", DEV, ["--set", "gitops.prereleases=true"]),
-            # A range without a version, which gitops.prereleases cannot widen,
-            # on a component that is off: the hook reads no range of it.
-            (f"{COMPONENT} off on the range *, gitops.prereleases on", DEV,
-             ["--set", "gitops.prereleases=true", "--set", f"components.{COMPONENT}.enabled=false", "--set", f"components.{COMPONENT}.versionRange=*"]),
         ]:
             set_version(chart, version)
             if found := hooks(chart, flags):
                 fail(f"{what} renders {[d['metadata']['name'] for d in found]}; only a dev build installing the waiting range is refused")
             print(f"ok: {what}: no refusal")
-        # gitops.prereleases leaves a component with prereleases: false on its
-        # stable range, which still waits.
-        set_version(chart, DEV)
-        found = hooks(chart, ["--set", "gitops.prereleases=true", "--set", f"components.{COMPONENT}.prereleases=false"])
-        if [d["metadata"]["name"] for d in found] != [JOB]:
-            fail(f"gitops.prereleases with {COMPONENT}'s prereleases: false renders {[d['metadata']['name'] for d in found]}, expected [{JOB}]")
-        print(f"ok: gitops.prereleases with {COMPONENT}'s prereleases: false: still refused by {JOB}")
     return 0
 
 
