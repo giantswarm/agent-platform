@@ -230,11 +230,15 @@ def check_one_build(values: dict[str, list[str]], kagent_range: str, conn_kagent
     controller = values.get("controller", [])
     # The controller is the kagent-extensions binary the line publishes beside
     # its own controller, from the same build.
-    for key, repo in (("image", "controller-extensions"), ("agentImage", "golang-adk")):
-        if f"repository: {LINE_IMAGES}/{repo}" not in controller:
-            fail(f"kagent.controller.{key}.repository is not {LINE_IMAGES}/{repo} (the line's image)")
-    if f"repository: {LINE_IMAGES}/ui" not in values.get("ui", []):
-        fail(f"kagent.ui.image.repository is not {LINE_IMAGES}/ui (the line's image)")
+    if f"repository: {LINE_IMAGES}/controller-extensions" not in controller:
+        fail(f"kagent.controller.image.repository is not {LINE_IMAGES}/controller-extensions (the line's image)")
+    if "agentImage:" in controller:
+        fail("kagent.controller.agentImage forwarded; the 2.0 chart takes the Harness images from config.harnessImages")
+    if "enabled: false" not in values.get("ui", []):
+        fail("kagent.ui.enabled is not false; the platform runs no kagent UI")
+    migration = values.get("migrationJob", [])
+    if "enabled: true" not in migration or f"repository: {LINE_IMAGES}/controller" not in migration:
+        fail(f"kagent.migrationJob is not on with {LINE_IMAGES}/controller; the controller-extensions binary refuses --migrate-only")
     if "tag" in values:
         fail("kagent.tag forwarded to the kagent chart; the line stamps the build's image tag into the chart at publish, "
              "an override here would pin every release the range admits to one build")
@@ -253,25 +257,22 @@ def check_one_build(values: dict[str, list[str]], kagent_range: str, conn_kagent
     if worker.group(1) != substrate_range.split()[0].lstrip(">="):
         fail(f"kagent.substrateWorkerPool.workerImage tag {worker.group(1)!r} is not the floor of the substrate OCIRepository's range "
              f"{substrate_range!r}; the worker follows the chart's Substrate pin (giantswarm/agent-platform#466)")
-    harness = "\n".join(values.get("harness", []))
-    if not re.search(r"^create: true$", harness, re.M):
-        fail("kagent.harness.create is not true; since 4.8.0 the kagent chart renders the platform Harness")
-    if re.search(r"^image:", harness, re.M):
-        fail("kagent.harness.image forwarded by default; the chart's own Go ADK digest is the Harness image — an override travels only when set")
-    if "snapshotLocation: " not in harness:
-        fail(f"kagent.harness forwarded without the snapshot location: the meta chart owns the GS policy of the platform Harness\n{harness}")
-    if "KAGENT_PROPAGATE_TOKEN" in harness:
-        fail(f"kagent.harness forwards KAGENT_PROPAGATE_TOKEN: a runtime re-emits the caller's token on every MCP call (giantswarm/giantswarm#38993)\n{harness}")
-    if "allowedAgentTemplates" in harness:
-        fail("kagent.harness.allowedAgentTemplates forwarded; the line's Harness has no admission selector (an Agent names its Harness by spec.harnessRef)")
+    if "harness" in values:
+        fail("kagent.harness forwarded; the 2.0 chart reads the harnesses map (tests/verify-kagent-harness.py)")
+    harnesses = "\n".join(values.get("harnesses", []))
+    if "snapshotLocation: " not in harnesses or "name: kagent" not in harnesses:
+        fail(f"kagent.harnesses lacks the platform Harness kagent or its snapshot location\n{harnesses}")
+    if "KAGENT_PROPAGATE_TOKEN" in harnesses:
+        fail(f"a Harness carries KAGENT_PROPAGATE_TOKEN: a runtime re-emits the caller's token on every MCP call (giantswarm/giantswarm#38993)\n{harnesses}")
     pool = scalar(values.get("substrateWorkerPool", []), "name")
     if not pool:
         fail("kagent.substrateWorkerPool.name is empty; the Harness's workerPoolRef defaults to it")
-    if "defaultWorkerPool" in "\n".join(controller):
-        fail("kagent.controller.substrate.defaultWorkerPool forwarded; the line's chart has no such key (every ActorTemplate is pinned to its Harness's pool)")
-    if "enabled: true" not in controller or "ateApiEndpoint:" not in "\n".join(controller):
-        fail("kagent.controller.substrate is not on with its ate-api endpoint; the line has no runtime without Substrate")
-    print(f"ok: one build of the line, named by the chart — no tag, no workerImage, no Harness digest forwarded; the Harness policy forwarded; WorkerPool {pool}")
+    config = "\n".join(values.get("config", []))
+    if "apiEndpoint: dns:///api.ate-system.svc:443" not in config or "routerUrl: https://" not in config:
+        fail(f"kagent.config.substrate lacks the ate-api endpoint or the router's https URL; the router admits mTLS clients only\n{config}")
+    if "substrate:" in "\n".join(controller).split("substrateClientCertificate")[0]:
+        fail("kagent.controller.substrate forwarded; the 2.0 chart reads config.substrate")
+    print(f"ok: one build of the line, named by the chart — no tag, no Harness digest forwarded; the harnesses map forwarded; config.substrate on mTLS; WorkerPool {pool}")
 
 
 def check_sources(docs, kagent_range: str) -> None:
@@ -326,29 +327,27 @@ def check_retired_keys(values: dict[str, list[str]], conn_kagent: str) -> None:
     if left:
         fail(f"the 0.10 wrapper's bundled example agents are still forwarded: {', '.join(left)}; the line ships none")
     controller = "\n".join(values.get("controller", []))
-    if "METRICS_" in controller:
-        fail("METRICS_* env forwarded to the controller; the chart renders both variables from controller.metrics, and a second entry of the same name renders the variable twice")
     if not re.search(r"^metrics:\n(?:.*\n)*?enabled: true$", controller, re.M):
-        fail("kagent.controller.metrics.enabled is not true; the chart's knob is what renders the metrics Service, the METRICS_* env and the ServiceMonitor over them")
+        fail("kagent.controller.metrics.enabled is not true; the chart's knob is what renders the metrics Service and the ServiceMonitor over it")
     if "skillsInitImage" in controller:
         fail("kagent.controller.skillsInitImage forwarded; the line has no skills-init image")
     if re.search(r"^  serviceMonitor:$", conn_kagent, re.M):
         fail("kagent.serviceMonitor is still forwarded to the connectivity chart; the controller's monitor is the kagent chart's own (controller.metrics.serviceMonitor)")
-    print("ok: no example agent, no METRICS_* env, the controller's metrics and its own ServiceMonitor on")
+    print("ok: no example agent, the controller's metrics and its own ServiceMonitor on")
 
 
 def check_substrate_pins(docs) -> None:
     """The substrate release takes atelet's pinned runtime images from the kagent release's
     ConfigMap (valuesFrom, optional — it installs before kagent renders it) and carries no
     pinnedImages of its own by default: Flux lets spec.values win over valuesFrom."""
-    hr = "\n".join(docs[("HelmRelease", "substrate")])
+    hr = "\n".join(docs[("HelmRelease", "substrate-atelet")])
     if not re.search(r"^  valuesFrom:\n\s+- kind: ConfigMap\n\s+name: kagent-images\n\s+optional: true\n\s+valuesKey: substrate-values\.yaml$", hr, re.M):
-        fail("the substrate release does not read the kagent release's ConfigMap kagent-images (key substrate-values.yaml, optional) through valuesFrom")
+        fail("the substrate-atelet release does not read the kagent release's ConfigMap kagent-images (key substrate-values.yaml, optional) through valuesFrom")
     if "pinnedImages:" in hr:
-        fail("the substrate release carries atelet.imageCache.pinnedImages in spec.values by default; it would shadow the ConfigMap's set")
+        fail("the substrate-atelet release carries atelet.imageCache.pinnedImages in spec.values by default; it would shadow the ConfigMap's set")
     if any(l.startswith("  postRenderers:") for l in docs[("HelmRelease", "kagent")]):
         fail("the kagent release moves an object with a postRenderer although its HelmRelease and its release share a namespace")
-    print("ok: the substrate release pins atelet's runtime images from the kagent release's ConfigMap kagent-images, nothing of its own by default")
+    print("ok: the substrate-atelet release pins atelet's runtime images from the kagent release's ConfigMap kagent-images, nothing of its own by default")
 
 
 def check_take_ownership(docs) -> None:
@@ -381,6 +380,10 @@ DRIFT_DETECTION = {
                               "finished deleting it under a release it had adopted) would stay missing, the release "
                               "in-sync, every LLMInferenceService composed from it ConfigNotFound "
                               "(giantswarm/agent-platform#508)",
+    "substrate-podcert": "the podcertificate-controller the substrate release removes on its move from 1.x, after this "
+                         "release took it over, would stay missing and no Substrate pod would get a certificate",
+    "substrate-atelet": "the atelet DaemonSet the substrate release removes on its move from 1.x, after this release took "
+                        "it over, would stay missing and no node would place an actor",
 }
 
 
