@@ -75,7 +75,7 @@ CONNECTIVITY_TEMPLATES = pathlib.Path("helm/agent-platform-connectivity/template
 # chart's exporter configuration (the controller ConfigMap); the connectivity chart
 # reads the same endpoints for the OTLP egress of the controller and of the actors'
 # egress gateway (agent-platform.kagent.otlpTargets, giantswarm/agent-platform#456).
-UPSTREAM_KEYS = {"fullnameOverride", "namespaceOverride", "controller", "substrateWorkerPool", "harness", "harnesses", "otel"}
+UPSTREAM_KEYS = {"fullnameOverride", "namespaceOverride", "controller", "substrateWorkerPool", "harness", "harnesses", "otel", "config"}
 KAGENT_READ = re.compile(r'\.Values\.kagent\.([A-Za-z0-9_-]+)|dig "([A-Za-z0-9_-]+)"[^\n]*\.Values\.kagent\b')
 
 LINE_REPOSITORY = "oci://gsoci.azurecr.io/giantswarm/kagent/helm"
@@ -211,7 +211,9 @@ def check_forwarded_block(values: dict[str, list[str]], omitted: set[str]) -> No
              "does not drop them; the kagent chart has no schema and would carry them on silently")
     if "kagent" in values:
         fail("kagent values still nested under a kagent key; the chart takes its keys at the root")
-    for key in sorted(omitted | {"enabled"}):
+    # harnesses is omitted as this chart's list and written back as the kagent
+    # chart's harnesses map (agent-platform.kagent.harnesses).
+    for key in sorted((omitted - {"harnesses"}) | {"enabled"}):
         if key in values:
             fail(f"`{key}` forwarded to the kagent chart, which does not read it (an umbrella-only key)")
     if "fullnameOverride" not in values or "namespaceOverride" not in values:
@@ -313,11 +315,10 @@ def check_sources(docs, kagent_range: str) -> None:
     crds_values = forwarded_values(crds)
     if "global" in crds_values:
         fail("global injected into kagent-crds, which reads none (components.kagent-crds.injectGlobal must be false)")
-    for sub in ("kmcp", "substrate"):
-        if "enabled: false" not in crds_values.get(sub, []):
-            fail(f"kagent-crds.{sub}.enabled is not false (kmcp is not part of the platform; the Substrate CRDs come with Substrate)")
+    if "enabled: true" not in crds_values.get("conversion", []):
+        fail("kagent-crds.conversion.enabled is not true: the CRs of the 1.x line are converted by the kagent-crds release")
     print(f"ok: kagent + kagent-crds from {LINE_REPOSITORY} on {kagent_range!r} (admits {', '.join(t.format(**shapes) for t in ADMITTED)}; "
-          f"refuses the dev builds, {shapes['last_coupled']}, {shapes['next_minor']} and {shapes['next_major']}); kagent after kagent-crds; CRDs as templates, subcharts off")
+          f"refuses the dev builds, {shapes['last_coupled']}, {shapes['next_minor']} and {shapes['next_major']}); kagent after kagent-crds; CRDs as templates, the CR conversion on")
 
 
 def check_retired_keys(values: dict[str, list[str]], conn_kagent: str) -> None:
