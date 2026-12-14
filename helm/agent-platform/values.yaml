@@ -5147,16 +5147,36 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     # the controller namespace (templates/role.yaml) and sets no
     # AGW_DISABLE_LEADER_ELECTION.
     #
-    # What the second replica buys is a pod-level failure and a rolling restart:
-    # xDS keeps being served while one pod is gone. It is NOT node redundancy --
-    # the packaging chart's strict values schema declares
-    # controller.podDisruptionBudget, controller.strategy and affinity as empty
-    # objects with additionalProperties: false (every key inside is rejected) and
-    # declares no topologySpreadConstraints at all, so there is no way to spread
-    # the two pods and they often land on the same node. A budget and a spread
-    # for the controller wait for a schema fix there
-    # (giantswarm/agentgateway#51).
+    # What the second replica buys: every replica serves xDS, so one pod gone
+    # -- a failure, a rolling restart, its node drained -- leaves the data
+    # plane configured; the spread below keeps the two pods on separate nodes.
+    # A budget for the controller still waits on the packaging chart's values
+    # schema, which closes controller.podDisruptionBudget
+    # (additionalProperties: false; giantswarm/agentgateway#139).
     replicaCount: 2
+  # Spread the controller pods across nodes and zones, so one node or one zone
+  # lost takes one of them. The `agentgateway` label is the controller's own:
+  # the data-plane pods share its name and instance labels. ScheduleAnyway: two
+  # pods on one node beat one pod, and a single-node lab still schedules both.
+  # matchLabelKeys adds the revision hash to the selector, so a rollout spreads
+  # the new ReplicaSet against itself rather than against the pods it replaces.
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          agentgateway: agentgateway
+      matchLabelKeys:
+        - pod-template-hash
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          agentgateway: agentgateway
+      matchLabelKeys:
+        - pod-template-hash
   # The Gateway API Inference Extension: the controller resolves
   # InferencePool backendRefs (AGW_ENABLE_INFER_EXT, plus read access to
   # inferencepools and their status). An LLMInferenceService composed with the

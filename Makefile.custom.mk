@@ -1234,7 +1234,7 @@ verify-dataplane-ha: ## Assert the agentgateway data plane's availability shape:
 	@echo "--> no data plane (muster off): no AgentgatewayParameters at all"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) $(NO_DATA_PLANE) >$(VERIFY_TMP)/vha-direct.out 2>&1 || { cat $(VERIFY_TMP)/vha-direct.out; exit 1; }
 	@if grep -q 'kind: AgentgatewayParameters' $(VERIFY_TMP)/vha-direct.out; then echo "FAIL: AgentgatewayParameters renders without the agentgateway data plane"; exit 1; else echo "ok: none without a data plane"; fi
-	@echo "--> the meta chart forwards the keys at the same defaults, and two controller replicas"
+	@echo "--> the meta chart forwards the keys at the same defaults, and two controller replicas spread across nodes and zones"
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml $(ENGINE_OFF) >$(VERIFY_TMP)/vha-meta.out 2>&1 || { cat $(VERIFY_TMP)/vha-meta.out; exit 1; }
 	@awk '/^kind: HelmRelease$$/{h=1} h&&/^  name: agent-platform-connectivity$$/{f=1} f&&/^---/{exit} f' $(VERIFY_TMP)/vha-meta.out >$(VERIFY_TMP)/vha-meta-conn.out
 	@awk '/^    gateway:$$/{f=1;print;next} f&&/^    [a-zA-Z]/{exit} f' $(VERIFY_TMP)/vha-meta-conn.out >$(VERIFY_TMP)/vha-meta-gw.out
@@ -1246,7 +1246,7 @@ verify-dataplane-ha: ## Assert the agentgateway data plane's availability shape:
 	@grep -q 'cpu:' $(VERIFY_TMP)/vha-meta-res-limits.out || { echo "FAIL: the meta chart does not forward a cpu limit for the data plane; its forwarded copy shadows the connectivity default, so an installation's container renders without one"; exit 1; }
 	@grep -q 'memory:' $(VERIFY_TMP)/vha-meta-res-limits.out || { echo "FAIL: the meta chart does not forward a memory limit for the data plane; its forwarded copy shadows the connectivity default"; exit 1; }
 	@./tests/verify-agentgateway-wiring.py $(VERIFY_TMP)/vha-meta.out
-	@echo "ok: forwarded + controller replicas"
+	@echo "ok: forwarded + controller replicas and spread"
 	@echo "All data-plane availability behaviors verified."
 
 DPT_VM := $(VM)

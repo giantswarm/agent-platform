@@ -12,7 +12,11 @@ both fail only at reconcile time, in the child HelmRelease:
 
 It also holds the controller at two or more replicas (controller.replicaCount):
 the data plane fetches its config over xDS, and a data-plane pod rescheduled
-onto a rebooted node waits for a controller to answer.
+onto a rebooted node waits for a controller to answer. And it holds the two
+pods apart: the chart root's topologySpreadConstraints spread them across
+kubernetes.io/hostname and topology.kubernetes.io/zone, selected by the
+controller's own `agentgateway: agentgateway` label (the data-plane pods share
+its name and instance labels) and the pod-template-hash.
 
 And it holds the images: the block names the agentgateway line's release IN
 FULL — controller.image and proxy.image at the line's nested repositories
@@ -47,7 +51,9 @@ def forwarded_values(lines: list[str]) -> dict[str, list[str]]:
     for line in lines[lines.index("  values:") + 1 :]:
         if line and not line.startswith(VALUES_INDENT):
             break
-        if line.startswith(VALUES_INDENT) and not line[len(VALUES_INDENT)].isspace():
+        # A sequence under a top-level key is not indented further (toYaml
+        # writes `- ` at the key's own column): it belongs to that key.
+        if line.startswith(VALUES_INDENT) and not line[len(VALUES_INDENT)].isspace() and not line.startswith(VALUES_INDENT + "- "):
             key = line.strip().rstrip(":").split(":")[0]
             values[key] = []
         elif key:
@@ -99,6 +105,27 @@ def main(path: str) -> int:
             f"{replicas if replicas is not None else 'nothing'}); a lone controller pod leaves a data-plane pod that "
             "starts on a rebooted node without an xDS server until the controller is rescheduled"
         )
+    spread = values.get("topologySpreadConstraints", [])
+    # One entry per list item at the block's own level; a nested list
+    # (matchLabelKeys) stays inside its item.
+    item_prefix = VALUES_INDENT + "- "
+    constraints: list[list[str]] = []
+    for line in spread:
+        if line.startswith(item_prefix):
+            constraints.append([line[len(item_prefix) :].strip()])
+        elif constraints and line.strip():
+            constraints[-1].append(line.strip())
+    keys = set()
+    for c in constraints:
+        key = next((l.split(": ", 1)[1] for l in c if l.startswith("topologyKey: ")), None)
+        if "agentgateway: agentgateway" not in c:
+            sys.exit(f"FAIL: the controller spread on {key} does not select the controller's own label agentgateway: agentgateway; name and instance labels also match the data-plane pods")
+        if "- pod-template-hash" not in c:
+            sys.exit(f"FAIL: the controller spread on {key} has no matchLabelKeys pod-template-hash; a rollout would be spread against the pods it replaces")
+        keys.add(key)
+    for want in ("kubernetes.io/hostname", "topology.kubernetes.io/zone"):
+        if want not in keys:
+            sys.exit(f"FAIL: no topologySpreadConstraints entry on {want} forwarded to the agentgateway chart; both controller pods can land on one {want.split('/')[-1]}")
     return 0
 
 
