@@ -466,9 +466,14 @@ providers above, so no merge rule decides between a 0 and an own 4. */ -}}
 {{- if include "agent-platform.changeOver" $root }}
 {{- $_ := set $vals "substrateWorkerPool" (set (deepCopy (get $vals "substrateWorkerPool" | default dict)) "replicas" 0) }}
 {{- end }}
-{{- if (dig "enabled" false ($root.Values.workspaces | default dict)) }}
-{{- include "agent-platform.kagent.cliEnvironment" (dict "values" $vals "providers" (dig "providers" (list) (index $root.Values "workspace-manager" | default dict))) }}
+{{- /* The Harnesses and the OTel settings come from this chart's own blocks
+(kagent.harness, kagent.harnesses, kagent.otel), which omitKeys held back. */ -}}
+{{- $src := index $shaped "kagent" | default dict }}
+{{- $_ := set $vals "harnesses" (include "agent-platform.kagent.harnesses" (dict "kagent" $src "derived" (get $vals "harnesses" | default dict)) | fromJson) }}
+{{- with (include "agent-platform.kagent.telemetry" $src | fromJson) }}
+{{- $_ := set $vals "config" (mergeOverwrite (get $vals "config" | default dict) .) }}
 {{- end }}
+{{- include "agent-platform.kagent.cliEnvironment" (dict "values" $vals "providers" (dig "providers" (list) (index $root.Values "workspace-manager" | default dict))) }}
 {{- end }}
 {{- end }}
 {{- /* On the mirror, every source reference of the release's values moves there.
