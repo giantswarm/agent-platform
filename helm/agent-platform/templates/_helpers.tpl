@@ -757,7 +757,9 @@ overwrite would hide a values file that still spells the old key.
     each from the floor of that component's line that takes the key; kagent's
     controller.sessionToolImageRepositories comes from
     agent-platform.kagent.sessionToolImages.
-  connector-manager: the login (oauth.idp), muster's namespace and the
+  connector-manager: the login (oauth.resourceServer.authorizationServers,
+    and oauth.authorizationServer.openIDProvider where global.identity
+    leaves it unset), muster's namespace and the
     namespaces muster serves, muster's public URL and callback path, the
     musterPeers and commit mode from muster's token broker
     (agent-platform.connectorManager.derived); the connectivity release its
@@ -2556,7 +2558,8 @@ Usage: include "agent-platform.toolchainManager.mcpBackend" . | fromJson
 
 {{/*
 The issuer the connector-manager validates ID tokens of, while its OAuth is on
-(oauth.enabled, the chart's default): its own oauth.idp.issuer, else
+(oauth.enabled, the chart's default): its own
+oauth.authorizationServer.openIDProvider.issuer, else
 global.identity.issuerUrl, else muster's login
 (agent-platform.identity.musterLogin). Empty with its OAuth off or no issuer
 named.
@@ -2566,7 +2569,7 @@ Usage: include "agent-platform.connectorManager.issuer" .
 {{- $cm := index .Values "connector-manager" | default dict -}}
 {{- if dig "oauth" "enabled" true $cm -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
-{{- dig "oauth" "idp" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
+{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
 {{- end -}}
 {{- end -}}
 
@@ -2602,14 +2605,31 @@ Usage: include "agent-platform.connectorManager.namespaceSelector" . | fromJson
 {{/*
 What the connector-manager release receives beyond its block, while
 components.connector-manager is on; each key the block sets stands, the
-namespaces excepted:
-- oauth.idp.issuer (agent-platform.connectorManager.issuer), with oauth on;
-  none fails the render, as toolchain-manager's does;
-- oauth.idp.audiences: [global.identity.clientId, else the login's
-  clientId], the portal's ID tokens; and oauth.idp.caSecret from
-  global.identity.ca (secretName, key default ca.crt), the issuer's private
-  CA. muster.mcpServer.auth.requiredAudiences comes from
-  agent-platform.identity.defaults;
+namespaces excepted. The oauth keys are helm-mcp-lib's layout, which
+connector-manager reads from 0.2.0; an own oauth.idp, the 0.1.x layout that
+0.2.x's schema refuses, fails the render. With oauth on (oauth.enabled, the
+chart's default):
+- the issuer (agent-platform.connectorManager.issuer) must be named: none
+  fails the render, as toolchain-manager's does;
+- oauth.resourceServer.authorizationServers: [that issuer, without a
+  trailing slash, as ID tokens name it], unless the block lists its own:
+  helm-mcp-lib requires it while oauth.authorizationServer.enabled is false,
+  connector-manager's default;
+- oauth.authorizationServer.openIDProvider.issuer and .client.id from muster's
+  login (agent-platform.identity.musterLogin), each only where the block and
+  global.identity leave it unset and for the dex provider (the block's
+  openIDProvider.type, else global.identity.type, else dex), as
+  agent-platform.identity.applyLayout fills model-manager's. connector-manager
+  is a resource server only: no client Secret, no authorization server
+  issuer. The chart reads global.identity itself, the issuer's CA
+  (global.identity.ca) included, and derives the trusted issuer's audiences
+  from the client and global.identity.kubernetes.audiences;
+  muster.mcpServer.auth.requiredAudiences comes from
+  agent-platform.identity.defaults. Nothing derives oauth.encryptionKey or
+  credentials.apiURL: connector-manager's chart generates its own key from
+  0.2.0-rc.10 (giantswarm/connector-manager#74); an own
+  oauth.encryptionKey.secretKeyRef stands, and an earlier release candidate
+  with credentials.apiURL needs one;
 - muster.mcpServer.enabled: false while muster is off (the MCPServer CRD
   ships with it), and nothing below;
 - namespaces.default, muster's namespace (muster.muster.namespace, else its
@@ -2646,28 +2666,31 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $identity := dig "identity" dict (.Values.global | default dict) -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
 {{- $oauthOn := dig "oauth" "enabled" true $cm -}}
+{{- $ownOauth := dig "oauth" dict $cm | default dict -}}
+{{- if hasKey $ownOauth "idp" -}}
+{{- fail "connector-manager.oauth.idp is the layout of connector-manager 0.1.x, which 0.2.x refuses: remove it, and name the issuer in connector-manager.oauth.authorizationServer.openIDProvider.issuer and its client in .client.id (both default to global.identity, else muster's login), its CA in .certificateAuthority.secretKeyRef (default global.identity.ca), and the issuers the protected-resource metadata advertises in connector-manager.oauth.resourceServer.authorizationServers (default: that issuer)" -}}
+{{- end -}}
 {{- if $oauthOn -}}
-{{- $ownIdp := dig "oauth" "idp" dict $cm | default dict -}}
 {{- $issuer := include "agent-platform.connectorManager.issuer" . -}}
 {{- if not $issuer -}}
-{{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.idp.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
+{{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.authorizationServer.openIDProvider.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
 {{- end -}}
-{{- $idp := dict -}}
-{{- if not $ownIdp.issuer -}}{{- $_ := set $idp "issuer" $issuer -}}{{- end -}}
-{{- if not $ownIdp.audiences -}}
-{{- with toString ($identity.clientId | default ($login.clientID | default "")) -}}
-{{- $_ := set $idp "audiences" (list .) -}}
+{{- $oauth := dict -}}
+{{- if not (dig "resourceServer" "authorizationServers" list $ownOauth) -}}
+{{- $_ := set $oauth "resourceServer" (dict "authorizationServers" (list (trimSuffix "/" $issuer))) -}}
+{{- end -}}
+{{- $ownProvider := dig "authorizationServer" "openIDProvider" dict $ownOauth | default dict -}}
+{{- $provider := dict -}}
+{{- if and $login (eq (toString ($ownProvider.type | default ($identity.type | default "dex"))) "dex") -}}
+{{- if and $login.issuerURL (not $ownProvider.issuer) (not $identity.issuerUrl) -}}
+{{- $_ := set $provider "issuer" $login.issuerURL -}}
+{{- end -}}
+{{- if and $login.clientID (not (get ($ownProvider.client | default dict) "id")) (not $identity.clientId) -}}
+{{- $_ := set $provider "client" (dict "id" $login.clientID) -}}
 {{- end -}}
 {{- end -}}
-{{- $ownCa := $ownIdp.caSecret | default dict -}}
-{{- with $identity.ca -}}
-{{- if and .secretName (not $ownCa.name) -}}
-{{- $ca := dict "name" .secretName -}}
-{{- if not $ownCa.key -}}{{- $_ := set $ca "key" (.key | default "ca.crt") -}}{{- end -}}
-{{- $_ := set $idp "caSecret" $ca -}}
-{{- end -}}
-{{- end -}}
-{{- with $idp -}}{{- $_ := set $out "oauth" (dict "idp" .) -}}{{- end -}}
+{{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
+{{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- $_ := set $out "muster" (dict "mcpServer" (dict "enabled" false)) -}}
@@ -6026,9 +6049,9 @@ muster.mcpServer.auth.requiredAudiences from kubernetes.audiences, the
 audiences muster requests at login so the forwarded ID token passes the API
 server (AuthenticationConfiguration
 jwt[].issuer.audiences). A value in the block wins, an empty list included.
-The provider needs no fill: the managers on mcp-oauth's values layout fall back
-to global.identity.type themselves, and connector-manager's chart has no
-provider key (oauth.idp names an OpenID issuer). Emits nothing.
+The provider needs no fill: the managers on mcp-oauth's values layout,
+connector-manager's helm-mcp-lib layout included, fall back to
+global.identity.type themselves. Emits nothing.
 Usage: include "agent-platform.identity.defaults" (dict "values" $shaped)
 */}}
 {{- define "agent-platform.identity.defaults" -}}
@@ -6072,8 +6095,11 @@ provider, while muster's OAuth server is on (with it off, model-manager's oauth
 is off: componentDerivedValues).
 model-manager, agent-manager and cluster-manager are on mcp-oauth's values
 layout: agent-platform.identity.applyLayout fills their keys instead.
-connector-manager is not here: its chart reads oauth.idp, not oauth.dex, and
-agent-platform.connectorManager.derived fills it from the same login.
+connector-manager is not here: it is a resource server only, its block has no
+oauth key by default while its OAuth is on, and
+agent-platform.connectorManager.derived fills its
+oauth.authorizationServer.openIDProvider from the same login, by the rule of
+agent-platform.identity.applyLayout without the client Secret.
 agent-manager's oauth.authorizationServer.issuer is https://<host><pathPrefix>,
 the hostname and prefix of its route (agentManager.route.hostname, else
 agentgateway.<global.domain>); without a host it stays unset and the

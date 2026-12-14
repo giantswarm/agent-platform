@@ -2,6 +2,23 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (connector-manager 0.2: helm-mcp-lib's `oauth` layout)
+
+The connector-manager component moves to its 0.2 line:
+
+| Component | Before | After |
+|---|---|---|
+| connector-manager | `>=0.1.0 <0.2.0` | `>=0.2.0 <0.3.0` |
+
+The pinned BOM (`examples/customer-bom.yaml`) moves connector-manager to `0.2.0`. From 0.2.0 the connector-manager chart takes mcp-oauth's settings in helm-mcp-lib's `oauth` layout (`oauth.authorizationServer.openIDProvider`, `oauth.resourceServer`, `oauth.encryptionKey`), and its schema refuses `oauth.idp`. The meta chart now derives the new layout and no `oauth.idp`: `oauth.resourceServer.authorizationServers` (the issuer) and, where `global.identity` leaves them unset, `oauth.authorizationServer.openIDProvider.issuer` and `.client.id` from muster's login. It derives no CA any more: the connector-manager chart reads `global.identity.ca` itself. Until connector-manager 0.2.0 is published, the range admits a chart only with `gitops.prereleases: true` (the 0.2.0 release candidates).
+
+### Operator action
+
+- **None while `components.connector-manager` is off**, the default.
+- **An own `connector-manager.oauth.idp` fails the render.** Move it to the new keys: `issuer` to `oauth.authorizationServer.openIDProvider.issuer`, the portal's client of `audiences` to `oauth.authorizationServer.openIDProvider.client.id`, and `caSecret` (`name`, `key`) to `oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef`. Leave out each one that `global.identity` already gives. The chart accepts that client and `global.identity.kubernetes.audiences`; for other audiences, list the issuer in `oauth.resourceServer.trustedIssuers` with every audience.
+- **The key of `connector-manager.credentials.apiURL`.** From 0.2.0-rc.10 the connector-manager chart generates its own key (giantswarm/connector-manager#74), and an own `connector-manager.oauth.encryptionKey.secretKeyRef` stands. On an earlier release candidate with `credentials.apiURL`, set `connector-manager.oauth.encryptionKey.secretKeyRef.name` to a Secret with a 32-byte key in the entry `encryption-key`: that chart refuses `credentials.apiURL` without it.
+- **The installer of the connector-manager release.** The chart that generates the key reads the Namespace `kube-system` at install (giantswarm/helm-mcp-lib#54), so the identity that installs the release needs read access to Namespaces at cluster scope. The Flux engine's tenant ServiceAccount has cluster-admin. With a `gitops.serviceAccountName` of your own, give it that read, or name the key Secret yourself: the chart then reads nothing at cluster scope.
+
 ## \<current\> → \<next\> (the agentgateway controller pods spread across nodes)
 
 The meta chart forwards a `topologySpreadConstraints` entry to the agentgateway release: `kubernetes.io/hostname`, `maxSkew: 1`, `whenUnsatisfiable: ScheduleAnyway`, selecting the controller's own label `agentgateway: agentgateway` (the data-plane pods share its name and instance labels) and `matchLabelKeys: [pod-template-hash]`. The two controller pods now land on separate nodes where the cluster has room. A budget for the controller is not part of this: the packaging chart's values schema still closes `controller.podDisruptionBudget` (giantswarm/agentgateway#139).
