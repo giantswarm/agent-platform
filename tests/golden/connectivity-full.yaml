@@ -38,6 +38,9 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: "Helm"
     application.giantswarm.io/team: "bumblebee"
+    # Substrate's own NetworkPolicy admits ate-api-server's clients from the
+    # namespaces with this label: the kagent controller calls it from here.
+    ate.dev/api-access: "true"
 ---
 # Source: agent-platform-connectivity/templates/kagent/workerpool-pdb.yaml
 apiVersion: policy/v1
@@ -9064,7 +9067,7 @@ data:
               "showLineNumbers": false,
               "showMiniMap": false
             },
-            "content": "The **kagent controller** is the Kubernetes control plane of the Agent Platform's agent runtime: a gRPC/A2A API server (the `kagent.api.v1alpha1.*` and `lf.a2a.v1.A2AService` services) plus two controller-runtime controllers, `mcpserver-catalog` and `remotemcpserver`, which discover `MCPServer` and `RemoteMCPServer` objects.\n\n**gRPC** is the API surface every client (the UI, klaus-gateway, agent-manager) calls through. **Controllers** and **Workqueue** are the two registered controllers' reconcile loops. **Process & Go runtime** is the controller binary itself: CPU, memory, goroutines, GC, open file descriptors.\n\nEvery panel reads the `kagent-controller-metrics` scrape job. The rows stay hidden on an installation without kagent, or before its first scrape.",
+            "content": "The **kagent controller** is the Kubernetes control plane of the Agent Platform's agent runtime: a gRPC/A2A API server (the `kagent.api.v1.*` and `lf.a2a.v1.A2AService` services) plus two controller-runtime controllers, `mcpserver-catalog` and `remotemcpserver`, which discover `MCPServer` and `RemoteMCPServer` objects.\n\n**gRPC** is the API surface every client (the UI, klaus-gateway, agent-manager) calls through. **Controllers** and **Workqueue** are the two registered controllers' reconcile loops. **Process & Go runtime** is the controller binary itself: CPU, memory, goroutines, GC, open file descriptors.\n\nEvery panel reads the `kagent-controller-metrics` scrape job. The rows stay hidden on an installation without kagent, or before its first scrape.",
             "mode": "markdown"
           },
           "pluginVersion": "12.1.0",
@@ -13058,6 +13061,27 @@ rules:
   - patch
   - update
 ---
+# Source: agent-platform-connectivity/templates/kagent/controller-authorization.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-platform-connectivity-kagent-controller-reviews
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+---
 # Source: agent-platform-connectivity/templates/organizations/tenant-flux-clusterrole.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -13271,6 +13295,28 @@ subjects:
 - kind: ServiceAccount
   name: agentgateway-controller
   namespace: default
+---
+# Source: agent-platform-connectivity/templates/kagent/controller-authorization.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-platform-connectivity-kagent-controller-reviews
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-platform-connectivity-kagent-controller-reviews
+subjects:
+  - kind: ServiceAccount
+    name: kagent-controller
+    namespace: kagent
 ---
 # Source: agent-platform-connectivity/templates/kagent/flux-service-account.yaml
 # helm-controller impersonates this identity for every agent HelmRelease of the
@@ -13992,7 +14038,7 @@ spec:
             io.kubernetes.pod.namespace: ate-system
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "8443"
               protocol: TCP
 ---
 # Source: agent-platform-connectivity/templates/model-manager/netpol.yaml
@@ -14282,9 +14328,10 @@ spec:
         - ports:
             - port: "8443"
               protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app: postgres
+    # An external database: wherever substrate.postgres.readWriteConnectionString points.
+    - toEntities:
+        - cluster
+        - world
       toPorts:
         - ports:
             - port: "5432"
@@ -14431,7 +14478,7 @@ spec:
 ---
 # Source: agent-platform-connectivity/templates/substrate/netpol.yaml
 # atenet-router: a turn's ingress. The kagent controller sends it the request
-# (atenetRouterURL, Service port 80 → 8080); it asks ate-api which worker hosts
+# over mTLS (config.substrate.routerUrl, Service port 443 → 8443); it asks ate-api which worker hosts
 # the actor and reaches the actor through that worker: the A2A request is
 # tunnelled through the worker's mTLS CONNECT listener on 8443 (ateom
 # `--atunnel-connect-listen-address :8443`, the router's `connectTargetPort`),
@@ -14463,7 +14510,7 @@ spec:
             io.kubernetes.pod.namespace: kagent
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "8443"
               protocol: TCP
     - fromEntities:
         - cluster
@@ -14931,57 +14978,6 @@ spec:
               protocol: TCP
     - toEntities:
         - kube-apiserver
----
-# Source: agent-platform-connectivity/templates/substrate/netpol.yaml
-# The bundled Postgres StatefulSet: ate-api-server is its only client (mTLS on
-# 5432); its probes and the TLS reloader use the local socket. It dials out to
-# nothing.
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: substrate-postgres
-  namespace: ate-system
-  labels:
-    app: "agent-platform-connectivity"
-    app.kubernetes.io/name: "agent-platform-connectivity"
-    app.kubernetes.io/instance: "t"
-    app.kubernetes.io/managed-by: "Helm"
-    app.kubernetes.io/version: "0.1.0"
-    application.giantswarm.io/team: "bumblebee"
-    helm.sh/chart: "agent-platform-connectivity-1.1.35"
-spec:
-  endpointSelector:
-    matchLabels:
-      app: postgres
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app: ate-api-server
-      toPorts:
-        - ports:
-            - port: "5432"
-              protocol: TCP
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            io.kubernetes.pod.namespace: kube-system
-            k8s-app: kube-dns
-        - matchLabels:
-            io.kubernetes.pod.namespace: kube-system
-            k8s-app: coredns
-        - matchLabels:
-            io.kubernetes.pod.namespace: kube-system
-            k8s-app: k8s-dns-node-cache
-      toPorts:
-        - ports:
-            - port: "1053"
-              protocol: UDP
-            - port: "1053"
-              protocol: TCP
-            - port: "53"
-              protocol: UDP
-            - port: "53"
-              protocol: TCP
 ---
 # Source: agent-platform-connectivity/templates/substrate/netpol.yaml
 # The worker pods of every WorkerPool in the kagent namespace: a turn comes in
@@ -16327,7 +16323,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["service-dns-ca-pool","pod-identity-ca-pool"]
+    resourceNames: ["service-dns-ca-pool","pod-identity-ca-pool","postgres-ca-pool"]
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]
@@ -16594,10 +16590,11 @@ spec:
               }
               ca_pool service-dns-ca-pool
               ca_pool pod-identity-ca-pool
+              ca_pool postgres-ca-pool
               ca_pool actor-id-ca-pool
               ca_pool egress-mitm-ca-pool ec
               jwt_pool actor-id-jwt-pool
-              echo "candidates minted for 4 CA pools and 1 JWT authority pool"
+              echo "candidates minted for 5 CA pools and 1 JWT authority pool"
           env:
             - name: HOME
               value: /tmp
@@ -16688,6 +16685,7 @@ spec:
               }
               ca_pool "$pc_ns" service-dns-ca-pool
               ca_pool "$pc_ns" pod-identity-ca-pool
+              ca_pool "$pc_ns" postgres-ca-pool
               trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity
               trust_bundle "$pc_ns" pod-identity-ca-pool podidentity.podcert.ate.dev/identity
               jwt_pool "$ns" actor-id-jwt-pool
