@@ -32,7 +32,7 @@ AGENTS = "tests/fixtures/workspaces-agents-values.yaml"
 BASE = [
     "--set", "components.flux.enabled=false",
     "--set", "components.klaus-gateway.enabled=true",
-    "--set", "kagent.harness.snapshotLocation=s3://ci/agents", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.harness.snapshotLocation=s3://ci/agents", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
 ]
 ON = ["-f", FIXTURE, "-f", AGENTS]
 FLOOR = ["--set", "components.klaus-gateway.versionRange=>=4.3.0 <5.0.0"]

@@ -46,7 +46,7 @@ BASE = [
     "--set", "components.klaus-gateway.enabled=true",
     "--set", "klausGateway.slack.enabled=true",
     "--set", "klausGateway.slack.secretName=slack",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "kagent.harness.snapshotLocation=s3://ci/agents",
     "--set", "ingress.parentRefs[0].name=x",
     "--set", "global.domain=ci.example.com",

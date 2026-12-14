@@ -76,7 +76,7 @@ BASE = [
     "--set", "global.gatewayApi.parentRefs[0].name=giantswarm-default",
     "--set", "model-manager.ollama.endpoint=http://ollama.example.com:11434",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "postgres.enabled=true",
 ]
 ON = ["--set", "components.kagent.enabled=true", "--set", "components.agent-manager.enabled=true"]

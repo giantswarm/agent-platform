@@ -146,7 +146,7 @@ def render(chart, *extra):
     operator = os.path.join(HERE, "fixtures", "organizations-operator-values.yaml")
     return docs(run([HELM, "template", "t", chart, "--namespace", RELEASE_NS, "-f", operator,
                      "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                     "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", f"kagent.namespaceOverride={KAGENT}",
+                     "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", f"kagent.namespaceOverride={KAGENT}",
                      # agent-manager's resource server and the platform client.
                      "--set", "global.domain=ci.example.com", "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
                      "--set", "global.identity.clientId=platform", "--set", "global.identity.existingSecret=platform-oauth",

@@ -64,7 +64,7 @@ def main(chart: str) -> int:
         sys.exit(f"FAIL: the platform's database does not reach the kagent release: {pg}")
     print("ok: the platform's database, its Secret kagent-pg-kagent-v2-app and role kagent forwarded")
     for what, args in (
-        ("an own urlFile", ["--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri"]),
+        ("an own urlFile", ["--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db"]),
         ("an own connectionStringSecretRef", ["--set", "kagent.database.postgres.connectionStringSecretRef.name=own-db"]),
         ("a range below 1.11", [*ranged(">=1.10.0 <1.11.0"), "--set", "kagent.controller.image.repository=giantswarm/kagent/controller", "--set", "global.identity.issuerUrl="]),
         ("kagent off", ["--set", "components.kagent.enabled=false"]),

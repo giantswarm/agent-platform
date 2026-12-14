@@ -75,7 +75,7 @@ BASE = [
     "-n", NAMESPACE, "-f", f"{CHART}/ci/ci-values.yaml",
     "--set", "components.flux.enabled=false",
     "--set", "components.kagent.enabled=true",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "kagent.harness.snapshotLocation=s3://ci/agents",
     "--set", "ingress.parentRefs[0].name=x",
     "--set", "global.domain=ci.example.com",

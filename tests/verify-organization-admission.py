@@ -273,7 +273,7 @@ def render(chart, *extra):
     operator = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "organizations-operator-values.yaml")
     return run([HELM, "template", "t", chart, "--namespace", RELEASE_NS,
                 "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "kagent.namespaceOverride=kagent",
+                "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "kagent.namespaceOverride=kagent",
                 "--set", "components.kagent.enabled=true", "-f", operator, *extra])
 
 
