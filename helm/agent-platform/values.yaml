@@ -4526,8 +4526,11 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # under the entry's name, every other entry to harnesses.additional, and
   # does not forward the list (agent-platform.kagent.harnesses). Every claude
   # Harness carries CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, so Claude Code
-  # sends nothing past its model route but the model's. runtime: byo is
-  # refused: the kagent 2.0 chart renders no BYO Harness. An entry's
+  # sends nothing past its model route but the model's. A runtime: byo entry
+  # (oh-my-pi) is rendered by the connectivity release instead, the kagent
+  # chart having no BYO Harness: its image by digest (giantswarm/harness-images),
+  # its command and a displayName (the ui.giantswarm.io/display-name annotation
+  # the Dev Portal titles the Harness by), all three required. An entry's
   # snapshotLocation is its own (a snapshot is the actor's whole memory and
   # filesystem, and each store has its own retention). A codex agent's model
   # is a Responses API ModelConfig (spec.openAI.apiFormat: responses). kagent
@@ -4540,6 +4543,12 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # - name: codex
   #   runtime: codex
   #   snapshotLocation: s3://<bucket>/codex
+  # - name: omp
+  #   runtime: byo
+  #   displayName: oh-my-pi
+  #   image: gsoci.azurecr.io/giantswarm/harness-images/omp@sha256:<digest>
+  #   command: [/usr/local/bin/kagent-omp]
+  #   snapshotLocation: s3://<bucket>/omp
 
 # === The platform's own Grafana boards ===
 # Forwarded to the connectivity chart, which renders one ConfigMap per board

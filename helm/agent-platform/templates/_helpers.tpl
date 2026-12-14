@@ -5009,8 +5009,9 @@ platform Harness) and kagent.harnesses (further Harnesses):
   entry's name, off without one; every other entry goes to additional;
 - every claude Harness carries CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
   unless its env names it.
-A runtime other than kagent, claude or codex fails the render: the kagent
-chart renders no BYO Harness.
+A runtime: byo entry (omp) is left out: the kagent chart renders no BYO
+Harness, the connectivity release does (kagent/byo-harnesses.yaml). Any other
+runtime fails the render.
 Usage: include "agent-platform.kagent.harnesses" (dict "kagent" $kagentBlock "derived" $derivedHarnesses) | fromJson
 */}}
 {{- define "agent-platform.kagent.harnesses" -}}
@@ -5030,9 +5031,10 @@ Usage: include "agent-platform.kagent.harnesses" (dict "kagent" $kagentBlock "de
 {{- $builtin := dict -}}
 {{- range $entry := (dig "harnesses" list .kagent | default list) -}}
 {{- $runtime := toString ($entry.runtime | default "claude") -}}
-{{- if not (has $runtime (list "kagent" "claude" "codex")) -}}
-{{- fail (printf "kagent.harnesses entry %q has runtime %s: the kagent chart renders Harnesses of the kagent, claude and codex runtimes only" (toString $entry.name) $runtime) -}}
+{{- if not (has $runtime (list "kagent" "claude" "codex" "byo")) -}}
+{{- fail (printf "kagent.harnesses entry %q has runtime %s: a Harness runs the kagent, claude, codex or byo runtime" (toString $entry.name) $runtime) -}}
 {{- end -}}
+{{- if ne $runtime "byo" -}}
 {{- $e := deepCopy $entry -}}
 {{- if eq $runtime "claude" -}}
 {{- $env := $e.env | default list -}}
@@ -5046,6 +5048,7 @@ Usage: include "agent-platform.kagent.harnesses" (dict "kagent" $kagentBlock "de
 {{- else -}}
 {{- $_ := set $e "runtime" $runtime -}}
 {{- $additional = append $additional $e -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $_ := set $out "additional" $additional -}}
