@@ -286,7 +286,8 @@ def check_agent_manager_namespace(chart, conn, m):
 
 
 def check_platform_names(chart, conn):
-    """From the muster floor 5.78.0-rc.1, while muster serves public-agents,
+    """From the muster floor 5.78.0-rc.1 (6.0.0-rc.76 on the 6.x line), while muster
+    serves public-agents and it is not muster's own namespace,
     muster's release gets platformNamespaces [public-agents]: the connectors there
     keep the names they had in muster's namespace (x_slack_<tool>). Below it, at
     the chart's default range among them, and with the organizations off, it gets
@@ -303,6 +304,11 @@ def check_platform_names(chart, conn):
         ("the default muster range", [], True, None),
         ("muster >=5.68.0 <6.0.0", ["--set", "components.muster.versionRange=>=5.68.0 <6.0.0"], True, None),
         ("the organizations off at the platformNamespaces floor", MUSTER_NAMES_AT, False, None),
+        # The 6.0.0 release candidates before giantswarm/muster#2142 refuse the key.
+        ("muster >=6.0.0-rc.75 <7.0.0-0, before the 6.x floor", ["--set", "components.muster.versionRange=>=6.0.0-rc.75 <7.0.0-0"], True, None),
+        ("muster >=6.0.0-rc.76 <7.0.0-0, the 6.x floor", ["--set", "components.muster.versionRange=>=6.0.0-rc.76 <7.0.0-0"], True, [PUBLIC]),
+        # muster refuses its own namespace as a platform namespace.
+        ("muster's own namespace public-agents at the floor", [*MUSTER_NAMES_AT, "--set", f"muster.muster.namespace={PUBLIC}"], True, None),
     ):
         m = on_.docs(on_.meta(chart, *(on_.ON if on else []), *SHAPE, *extra), f"meta, {what}")
         got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
@@ -313,10 +319,13 @@ def check_platform_names(chart, conn):
          "differs from the one agentPlatformOrganizations.enabled derives"),
         ("an own platformNamespaces below the floor",
          [*MUSTER_AT, "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'],
-         "is set, but below muster 5.78.0-rc.1"),
+         "is set, but below muster 5.78.0-rc.1 on the 5.x line"),
+        ("an own empty platformNamespaces at the floor",
+         [*MUSTER_NAMES_AT, "--set-json", "muster.muster.platformNamespaces=[]"],
+         "differs from the one agentPlatformOrganizations.enabled derives"),
         ("an own empty platformNamespaces below the floor",
          [*MUSTER_AT, "--set-json", "muster.muster.platformNamespaces=[]"],
-         "is set, but below muster 5.78.0-rc.1"),
+         "is set, but below muster 5.78.0-rc.1 on the 5.x line"),
     ):
         r = on_.meta(chart, *on_.ON, *SHAPE, *extra)
         check(r.returncode != 0 and needle in r.stderr and "muster.muster.platformNamespaces" in r.stderr,

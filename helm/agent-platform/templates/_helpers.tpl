@@ -6424,8 +6424,9 @@ namespace's, each to a person whom Kubernetes RBAC lets list mcpservers there
     namespace public-agents as an organization's namespace too. The API server
     sets the name label, and nobody can change it. The list replaces the
     single key: muster refuses both.
-  * with it, from the muster floor
-    agent-platform.muster.platformNamespacesFloor, {"platformNamespaces":
+  * with it, from the muster floor of agent-platform.muster.takesPlatformNamespaces
+    (5.78.0-rc.1 on the 5.x line), and while public-agents is not muster's own
+    namespace, {"platformNamespaces":
     ["public-agents"]} (giantswarm/giantswarm#39884): muster exposes the
     tools, prompts and resources of public-agents' servers without the
     namespace, x_slack_<tool> and not x_public-agents_slack_<tool>, as before
@@ -6446,10 +6447,9 @@ is on and:
   * an own muster.muster.mcpServerNamespaceSelectors (an empty list is none)
     differs from the derived list, or is set at all below the floor, where
     the chart derives the single selector;
-  * an own muster.muster.platformNamespaces differs from the derived one, or
-    is set at all (an empty list too) where the chart derives none: below
-    agent-platform.muster.platformNamespacesFloor muster's chart refuses the
-    key;
+  * an own muster.muster.platformNamespaces (an empty list too) differs from
+    the derived one, or is set at all where the chart derives none: below the
+    floor muster's chart refuses the key;
   * the floor of components.muster.versionRange is below
     agent-platform.muster.organizationsFloor, whose chart takes the selector
     (an earlier chart refuses the key);
@@ -6521,16 +6521,18 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- end -}}
 {{- $platformFloor := include "agent-platform.muster.platformNamespacesFloor" . -}}
 {{- $platform := list -}}
-{{- if and $list (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" $platformFloor)) -}}
-{{- $platform = list (include "agent-platform.platformPublicNamespace" .) -}}
+{{- $public := include "agent-platform.platformPublicNamespace" . -}}
+{{- /* muster refuses its own namespace as a platform namespace: its servers' names carry none already. */ -}}
+{{- if and $list (include "agent-platform.muster.takesPlatformNamespaces" .) (ne $public (include "agent-platform.muster.ownNamespace" .)) -}}
+{{- $platform = list $public -}}
 {{- end -}}
 {{- $ownPlatform := dig "platformNamespaces" nil $m -}}
-{{- if and $platform $ownPlatform (ne (toJson $ownPlatform) (toJson $platform)) -}}
+{{- if and $platform (not (kindIs "invalid" $ownPlatform)) (ne (toJson $ownPlatform) (toJson $platform)) -}}
 {{- fail (printf "muster.muster.platformNamespaces (%s) differs from the one agentPlatformOrganizations.enabled derives (%s): muster exposes the servers of public-agents without the namespace, and of no other namespace — leave muster.muster.platformNamespaces unset" (toJson $ownPlatform) (toJson $platform)) -}}
 {{- end -}}
 {{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
 {{- if and (not $platform) (not (kindIs "invalid" $ownPlatform)) -}}
-{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but below muster %s (components.muster.versionRange %q) or while muster does not serve public-agents the chart derives none, and muster's chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the range's floor to %s or later, from which the chart derives it itself" (toJson $ownPlatform) $platformFloor (dig "muster" "versionRange" "" .Values.components) $platformFloor) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but below muster %s on the 5.x line or %s on the 6.x line (components.muster.versionRange %q), or while muster does not serve public-agents, the chart derives none, and muster's chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the range's floor to that release or later, from which the chart derives it itself" (toJson $ownPlatform) $platformFloor (include "agent-platform.muster.platformNamespacesFloor6" .) (dig "muster" "versionRange" "" .Values.components)) -}}
 {{- end -}}
 {{- if $list -}}
 {{- $out := dict "mcpServerNamespaceSelectors" $list -}}
@@ -6576,6 +6578,33 @@ on the 5.68 line by the backport giantswarm/muster#2143, first in 5.78.0-rc.1).
 One line, no comment inside the define.
 */}}
 {{- define "agent-platform.muster.platformNamespacesFloor" -}}5.78.0-rc.1{{- end -}}
+
+{{/*
+The first muster release of the 6.x line that takes muster.platformNamespaces
+(giantswarm/muster#2142). One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.muster.platformNamespacesFloor6" -}}6.0.0-rc.76{{- end -}}
+
+{{/*
+"true" when the floor of components.muster.versionRange takes
+muster.platformNamespaces, else empty: on the 5.x line from
+agent-platform.muster.platformNamespacesFloor, a release candidate of its
+version included (agent-platform.componentFloorAtLeast, so a floor of 5.78.0
+widened to 5.78.0-0 by gitops.prereleases holds); on the 6.x line from
+agent-platform.muster.platformNamespacesFloor6, compared with its release
+candidate number, because the 6.0.0 release candidates before it refuse the
+key.
+Usage: include "agent-platform.muster.takesPlatformNamespaces" .
+*/}}
+{{- define "agent-platform.muster.takesPlatformNamespaces" -}}
+{{- $raw := include "agent-platform.semverRangeFloor" (dig "muster" "versionRange" "" .Values.components) -}}
+{{- if $raw -}}
+{{- if lt ((semver $raw).Major | int) 6 -}}
+{{- include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" (include "agent-platform.muster.platformNamespacesFloor" .)) -}}
+{{- else if ge ((semver $raw).Compare (semver (include "agent-platform.muster.platformNamespacesFloor6" .))) 0 -}}true
+{{- end -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 "true" while muster serves the platform public namespace public-agents
