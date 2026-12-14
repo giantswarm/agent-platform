@@ -299,8 +299,7 @@ def image_guard():
         check(failed and "has no --moved-connectors" in err and t in err,
               f"the input set, agentManager.migration.image.tag {t}: the render fails naming the tag ({err[-200:]})")
     failed, err = refused(*line, *MOVE)
-    check(failed and "has no --moved-connectors" in err,
-          f"the input set with the connectivity chart's default tag: the render fails ({err[-120:]})")
+    check(not failed, f"the input set with the connectivity chart's default tag: the render passes ({err[-200:]})")
     # A branch build (X.Y.Z-r<branch-hash>t<time>h<sha>) carries the last release's
     # version and sorts by its hash: it passes whatever the hash starts with.
     for t in ("4.4.0-rc.1", "4.4.0", "5.0.0-rc.16", "5.1.0", "v5.0.0", "branch-0123abc",
