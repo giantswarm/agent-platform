@@ -41,15 +41,14 @@ Every agent-manager tool takes an organization by its name, as `x_agent-manager_
 gives it; agent-manager finds the namespace. The namespace in an answer is a detail to show, never
 an argument.
 
-The list holds every organization the person can reach. A person with cluster-wide rights reaches
-all of them. `membership` marks the ones the person is a member of: their own entry of
-`list_organization_members` (`kind`, `name`, `role`, `binding`), the one with the highest role,
-where a role binding names the person, one of their groups or their ServiceAccount. When the person
-says "my organization" or "my team's", pick from those. Show the others only when asked, and say
-the person reaches them through wider rights, not as a member. `membership` grants and refuses
-nothing. Only when the listing says `membershipKnown` does an organization without `membership`
-mean the person is not a member; otherwise (an older agent-manager, or it could not read one), go by
-the whole list.
+The list holds every organization the person can access. A person with cluster-wide rights reaches
+all of them, with the same `permissions` everywhere. `member: true` marks the person's own
+organizations: a RoleBinding there names the person or one of their groups. When the person says
+"my organization" or "my team's", pick from those. Show the ones with `member: false` only when
+asked, and say the person reaches them through wider rights, not as a member. A missing `member`
+is not known: treat that organization as possibly theirs. `member` grants and refuses nothing; what
+the person may do there is `permissions` (`updateOrganization`, `listAgents`, `createAgents`; an
+agent-manager before the rename answers `manage` and `member` inside `permissions` instead).
 
 | You mean | Arguments |
 |---|---|
