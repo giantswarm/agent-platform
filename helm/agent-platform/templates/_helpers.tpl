@@ -6450,11 +6450,23 @@ namespace's, each to a person whom Kubernetes RBAC lets list mcpservers there
     namespace public-agents as an organization's namespace too. The API server
     sets the name label, and nobody can change it. The list replaces the
     single key: muster refuses both.
+  * with it, from the muster floor of agent-platform.muster.takesPlatformNamespaces
+    (5.78.0-rc.1 on the 5.x line), and while public-agents is not muster's own
+    namespace, {"platformNamespaces":
+    ["public-agents"]} (giantswarm/giantswarm#39884): muster exposes the
+    tools, prompts and resources of public-agents' servers without the
+    namespace, x_slack_<tool> and not x_public-agents_slack_<tool>, as before
+    the connectors moved there; the server keys (public-agents/slack, in
+    server: selectors) keep it. A server of muster's namespace that exposes
+    the same names keeps them, and the one of public-agents reads Failed
+    while it exists (giantswarm/muster#2142). Below that floor the names keep
+    the namespace.
 The organizations' label is the same one the connectivity chart's policies
 select the organization namespaces by, and only the operator sets it
 (agent-platform-organization-labels). With the switch off an own
 muster.muster.mcpServerNamespaceSelector or mcpServerNamespaceSelectors
-travels unchanged. The render fails, naming what is missing, when the switch
+travels unchanged; an own muster.muster.platformNamespaces fails the render
+then: the chart derives none. The render fails, naming what is missing, when the switch
 is on and:
   * an own muster.muster.mcpServerNamespaceSelector differs from the derived
     one, or is set at all from the floor: mergeOverwrite cannot remove it, so
@@ -6462,6 +6474,9 @@ is on and:
   * an own muster.muster.mcpServerNamespaceSelectors (an empty list is none)
     differs from the derived list, or is set at all below the floor, where
     the chart derives the single selector;
+  * an own muster.muster.platformNamespaces (an empty list too) differs from
+    the derived one, or is set at all where the chart derives none: below the
+    floor muster's chart refuses the key;
   * the floor of components.muster.versionRange is below
     agent-platform.muster.organizationsFloor, whose chart takes the selector
     (an earlier chart refuses the key);
@@ -6484,6 +6499,11 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 */}}
 {{- define "agent-platform.muster.organizations" -}}
 {{- if not (include "agent-platform.organizations.on" .) -}}
+{{- /* With the switch off muster serves no namespace but its own, and the chart derives no platformNamespaces: an own value (an empty list too) fails, as it does where the chart derives none with the switch on. */ -}}
+{{- $ownPlatform := dig "muster" "platformNamespaces" nil (.Values.muster | default dict) -}}
+{{- if not (kindIs "invalid" $ownPlatform) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but agentPlatformOrganizations.enabled is off: muster serves no namespace but its own, and the chart derives muster.platformNamespaces itself once the organizations are on: leave muster.muster.platformNamespaces unset" (toJson $ownPlatform)) -}}
+{{- end -}}
 {{- dict | toJson -}}
 {{- else -}}
 {{- $m := dig "muster" dict (.Values.muster | default dict) | default dict -}}
@@ -6510,7 +6530,7 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- end -}}
 {{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
 {{- if not (kindIs "invalid" (dig "mcpServerNamespaceSelectors" nil $m)) -}}
-{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s or later (the chart's default range >=5.75.0 <6.0.0 is at it: remove an own components.muster.versionRange), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor) -}}
+{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s or later (the chart's default range is at it: remove an own components.muster.versionRange), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor) -}}
 {{- end -}}
 {{- end -}}
 {{- $floor := include "agent-platform.muster.organizationsFloor" . -}}
@@ -6531,8 +6551,25 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- if not $viewers -}}
 {{- fail "agentPlatformOrganizations.enabled needs muster's MCP-server viewers, musterMcpServerViewers (or tenants.platform.users while musterMcpServerViewers is unset): muster lists the MCP servers of its own namespace as the person, and with no subject there the connectivity release binds nobody to list them (agent-platform:mcpserver-viewer)" -}}
 {{- end -}}
+{{- $platformFloor := include "agent-platform.muster.platformNamespacesFloor" . -}}
+{{- $platform := list -}}
+{{- $public := include "agent-platform.platformPublicNamespace" . -}}
+{{- /* muster refuses its own namespace as a platform namespace: its servers' names carry none already. */ -}}
+{{- if and $list (include "agent-platform.muster.takesPlatformNamespaces" .) (ne $public (include "agent-platform.muster.ownNamespace" .)) -}}
+{{- $platform = list $public -}}
+{{- end -}}
+{{- $ownPlatform := dig "platformNamespaces" nil $m -}}
+{{- if and $platform (not (kindIs "invalid" $ownPlatform)) (ne (toJson $ownPlatform) (toJson $platform)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) differs from the one agentPlatformOrganizations.enabled derives (%s): muster exposes the servers of public-agents without the namespace, and of no other namespace — leave muster.muster.platformNamespaces unset" (toJson $ownPlatform) (toJson $platform)) -}}
+{{- end -}}
+{{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
+{{- if and (not $platform) (not (kindIs "invalid" $ownPlatform)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but below muster %s on the 5.x line or %s on the 6.x line (components.muster.versionRange %q), or while muster does not serve public-agents, the chart derives none, and muster's chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the range's floor to that release or later, from which the chart derives it itself" (toJson $ownPlatform) $platformFloor (include "agent-platform.muster.platformNamespacesFloor6" .) (dig "muster" "versionRange" "" .Values.components)) -}}
+{{- end -}}
 {{- if $list -}}
-{{- dict "mcpServerNamespaceSelectors" $list | toJson -}}
+{{- $out := dict "mcpServerNamespaceSelectors" $list -}}
+{{- with $platform -}}{{- $_ := set $out "platformNamespaces" . -}}{{- end -}}
+{{- $out | toJson -}}
 {{- else -}}
 {{- dict "mcpServerNamespaceSelector" $selector | toJson -}}
 {{- end -}}
@@ -6567,6 +6604,63 @@ release scopes an entry of outbound.privateHosts to some namespaces
 {{- define "agent-platform.muster.namespaceSelectorsFloor" -}}5.75.0-rc.1{{- end -}}
 
 {{/*
+The first muster release that takes muster.platformNamespaces, the namespaces
+whose servers it exposes without the namespace segment (giantswarm/muster#2142;
+on the 5.68 line by the backport giantswarm/muster#2143, first in 5.78.0-rc.1).
+One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.muster.platformNamespacesFloor" -}}5.78.0-rc.1{{- end -}}
+
+{{/*
+The first muster release of the 6.x line that takes muster.platformNamespaces
+(giantswarm/muster#2142). One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.muster.platformNamespacesFloor6" -}}6.0.0-rc.76{{- end -}}
+
+{{/*
+"true" when the floor of each alternative of components.muster.versionRange
+(split on "||") is at or above the release that takes muster.platformNamespaces
+on its line, else empty. An alternative without a floor
+(agent-platform.semverRangeFloor) never holds. The floor of its line:
+  - 5.x and below: agent-platform.muster.platformNamespacesFloor, its
+    pre-release ignored as agent-platform.componentFloorAtLeast does, so a
+    floor of 5.78.0 widened to 5.78.0-0 by gitops.prereleases holds (5.78.0's
+    first release candidate takes the key);
+  - 6.x and later: agent-platform.muster.platformNamespacesFloor6, compared with
+    its release candidate number, because the 6.0.0 release candidates before
+    it refuse the key; a floor without a pre-release counts as widened to -0
+    with gitops.prereleases, so 6.0.0 then does not hold.
+The limit: it reads the floors only, as every muster floor of this chart does.
+An alternative with a pre-release floor and a plain <6.0.0 bound (Flux then
+admits 6.0.0 release candidates), or a bound above 6.0.0-0, also admits the
+6.0.0 release candidates before agent-platform.muster.platformNamespacesFloor6,
+which refuse the key. Flux takes the newest admitted tag, which takes it; only
+a registry whose newest such tag is older fails, loudly, at the muster
+release. Hold a 5.x release candidate floor with <6.0.0-0.
+Usage: include "agent-platform.muster.takesPlatformNamespaces" .
+*/}}
+{{- define "agent-platform.muster.takesPlatformNamespaces" -}}
+{{- $range := toString (dig "muster" "versionRange" "" .Values.components) -}}
+{{- $widened := dig "prereleases" false (.Values.gitops | default dict) -}}
+{{- $floor5 := semver (regexReplaceAll "-.*$" (include "agent-platform.muster.platformNamespacesFloor" .) "") -}}
+{{- $floor6 := semver (include "agent-platform.muster.platformNamespacesFloor6" .) -}}
+{{- $ok := and (trim $range) true -}}
+{{- range $alt := splitList "||" $range -}}
+{{- $raw := include "agent-platform.semverRangeFloor" $alt -}}
+{{- if not $raw -}}
+{{- $ok = false -}}
+{{- else if lt ((semver $raw).Major | int) 6 -}}
+{{- if lt ((semver (regexReplaceAll "-.*$" $raw "")).Compare $floor5) 0 -}}{{- $ok = false -}}{{- end -}}
+{{- else -}}
+{{- $v := $raw -}}
+{{- if and $widened (not (contains "-" $raw)) -}}{{- $v = printf "%s-0" $raw -}}{{- end -}}
+{{- if lt ((semver $v).Compare $floor6) 0 -}}{{- $ok = false -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $ok -}}true{{- end -}}
+{{- end -}}
+
+{{/*
 "true" while muster serves the platform public namespace public-agents
 (giantswarm/giantswarm#39882), else empty: the organizations on (the
 namespace exists, agent-platform.platformPublicNamespace), muster on, and the
@@ -6574,7 +6668,7 @@ floor of components.muster.versionRange at
 agent-platform.muster.namespaceSelectorsFloor or later, a release candidate of
 its version included (agent-platform.componentFloorAtLeast: with
 gitops.prereleases a floor of 5.75.0 widens to 5.75.0-0 and still holds). The
-chart's default range, >=5.75.0, is at it; an installation that holds a range
+chart's default range is at it; an installation that holds a range
 below it does not get it.
 It is the one condition of three things that go together, so that nobody
 loses mcpserver-editor in muster's namespace while muster does not serve

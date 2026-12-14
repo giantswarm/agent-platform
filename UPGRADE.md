@@ -21,6 +21,23 @@ The pinned BOM (`examples/customer-bom.yaml`) moves connector-manager to `0.2.0`
 - **The key of `connector-manager.credentials.apiURL`.** From 0.2.0-rc.10 the connector-manager chart generates its own key (giantswarm/connector-manager#74), and an own `connector-manager.oauth.encryptionKey.secretKeyRef` stands. On an earlier release candidate with `credentials.apiURL`, set `connector-manager.oauth.encryptionKey.secretKeyRef.name` to a Secret with a 32-byte key in the entry `encryption-key`: that chart refuses `credentials.apiURL` without it.
 - **The installer of the connector-manager release.** The chart that generates the key reads the Namespace `kube-system` at install (giantswarm/helm-mcp-lib#54), so the identity that installs the release needs read access to Namespaces at cluster scope. The Flux engine's tenant ServiceAccount has cluster-admin. With a `gitops.serviceAccountName` of your own, give it that read, or name the key Secret yourself: the chart then reads nothing at cluster scope.
 
+## \<current\> → \<next\> (the connectors of `public-agents` keep their names)
+
+With `agentPlatformOrganizations.enabled` and a floor of `components.muster.versionRange` at `5.78.0-rc.1` or later on the 5.x line (with `gitops.prereleases: true`, a floor of `5.78.0` also holds), or at `6.0.0-rc.76` or later on the 6.x line, the chart derives muster's `muster.platformNamespaces: [public-agents]` (giantswarm/giantswarm#39884). muster then exposes the tools, prompts and resources of the connectors in `public-agents` without the namespace, with the names they had in muster's namespace: `x_slack_<tool>`, not `x_public-agents_slack_<tool>` (giantswarm/muster#2142, #2143). The server keys keep the namespace: `server:public-agents/<name>` selectors and `muster ... --server public-agents/<name>` do not change. Organization namespaces keep the namespace in their names. A connector of `public-agents` whose names a connector of muster's namespace already exposes reads `Failed`, with the reason, until that one goes. This release raises the default of `components.muster.versionRange` to that floor, muster 5.78.0, the first stable release that takes the key:
+
+| Component | Before | After |
+|---|---|---|
+| muster | `>=5.76.0 <6.0.0` | `>=5.78.0 <6.0.0` |
+
+The pinned BOM (`examples/customer-bom.yaml`) moves muster to `5.78.0`. With `gitops.prereleases: true` the range admits the release candidates of 5.78.0 and later (`>=5.78.0-0 <6.0.0-0`). An installation with the organizations on and no muster range of its own gets the change with this release; one that holds a range below the floor keeps the namespaced names.
+
+### Operator action
+
+- Before you take this release, or raise the floor: give every agent setting that names a tool of `public-agents` as `x_public-agents_<name>_<tool>` (a `Block` or `Ask` entry, a `tool:` selector, a prompt, a muster preset) the old name `x_<name>_<tool>` beside it, with the same setting, and keep the namespaced name. Search Workflows too. No setting is then without a match on either side of the change.
+- Before you take this release, or raise the floor: list the `MCPServer`s of muster's namespace and of `public-agents`. Where a connector of muster's namespace has the same `toolPrefix` (else name) or `family.name` as the `toolPrefix` (else name) of one of `public-agents`, or one is the other followed by `_` and more, the one of `public-agents` reads `Failed` until the other goes.
+- To keep the namespaced names for a time, hold `components.muster.versionRange: ">=5.76.0 <6.0.0"`.
+- After the change, remove the `x_public-agents_*` names from the settings. Leave `muster.muster.platformNamespaces` unset: the chart derives it, and an own value that differs, any own value below the floor, and any own value with the organizations off fail the render.
+
 ## \<current\> → \<next\> (the agentgateway controller pods spread across nodes)
 
 The meta chart forwards a `topologySpreadConstraints` entry to the agentgateway release: `kubernetes.io/hostname`, `maxSkew: 1`, `whenUnsatisfiable: ScheduleAnyway`, selecting the controller's own label `agentgateway: agentgateway` (the data-plane pods share its name and instance labels) and `matchLabelKeys: [pod-template-hash]`. The two controller pods now land on separate nodes where the cluster has room. A budget for the controller is not part of this: the packaging chart's values schema still closes `controller.podDisruptionBudget` (giantswarm/agentgateway#139).

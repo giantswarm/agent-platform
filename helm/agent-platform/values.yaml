@@ -211,7 +211,7 @@ gitops:
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/kubectl
-      tag: v1.37.3
+      tag: v1.37.4
     helmImage:
       registry: gsoci.azurecr.io
       repository: giantswarm/alpine-k8s
@@ -525,7 +525,15 @@ components:  # @schema additionalProperties: true
     # platformPublicNamespace.changeOver the same floor closes muster's own
     # namespace to tenants.platformTeam (agent-platform.muster.closesOwnNamespace).
     # An installation that holds a range below it keeps the single selector.
-    versionRange: ">=5.76.0 <6.0.0"
+    # Floor 5.78.0 (giantswarm/giantswarm#39884): muster exposes the servers
+    # of the namespaces named in platformNamespaces without the namespace
+    # segment (giantswarm/muster#2142, #2143), and the chart names
+    # public-agents there while muster serves it
+    # (agent-platform.muster.platformNamespacesFloor): its connectors keep the
+    # names they had in muster's namespace, x_slack_<tool> and not
+    # x_public-agents_slack_<tool>. An installation that holds a range below
+    # it keeps the namespace in those names.
+    versionRange: ">=5.78.0 <6.0.0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -7597,7 +7605,7 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
       registry: gsoci.azurecr.io
       name: giantswarm/kubectl
       # registry: gsoci.azurecr.io/giantswarm/kubectl
-      version: "v1.37.3"
+      version: "v1.37.4"
   # --- The backstage chart's own values (forwarded verbatim) ---
   ingress:
     enabled: false
