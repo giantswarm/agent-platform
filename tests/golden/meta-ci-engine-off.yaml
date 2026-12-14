@@ -326,6 +326,15 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      topologySpreadConstraints:
+      - labelSelector:
+          matchLabels:
+            agentgateway: agentgateway
+        matchLabelKeys:
+        - pod-template-hash
+        maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
     backstage:
       backstage:
         args:
@@ -1876,6 +1885,15 @@ spec:
       runAsNonRoot: true
       seccompProfile:
         type: RuntimeDefault
+    topologySpreadConstraints:
+    - labelSelector:
+        matchLabels:
+          agentgateway: agentgateway
+      matchLabelKeys:
+      - pod-template-hash
+      maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: helm.toolkit.fluxcd.io/v2

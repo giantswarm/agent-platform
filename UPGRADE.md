@@ -2,6 +2,16 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (the agentgateway controller pods spread across nodes)
+
+The meta chart forwards a `topologySpreadConstraints` entry to the agentgateway release: `kubernetes.io/hostname`, `maxSkew: 1`, `whenUnsatisfiable: ScheduleAnyway`, selecting the controller's own label `agentgateway: agentgateway` (the data-plane pods share its name and instance labels) and `matchLabelKeys: [pod-template-hash]`. The two controller pods now land on separate nodes where the cluster has room. A budget for the controller is not part of this: the packaging chart's values schema still closes `controller.podDisruptionBudget` (giantswarm/agentgateway#139).
+
+### Operator action
+
+- **None.** The `agentgateway-controller` Deployment rolls once. A single-node cluster still schedules both pods (`ScheduleAnyway`).
+- **Recognising it worked**: `kubectl -n <release namespace> get pods -l agentgateway=agentgateway -o wide` lists the two controller pods on two nodes.
+- **A multi-zone node pool** spreads across zones too: set `agentgateway.topologySpreadConstraints` to the hostname entry plus one on `topology.kubernetes.io/zone` with the same selector. Only where every node carries the zone label: a pod's own spread constraints ignore, in scoring, every node that lacks one of their keys, so on nodes without it the node spread is lost as well.
+
 ## \<current\> → \<next\> (remove `governanceExempt` from chart values)
 
 Remove `governanceExempt` from any installation overrides before upgrading.
