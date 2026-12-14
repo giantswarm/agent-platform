@@ -224,6 +224,13 @@ def main(meta: str) -> int:
            "the sign-in from muster's login, global.identity naming the client")
     ok("the sign-in from muster's OAuth server where global.identity leaves it unset (the issuer advertised without its trailing slash), "
        "no client Secret")
+    # credential-api without an own key (the chart generates it from 0.2.0-rc.10),
+    # and an own empty list of authorization servers, which helm-mcp-lib refuses.
+    api = "http://credential-api.agent-platform-credential-api.svc:8080"
+    vals = values(meta, [*IDENTITY, "--set", f"{NAME}.credentials.apiURL={api}", "--set-json", f"{NAME}.oauth.resourceServer.authorizationServers=[]"])
+    expect((vals["oauth"], vals["credentials"]), ({"resourceServer": {"authorizationServers": ["https://dex.ci.example.com"]}}, {"apiURL": api}),
+           "credential-api without an own key, and an own empty authorizationServers")
+    ok("credential-api without an own key renders and derives no key; an own empty authorizationServers list takes the issuer")
 
     # --- the namespaces muster serves -------------------------------------------
     # Below muster 5.75.0-rc.1 muster takes one selector.

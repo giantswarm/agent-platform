@@ -13,8 +13,11 @@ every HelmRelease, as a Job named after the component and the version
 log names every one.
 
 A component counts while it is enabled and its versionRange is still the
-recorded one with no semverFilter: an installation that points the component
-elsewhere (a published range, a dev channel) has chosen what to install. Only a
+recorded one with no semverFilter, and gitops.prereleases does not widen it
+(components.yaml: on, and the component without prereleases: false): an
+installation that points the component elsewhere (a published range, a dev
+channel, the release candidates of the release it waits for) has chosen what
+to install. Only a
 development build carries the hook: a release (X.Y.Z, X.Y.Z-rc.N) passed the
 tag pipeline's verify-release-floors, so every range it names is published, and
 an annotation a release carries is stale. Rendered only with the bundled engine;
@@ -30,7 +33,11 @@ as the namespace's default ServiceAccount, no retry (backoffLimit 0).
 {{- range $name := keys $unreleased | sortAlpha }}
 {{- $u := index $unreleased $name }}
 {{- $c := index $.Values.components $name | default dict }}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" $ "name" $name)) (eq ($c.versionRange | default "") $u.versionRange) (not $c.semverFilter) }}
+{{- $widened := false }}
+{{- if and $.Values.gitops.prereleases $c.versionRange (ne (toString $c.prereleases) "false") }}
+{{- $widened = (include "agent-platform.admitPrereleases" (dict "range" (toString $c.versionRange) "key" (printf "components.%s.versionRange" $name)) | fromJson).admits }}
+{{- end }}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" $ "name" $name)) (eq ($c.versionRange | default "") $u.versionRange) (not $c.semverFilter) (not $widened) }}
 {{- $names = append $names $name }}
 {{- $waits = append $waits (printf "%s %s (components.%s.versionRange %q admits no published chart)" $name $u.waitsFor $name $u.versionRange) }}
 {{- end }}
