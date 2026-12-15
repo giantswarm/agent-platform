@@ -24,7 +24,9 @@ pod template:
     forwarded keys;
   * the three knobs null: no patch (the meta chart then bounds nothing).
 
-The forwarded block carries values.yaml's substrate.atenetEgress verbatim.
+The forwarded block carries values.yaml's substrate.atenetEgress verbatim,
+but for extraCredentialProviders, which gains the derived muster.giantswarm.io
+entry ahead of values.yaml's own.
 
 Usage: verify-substrate-egress-ephemeral-storage.py <meta chart dir>
 Network: gsoci.azurecr.io. Needs PyYAML.
@@ -155,8 +157,13 @@ def main(meta: str) -> int:
         cc.fail("the meta chart renders no substrate HelmRelease with components.kagent on")
     hr = yaml.safe_load(rendered[("HelmRelease", "substrate")])
     forwarded = cc.hr_values(rendered[("HelmRelease", "substrate")])
-    if (yaml.safe_load(forwarded).get("atenetEgress") or {}) != own:
+    got = dict(yaml.safe_load(forwarded).get("atenetEgress") or {})
+    providers = got.pop("extraCredentialProviders", [])
+    expected = {k: v for k, v in own.items() if k != "extraCredentialProviders"}
+    if got != expected:
         cc.fail("the substrate HelmRelease does not forward values.yaml's substrate.atenetEgress verbatim")
+    if [p["name"] for p in providers] != ["muster.giantswarm.io", *[p["name"] for p in own.get("extraCredentialProviders", [])]]:
+        cc.fail(f"the substrate HelmRelease's atenetEgress.extraCredentialProviders is not the derived muster entry and values.yaml's own: {providers}")
     patches = egress_patches(hr)
 
     url, rng = cc.source(rendered[("OCIRepository", "substrate")])

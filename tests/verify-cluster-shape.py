@@ -272,10 +272,14 @@ def check_shape(meta: str, connectivity: str, ci: list[str], name: str, served: 
         expect(pod_monitor == "false", f"{where} valkey podMonitor.enabled = {pod_monitor!r}, want 'false'")
 
     kagent = hr["kagent"]
-    for path in (["otel", "traces", "enabled"], ["otel", "logs", "enabled"],
-                 ["oauth2-proxy", "metrics", "serviceMonitor", "enabled"]):
-        got = leaf(kagent, path)
-        expect(got == yes(monitors), f"{where} kagent values {'.'.join(path)} = {got!r}, want {yes(monitors)!r}")
+    got = leaf(kagent, ["oauth2-proxy", "metrics", "serviceMonitor", "enabled"])
+    expect(got == yes(monitors), f"{where} kagent values oauth2-proxy.metrics.serviceMonitor.enabled = {got!r}, want {yes(monitors)!r}")
+    # kagent.otel resolves on with the monitors; the kagent release carries it as
+    # the controller's telemetry exporters (config.telemetry).
+    for signal in ("traces", "logs"):
+        got = leaf(kagent, ["config", "telemetry", signal, "endpoint"])
+        expect((got is not None) == monitors,
+               f"{where} kagent values config.telemetry.{signal}.endpoint = {got!r}, want {'an endpoint' if monitors else 'none'}")
     expect((OTLP_HEADER in "\n".join(kagent)) == monitors,
            f"{where} kagent OTEL_EXPORTER_OTLP_HEADERS env entry present={OTLP_HEADER in chr(10).join(kagent)}, want {monitors}")
     expect((OTLP_HEADER in "\n".join(conn)) == monitors,
@@ -367,7 +371,7 @@ def main(meta: str, connectivity: str) -> int:
 
     m = helm_releases(render(meta, [*ci, *ON, *fleet, "--set", "global.observability.metrics.serviceMonitor.enabled=false"]))
     expect(leaf(m["muster"], ["muster", "observability", "metrics", "prometheus", "serviceMonitor", "enabled"]) == "false"
-           and leaf(m["kagent"], ["otel", "traces", "enabled"]) == "false"
+           and leaf(m["kagent"], ["config", "telemetry", "traces", "endpoint"]) is None
            and OTLP_HEADER not in "\n".join(m["kagent"])
            and leaf(m["agentgateway"], ["monitoring", "enabled"]) == "false"
            and leaf(m["valkey"], ["valkey", "metrics", "podMonitor", "enabled"]) == "false"

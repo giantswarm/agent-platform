@@ -244,15 +244,15 @@ def check_derived(chart, conn, m):
     def kagent_include(m_):
         controller = values(m_, "kagent")["controller"]
         env = next((e["value"] for e in controller.get("env", []) if e["name"] == "KAGENT_EXTENSIONS_INCLUDE_NAMESPACE"), None)
-        return controller["authorization"].get("includeNamespaces"), env
+        return env
 
     kagent_ns = values(m, "agent-platform-operator")["platformNamespace"]
     got = kagent_include(m)
-    check(got == ([kagent_ns, PUBLIC], f"{kagent_ns},{PUBLIC}"),
-          f"kagent's includeNamespaces and the extensions' KAGENT_EXTENSIONS_INCLUDE_NAMESPACE are {kagent_ns} and {PUBLIC} ({got})")
+    check(got == f"{kagent_ns},{PUBLIC}",
+          f"the extensions binary's KAGENT_EXTENSIONS_INCLUDE_NAMESPACE is {kagent_ns} and {PUBLIC} ({got})")
     own, _ = renders(chart, conn, "--set-json", 'kagent.controller.authorization.includeNamespaces=["kagent","team-a"]')
     got = kagent_include(own)
-    check(got == (["kagent", "team-a", PUBLIC], f"kagent,team-a,{PUBLIC}"), f"an own includeNamespaces keeps its list and adds {PUBLIC}, in both ({got})")
+    check(got == f"kagent,team-a,{PUBLIC}", f"an own includeNamespaces keeps its list and adds {PUBLIC} ({got})")
 
     got = values(m, "agent-manager")["kagent"].get("additionalNamespaces")
     check(got == [PUBLIC], f"agent-manager manages {PUBLIC} beside the kagent namespace (kagent.additionalNamespaces {got})")

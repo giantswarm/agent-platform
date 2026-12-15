@@ -208,13 +208,14 @@ def main() -> None:
     expect(container["image"], f"gsoci.azurecr.io/{REPOSITORY}:{chart}",
            f"the kagent chart {chart}'s controller runs controller-extensions of its own release")
     names = [e["name"] for e in container.get("env") or []]
-    expect("KAGENT_NAMESPACE" in names, True, f"the kagent chart {chart}'s own variables stay")
+    expect("K8S_POD_NAME" in names, True, f"the kagent chart {chart}'s own variables stay")
     expect(sorted(n for n in names if n.startswith("KAGENT_EXTENSIONS_")), sorted(env(hr["spec"]["values"]["controller"])),
            "the binary's variables are set")
     config = find(docs, "ConfigMap", DEPLOYMENT)
     if config is None:
         fail(f"the kagent chart {chart} renders no ConfigMap {DEPLOYMENT}")
-    expect(config["data"].get("IMAGE_TAG"), chart, "the controller ConfigMap's IMAGE_TAG names the chart's release")
+    settings = yaml.safe_load(config["data"].get("controller.yaml") or "{}")
+    expect((settings.get("kubernetes") or {}).get("namespace"), "kagent", "the controller's controller.yaml names the namespace it runs in")
     ok(f"the kagent chart {chart} runs controller-extensions {chart} with the binary's settings")
 
 

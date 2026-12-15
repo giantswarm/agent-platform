@@ -162,10 +162,12 @@ COMPONENTS = {
     (META, "templates/_helpers.tpl", "agent-platform.operator.everyone"): (1, "the namespace of a ServiceAccount subject that names none"),
     (META, "templates/_helpers.tpl", "agent-platform.validateMusterConnectorAdmins"): (1, "the namespace of a ServiceAccount subject of the team that names none"),
     (META, "templates/_helpers.tpl", "agent-platform.changeOver.kagentNamespace"): (1, "a manager block's default before the change-over"),
-    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (1, "workspace-manager's kagent controller"),
+    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (2, "workspace-manager's kagent controller, the atenet router's admitted kagent controller"),
     (CONN, "templates/namespace.yaml", ""): (2, "the kagent namespace itself"),
     (CONN, "templates/kagent/controller-route.yaml", ""): (1, "the kagent controller"),
     (CONN, "templates/kagent/controller-vpa.yaml", ""): (1, "the kagent controller"),
+    (CONN, "templates/kagent/controller-authorization.yaml", ""): (1, "the kagent controller's ServiceAccount"),
+    (CONN, "templates/kagent/chatgpt-egresspolicy.yaml", ""): (1, "the ChatGPT EgressPolicy, whose namespace prefixes its credential path"),
     (CONN, "templates/kagent/netpol.yaml", ""): (1, "the kagent controller and UI"),
     (CONN, "templates/kagent/ui-backendtrafficpolicy.yaml", ""): (1, "the kagent UI"),
     (CONN, "templates/kagent/ui-httproute.yaml", ""): (1, "the kagent UI"),
@@ -251,8 +253,7 @@ def check_meta(m, m_off, kagent_ns):
 
     controller = values(m, "kagent")["controller"]
     env = next((e["value"] for e in controller.get("env", []) if e["name"] == "KAGENT_EXTENSIONS_INCLUDE_NAMESPACE"), None)
-    got = (controller["authorization"].get("includeNamespaces"), env)
-    check(got == ([PUBLIC], PUBLIC), f"kagent's includeNamespaces and KAGENT_EXTENSIONS_INCLUDE_NAMESPACE are {PUBLIC} alone ({got})")
+    check(env == PUBLIC, f"the extensions binary's KAGENT_EXTENSIONS_INCLUDE_NAMESPACE is {PUBLIC} alone ({env})")
 
     kg = values(m, "klaus-gateway")["a2a"]
     check((kg.get("namespace"), kg.get("defaultAgent")) == (PUBLIC, f"{PUBLIC}/default-agent"),

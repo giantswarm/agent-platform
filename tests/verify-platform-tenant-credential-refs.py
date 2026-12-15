@@ -125,7 +125,7 @@ def skills(*credentials):
 
 def agent(name, *credentials):
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "Agent", "metadata": {"name": name, "namespace": KAGENT},
-            "spec": {"harnessRef": {"name": "kagent"}, "template": {"description": "d", "skills": skills(*credentials)}}}
+            "spec": {"harnessRef": {"name": "kagent"}, "template": {"inline": {"description": "d", "skills": skills(*credentials)}}}}
 
 
 def agent_template(name, *credentials):
@@ -180,7 +180,7 @@ def prove():
          kubectl(["annotate", "agents.api.kagent.dev", "legacy", "-n", KAGENT, "x=y", "--dry-run=server"], as_=EDITOR, groups=()))
     case("an Agent written before the policy with six references to one Secret takes a spec change",
          kubectl(["patch", "agents.api.kagent.dev", "legacy", "-n", KAGENT, "--type=merge", "--dry-run=server",
-                  "-p", json.dumps({"spec": {"template": {"description": "changed"}}})], as_=EDITOR, groups=()))
+                  "-p", json.dumps({"spec": {"template": {"inline": {"description": "changed"}}}})], as_=EDITOR, groups=()))
 
 
 def main():

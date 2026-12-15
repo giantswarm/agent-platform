@@ -340,7 +340,7 @@ def agent(name, credential):
     skill = {"name": "s", "source": {"path": "s", "git": {"url": "https://example.com/x.git", "commit": "0" * 40,
                                                           "credentialRef": {"name": credential, "key": "token"}}}}
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "Agent", "metadata": {"name": name, "namespace": PUBLIC},
-            "spec": {"harnessRef": {"name": "kagent"}, "template": {"description": "d", "skills": [skill]}}}
+            "spec": {"harnessRef": {"name": "kagent"}, "template": {"inline": {"description": "d", "skills": [skill]}}}}
 
 
 def role(name, *rules):
