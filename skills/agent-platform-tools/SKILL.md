@@ -126,7 +126,18 @@ grant Secret read access to bypass it. The refusal is Kubernetes authorization, 
 sign-in will not fix it.
 
 In an organization namespace a muster `MCPServer` names only `tenant-credential-*` Secrets of its
-own namespace ("may name only tenant credentials"): pick an existing one or add a new key.
+own namespace ("may name only tenant credentials"): pick an existing one or add a new key. In
+`public-agents` the same holds unless the writer may `get` the Secret it names.
+
+connector-manager's tools (from 0.3.0) take a connector's place as `organization` and `public`,
+never `namespace` (a call that sends it is refused). With `organization`: that organization's
+namespace, or its public namespace with `public: true`. Without it: the platform's Public connectors,
+in muster's namespace and, after the change-over, in `public-agents`, where a new one goes unless it
+forwards the person's identity. Platform servers (label `agent-platform.giantswarm.io/tool-group`)
+are not connectors: it neither lists, shows nor writes them. It has no `get_info`. From 0.4.0
+`get_connector` and `list_connectors` give each connector `permissions.updateConnector` and
+`permissions.deleteConnector`, and `list_connectors` gives `permissions.createConnectors` for the
+place the call names: what you may do, asked as you. A missing key means not known, not no.
 
 Where connector-manager is installed (`x_connector-manager_create_connector`, `update_connector`), a connector's
 key is a Secret reference in its spec: `headersFrom` (a header muster sends) or

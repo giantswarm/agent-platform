@@ -2,6 +2,31 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (connector-manager 0.4: the tools take `organization` and `public`, and `get_info` is gone)
+
+The connector-manager component moves from its 0.2 line to its 0.4 line (giantswarm/giantswarm#39961):
+
+| Component | Before | After |
+|---|---|---|
+| connector-manager | `>=0.2.0 <0.3.0` | `>=0.4.0 <0.5.0` |
+
+The pinned BOM (`examples/customer-bom.yaml`) moves connector-manager to `0.4.0`. connector-manager 0.3.0 changed its tool API (giantswarm/connector-manager#81), and 0.4.0 adds to it (giantswarm/connector-manager#83):
+
+- Every tool takes `organization` and `public` in place of `namespace`, and refuses a call that still sends `namespace` (MCP `invalid_request`). With `organization` a tool acts in that organization's namespace, or with `public: true` in its public namespace. Without `organization` it acts on the platform's Public connectors: muster's namespace, and `public-agents` after the change-over.
+- `get_info` is gone. `governedServers.connector-manager.safe` is now `[list_connectors, get_connector]`.
+- A Platform server (an `MCPServer` labelled `agent-platform.giantswarm.io/tool-group`) is not a connector: the tools neither list, show nor write it.
+- From 0.4.0, `get_connector` and `list_connectors` give each connector `permissions.updateConnector` and `permissions.deleteConnector`, and `list_connectors` also gives `permissions.createConnectors` for the place the call names. Each value is asked as the caller; a key that is missing is not known. This adds fields only.
+
+With `platformPublicNamespace.changeOver` on and muster serving `public-agents` (a floor of `components.muster.versionRange` at 5.75.0-rc.1 or later), the meta chart derives `connector-manager.namespaces.public: public-agents`: new Public connectors go there, except one that forwards the person's identity, which stays in muster's namespace. There a connector names only a `tenant-credential-*` Secret of `public-agents`, unless its writer may `get` the Secret (the credential-reference rule, unchanged). Connectors already in muster's namespace stay where they are and are still found there. Without the change-over nothing is derived, and new Public connectors stay in muster's namespace.
+
+### Operator action
+
+- **None while `components.connector-manager` is off**, the default.
+- **A client that sends `namespace` or calls `get_info` breaks** (from 0.3.0). Take this release first, then move every caller of `x_connector-manager_*` (a workflow, a script, an agent's prompt or skill) to `organization` and `public` in the same change or right after it, and drop its calls of `x_connector-manager_get_info`. Never move a caller before: connector-manager 0.2.x ignores `organization` and `public` and acts in muster's namespace, while 0.3.0 and later refuse `namespace`, so a caller that is not moved yet fails closed. An agent setting that names `x_connector-manager_get_info` (a `Block` or `Ask` entry, a `tool:` selector) matches nothing afterwards: remove it.
+- **An own `governedServers.connector-manager.safe` that names `get_info`**: remove the entry. muster counts a safe entry that names no tool of its server (`muster_governance_safe_list_unmatched`).
+- **Leave `connector-manager.namespaces.public` unset.** The chart derives it; an own value that differs from the derived one fails the render, also `public-agents` while the change-over is off.
+- **To keep the 0.2 tool API for a time**, hold `components.connector-manager.versionRange: ">=0.2.0 <0.3.0"`, only while the change-over is off or muster does not serve `public-agents`: the 0.2 chart's schema refuses the derived `namespaces.public`, and its release then fails.
+
 ## \<current\> → \<next\> (the agentgateway controller gets a PodDisruptionBudget; agentgateway chart floor 2.8.25)
 
 The meta chart forwards `controller.podDisruptionBudget` to the agentgateway release: `maxUnavailable: 1`, `unhealthyPodEvictionPolicy: AlwaysAllow`, built from `agentgateway.controller.podDisruptionBudget` (`enabled: true` by default). The packaging chart renders it as the spec of a `policy/v1` PodDisruptionBudget `agentgateway-controller` in the platform namespace, selecting the controller's own labels (with `agentgateway: agentgateway`, which the data-plane pods do not carry). A drain evicts one of the two controller pods at a time, so the data plane always has a controller that serves xDS; a controller pod that is not Ready stays evictable. The default of `components.agentgateway.versionRange` moves to 2.8.25, the first packaging release whose values schema admits keys inside `controller.podDisruptionBudget` (giantswarm/agentgateway#139); through 2.8.24 the schema refuses them and the release fails to render:
@@ -119,7 +144,7 @@ With `agentPlatformOrganizations.enabled` and a floor of `components.muster.vers
 ### Operator action
 
 - To serve connectors from `public-agents` before the release above, hold `components.muster.versionRange: ">=5.75.0-rc.1 <6.0.0-0"` (with `gitops.prereleases: true`, a floor of `5.75.0` also holds). Leave `muster.muster.mcpServerNamespaceSelector` and `mcpServerNamespaceSelectors` unset: the chart derives the list, and an own single selector, or a list that differs, fails the render.
-- Move the platform team's connectors from muster's namespace to `public-agents`. Write them there as `MCPServer` objects (GitOps or kubectl): the Dev Portal's *Connectors* page does not reach `public-agents`, because connector-manager serves muster's namespace and the organization namespaces only. A connector that sets an identity field stays in muster's namespace, written by the admin groups.
+- Move the platform team's connectors from muster's namespace to `public-agents`. Write them there as `MCPServer` objects (GitOps or kubectl): connector-manager does not move a connector. With `platformPublicNamespace.changeOver` on, connector-manager 0.3.0 or later writes new Public connectors in `public-agents` (the derived `connector-manager.namespaces.public`), and its tools without `organization` find and change the moved ones there. With the change-over off (muster can serve `public-agents` from 5.75.0-rc.1 also then), a moved connector is outside connector-manager's tools and its name check: change such connectors with GitOps or kubectl, or move them together with the change-over. A connector that sets an identity field stays in muster's namespace, written by the admin groups.
 - With `platformPublicNamespace.changeOver`: remove every subject of `tenants.platformTeam` from `muster.rbac.mcpServerEditor.subjects` before you raise the floor; the render names one that is left.
 
 ## \<current\> → \<next\> (the connector admins administer `public-agents`)
