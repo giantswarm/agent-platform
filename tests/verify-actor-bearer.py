@@ -9,7 +9,12 @@ with its Actor's JWT instead of the person's forwarded token:
   Substrate's issuer, and releases nothing (no releasable, no gitUsers);
 - the agent-manager release gets muster.actorBearer: true;
 - the kagent release lists no actor-JWT provider: on the 2.0 line the muster
-  RemoteMCPServer names its audience (spec.actorJwt).
+  RemoteMCPServer names its audience (spec.actorJwt), which agent-manager
+  composes from muster.actorJwtAudience: muster's actorBearer audience, else
+  its oauth.server.baseUrl, only from agent-manager's and the agent chart's
+  floors (agent-platform.agentManager.musterActorJwtFloor,
+  agent-platform.agentChart.musterActorJwtFloor; unset: never), an own value
+  standing.
 
 An own muster.muster.credentialProvider.actorBearer.enabled: false (passed to
 muster as written), muster's OAuth server off or kagent off derive neither.
@@ -20,8 +25,10 @@ Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HELM = os.environ.get("HELM", "helm")
 AUDIENCE = "https://muster.ci.example.com"
@@ -102,8 +109,57 @@ def assert_unbound(rels: dict, why: str) -> None:
         fail(f"{why}: the kagent release still lists actor-JWT providers")
 
 
+def with_floors(chart: str, tmp: str, floors: dict) -> str:
+    """A copy of chart whose floor defines return the given versions."""
+    copy = os.path.join(tmp, "agent-platform")
+    shutil.copytree(chart, copy)
+    path = os.path.join(copy, "templates", "_helpers.tpl")
+    with open(path) as f:
+        text = f.read()
+    for name, version in floors.items():
+        text, n = re.subn(r'(\{\{- define "agent-platform\.' + re.escape(name) + r'" -\}\})[^{]*(\{\{- end -\}\})', r"\g<1>" + version + r"\g<2>", text)
+        if n != 1:
+            fail(f"no define agent-platform.{name} to set in the chart copy")
+    with open(path, "w") as f:
+        f.write(text)
+    return copy
+
+
+def audience(rels: dict) -> str:
+    m = re.search(r"^\s+actorJwtAudience: (\S+)$", block(rels["agent-manager"], "muster"), re.M)
+    return m.group(1) if m else ""
+
+
+def assert_audience(chart: str) -> None:
+    if audience(releases(chart)):
+        fail("the placeholder floors are unset, yet agent-manager gets muster.actorJwtAudience")
+    ok("the floors unset: agent-manager gets no muster.actorJwtAudience")
+    with tempfile.TemporaryDirectory() as tmp:
+        floors = with_floors(chart, tmp, {"agentManager.musterActorJwtFloor": "4.6.0", "agentChart.musterActorJwtFloor": "2.6.0"})
+        got = audience(releases(floors))
+        if got != AUDIENCE:
+            fail(f"at the floors agent-manager's muster.actorJwtAudience is {got or 'unset'}, want muster's oauth.server.baseUrl {AUDIENCE}")
+        ok("at the floors agent-manager composes muster's oauth.server.baseUrl as the Actor's JWT audience")
+        own = "https://muster-audience.ci.example.com"
+        got = audience(releases(floors, "--set", f"muster.muster.credentialProvider.actorBearer.audience={own}"))
+        if got != own:
+            fail(f"with an own actorBearer.audience agent-manager's muster.actorJwtAudience is {got or 'unset'}, want {own}")
+        ok("an own muster.muster.credentialProvider.actorBearer.audience is the audience agent-manager composes")
+        got = audience(releases(floors, "--set", f"agent-manager.muster.actorJwtAudience={own}"))
+        if got != own:
+            fail(f"an own agent-manager.muster.actorJwtAudience did not stand: {got or 'unset'}")
+        ok("an own agent-manager.muster.actorJwtAudience stands")
+        if audience(releases(floors, "--set", "muster.muster.credentialProvider.actorBearer.enabled=false")):
+            fail("with the actor bearer off agent-manager still gets muster.actorJwtAudience")
+        ok("the actor bearer off: no muster.actorJwtAudience")
+        if audience(releases(floors, "--set", "agent-manager.agentChart.semver=>=2.5.0 <3.0.0")):
+            fail("an agent chart range below the chart floor still gets muster.actorJwtAudience")
+        ok("an agent chart range below the chart floor: no muster.actorJwtAudience")
+
+
 def main() -> int:
     chart = sys.argv[1]
+    assert_audience(chart)
     assert_bound(releases(chart))
     ok("workspaces off, Substrate on: muster serves the actor bearer and releases nothing, agent-manager binds, kagent lists no actor-JWT provider")
     assert_unbound(releases(chart, "--set", "muster.muster.credentialProvider.actorBearer.enabled=false"), "an own actorBearer.enabled false")

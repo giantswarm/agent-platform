@@ -1106,6 +1106,20 @@ each session at its start (agent-manager 2.9.0, giantswarm/agent-manager#228). *
 {{- if $bearer.enabled -}}
 {{- include "agent-platform.validateToolsetBinding" .root -}}
 {{- $_ := set $musterValues "actorBearer" true -}}
+{{- /* The audience agent-manager composes into every agent's muster
+RemoteMCPServer (spec.actorJwt), so the egress gateway adds the Actor's JWT:
+muster's actorBearer audience, else its oauth.server.baseUrl, muster's own.
+Only while agent-manager and the agent chart line take the keys
+(agent-platform.agentManager.musterActorJwtFloor,
+agent-platform.agentChart.musterActorJwtFloor); an own value stands. */ -}}
+{{- $chartFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "agentChart" "semver" "" (index .root.Values "agent-manager" | default dict)) | default "0.0.0") "" -}}
+{{- $wantChart := include "agent-platform.agentChart.musterActorJwtFloor" .root -}}
+{{- if and (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.musterActorJwtFloor" .root))) $wantChart (ge ((semver $chartFloor).Compare (semver $wantChart)) 0) -}}
+{{- $audience := $bearer.audience | default (dig "muster" "oauth" "server" "baseUrl" "" (.root.Values.muster | default dict)) -}}
+{{- if and $audience (not (dig "muster" "actorJwtAudience" "" (index .root.Values "agent-manager" | default dict))) -}}
+{{- $_ := set $musterValues "actorJwtAudience" $audience -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- /* The toolchain-manager's tools by the name muster gives them, while the
 component is on: x_<its MCPServer name>_, whose list_toolchains start_session
@@ -7859,6 +7873,25 @@ while components.toolchain-manager is on (agent-platform.componentDerivedValues)
 One line, no comment inside the define.
 */}}
 {{- define "agent-platform.agentManager.toolchainsFloor" -}}2.14.0{{- end -}}
+
+{{/*
+The first release of the agent-manager line whose chart takes
+muster.actorJwtAudience (giantswarm/agent-manager#679: composed into every
+agent as muster.actorJwt.audiences); an earlier release's closed values schema
+refuses the key. Unset until that release exists, which derives nothing. One
+line, no comment inside the define.
+*/}}
+{{- define "agent-platform.agentManager.musterActorJwtFloor" -}}{{- end -}}
+
+{{/*
+The first Generic agent chart release of the 2.x line that takes
+muster.actorJwt (giantswarm/agent#160: the muster RemoteMCPServer's
+spec.actorJwt); an earlier release's closed values schema refuses the key, so
+agent-manager composes it only while agent-manager.agentChart.semver's floor is
+at least this. Unset until that release exists, which derives nothing. One
+line, no comment inside the define.
+*/}}
+{{- define "agent-platform.agentChart.musterActorJwtFloor" -}}{{- end -}}
 
 {{/*
 The first release of the agent-manager line whose chart takes
