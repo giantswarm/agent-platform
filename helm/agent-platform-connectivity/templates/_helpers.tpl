@@ -948,7 +948,9 @@ agent-platform.llmBaseUrl plus the path the provider's client expects in its
 base URL. The OpenAI clients (the kagent runtime's and codex's) append
 `/responses` or `/chat/completions` to a base that ends in its version, as
 https://api.openai.com/v1 does, so an OpenAI ModelConfig takes `/v1`; the
-Anthropic client appends `/v1/messages` to the bare origin.
+Anthropic client appends `/v1/messages` and the Gemini client
+`/v1beta/models/<model>:generateContent` to the bare origin, paths the
+listener's model router classifies.
 */}}
 {{- define "agent-platform.llmListenerUrl" -}}
 {{- $root := .root -}}
@@ -1045,14 +1047,14 @@ under the Gateway's own name.
 Key of the ModelConfigSpec provider block that carries baseUrl, for a
 spec.provider value in any case (the CRD's spelling from a catalog entry, the
 lower-cased provider of agent-platform.llmRouting.provider). The key is not
-the lower-cased provider name (openAI, sapAICore), and only four of the eleven
-providers have a baseUrl at all — Ollama names its host, AzureOpenAI and Foundry
-an endpoint, the rest a region or a project: a block the CRD does not know is
+the lower-cased provider name (openAI, sapAICore), and only five of the eleven
+providers have a baseUrl at all: Ollama names its host, AzureOpenAI and Foundry
+an endpoint, the rest a region or a project. A block the CRD does not know is
 pruned at admission and the model would keep the direct path in silence.
 Emits nothing for every other provider (empty string = falsy).
 */}}
 {{- define "agent-platform.modelConfigBaseUrlKey" -}}
-{{- $keys := dict "anthropic" "anthropic" "mistral" "mistral" "openai" "openAI" "sapaicore" "sapAICore" -}}
+{{- $keys := dict "anthropic" "anthropic" "gemini" "gemini" "mistral" "mistral" "openai" "openAI" "sapaicore" "sapAICore" -}}
 {{- if hasKey $keys (lower .) -}}{{- index $keys (lower .) -}}{{- end -}}
 {{- end -}}
 
@@ -2346,7 +2348,7 @@ meta chart refuses and this chart's guard refuses on its own render.
 {{- end -}}
 {{- $cnpg := and .Values.postgres.enabled (ne (dig "databases" (include "agent-platform.substrate.databaseKey" .) "enabled" true .Values.postgres) false) -}}
 {{- if $cnpg -}}cnpg
-{{- else if dig "readWriteConnectionStringSecretRef" "name" "" $pg -}}external
+{{- else if dig "name" "" (get $pg "readWriteConnectionStringSecretRef" | default dict) -}}external
 {{- end -}}
 {{- end -}}
 

@@ -216,11 +216,14 @@ spec:
   variables:
     - name: spec
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
-    # An Agent carries its template inline under spec.template.
+    # An Agent carries its template inline under spec.template.inline (or
+    # names an AgentTemplate in spec.template.ref, which this policy holds on
+    # its own write).
     - name: template
       expression: >-
         request.resource.resource == 'agents' ?
-        ('template' in variables.spec ? dyn(variables.spec.template) : dyn({})) : variables.spec
+        ('template' in variables.spec && 'inline' in dyn(variables.spec.template) ?
+        dyn(variables.spec.template.inline) : dyn({})) : variables.spec
     - name: sources
       expression: >-
         ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +

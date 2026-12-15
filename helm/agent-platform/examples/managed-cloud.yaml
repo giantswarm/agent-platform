@@ -66,58 +66,38 @@ kagent:
     # Where the agents' snapshots go: a bucket the nodes can write to (IRSA,
     # Workload Identity, or credentials in substrate.atelet.extraEnv).
     snapshotLocation: s3://example-agent-snapshots/agents
-  # The external Postgres: the connection URL in Secret kagent-postgres (key
-  # uri) in the kagent namespace, mounted as a file; kagent's bundled Postgres
-  # stays off.
+  # The external Postgres: its connection strings in Secret kagent-postgres in
+  # the kagent namespace, one login for the controller's queries and one that
+  # owns the schema and applies the migrations.
   database:
     postgres:
-      urlFile: /etc/kagent-postgres/uri
-      vectorEnabled: true
-      bundled:
-        enabled: false
+      readWriteConnectionStringSecretRef:
+        name: kagent-postgres
+        key: readWriteConnectionString
+      ownerConnectionStringSecretRef:
+        name: kagent-postgres
+        key: ownerConnectionString
+  config:
+    database:
+      readWrite:
+        role: kagent_readwrite
+      owner:
+        role: kagent_owner
   controller:
     auth:
       audiences: [agent-platform, kagent]
-    volumes:
-      - name: kagent-postgres
-        secret:
-          secretName: kagent-postgres
-          items:
-            - key: uri
-              path: uri
-    volumeMounts:
-      - name: kagent-postgres
-        mountPath: /etc/kagent-postgres
-        readOnly: true
-  # The kagent UI on https://kagent.<domain>, behind oauth2-proxy: its OIDC
-  # client's redirect URI is https://kagent.<domain>/oauth2/callback, its
-  # credentials in Secret kagent-oauth2-proxy (client-id: kagent, client-secret,
-  # cookie-secret) in the kagent namespace.
-  uiRoute:
-    enabled: true
-    hostname: kagent.platform.example.com
-  oauth2-proxy:
-    enabled: true
-    config:
-      existingSecret: kagent-oauth2-proxy
-    extraEnv:
-      - name: OIDC_ISSUER_URL
-        value: https://dex.platform.example.com
-      - name: OIDC_REDIRECT_URL
-        value: https://kagent.platform.example.com/oauth2/callback
-      - name: UPSTREAM_URL
-        value: http://kagent-ui:8080
 
-# Substrate's control plane on the same external Postgres: the connection string
-# in Secret substrate-postgres (key connectionString) in ate-system. ate-api-server
-# runs SET ROLE on every connection, so both roles name one the connection's user
-# may assume (here its own, substrate).
+# Substrate's control plane on the same external Postgres: its connection
+# strings in Secret substrate-postgres in ate-system. ate-api runs SET ROLE on
+# every connection, so both roles name one the connection's user may assume
+# (here its own, substrate).
 substrate:
   postgres:
-    enabled: false
-    connectionStringSecretRef:
-      enabled: true
+    readWriteConnectionStringSecretRef:
       name: substrate-postgres
-      key: connectionString
+      key: readWriteConnectionString
+    ownerConnectionStringSecretRef:
+      name: substrate-postgres
+      key: ownerConnectionString
     readWriteRole: substrate
     ownerRole: substrate

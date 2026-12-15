@@ -1558,8 +1558,6 @@ spec:
             requests:
               ephemeral-storage: 16Mi
         extraCredentialProviders:
-        - address: muster.agent-platform.svc:50051
-          name: muster.giantswarm.io
         - address: google-access-token-credential-provider.ate-system.svc:50051
           name: google-access-token.k8s.io
       createNamespace: false
@@ -3152,7 +3150,7 @@ spec:
           requests:
             ephemeral-storage: 16Mi
       extraCredentialProviders:
-      - address: muster.agent-platform.svc:50051
+      - address: muster.default.svc:50051
         name: muster.giantswarm.io
       - address: google-access-token-credential-provider.ate-system.svc:50051
         name: google-access-token.k8s.io
@@ -3265,7 +3263,7 @@ spec:
           requests:
             ephemeral-storage: 16Mi
       extraCredentialProviders:
-      - address: muster.agent-platform.svc:50051
+      - address: muster.default.svc:50051
         name: muster.giantswarm.io
       - address: google-access-token-credential-provider.ate-system.svc:50051
         name: google-access-token.k8s.io

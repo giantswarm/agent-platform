@@ -2113,6 +2113,24 @@ stands. */ -}}
 {{- $_ := set $derived "atenetRouter" (dict "ingressAllowedSPIFFEIDs" (list (printf "spiffe://cluster.local/ns/%s/sa/%s" (include "agent-platform.kagent.namespace" .root) $sa))) -}}
 {{- end -}}
 {{- end -}}
+{{- if and $substrateRelease (include "agent-platform.componentEnabled" (dict "root" .root "name" "muster")) -}}
+{{- /* The egress gateway resolves ate-secret://muster.giantswarm.io/ URIs
+through muster's FetchSecret, in the namespace muster lands in. */ -}}
+{{- $address := printf "%s.%s.svc:50051" (include "agent-platform.musterFullname" .root) (include "agent-platform.muster.namespace" .root) -}}
+{{- $providers := list -}}
+{{- range (dig "atenetEgress" "extraCredentialProviders" list (.root.Values.substrate | default dict)) -}}
+{{- if eq (toString .name) "muster.giantswarm.io" -}}
+{{- if ne (toString .address) $address -}}
+{{- fail (printf "substrate.atenetEgress.extraCredentialProviders names muster.giantswarm.io at %s, but muster's FetchSecret is %s (agent-platform.muster.namespace): leave the entry out, the chart adds it" .address $address) -}}
+{{- end -}}
+{{- else -}}
+{{- $providers = append $providers . -}}
+{{- end -}}
+{{- end -}}
+{{- $egress := get $derived "atenetEgress" | default dict -}}
+{{- $_ := set $egress "extraCredentialProviders" (prepend $providers (dict "name" "muster.giantswarm.io" "address" $address)) -}}
+{{- $_ := set $derived "atenetEgress" $egress -}}
+{{- end -}}
 {{- if eq .name "substrate-atelet" -}}
 {{- /* atelet's objects keep the names the substrate release grants by. */ -}}
 {{- $_ := set $derived "substrateReleaseName" (include "agent-platform.childName" (dict "root" .root "name" "substrate")) -}}
@@ -3918,7 +3936,7 @@ Usage: include "agent-platform.substrate.postgresMode" .
 {{- end -}}
 {{- $cnpg := and .Values.postgres.enabled (ne (dig "databases" (include "agent-platform.substrate.databaseKey" .) "enabled" true .Values.postgres) false) -}}
 {{- if $cnpg -}}cnpg
-{{- else if dig "readWriteConnectionStringSecretRef" "name" "" $pg -}}external
+{{- else if dig "name" "" (get $pg "readWriteConnectionStringSecretRef" | default dict) -}}external
 {{- end -}}
 {{- end -}}
 
@@ -4591,11 +4609,13 @@ Agent has a session (its worker replica rule, agent-platform-operator#50). */ -}
 {{/*
 The kagent release's harnesses map, from this chart's kagent.harness (the
 platform Harness) and kagent.harnesses (further Harnesses):
-- enabled: harness.create;
+- enabled: whether any Harness renders (harness.create, or a kagent.harnesses
+  entry the kagent chart renders);
 - snapshotLocation: the derived store location (agent-platform.kagent
   .snapshotLocation, in "derived"), else harness.snapshotLocation;
-- kagent: the platform Harness, named kagent (every Agent's harnessRef), with
-  harness.compaction, harness.env and harness.image when set;
+- kagent: the platform Harness, named kagent (every Agent's harnessRef), on
+  with harness.create, with harness.compaction, harness.env and harness.image
+  when set;
 - claude, codex: the first kagent.harnesses entry of that runtime, under the
   entry's name, off without one; every other entry goes to additional;
 - every claude Harness carries CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
@@ -4607,11 +4627,12 @@ Usage: include "agent-platform.kagent.harnesses" (dict "kagent" $kagentBlock "de
 */}}
 {{- define "agent-platform.kagent.harnesses" -}}
 {{- $h := dig "harness" dict .kagent | default dict -}}
-{{- $out := dict "enabled" (ne (toString (dig "create" true $h)) "false") -}}
+{{- $create := ne (toString (dig "create" true $h)) "false" -}}
+{{- $out := dict -}}
 {{- with (dig "snapshotLocation" "" .derived | default (dig "snapshotLocation" "" $h)) -}}
 {{- $_ := set $out "snapshotLocation" . -}}
 {{- end -}}
-{{- $platform := dict "enabled" true "name" "kagent" -}}
+{{- $platform := dict "enabled" $create "name" "kagent" -}}
 {{- range $k := list "compaction" "env" "image" -}}
 {{- with index $h $k -}}{{- $_ := set $platform $k (deepCopy .) -}}{{- end -}}
 {{- end -}}
@@ -4643,6 +4664,7 @@ Usage: include "agent-platform.kagent.harnesses" (dict "kagent" $kagentBlock "de
 {{- end -}}
 {{- end -}}
 {{- $_ := set $out "additional" $additional -}}
+{{- $_ := set $out "enabled" (or $create (gt (len $builtin) 0) (gt (len $additional) 0)) -}}
 {{- $out | toJson -}}
 {{- end -}}
 
@@ -8489,18 +8511,15 @@ klaus-gateway's release namespace and the name of its ServiceAccount and pods
 {{- end -}}
 
 {{/*
-The releases the refusal notices need: klaus-gateway 4.11.0, whose closed
-values schema knows klausGateway.refusals, and kagent 1.20.0, whose
-controller admits a session reader. Truthy (emits "true") while the floors of
-components.klaus-gateway.versionRange and components.kagent.versionRange are
-at or above them; below, the notices stay off and nothing of them renders.
+The release the refusal notices need: klaus-gateway 4.11.0, whose closed
+values schema knows klausGateway.refusals. Truthy (emits "true") while the
+floor of components.klaus-gateway.versionRange is at or above it; below, the
+notices stay off and nothing of them renders.
 */}}
 {{- define "agent-platform.klausGateway.refusalsFloor" -}}4.11.0{{- end -}}
-{{- define "agent-platform.kagent.sessionReaderFloor" -}}1.20.0{{- end -}}
 {{- define "agent-platform.klausGateway.refusalsFloorsMet" -}}
 {{- $kgFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "klaus-gateway" "versionRange" "" .Values.components) | default "0.0.0") "" -}}
-{{- $kaFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "kagent" "versionRange" "" .Values.components) | default "0.0.0") "" -}}
-{{- if and (ge ((semver $kgFloor).Compare (semver (include "agent-platform.klausGateway.refusalsFloor" .))) 0) (ge ((semver $kaFloor).Compare (semver (include "agent-platform.kagent.sessionReaderFloor" .))) 0) -}}true{{- end -}}
+{{- if ge ((semver $kgFloor).Compare (semver (include "agent-platform.klausGateway.refusalsFloor" .))) 0 -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -8508,8 +8527,8 @@ Truthy (emits "true") while the egress refusal notices run
 (giantswarm/giantswarm#38667): klaus-gateway with Slack on
 (klausGateway.slack.enabled), klausGateway.refusals.enabled not false (auto by default),
 kagent and Substrate on, and the controller in the kubernetes authorization
-mode, whose session reader admits the gateway, and the klaus-gateway and kagent
-ranges at or above the releases that carry the notices
+mode, whose session reader admits the gateway, and the klaus-gateway range at
+or above the release that carries the notices
 (agent-platform.klausGateway.refusalsFloorsMet). The gateway then reads the
 Substrate egress's refusal counter and tells each agent's creator by direct
 message. The connectivity chart asks the same (its copy of this define).
@@ -8517,7 +8536,7 @@ message. The connectivity chart asks the same (its copy of this define).
 {{- define "agent-platform.klausGateway.refusalsOn" -}}
 {{- $kg := .Values.klausGateway | default dict -}}
 {{- if and (eq (toString (dig "refusals" "enabled" "auto" $kg)) "true") (not (include "agent-platform.klausGateway.refusalsFloorsMet" .)) -}}
-{{- fail (printf "klausGateway.refusals.enabled is true, but components.klaus-gateway.versionRange admits a klaus-gateway before %s or components.kagent.versionRange a kagent before %s, which cannot run the refusal notices — raise the floors, or leave klausGateway.refusals.enabled at auto" (include "agent-platform.klausGateway.refusalsFloor" .) (include "agent-platform.kagent.sessionReaderFloor" .)) -}}
+{{- fail (printf "klausGateway.refusals.enabled is true, but components.klaus-gateway.versionRange admits a klaus-gateway before %s, which cannot run the refusal notices — raise the floor, or leave klausGateway.refusals.enabled at auto" (include "agent-platform.klausGateway.refusalsFloor" .)) -}}
 {{- end -}}
 {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "klaus-gateway")) (dig "slack" "enabled" false $kg) (ne (toString (dig "refusals" "enabled" "auto" $kg)) "false") (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (include "agent-platform.componentEnabled" (dict "root" . "name" "substrate")) (eq (toString (dig "controller" "authorization" "mode" "" (.Values.kagent | default dict))) "kubernetes") (include "agent-platform.klausGateway.refusalsFloorsMet" .) -}}true{{- end -}}
 {{- end -}}
