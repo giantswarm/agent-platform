@@ -325,28 +325,6 @@ def check_platform_names(chart, conn):
         m = on_.docs(on_.meta(chart, *(on_.ON if on else []), *SHAPE, *extra), f"meta, {what}")
         got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
         check(got == want, f"{what}: muster's release gets platformNamespaces {want} ({got})")
-    # The floor check reads the range muster's OCIRepository selects
-    # (agent-platform.componentRef), not an estimate of how gitops.prereleases
-    # widens it: where components.yaml keeps the range as written (an exact
-    # version, components.muster.prereleases: false, a semverFilter) a 6.x floor
-    # of 6.0.0 holds, and an own matching value renders.
-    pre = ["--set", "gitops.prereleases=true"]
-    for what, extra, semver in (
-        ("muster 6.0.0 with gitops.prereleases (an exact version stays as written)",
-         [*pre, "--set", "components.muster.versionRange=6.0.0"], "6.0.0"),
-        ("muster >=6.0.0 <7.0.0 with gitops.prereleases and components.muster.prereleases: false",
-         [*pre, "--set", "components.muster.prereleases=false", "--set", "components.muster.versionRange=>=6.0.0 <7.0.0"], ">=6.0.0 <7.0.0"),
-        ("muster >=6.0.0 <7.0.0 with gitops.prereleases and a semverFilter",
-         [*pre, "--set", "components.muster.semverFilter=^v?6[.]", "--set", "components.muster.versionRange=>=6.0.0 <7.0.0"], ">=6.0.0 <7.0.0"),
-    ):
-        for own in ([], ["--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]']):
-            label = f"{what}{', its own matching platformNamespaces' if own else ''}"
-            m = on_.docs(on_.meta(chart, *on_.ON, *SHAPE, *extra, *own), f"meta, {label}")
-            got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
-            check(got == [PUBLIC], f"{label}: muster's release gets platformNamespaces {[PUBLIC]} ({got})")
-            src = on_.find(m, "OCIRepository", on_.release(m, "muster")["chartRef"]["name"])
-            got = src["spec"]["ref"].get("semver") if src else None
-            check(got == semver, f"{label}: muster's OCIRepository selects {semver!r}, the range the floor check read ({got!r})")
     for what, extra, needle in (
         ("an own platformNamespaces that names another namespace at the floor",
          [*MUSTER_NAMES_AT, "--set-json", 'muster.muster.platformNamespaces=["shared"]'],
@@ -359,17 +337,6 @@ def check_platform_names(chart, conn):
          "differs from the one agentPlatformOrganizations.enabled derives"),
         ("an own empty platformNamespaces below the floor",
          [*MUSTER_AT, "--set-json", "muster.muster.platformNamespaces=[]"],
-         "is set, but below muster 5.78.0-rc.1 on the 5.x line"),
-        ("an own platformNamespaces below the 6.x floor",
-         ["--set", "components.muster.versionRange=>=6.0.0-rc.75 <7.0.0-0", "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'],
-         "is set, but below muster 5.78.0-rc.1 on the 5.x line or 6.0.0-rc.76 on the 6.x line"),
-        ("an own platformNamespaces at >=6.0.0 <7.0.0 widened by gitops.prereleases to 6.0.0-0",
-         ["--set", "components.muster.versionRange=>=6.0.0 <7.0.0", "--set", "gitops.prereleases=true",
-          "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'],
-         "is set, but below muster 5.78.0-rc.1 on the 5.x line or 6.0.0-rc.76 on the 6.x line"),
-        ("an own platformNamespaces at >=5.77.0 <6.0.0 widened by gitops.prereleases",
-         ["--set", "components.muster.versionRange=>=5.77.0 <6.0.0", "--set", "gitops.prereleases=true",
-          "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'],
          "is set, but below muster 5.78.0-rc.1 on the 5.x line"),
     ):
         r = on_.meta(chart, *on_.ON, *SHAPE, *extra)
@@ -384,6 +351,65 @@ def check_platform_names(chart, conn):
         r = on_.meta(chart, *SHAPE, *extra)
         check(r.returncode != 0 and "agentPlatformOrganizations.enabled is off" in r.stderr and "muster.muster.platformNamespaces" in r.stderr,
               f"{what}: the render fails naming muster.muster.platformNamespaces "
+              f"({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
+
+
+OWN_PUBLIC = ["--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]']
+
+
+def muster_semver(m):
+    """The range muster's OCIRepository selects, the one components.yaml renders."""
+    src = on_.find(m, "OCIRepository", on_.release(m, "muster")["chartRef"]["name"])
+    return src["spec"]["ref"].get("semver") if src else None
+
+
+def test_platform_names_read_the_rendered_range(chart):
+    """The floor check reads the range muster's OCIRepository selects
+    (agent-platform.componentRef), not an estimate of how gitops.prereleases
+    widens it: where components.yaml keeps the range as written (an exact
+    version, components.muster.prereleases: false, a semverFilter) a 6.x floor
+    of 6.0.0 meets 6.0.0-rc.76, muster's release gets platformNamespaces
+    [public-agents], and an own matching value renders."""
+    pre = ["--set", "gitops.prereleases=true"]
+    for what, extra, semver in (
+        ("muster 6.0.0 with gitops.prereleases (an exact version stays as written)",
+         [*pre, "--set", "components.muster.versionRange=6.0.0"], "6.0.0"),
+        ("muster >=6.0.0 <7.0.0 with gitops.prereleases and components.muster.prereleases: false",
+         [*pre, "--set", "components.muster.prereleases=false", "--set", "components.muster.versionRange=>=6.0.0 <7.0.0"], ">=6.0.0 <7.0.0"),
+        ("muster >=6.0.0 <7.0.0 with gitops.prereleases and a semverFilter",
+         [*pre, "--set", "components.muster.semverFilter=^v?6[.]", "--set", "components.muster.versionRange=>=6.0.0 <7.0.0"], ">=6.0.0 <7.0.0"),
+    ):
+        for own in ([], OWN_PUBLIC):
+            label = f"{what}{', its own matching platformNamespaces' if own else ''}"
+            m = on_.docs(on_.meta(chart, *on_.ON, *SHAPE, *extra, *own), f"meta, {label}")
+            got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
+            check(got == [PUBLIC], f"{label}: muster's release gets platformNamespaces {[PUBLIC]} ({got})")
+            got = muster_semver(m)
+            check(got == semver, f"{label}: muster's OCIRepository selects {semver!r}, the range the floor check read ({got!r})")
+
+
+def test_platform_names_below_the_effective_floor(chart):
+    """A range whose effective floor (as components.yaml renders it, widened by
+    gitops.prereleases where it widens it) is below the muster floor of its line
+    (5.78.0-rc.1, 6.0.0-rc.76) derives no platformNamespaces, and an own
+    muster.muster.platformNamespaces fails the render naming the key."""
+    for what, extra, semver in (
+        ("muster >=6.0.0-rc.75 <7.0.0-0, before the 6.x floor",
+         ["--set", "components.muster.versionRange=>=6.0.0-rc.75 <7.0.0-0"], ">=6.0.0-rc.75 <7.0.0-0"),
+        ("muster >=6.0.0 <7.0.0 widened by gitops.prereleases to 6.0.0-0 (admits rc.75)",
+         ["--set", "components.muster.versionRange=>=6.0.0 <7.0.0", "--set", "gitops.prereleases=true"], ">=6.0.0-0 <7.0.0-0"),
+        ("muster >=5.77.0 <6.0.0 widened by gitops.prereleases",
+         ["--set", "components.muster.versionRange=>=5.77.0 <6.0.0", "--set", "gitops.prereleases=true"], ">=5.77.0-0 <6.0.0-0"),
+    ):
+        m = on_.docs(on_.meta(chart, *on_.ON, *SHAPE, *extra), f"meta, {what}")
+        got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
+        check(got is None, f"{what}: muster's release gets no platformNamespaces ({got})")
+        got = muster_semver(m)
+        check(got == semver, f"{what}: muster's OCIRepository selects {semver!r}, the range the floor check read ({got!r})")
+        r = on_.meta(chart, *on_.ON, *SHAPE, *extra, *OWN_PUBLIC)
+        check(r.returncode != 0 and "is set, but below muster 5.78.0-rc.1 on the 5.x line or 6.0.0-rc.76 on the 6.x line" in r.stderr
+              and "muster.muster.platformNamespaces" in r.stderr,
+              f"{what}, its own platformNamespaces: the render fails naming muster.muster.platformNamespaces "
               f"({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
 
 
@@ -494,6 +520,8 @@ def main():
     check_own_admins(chart)
     check_muster_serves(chart, conn)
     check_platform_names(chart, conn)
+    test_platform_names_read_the_rendered_range(chart)
+    test_platform_names_below_the_effective_floor(chart)
     failed = [w for ok, w in results if not ok]
     print(f"{len(results) - len(failed)}/{len(results)} checks as expected")
     if failed:
