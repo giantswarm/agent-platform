@@ -881,7 +881,7 @@ value only, and opens an operation where a manager's ServiceAccount is bound to
 `credential-api:manager` (`templates/agent-manager/credential-api-manager.yaml`
 binds agent-manager's in `public-agents` with the organizations on, in the
 kagent namespace without them; agent-platform-operator binds it in every
-organization namespace, `agentPlatformOrganizations.credentialApiManager`).
+organization namespace, with connector-manager's, `credentialApi.managers`).
 muster reads the key a connector names with its own ServiceAccount:
 agent-platform-operator binds it in every organization namespace to
 `muster-secret-reader` (get on Secrets only, rendered in

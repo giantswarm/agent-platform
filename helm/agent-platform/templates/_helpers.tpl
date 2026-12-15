@@ -252,9 +252,10 @@ connectivity chart's admission policies admit these pairs and no other
   - agent-manager, with get on HelmReleases, while its tool approval is on
     (agent-platform.operator.approvalReader): it reads the agent's tool
     approval settings in the agent's release before it starts a Session;
-  - agent-manager, with credential-api:manager, while credential-api is on
-    (agent-platform.operator.credentialApiManager): it opens credential-api
-    operations for the organization's models and egress policies.
+  - agent-manager and connector-manager, with credential-api:manager, each
+    while it and credential-api are on (agent-platform.operator.credentialApiManagers):
+    they open credential-api operations for the organization's models,
+    egress policies and connectors.
 Empty while the operator keeps no bindings (agent-platform.operator.keepsBindings).
 Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray
 */}}
@@ -266,12 +267,16 @@ Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArra
 {{- with include "agent-platform.operator.approvalReader" . | fromJson -}}
 {{- $grants = append $grants . -}}
 {{- end -}}
-{{- with include "agent-platform.operator.credentialApiManager" . | fromJson -}}
-{{- $grants = append $grants . -}}
-{{- end -}}
 {{- $out := list -}}
 {{- range $grants -}}
 {{- $out = append $out (dict "clusterRoleName" .clusterRole "subjects" (list (dict "kind" "ServiceAccount" "namespace" .serviceAccount.namespace "name" .serviceAccount.name))) -}}
+{{- end -}}
+{{- with include "agent-platform.operator.credentialApiManagers" . | fromJsonArray -}}
+{{- $subjects := list -}}
+{{- range . -}}
+{{- $subjects = append $subjects (dict "kind" "ServiceAccount" "namespace" .namespace "name" .name) -}}
+{{- end -}}
+{{- $out = append $out (dict "clusterRoleName" "credential-api:manager" "subjects" $subjects) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -642,33 +647,37 @@ Usage: include "agent-platform.operator.approvalReader" . | fromJson
 {{- end -}}
 
 {{/*
-agent-manager's credential-api entry of the operator's additionalRoleBindings,
-as JSON {clusterRole, serviceAccount: {namespace, name}}, or {} while off. The
-reason: agent-manager opens a credential-api operation when a model or egress
-policy write needs a key, and credential-api opens it only where a
-SubjectAccessReview grants agent-manager's ServiceAccount create on
-operations.credential.giantswarm.io in the target namespace. The ClusterRole
-credential-api:manager, which credential-api's chart ships bound to no one,
-holds that rule and nothing else; the API server serves no such resource, so
-the binding grants no Kubernetes access. The operator binds it in every
-organization namespace, never cluster-wide, so agent-manager cannot open an
-operation for a Secret anywhere else (the platform namespace's binding is the
-connectivity chart's, agent-manager/credential-api-manager.yaml there).
-People get no new right: the person still writes the Secret with their own
-RBAC. The connectivity release gets the same pair
-(agentPlatformOrganizations.credentialApiManager) and admits the binding. On
-only while:
-  - the operator keeps additionalRoleBindings (agent-platform.operator.keepsBindings);
-  - agent-manager and credential-api are on;
-  - no remote target (agent-platform.targetSecretName), as the release reader
-    (agent-platform.operator.approvalReader): the organizations are not
-    proven on a target.
-Usage: include "agent-platform.operator.credentialApiManager" . | fromJson
+The managers bound to credential-api:manager in every organization namespace,
+as a JSON list of ServiceAccounts {namespace, name}, [] while none. The reason:
+a manager opens a credential-api operation when a write needs a key
+(agent-manager for models and egress policies, connector-manager for
+connectors), and credential-api opens it only where a SubjectAccessReview
+grants the manager's ServiceAccount create on operations.credential.giantswarm.io
+in the target namespace. The ClusterRole credential-api:manager, which
+credential-api's chart ships bound to no one, holds that rule and nothing else;
+the API server serves no such resource, so the binding grants no Kubernetes
+access. The operator binds the list by one RoleBinding named after the
+ClusterRole in every organization namespace, never cluster-wide (the platform
+namespace's binding of agent-manager is the connectivity chart's,
+agent-manager/credential-api-manager.yaml there). People get no new right: the
+person still writes the Secret with their own RBAC. The connectivity release
+gets the same list (credentialApi.managers) and
+admits the binding. Empty unless the operator keeps additionalRoleBindings
+(agent-platform.operator.keepsBindings), credential-api is on and there is no
+remote target (agent-platform.targetSecretName: the organizations are not
+proven on a target); then agent-manager while it is on, connector-manager
+while it is on.
+Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 */}}
-{{- define "agent-platform.operator.credentialApiManager" -}}
-{{- $out := dict -}}
-{{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (not (include "agent-platform.targetSecretName" .)) -}}
-{{- $out = dict "clusterRole" "credential-api:manager" "serviceAccount" (include "agent-platform.agentManager.serviceAccount" . | fromJson) -}}
+{{- define "agent-platform.operator.credentialApiManagers" -}}
+{{- $out := list -}}
+{{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (not (include "agent-platform.targetSecretName" .)) -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager") -}}
+{{- $out = append $out (include "agent-platform.agentManager.serviceAccount" . | fromJson) -}}
+{{- end -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
+{{- $out = append $out (include "agent-platform.connectorManager.serviceAccount" . | fromJson) -}}
+{{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -1233,7 +1242,10 @@ agent-manager sets it, from the same release. */ -}}
 {{- $_ := set $derived "kagent" (dict "controller" (dict "auth" (dict "audiences" .audiences))) -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
+{{- /* And the managers the operator binds to credential-api:manager in
+every organization namespace (agent-platform.operator.credentialApiManagers):
+the connectivity chart's admission policies admit that binding from this list. */ -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" (include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray)) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -1334,12 +1346,6 @@ chart renders its ClusterRole and its admission policies admit the operator's
 binding of it, from this pair and no copy of agent-manager's names. */ -}}
 {{- with include "agent-platform.operator.approvalReader" .root | fromJson -}}
 {{- $_ := set $orgs "approvalReader" . -}}
-{{- end -}}
-{{- /* And agent-manager's credential-api entry of them, while it is on
-(agent-platform.operator.credentialApiManager): the connectivity chart's
-admission policies admit the operator's binding of it from this pair. */ -}}
-{{- with include "agent-platform.operator.credentialApiManager" .root | fromJson -}}
-{{- $_ := set $orgs "credentialApiManager" . -}}
 {{- end -}}
 {{- /* And muster's Secret reader entry of them, while it is on
 (agent-platform.operator.musterSecretReader): the connectivity chart renders
@@ -7190,6 +7196,24 @@ Usage: include "agent-platform.muster.serviceAccount" . | fromJson
 {{- end -}}
 
 {{/*
+connector-manager's ServiceAccount, as JSON {name, namespace}:
+connector-manager.serviceAccount.name, else the release name connector-manager
+(its chart's full name, as the release name contains the chart name), in
+connector-manager's namespace. Fails the render while
+connector-manager.serviceAccount.create is false without a name: a grant to
+connector-manager would bind the namespace's default ServiceAccount.
+Usage: include "agent-platform.connectorManager.serviceAccount" . | fromJson
+*/}}
+{{- define "agent-platform.connectorManager.serviceAccount" -}}
+{{- $cm := index .Values "connector-manager" | default dict -}}
+{{- $name := dig "serviceAccount" "name" "" $cm -}}
+{{- if and (not (dig "serviceAccount" "create" true $cm)) (not $name) -}}
+{{- fail "connector-manager.serviceAccount.create is false without connector-manager.serviceAccount.name: the organizations' credential-api:manager binding (agent-platform.operator.credentialApiManagers) would bind the namespace's default ServiceAccount, which every pod there may run as; name connector-manager's ServiceAccount" -}}
+{{- end -}}
+{{- dict "name" ($name | default "connector-manager") "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" "connector-manager")) | toJson -}}
+{{- end -}}
+
+{{/*
 muster's approval-binder subjects (muster.rbac.approvalBinder.subjects): the
 muster chart ships the Role muster-approval-binder and binds it, in muster's
 namespace where muster's sender review asks, to these subjects. The platform
@@ -8925,9 +8949,8 @@ Fail the render for an organizations setup that cannot work
     release's (the policies there name the operator's ServiceAccount in it);
   - an own agentPlatformOrganizations.operator,
     agentPlatformOrganizations.approvalReader,
-    agentPlatformOrganizations.credentialApiManager,
     agentPlatformOrganizations.musterSecretReader,
-    agentPlatformOrganizations.kustomizationReader or
+    agentPlatformOrganizations.kustomizationReader, credentialApi.managers or
     agentPlatformOrganizations.platformPublicAdmins value: the chart derives
     them, and the connectivity chart's admission policies admit and its
     bindings grant what they name;
@@ -8957,9 +8980,8 @@ Fail the render for an organizations setup that cannot work
 {{- if or $ownReader.clusterRole (dig "serviceAccount" "namespace" "" $ownReader) (dig "serviceAccount" "name" "" $ownReader) -}}
 {{- fail "agentPlatformOrganizations.approvalReader is set: the chart derives agent-manager's entry of the operator's additionalRoleBindings (agent-platform.operator.approvalReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace — leave agentPlatformOrganizations.approvalReader unset" -}}
 {{- end -}}
-{{- $ownManager := dig "credentialApiManager" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
-{{- if or $ownManager.clusterRole (dig "serviceAccount" "namespace" "" $ownManager) (dig "serviceAccount" "name" "" $ownManager) -}}
-{{- fail "agentPlatformOrganizations.credentialApiManager is set: the chart derives agent-manager's credential-api entry of the operator's additionalRoleBindings (agent-platform.operator.credentialApiManager), and the connectivity chart's admission policies admit the pair it names in every organization namespace; leave agentPlatformOrganizations.credentialApiManager unset" -}}
+{{- if dig "managers" list (.Values.credentialApi | default dict) -}}
+{{- fail "credentialApi.managers is set: the chart derives the managers the operator binds to credential-api:manager (agent-platform.operator.credentialApiManagers), and the connectivity chart's admission policies admit the ServiceAccounts it names in every organization namespace; leave credentialApi.managers unset" -}}
 {{- end -}}
 {{- $ownMusterReader := dig "musterSecretReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownMusterReader.clusterRole (dig "serviceAccount" "namespace" "" $ownMusterReader) (dig "serviceAccount" "name" "" $ownMusterReader) -}}
