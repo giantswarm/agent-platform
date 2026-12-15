@@ -331,6 +331,32 @@ def check_priority_class(meta: str, tmp: str) -> None:
     print("ok: a value at or below 0 or at atelet's priority and a system- name fail the render naming the key")
 
 
+WORKER_MEMORY = "kagent.substrateWorkerPool.template.resources.limits.memory"
+
+
+def check_actor_fit(meta: str) -> None:
+    """giantswarm/giantswarm#39980: a worker's capacity is its memory limit less
+    the 64Mi it keeps and Substrate books an actor's whole limit, so a worker
+    limit that holds no actor fails the render."""
+    values, _, _ = kagent_release(meta, [])
+    actor = ((values.get("config") or {}).get("runtimeDefaults") or {}).get("memory")
+    worker = ((template_of(values).get("resources") or {}).get("limits") or {}).get("memory")
+    if (actor, worker) != ("2Gi", "2112Mi"):
+        cc.fail(f"the default forwards an actor limit of {actor!r} on a worker limit of {worker!r}; expected 2Gi on 2112Mi (one actor plus the worker's 64Mi)")
+    print("ok: the default forwards a 2Gi actor limit and a 2112Mi worker limit")
+    render_fails(meta, ["--set", f"{WORKER_MEMORY}=2Gi"],
+                 f"{WORKER_MEMORY} 2Gi holds no actor of kagent.config.runtimeDefaults.memory 2Gi",
+                 "a 2Gi worker under the 2Gi actor default")
+    render(meta, ["--set", f"{WORKER_MEMORY}=2Gi", "--set", "kagent.config.runtimeDefaults.memory=1Gi"])
+    render_fails(meta, ["--set", "kagent.harness.resources.memory=3Gi"],
+                 f"{WORKER_MEMORY} 2112Mi holds no actor of kagent.harness.resources.memory 3Gi",
+                 "a 3Gi platform Harness on the 2112Mi worker")
+    render_fails(meta, ["--set", f"{WORKER_MEMORY}=2gb"],
+                 f'{WORKER_MEMORY} "2gb" is not a memory quantity',
+                 "a worker limit that is no memory quantity")
+    print("ok: a worker limit that holds no actor (the actor default or a Harness's) or is no quantity fails the render; a 1Gi actor fits a 2Gi worker")
+
+
 def main(meta: str) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         values, _, _ = kagent_release(meta, [])
@@ -369,6 +395,7 @@ def main(meta: str) -> int:
                      f"kagent.substrateWorkerPool.template.nodeSelectors is not a WorkerPool.spec.template field of the Substrate line ({TEMPLATE_FIELDS})",
                      "a key WorkerPool.spec.template does not have (nodeSelectors)")
         print("ok: a template key the WorkerPool CRD does not have fails the render naming the key and the fields")
+        check_actor_fit(meta)
 
         floor = spread_floor(meta)
         for key in ("topologySpreadConstraints", "podAntiAffinity"):
