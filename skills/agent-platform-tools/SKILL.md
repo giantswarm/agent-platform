@@ -129,6 +129,16 @@ In an organization namespace a muster `MCPServer` names only `tenant-credential-
 own namespace ("may name only tenant credentials"): pick an existing one or add a new key. In
 `public-agents` the same holds unless the writer may `get` the Secret it names.
 
+An organization's tool server is a muster `MCPServer` in its namespace with
+`spec.auth.principalAudience`. The organization's principal reaches it with its own token for that
+audience. When the server also names a provider App in `spec.auth.grantApp`, the organization's
+members reach the same server with their grant of that App. A member without the grant gets
+`auth_required` naming the App: give them the link. Once they grant it, the server's tools appear
+under the same names the principal sees. Without `grantApp` the server has no credential for a
+person and shows a member no tools. muster sends a grant only to a URL the platform lists for the App
+(`providerApps[].serverURLs`). A server whose URL is not on that list is `Failed` with
+`GrantAppNotAllowed`: report it to the platform operator.
+
 connector-manager's tools (from 0.3.0) take a connector's place as `organization` and `public`,
 never `namespace` (a call that sends it is refused). With `organization`: that organization's
 namespace, or its public namespace with `public: true`. Without it: the platform's Public connectors,
@@ -336,7 +346,8 @@ clients. Procedure and version prerequisites:
   Backend sign-ins use `auth_required` or URL elicitation instead.
 - `auth_required` naming a provider App (structured `apps`, each with its `authUrl`) answers a call
   that needs the person's grant of that GitHub App: a commit (`mode: commit` on agent-manager,
-  cluster-manager or model-manager), or pinning or reading a private skill. Where the manager
+  cluster-manager or model-manager), pinning or reading a private skill, or a tool of an
+  organization's server that names the App in `spec.auth.grantApp`. Where the manager
   fetches the grant per call (its `github.tokenExchange`), only that call asks and everything else
   works without it; a manager still pinned to its App asks at sign-in, before any call. Give the
   person the link and call again once they signed in.
