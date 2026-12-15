@@ -2705,9 +2705,10 @@ writes in muster's namespace only). connector-manager takes one LabelSelector:
     (agent-platform.muster.organizationSelector), which muster serves as its
     single mcpServerNamespaceSelector below the muster floor
     agent-platform.muster.namespaceSelectorsFloor and as the first entry of
-    its derived mcpServerNamespaceSelectors from it. connector-manager writes
-    no connector in public-agents, the list's second entry
-    (giantswarm/giantswarm#39882);
+    its derived mcpServerNamespaceSelectors from it. public-agents, the
+    list's second entry (giantswarm/giantswarm#39882), is no organization
+    namespace: connector-manager reaches it as its namespaces.public after
+    the change-over (agent-platform.connectorManager.derived);
   - else an own muster.muster.mcpServerNamespaceSelector, which reaches muster
     unchanged. An own muster.muster.mcpServerNamespaceSelectors list gives
     none: connector-manager then writes in fewer namespaces than muster serves.
@@ -2757,12 +2758,20 @@ chart's default):
 - muster.mcpServer.enabled: false while muster is off (the MCPServer CRD
   ships with it), and nothing below;
 - namespaces.default, muster's namespace (muster.muster.namespace, else its
-  release's), where the MCPServer goes and a call that names no namespace
-  acts; namespaces.selector, the namespace selector of muster's it writes
+  release's), where the MCPServer goes and a place of the platform's Public
+  connectors (a call without organization, from connector-manager 0.3.0);
+  namespaces.selector, the namespace selector of muster's it writes
   connectors by (agent-platform.connectorManager.namespaceSelector): with the
   organizations the organization selector, never public-agents, absent
-  while there is none. An own value that differs fails the render: the
-  manager would write connectors muster does not serve;
+  while there is none; namespaces.public, the platform public namespace
+  public-agents (agent-platform.platformPublicNamespace) while the
+  change-over is on (agent-platform.changeOver) and muster serves it
+  (agent-platform.muster.servesPlatformPublic), absent otherwise: new
+  Public connectors then go there, except one that forwards the person's
+  identity, and without it they stay in muster's namespace. An own value
+  that differs fails the render (an own empty namespaces.default or
+  namespaces.public is unset): the manager would write connectors muster
+  does not serve, or the change-over's connectors in the wrong place;
 - muster.url and muster.oauthCallbackPath, muster's
   oauth.mcpClient.publicUrl and callbackPath, while mcpClient is on: the
   redirect URI a connector's OAuth client registers;
@@ -2830,9 +2839,17 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $selector := include "agent-platform.connectorManager.namespaceSelector" . | fromJson -}}
 {{- $ownSelector := dig "selector" nil $ownNs -}}
 {{- if and (not (kindIs "invalid" $ownSelector)) (ne (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
-{{- fail (printf "connector-manager.namespaces.selector (%s) differs from the mcpServerNamespaceSelector the chart takes from muster's for it (%s; with the organizations the organization selector, also when muster serves public-agents beside it): connector-manager writes connectors in exactly those namespaces; leave connector-manager.namespaces.selector unset" (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
+{{- fail (printf "connector-manager.namespaces.selector (%s) differs from the mcpServerNamespaceSelector the chart takes from muster's for it (%s; with the organizations the organization selector, also when muster serves public-agents beside it): connector-manager writes organizations' connectors in exactly those namespaces; leave connector-manager.namespaces.selector unset" (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
 {{- end -}}
 {{- if hasKey $selector "selector" -}}{{- $_ := set $namespaces "selector" $selector.selector -}}{{- end -}}
+{{- $public := "" -}}
+{{- if and (include "agent-platform.changeOver" .) (include "agent-platform.muster.servesPlatformPublic" .) -}}
+{{- $public = include "agent-platform.platformPublicNamespace" . -}}
+{{- $_ := set $namespaces "public" $public -}}
+{{- end -}}
+{{- if and $ownNs.public (ne (toString $ownNs.public) $public) -}}
+{{- fail (printf "connector-manager.namespaces.public (%s) differs from the place the chart derives for new Public connectors (%q: public-agents while platformPublicNamespace.changeOver is on and muster serves public-agents, else none, and they stay in muster's namespace): leave connector-manager.namespaces.public unset" $ownNs.public $public) -}}
+{{- end -}}
 {{- $_ := set $out "namespaces" $namespaces -}}
 {{- $client := dig "oauth" "mcpClient" dict $m | default dict -}}
 {{- $ownMuster := dig "muster" dict $cm | default dict -}}

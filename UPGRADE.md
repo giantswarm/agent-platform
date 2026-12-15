@@ -2,6 +2,30 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (connector-manager 0.3: the tools take `organization` and `public`, and `get_info` is gone)
+
+The connector-manager component moves to its 0.3 line (giantswarm/connector-manager#81, giantswarm/giantswarm#39961):
+
+| Component | Before | After |
+|---|---|---|
+| connector-manager | `>=0.2.0 <0.3.0` | `>=0.3.0 <0.4.0` |
+
+The pinned BOM (`examples/customer-bom.yaml`) moves connector-manager to `0.3.0`. This changes its tool API:
+
+- Every tool takes `organization` and `public` in place of `namespace`, and refuses a call that still sends `namespace` (MCP `invalid_request`). With `organization` a tool acts in that organization's namespace, or with `public: true` in its public namespace. Without `organization` it acts on the platform's Public connectors: muster's namespace, and `public-agents` after the change-over.
+- `get_info` is gone. `governedServers.connector-manager.safe` is now `[list_connectors, get_connector]`.
+- A Platform server (an `MCPServer` labelled `agent-platform.giantswarm.io/tool-group`) is not a connector: the tools neither list, show nor write it.
+
+With `platformPublicNamespace.changeOver` on and muster serving `public-agents` (a floor of `components.muster.versionRange` at 5.75.0-rc.1 or later), the meta chart derives `connector-manager.namespaces.public: public-agents`: new Public connectors go there, except one that forwards the person's identity, which stays in muster's namespace. There a connector names only a `tenant-credential-*` Secret of `public-agents`, unless its writer may `get` the Secret (the credential-reference rule, unchanged). Connectors already in muster's namespace stay where they are and are still found there. Without the change-over nothing is derived, and new Public connectors stay in muster's namespace.
+
+### Operator action
+
+- **None while `components.connector-manager` is off**, the default.
+- **A client that sends `namespace` or calls `get_info` breaks.** Before you take this release, move every caller of `x_connector-manager_*` (a workflow, a script, an agent's prompt or skill) to `organization` and `public`, and drop its calls of `x_connector-manager_get_info`. An agent setting that names `x_connector-manager_get_info` (a `Block` or `Ask` entry, a `tool:` selector) matches nothing afterwards: remove it.
+- **An own `governedServers.connector-manager.safe` that names `get_info`**: remove the entry. muster counts a safe entry that names no tool of its server (`muster_governance_safe_list_unmatched`).
+- **Leave `connector-manager.namespaces.public` unset.** The chart derives it; an own value that differs from the derived one fails the render, also `public-agents` while the change-over is off.
+- **To keep the 0.2 tool API for a time**, hold `components.connector-manager.versionRange: ">=0.2.0 <0.3.0"`, only while the change-over is off: the 0.2 chart's schema refuses the derived `namespaces.public`, and its release then fails.
+
 ## \<current\> → \<next\> (the agentgateway controller gets a PodDisruptionBudget; agentgateway chart floor 2.8.25)
 
 The meta chart forwards `controller.podDisruptionBudget` to the agentgateway release: `maxUnavailable: 1`, `unhealthyPodEvictionPolicy: AlwaysAllow`, built from `agentgateway.controller.podDisruptionBudget` (`enabled: true` by default). The packaging chart renders it as the spec of a `policy/v1` PodDisruptionBudget `agentgateway-controller` in the platform namespace, selecting the controller's own labels (with `agentgateway: agentgateway`, which the data-plane pods do not carry). A drain evicts one of the two controller pods at a time, so the data plane always has a controller that serves xDS; a controller pod that is not Ready stays evictable. The default of `components.agentgateway.versionRange` moves to 2.8.25, the first packaging release whose values schema admits keys inside `controller.podDisruptionBudget` (giantswarm/agentgateway#139); through 2.8.24 the schema refuses them and the release fails to render:

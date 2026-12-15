@@ -1543,19 +1543,18 @@ components:  # @schema additionalProperties: true
     # or in a pull request, as the signed-in person, through muster only
     # (x_connector-manager_<tool>). Off by default.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.2.0 is the floor. Its chart takes mcp-oauth's settings in
-    # helm-mcp-lib's oauth layout (oauth.authorizationServer.openIDProvider,
-    # oauth.resourceServer, oauth.encryptionKey) and its schema refuses the
-    # 0.1.x oauth.idp, so this chart derives the new layout and no longer
-    # oauth.idp (agent-platform.connectorManager.derived); a 0.1.x chart
-    # cannot take what it derives (giantswarm/giantswarm#39899). 0.2.0 also
-    # adds set_connector_approval (approval settings are required on create,
-    # with an etag and ifMatch), lets update_connector change only the spec
-    # fields it is sent, writes nothing after a cancelled credential entry,
-    # and seals the credential page's requestState only with the server's
-    # own key (giantswarm/connector-manager#58, #60, #62, #65). The ceiling
+    # 0.3.0 is the floor (giantswarm/connector-manager#81,
+    # giantswarm/giantswarm#39961). Its tools take organization and public
+    # in place of namespace, as agent-manager's do, and refuse a call that
+    # still sends namespace; without organization they act on the
+    # platform's Public connectors, in muster's namespace and, from
+    # namespaces.public (derived after the change-over), in public-agents.
+    # Platform servers are not connectors, and get_info is gone, so
+    # governedServers.connector-manager no longer names it. The chart takes
+    # helm-mcp-lib's oauth layout as from 0.2.0 (oauth.idp, the 0.1.x
+    # layout, fails the render; giantswarm/giantswarm#39899). The ceiling
     # is the next minor.
-    versionRange: ">=0.2.0 <0.3.0"
+    versionRange: ">=0.3.0 <0.4.0"
     valuesFrom: connector-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -6293,7 +6292,7 @@ governedServers:  # @schema additionalProperties: true
     safe: [list_skill_sources, list_skills, resolve_skills, get_skill, get_skill_file]
   connector-manager:
     role: connectorManager
-    safe: [get_info, list_connectors, get_connector]
+    safe: [list_connectors, get_connector]
   mcp-kubernetes:
     role: infrastructure
     # The write tools (create, apply, delete, patch, scale, exec,
@@ -7439,7 +7438,7 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 #     global.identity itself, the issuer's CA (global.identity.ca)
 #     included. connector-manager is a resource server only: no client
 #     Secret is derived. An own oauth.idp (the 0.1.x layout, which
-#     connector-manager 0.2.x refuses) fails the render;
+#     connector-manager refuses from 0.2.0) fails the render;
 #   - muster.mcpServer.auth.requiredAudiences:
 #     global.identity.kubernetes.audiences, as for agent-manager and
 #     cluster-manager;
@@ -7455,12 +7454,14 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 #     existingSecret its clientCredentialsSecretRef (key client-secret), a
 #     Secret of the reference's namespace, else muster's, which must be the
 #     manager's too. Without that client commit mode is off.
-# namespaces.default (muster's namespace) and namespaces.selector (with the
+# namespaces.default (muster's namespace), namespaces.selector (with the
 # organizations on, the organization selector muster serves, also when muster
-# serves public-agents beside it, where connector-manager writes no
-# connector; with them off an own muster.muster.mcpServerNamespaceSelector,
-# else none) are derived too, and an own value that differs fails the
-# render. credentials.apiURL stays empty: this chart derives none of its
+# serves public-agents beside it; with them off an own
+# muster.muster.mcpServerNamespaceSelector, else none) and namespaces.public
+# (public-agents while platformPublicNamespace.changeOver is on and muster
+# serves public-agents, where new Public connectors then go; else none, and
+# they stay in muster's namespace) are derived too, and an own value that
+# differs fails the render. credentials.apiURL stays empty: this chart derives none of its
 # credential-api settings and no oauth.encryptionKey (docs/credential-api.md).
 # The connector-manager chart generates its own key from 0.2.0-rc.10
 # (giantswarm/connector-manager#74); an own oauth.encryptionKey.secretKeyRef
