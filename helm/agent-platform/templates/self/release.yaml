@@ -53,6 +53,7 @@ spec:
     {{- with include "agent-platform.self.semverFilter" . }}
     semverFilter: {{ . | quote }}
     {{- end }}
+  {{- with include "agent-platform.sourceVerify" (dict "root" . "project" .Values.gitops.self.signingProject "key" "gitops.self.signingProject") }}{{ . | nindent 2 }}{{ end }}
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease

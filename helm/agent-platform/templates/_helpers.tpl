@@ -9379,6 +9379,31 @@ certSecretRef:
 {{- end }}
 {{- end -}}
 
+{{/*
+The signature check on an OCIRepository spec (gitops.verify, indent 2 under
+spec): keyless cosign, Giant Swarm's CircleCI issuer, and the subject of the
+source's signing project with any of its pipeline definitions (a project gets
+new definitions over time, and a legacy scheduled trigger signs as `nil`, as
+modelServing.imageVerification admits; the project is what no one else can
+sign as). Off,
+nothing renders. On, a project that is not a UUID fails the render naming
+`key`, so no source leaves the chart unchecked.
+Usage: include "agent-platform.sourceVerify" (dict "root" $root "project" $c.signingProject "key" "components.muster.signingProject")
+*/}}
+{{- define "agent-platform.sourceVerify" -}}
+{{- if dig "verify" "enabled" false .root.Values.gitops -}}
+{{- $project := toString (.project | default "") -}}
+{{- if not (regexMatch "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" $project) -}}
+{{- fail (printf "gitops.verify.enabled checks every chart source against the CircleCI project that signs it, and %s=%q is not one: set the project ID from the subject of the chart's cosign certificate (https://circleci.com/api/v2/projects/<id>/pipeline-definitions/...), or turn gitops.verify off" .key $project) -}}
+{{- end -}}
+verify:
+  provider: cosign
+  matchOIDCIdentity:
+    - issuer: '^https://oidc\.circleci\.com$'
+      subject: '^https://circleci\.com/api/v2/projects/{{ $project }}/pipeline-definitions/([a-f0-9-]+|nil)$'
+{{- end -}}
+{{- end -}}
+
 {{/* The operator uses the same endpoint and credential references as the snapshot store. */}}
 {{- define "agent-platform.operator.snapshots" -}}
 {{- $snapshots := dict -}}

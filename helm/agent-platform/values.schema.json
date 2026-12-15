@@ -442,6 +442,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -481,6 +484,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "versionRange": {
                             "type": "string"
                         }
@@ -503,6 +509,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -530,6 +539,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -565,6 +577,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "versionRange": {
                             "type": "string"
                         }
@@ -596,6 +611,9 @@
                             }
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -632,6 +650,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -651,6 +672,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "teamAnnotation": {
@@ -689,6 +713,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -717,6 +744,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -756,6 +786,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "targetNamespace": {
@@ -812,6 +845,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFile": {
                             "type": "string"
                         },
@@ -834,6 +870,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -869,6 +908,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "targetNamespace": {
                             "type": "string"
                         },
@@ -897,6 +939,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "targetNamespace": {
@@ -933,6 +978,9 @@
                             }
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "targetNamespace": {
@@ -992,6 +1040,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -1034,6 +1085,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -1067,6 +1121,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -1094,6 +1151,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -1119,6 +1179,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -1181,6 +1244,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -1208,6 +1274,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -1233,6 +1302,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -1289,6 +1361,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -1314,6 +1389,9 @@
                             "type": "boolean"
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -1347,6 +1425,9 @@
                             }
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "targetNamespace": {
@@ -1415,6 +1496,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "targetNamespace": {
                             "type": "string"
                         },
@@ -1454,6 +1538,9 @@
                         "repository": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "valuesFrom": {
                             "type": "string"
                         },
@@ -1479,6 +1566,9 @@
                             }
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -1512,6 +1602,9 @@
                             }
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -1551,6 +1644,9 @@
                             }
                         },
                         "repository": {
+                            "type": "string"
+                        },
+                        "signingProject": {
                             "type": "string"
                         },
                         "valuesFrom": {
@@ -2210,6 +2306,9 @@
                         "semverFilter": {
                             "type": "string"
                         },
+                        "signingProject": {
+                            "type": "string"
+                        },
                         "versionRange": {
                             "type": "string"
                         }
@@ -2250,6 +2349,15 @@
                 },
                 "targetNamespace": {
                     "type": "string"
+                },
+                "verify": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean"
+                        }
+                    }
                 }
             }
         },

@@ -56,6 +56,9 @@ engine's images are `flux-engine.operator.image.registry` and
 `secretRef` and trust `certSecretRef`; the images are pulled by the nodes,
 whose container runtime trusts the CA and holds the credentials. `make
 verify-mirror` renders the chart with the switch and finds no gsoci reference.
+With the signature check on (`gitops.verify`, [Chart
+signatures](../../docs/reference.md#chart-signatures)), copy each chart's
+signature, an OCI referrer, along with it (`oras cp -r`).
 
 ## One release per target cluster
 

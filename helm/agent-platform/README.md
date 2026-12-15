@@ -70,6 +70,9 @@ engine's images are `flux-engine.operator.image.registry` and
 `secretRef` and trust `certSecretRef`; the images are pulled by the nodes,
 whose container runtime trusts the CA and holds the credentials. `make
 verify-mirror` renders the chart with the switch and finds no gsoci reference.
+With the signature check on (`gitops.verify`, [Chart
+signatures](../../docs/reference.md#chart-signatures)), copy each chart's
+signature, an OCI referrer, along with it (`oras cp -r`).
 
 ## One release per target cluster
 
@@ -511,16 +514,19 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | gitops.self.insecure | bool | `false` |  |
 | gitops.self.versionRange | string | `""` |  |
 | gitops.self.semverFilter | string | `""` |  |
+| gitops.self.signingProject | string | `"de1d76d1-d309-4718-adbc-073950255b71"` |  |
 | gitops.self.interval | string | `"10m"` |  |
 | gitops.mirror.registry | string | `""` |  |
 | gitops.mirror.secretRef | string | `""` |  |
 | gitops.mirror.certSecretRef | string | `""` |  |
+| gitops.verify.enabled | bool | `false` |  |
 | gitops.retries | int | `5` |  |
 | gitops.forbidInlineSecrets | bool | `false` |  |
 | gitops.forbidPinnedLoginConnector | bool | `false` |  |
 | components.flux.enabled | bool | `true` |  |
 | components.muster.chart | string | `"muster"` |  |
 | components.muster.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.muster.signingProject | string | `"9dc015e2-2adb-40f3-8c00-edcb97f367ef"` |  |
 | components.muster.versionRange | string | `">=5.78.0 <6.0.0"` |  |
 | components.muster.valuesFrom | string | `"muster"` |  |
 | components.muster.crds | string | `"CreateReplace"` |  |
@@ -530,6 +536,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.muster.ownedCrds[0] | string | `"mcpservers.muster.giantswarm.io"` |  |
 | components.agentgateway.chart | string | `"agentgateway"` |  |
 | components.agentgateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.agentgateway.signingProject | string | `"8f52a644-69e2-4fb7-9ab9-35f28d0ca251"` |  |
 | components.agentgateway.versionRange | string | `">=2.8.25 <3.0.0"` |  |
 | components.agentgateway.valuesFrom | string | `"agentgateway"` |  |
 | components.agentgateway.enabled | bool | `true` |  |
@@ -538,12 +545,14 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agentgateway.dependsOn[0] | string | `"gateway-api-crds"` |  |
 | components.valkey.chart | string | `"valkey"` |  |
 | components.valkey.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.valkey.signingProject | string | `"85d690ff-9a3d-446e-8ee6-0a559858d610"` |  |
 | components.valkey.versionRange | string | `"0.4.x"` |  |
 | components.valkey.valuesFrom | string | `"valkey"` |  |
 | components.valkey.enabled | bool | `true` |  |
 | components.valkey.omitKeys[0] | string | `"podDisruptionBudget"` |  |
 | components.agent-platform-mcps.chart | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.agent-platform-mcps.signingProject | string | `"0fc8bba8-1402-44ab-82a8-b64e28743c55"` |  |
 | components.agent-platform-mcps.versionRange | string | `">=0.15.0 <0.16.0"` |  |
 | components.agent-platform-mcps.valuesFrom | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.injectGlobal | bool | `false` |  |
@@ -551,6 +560,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-mcps.dependsOn[1] | string | `"agentgateway"` |  |
 | components.kagent.chart | string | `"kagent"` |  |
 | components.kagent.repository | string | `"oci://gsoci.azurecr.io/giantswarm/kagent/helm"` |  |
+| components.kagent.signingProject | string | `"ed495676-d39e-49ff-9041-6dc2d51940ac"` |  |
 | components.kagent.versionRange | string | `">=1.34.0 <1.35.0"` |  |
 | components.kagent.valuesFrom | string | `"kagent"` |  |
 | components.kagent.dependsOn[0] | string | `"kagent-crds"` |  |
@@ -574,18 +584,21 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.kagent.enabled | bool | `false` |  |
 | components.kagent-crds.chart | string | `"kagent-crds"` |  |
 | components.kagent-crds.repository | string | `"oci://gsoci.azurecr.io/giantswarm/kagent/helm"` |  |
+| components.kagent-crds.signingProject | string | `"ed495676-d39e-49ff-9041-6dc2d51940ac"` |  |
 | components.kagent-crds.versionRange | string | `">=1.34.0 <1.35.0"` |  |
 | components.kagent-crds.valuesFrom | string | `"kagent-crds"` |  |
 | components.kagent-crds.injectGlobal | bool | `false` |  |
 | components.kagent-crds.ownedCrds[0] | string | `"modelconfigs.api.kagent.dev"` |  |
 | components.substrate-crds.chart | string | `"substrate-crds"` |  |
 | components.substrate-crds.repository | string | `"oci://gsoci.azurecr.io/giantswarm/substrate/helm"` |  |
+| components.substrate-crds.signingProject | string | `"dceec9f0-c899-40e3-86a5-567738e470ee"` |  |
 | components.substrate-crds.versionRange | string | `">=1.18.0 <1.19.0"` |  |
 | components.substrate-crds.valuesFrom | string | `"substrate-crds"` |  |
 | components.substrate-crds.injectGlobal | bool | `false` |  |
 | components.substrate-crds.targetNamespace | string | `"ate-system"` |  |
 | components.substrate.chart | string | `"substrate"` |  |
 | components.substrate.repository | string | `"oci://gsoci.azurecr.io/giantswarm/substrate/helm"` |  |
+| components.substrate.signingProject | string | `"dceec9f0-c899-40e3-86a5-567738e470ee"` |  |
 | components.substrate.versionRange | string | `">=1.18.0 <1.19.0"` |  |
 | components.substrate.valuesFrom | string | `"substrate"` |  |
 | components.substrate.injectGlobal | bool | `false` |  |
@@ -602,6 +615,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.substrate.upgradeStrategy.retryInterval | string | `"5m"` |  |
 | components.google-access-token-credential-provider.chart | string | `"google-access-token-credential-provider"` |  |
 | components.google-access-token-credential-provider.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.google-access-token-credential-provider.signingProject | string | `"fc6ec2d5-7a3b-4e07-b665-ddf4aaff0fe4"` |  |
 | components.google-access-token-credential-provider.versionRange | string | `">=0.3.0 <0.4.0"` |  |
 | components.google-access-token-credential-provider.valuesFrom | string | `"google-access-token-credential-provider"` |  |
 | components.google-access-token-credential-provider.injectGlobal | bool | `false` |  |
@@ -609,6 +623,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.google-access-token-credential-provider.dependsOn[0] | string | `"substrate"` |  |
 | components.klaus-gateway.chart | string | `"klaus-gateway"` |  |
 | components.klaus-gateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.klaus-gateway.signingProject | string | `"1a769a63-7a51-4389-b03f-e740e80f3da7"` |  |
 | components.klaus-gateway.versionRange | string | `">=4.23.0 <5.0.0"` |  |
 | components.klaus-gateway.valuesFrom | string | `"klausGateway"` |  |
 | components.klaus-gateway.omitKeys[0] | string | `"observability.enabled"` |  |
@@ -618,6 +633,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.klaus-gateway.enabled | bool | `false` |  |
 | components.agent-sandbox.chart | string | `"agent-sandbox"` |  |
 | components.agent-sandbox.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.agent-sandbox.signingProject | string | `"856c99bc-73ba-4546-b665-f6d1d7668f7b"` |  |
 | components.agent-sandbox.versionRange | string | `"0.2.x"` |  |
 | components.agent-sandbox.enabled | bool | `false` |  |
 | components.agent-sandbox.injectGlobal | bool | `false` |  |
@@ -625,6 +641,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-sandbox.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
 | components.model-manager.chart | string | `"model-manager"` |  |
 | components.model-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.model-manager.signingProject | string | `"61ba5e30-cb78-4c07-8567-f5a855915d59"` |  |
 | components.model-manager.versionRange | string | `">=2.0.0 <3.0.0"` |  |
 | components.model-manager.valuesFrom | string | `"model-manager"` |  |
 | components.model-manager.enabled | bool | `true` |  |
@@ -633,6 +650,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.model-manager.dependsOn[2] | string | `"kserve-llmisvc-resources"` |  |
 | components.credential-api.chart | string | `"credential-api"` |  |
 | components.credential-api.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.credential-api.signingProject | string | `"6831f3e5-77d0-436e-9896-f9485a275cf5"` |  |
 | components.credential-api.versionRange | string | `">=0.9.0 <0.10.0"` |  |
 | components.credential-api.valuesFrom | string | `"credential-api"` |  |
 | components.credential-api.enabled | bool | `false` |  |
@@ -643,6 +661,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.agent-manager.signingProject | string | `"50f4e997-98a0-45a7-be8e-167ce445682f"` |  |
 | components.agent-manager.versionRange | string | `">=4.6.0 <5.0.0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
@@ -651,12 +670,14 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-manager.dependsOn[1] | string | `"kagent"` |  |
 | components.skill-manager.chart | string | `"skill-manager"` |  |
 | components.skill-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.skill-manager.signingProject | string | `"81782398-7ced-42e7-b1bc-3b8f6c96260c"` |  |
 | components.skill-manager.versionRange | string | `">=0.5.0 <0.6.0"` |  |
 | components.skill-manager.valuesFrom | string | `"skill-manager"` |  |
 | components.skill-manager.dependsOn[0] | string | `"muster"` |  |
 | components.skill-manager.gatedRoster | bool | `true` |  |
 | components.default-agent.chart | string | `"agent"` |  |
 | components.default-agent.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.default-agent.signingProject | string | `"050a4425-174c-4e3c-b606-8a56dd807794"` |  |
 | components.default-agent.versionRange | string | `">=2.6.0 <3.0.0"` |  |
 | components.default-agent.valuesFile | string | `"agents/default-agent/values.yaml"` |  |
 | components.default-agent.injectGlobal | bool | `false` |  |
@@ -669,6 +690,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.default-agent.dependsOn[0] | string | `"kagent"` |  |
 | components.vm-manager.chart | string | `"vm-manager"` |  |
 | components.vm-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.vm-manager.signingProject | string | `"016f005c-c313-4094-9e10-661519466d2e"` |  |
 | components.vm-manager.versionRange | string | `">=0.30.0 <0.31.0"` |  |
 | components.vm-manager.valuesFrom | string | `"vm-manager"` |  |
 | components.vm-manager.enabled | bool | `false` |  |
@@ -678,6 +700,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.vm-manager.gatedValues[1] | string | `"vmManager"` |  |
 | components.cluster-manager.chart | string | `"cluster-manager"` |  |
 | components.cluster-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.cluster-manager.signingProject | string | `"88689081-bb66-4d7e-8f8c-10eaf99db71e"` |  |
 | components.cluster-manager.versionRange | string | `">=0.40.0"` |  |
 | components.cluster-manager.valuesFrom | string | `"cluster-manager"` |  |
 | components.cluster-manager.enabled | bool | `false` |  |
@@ -686,6 +709,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.cluster-manager.gatedValues[1] | string | `"clusterManager"` |  |
 | components.workspace-manager.chart | string | `"workspace-manager"` |  |
 | components.workspace-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.workspace-manager.signingProject | string | `"9b8c16e5-6d9a-405c-81ea-51dc7bef98e7"` |  |
 | components.workspace-manager.versionRange | string | `">=0.17.0 <0.18.0"` |  |
 | components.workspace-manager.valuesFrom | string | `"workspace-manager"` |  |
 | components.workspace-manager.dependsOn[0] | string | `"muster"` |  |
@@ -706,6 +730,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.workspace-manager.omitEmptyKeys[9] | string | `"storage.sizing.maxSize"` |  |
 | components.toolchain-manager.chart | string | `"toolchain-manager"` |  |
 | components.toolchain-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.toolchain-manager.signingProject | string | `"174ee307-81cb-4b0a-bc14-78c6da896b1b"` |  |
 | components.toolchain-manager.versionRange | string | `">=0.6.0 <0.7.0"` |  |
 | components.toolchain-manager.valuesFrom | string | `"toolchain-manager"` |  |
 | components.toolchain-manager.enabled | bool | `false` |  |
@@ -715,6 +740,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.toolchain-manager.gatedRoster | bool | `true` |  |
 | components.connector-manager.chart | string | `"connector-manager"` |  |
 | components.connector-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.connector-manager.signingProject | string | `"3d645b68-07d1-42a9-bcda-1fd9738d4dc7"` |  |
 | components.connector-manager.versionRange | string | `">=0.4.0 <0.5.0"` |  |
 | components.connector-manager.valuesFrom | string | `"connector-manager"` |  |
 | components.connector-manager.enabled | bool | `false` |  |
@@ -722,12 +748,14 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.connector-manager.gatedRoster | bool | `true` |  |
 | components.agent-platform-operator.chart | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.agent-platform-operator.signingProject | string | `"81b08c3b-46bc-4d61-bcfa-0d1ef664f76a"` |  |
 | components.agent-platform-operator.versionRange | string | `">=0.8.0 <0.10.0"` |  |
 | components.agent-platform-operator.valuesFrom | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
 | components.agent-platform-operator.gatedRoster | bool | `true` |  |
 | components.backstage.chart | string | `"backstage"` |  |
 | components.backstage.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.backstage.signingProject | string | `"2b1bef9e-9f76-442d-be6f-960d3173757e"` |  |
 | components.backstage.versionRange | string | `">=2.68.0 <4.0.0"` |  |
 | components.backstage.valuesFrom | string | `"backstage"` |  |
 | components.backstage.omitKeys[0] | string | `"hostname"` |  |
@@ -749,6 +777,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.backstage.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
 | components.mcp-kubernetes.chart | string | `"mcp-kubernetes"` |  |
 | components.mcp-kubernetes.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.mcp-kubernetes.signingProject | string | `"b688a156-bd8a-47e9-9499-7c3ff16324bf"` |  |
 | components.mcp-kubernetes.versionRange | string | `">=1.16.0 <2.0.0"` |  |
 | components.mcp-kubernetes.valuesFrom | string | `"mcp-kubernetes"` |  |
 | components.mcp-kubernetes.omitKeys[0] | string | `"kubernetesAudience"` |  |
@@ -756,24 +785,28 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.mcp-kubernetes.enabled | bool | `false` |  |
 | components.cloudnative-pg.chart | string | `"cloudnative-pg"` |  |
 | components.cloudnative-pg.repository | string | `"oci://gsoci.azurecr.io/giantswarm/cloudnative-pg/charts"` |  |
+| components.cloudnative-pg.signingProject | string | `"0a65bbac-fae8-4aca-bc8c-23d51903006b"` |  |
 | components.cloudnative-pg.versionRange | string | `"0.29.x"` |  |
 | components.cloudnative-pg.teamAnnotation | bool | `false` |  |
 | components.cloudnative-pg.valuesFrom | string | `"cloudnative-pg"` |  |
 | components.cloudnative-pg.enabled | bool | `false` |  |
 | components.kserve-llmisvc-crd.chart | string | `"kserve-llmisvc-crd"` |  |
 | components.kserve-llmisvc-crd.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.kserve-llmisvc-crd.signingProject | string | `"eb15737f-78a0-49c6-91f9-c5cb0f1cae63"` |  |
 | components.kserve-llmisvc-crd.versionRange | string | `"0.7.x"` |  |
 | components.kserve-llmisvc-crd.valuesFrom | string | `"kserve-llmisvc-crd"` |  |
 | components.kserve-llmisvc-crd.enabled | bool | `false` |  |
 | components.kserve-llmisvc-crd.ownedCrds[0] | string | `"llminferenceservices.serving.kserve.io"` |  |
 | components.kserve-llmisvc-resources.chart | string | `"kserve-llmisvc-resources"` |  |
 | components.kserve-llmisvc-resources.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.kserve-llmisvc-resources.signingProject | string | `"eb15737f-78a0-49c6-91f9-c5cb0f1cae63"` |  |
 | components.kserve-llmisvc-resources.versionRange | string | `"0.7.x"` |  |
 | components.kserve-llmisvc-resources.valuesFrom | string | `"kserve-llmisvc-resources"` |  |
 | components.kserve-llmisvc-resources.enabled | bool | `false` |  |
 | components.kserve-llmisvc-resources.dependsOn[0] | string | `"kserve-llmisvc-crd"` |  |
 | components.kserve-runtime-configs.chart | string | `"kserve-runtime-configs"` |  |
 | components.kserve-runtime-configs.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.kserve-runtime-configs.signingProject | string | `"eb15737f-78a0-49c6-91f9-c5cb0f1cae63"` |  |
 | components.kserve-runtime-configs.versionRange | string | `"0.7.x"` |  |
 | components.kserve-runtime-configs.valuesFrom | string | `"kserve-runtime-configs"` |  |
 | components.kserve-runtime-configs.enabled | bool | `false` |  |
@@ -784,6 +817,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.modelServing.enabled | bool | `false` |  |
 | components.gpu-operator.chart | string | `"gpu-operator"` |  |
 | components.gpu-operator.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.gpu-operator.signingProject | string | `"29b207a2-9fbd-4fb0-9b64-5e81548992ff"` |  |
 | components.gpu-operator.versionRange | string | `"1.x"` |  |
 | components.gpu-operator.valuesFrom | string | `"gpu-operator"` |  |
 | components.gpu-operator.teamAnnotation | bool | `false` |  |
@@ -795,6 +829,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.gpu-operator.ownedCrds[0] | string | `"clusterpolicies.nvidia.com"` |  |
 | components.gateway-api-crds.chart | string | `"gateway-api-crds"` |  |
 | components.gateway-api-crds.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.gateway-api-crds.signingProject | string | `"675225e5-eeac-4f6a-a50c-8f6a82378217"` |  |
 | components.gateway-api-crds.versionRange | string | `">=1.9.1 <2.0.0"` |  |
 | components.gateway-api-crds.teamAnnotation | bool | `false` |  |
 | components.gateway-api-crds.injectGlobal | bool | `false` |  |
@@ -802,12 +837,14 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.gateway-api-crds.targetNamespace | string | `"kube-system"` |  |
 | components.dicebear.chart | string | `"dicebear"` |  |
 | components.dicebear.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.dicebear.signingProject | string | `"44a4cd0d-228f-4706-be09-d9356c241f9a"` |  |
 | components.dicebear.versionRange | string | `"0.3.x"` |  |
 | components.dicebear.valuesFrom | string | `"dicebear"` |  |
 | components.dicebear.injectGlobal | bool | `false` |  |
 | components.dicebear.enabled | bool | `true` |  |
 | components.agent-platform-connectivity.chart | string | `"agent-platform-connectivity"` |  |
 | components.agent-platform-connectivity.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
+| components.agent-platform-connectivity.signingProject | string | `"de1d76d1-d309-4718-adbc-073950255b71"` |  |
 | components.agent-platform-connectivity.releasedWithChart | bool | `true` |  |
 | components.agent-platform-connectivity.versionRange | string | `""` |  |
 | components.agent-platform-connectivity.forwardAllValues | bool | `true` |  |

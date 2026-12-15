@@ -44,6 +44,10 @@ knowledge:
       gitsemver 3's dev shape; `gitsemver branch-hash <branch>` prints the hash)
       together with a prerelease-admitting range; the stable tags never act as
       fallback while a filter is set. Unset = every tag of the range.
+  signingProject — the CircleCI project that signs the chart. With
+      gitops.verify.enabled the OCIRepository carries spec.verify for it
+      (agent-platform.sourceVerify), and an enabled entry without one fails
+      the render.
   prereleases   — false keeps the component on stable releases where
       gitops.prereleases admits the platform's release candidates (unset: it
       follows gitops.prereleases). For a component whose version another value
@@ -532,6 +536,7 @@ spec:
     {{- with $filter }}
     semverFilter: {{ . | quote }}
     {{- end }}
+  {{- with include "agent-platform.sourceVerify" (dict "root" $root "project" $c.signingProject "key" (printf "components.%s.signingProject" $key)) }}{{ . | nindent 2 }}{{ end }}
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
