@@ -1161,12 +1161,14 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The values below are for the 0.8 line: it takes credential values only,
+    # The values below are for the 0.9 line: it takes credential values only,
     # opens an operation where a manager's ServiceAccount holds
     # credential-api:manager (bound per namespace) and takes the platform
     # Valkey's address as valkey.address; commit mode needs
-    # credential-api.commit.recipients (empty refuses it).
-    versionRange: ">=0.8.0 <0.9.0"
+    # credential-api.commit.recipients (empty refuses it). 0.9 is the floor
+    # because it accepts a field's contentSchema, which managers send for a
+    # Google service account key; 0.8 refuses the request.
+    versionRange: ">=0.9.0 <0.10.0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false

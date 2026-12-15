@@ -2,6 +2,20 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (credential-api 0.9)
+
+The default of `components.credential-api.versionRange` moves to the 0.9 line. credential-api 0.9 accepts a `contentSchema` on an uploaded JSON field and checks the file against it (giantswarm/credential-api#80); managers send one for a Google service account key, and 0.8 refuses such a request. The chart's values are unchanged.
+
+| Component | Before | After |
+|---|---|---|
+| credential-api | `>=0.8.0 <0.9.0` | `>=0.9.0 <0.10.0` |
+
+The pinned BOM (`examples/customer-bom.yaml`) moves credential-api to `0.9.0`.
+
+### Operator action
+
+- **None**, unless an installation pins credential-api in its own `components.credential-api.versionRange`: move the pin to 0.9 before managers that send `contentSchema` roll out there.
+
 ## \<current\> → \<next\> (connector-manager 0.4: the tools take `organization` and `public`, and `get_info` is gone)
 
 The connector-manager component moves from its 0.2 line to its 0.4 line (giantswarm/giantswarm#39961):
