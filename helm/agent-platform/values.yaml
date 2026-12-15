@@ -613,9 +613,14 @@ components:  # @schema additionalProperties: true
     # agentgateway line's controller and data plane below are built on: through
     # 2.7.5 the CRDs were v1.5.0's, and the API server pruned every field v1.6.0
     # added (traffic.rateLimit.local[].key among them) before the controller
-    # saw it. Pin first: this floor moves with the release, and the values
-    # below only work above it.
-    versionRange: ">=2.8.0 <3.0.0"
+    # saw it. The floor is 2.8.25, the first packaging release whose values
+    # schema admits keys inside `controller.podDisruptionBudget`
+    # (giantswarm/agentgateway#139), where the agentgateway block below sets the
+    # controller's budget: through 2.8.24 that schema closed the block
+    # (additionalProperties: false) and refused every key, so the release
+    # failed to render. Pin first: this floor moves with the release, and the
+    # values below only work above it.
+    versionRange: ">=2.8.25 <3.0.0"
     valuesFrom: agentgateway
     enabled: true
     # The slice profiles set this per target: on for a workload cluster, off
@@ -5164,11 +5169,28 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     #
     # What the second replica buys: every replica serves xDS, so one pod gone
     # -- a failure, a rolling restart, its node drained -- leaves the data
-    # plane configured; the spread below keeps the two pods on separate nodes.
-    # A budget for the controller still waits on the packaging chart's values
-    # schema, which closes controller.podDisruptionBudget
-    # (additionalProperties: false; giantswarm/agentgateway#139).
+    # plane configured. The spread below keeps the two pods on separate nodes,
+    # and the budget lets a drain evict only one of them at a time, so one
+    # node going away never takes both.
     replicaCount: 2
+    # PodDisruptionBudget on the controller pods: a drain evicts one pod at a
+    # time, never both. With neither minAvailable nor maxUnavailable set the
+    # budget is maxUnavailable: 1 -- maxUnavailable rather than minAvailable,
+    # so a lone replica stays evictable, and filled in by the meta chart rather
+    # than set here, so a minAvailable an installation sets replaces it.
+    # AlwaysAllow keeps a pod that is not Ready evictable, so a broken
+    # controller does not hold its node. `enabled: false` removes the budget.
+    # The meta chart forwards the budget's spec without `enabled` (the
+    # packaging chart renders the block as the spec as written and adds the
+    # controller's selector labels, with `agentgateway: agentgateway`, which
+    # the data-plane pods do not carry). The render refuses any other key, both
+    # fields, a value Kubernetes rejects, a budget that allows no eviction
+    # against replicaCount, and, while the budget is on, a
+    # components.agentgateway.versionRange floor below 2.8.25
+    # (agent-platform.agentgateway.controllerBudget.apply).
+    podDisruptionBudget:  # @schema additionalProperties: true
+      enabled: true
+      unhealthyPodEvictionPolicy: AlwaysAllow
   # Spread the controller pods across nodes. The `agentgateway` label is the
   # controller's own: the data-plane pods share its name and instance labels.
   # Add a topology.kubernetes.io/zone constraint on a pool whose nodes all

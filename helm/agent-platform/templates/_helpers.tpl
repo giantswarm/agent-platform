@@ -489,6 +489,124 @@ off: the key has one value. It reads the key only where the entry exists.
 {{- end -}}
 
 {{/*
+The first packaging release of the agentgateway chart whose values schema
+admits keys inside controller.podDisruptionBudget (giantswarm/agentgateway#139);
+through 2.8.24 it refuses every key and the release fails to render. -0 so a
+range widened to prereleases (gitops.prereleases) passes on the same floor; no
+release candidate of 2.8.25 predates #139.
+*/}}
+{{- define "agent-platform.agentgateway.controllerBudgetFloor" -}}2.8.25-0{{- end -}}
+
+{{/*
+Build the controller PodDisruptionBudget the agentgateway release receives,
+on the $shaped copy in components.yaml: agentgateway.controller
+.podDisruptionBudget has the interface of this chart's other budgets
+(`enabled`, minAvailable, maxUnavailable, unhealthyPodEvictionPolicy), and the
+packaging chart renders the block it receives as the PDB's spec as written,
+adding the controller's selector itself and checking nothing. So the block is
+rewritten to the spec here: without `enabled`, with maxUnavailable: 1 filled in
+while neither bound is set (the default is here and not in values.yaml, so a
+minAvailable replaces it with no null; a null in an installation's inline
+values does not survive the JSON merge patch of an existing HelmRelease,
+giantswarm/agent-platform#418), and removed while `enabled` is false, so the
+packaging chart renders no budget. The connectivity release, which receives
+the whole tree, reads the same copy and nothing in it. Guards, as the
+connectivity chart's for the data plane (gateway.parameters.podDisruptionBudget):
+a block that is not a map, a key that is not one of the four (whether the
+budget is on or off), a non-boolean `enabled`, both bounds, a string that is
+not a percentage from 0% to 100%, a fractional or negative number, a policy
+outside the API's enum (the empty string too), a budget that allows no
+eviction against agentgateway.controller.replicaCount (an integer minAvailable
+at or above it, a percentage minAvailable that rounds up to every replica, a
+zero maxUnavailable), and, while the budget is on and the agentgateway release
+renders, a components.agentgateway.versionRange whose floor is below
+agent-platform.agentgateway.controllerBudgetFloor.
+Usage: include "agent-platform.agentgateway.controllerBudget.apply" (dict "root" $ "values" $shaped)
+*/}}
+{{- define "agent-platform.agentgateway.controllerBudget.apply" -}}
+{{- $p := "agentgateway.controller.podDisruptionBudget" -}}
+{{- $controller := dig "controller" dict (.values.agentgateway | default dict) -}}
+{{- if and (kindIs "map" $controller) (hasKey $controller "podDisruptionBudget") -}}
+{{- $pdb := $controller.podDisruptionBudget -}}
+{{- if not (kindIs "map" $pdb) -}}
+{{- fail (printf "%s=%v is not a map; set %s.enabled: false for no budget, or minAvailable or maxUnavailable under it" $p $pdb $p) -}}
+{{- end -}}
+{{- $fields := list "enabled" "minAvailable" "maxUnavailable" "unhealthyPodEvictionPolicy" -}}
+{{- range $field, $value := $pdb -}}
+{{- if not (has $field $fields) -}}
+{{- fail (printf "%s.%s is not one of %s; the meta chart builds the budget's spec from these, and the packaging chart adds the controller's selector itself" $p $field (join ", " $fields)) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (kindIs "bool" $pdb.enabled) -}}
+{{- fail (printf "%s.enabled=%v is not true or false; set %s.enabled: false for no budget" $p $pdb.enabled $p) -}}
+{{- end -}}
+{{- $spec := dict -}}
+{{- if $pdb.enabled -}}
+{{- $replicas := $controller.replicaCount | default 1 -}}
+{{- if or (not (or (kindIs "float64" $replicas) (kindIs "int64" $replicas) (kindIs "int" $replicas))) (ne (toString $replicas) (toString ($replicas | int))) (lt ($replicas | int) 1) -}}
+{{- fail (printf "agentgateway.controller.replicaCount=%v is not a whole number of 1 or more; the controller budget is checked against it" $replicas) -}}
+{{- end -}}
+{{- $replicas = $replicas | int -}}
+{{- $min := $pdb.minAvailable -}}
+{{- $max := $pdb.maxUnavailable -}}
+{{- if and (not (kindIs "invalid" $min)) (not (kindIs "invalid" $max)) -}}
+{{- fail (printf "%s sets both minAvailable and maxUnavailable; a PodDisruptionBudget takes one of them. Remove maxUnavailable: with neither set the budget is maxUnavailable: 1" $p) -}}
+{{- end -}}
+{{- range $field, $value := dict "minAvailable" $min "maxUnavailable" $max -}}
+{{- if not (kindIs "invalid" $value) -}}
+{{- if kindIs "string" $value -}}
+{{- if not (regexMatch "^(100|[0-9]{1,2})%$" $value) -}}
+{{- fail (printf "%s.%s=%q is neither an integer nor a percentage from 0%% to 100%% (\"50%%\"); Kubernetes rejects the budget" $p $field $value) -}}
+{{- end -}}
+{{- else if not (or (kindIs "float64" $value) (kindIs "int64" $value) (kindIs "int" $value)) -}}
+{{- fail (printf "%s.%s=%v is neither an integer nor a percentage from 0%% to 100%% (\"50%%\"); Kubernetes rejects the budget" $p $field $value) -}}
+{{- else if ne (toString $value) (toString ($value | int)) -}}
+{{- fail (printf "%s.%s=%v is not a whole number; Kubernetes rejects the budget" $p $field $value) -}}
+{{- else if lt ($value | int) 0 -}}
+{{- fail (printf "%s.%s=%v is negative; Kubernetes rejects the budget" $p $field $value) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $pdb "unhealthyPodEvictionPolicy" -}}
+{{- if not (has $pdb.unhealthyPodEvictionPolicy (list "IfHealthyBudget" "AlwaysAllow")) -}}
+{{- fail (printf "%s.unhealthyPodEvictionPolicy=%q is not a PodDisruptionBudget eviction policy (IfHealthyBudget, AlwaysAllow); Kubernetes rejects the budget" $p (toString $pdb.unhealthyPodEvictionPolicy)) -}}
+{{- end -}}
+{{- $_ := set $spec "unhealthyPodEvictionPolicy" $pdb.unhealthyPodEvictionPolicy -}}
+{{- end -}}
+{{- if not (kindIs "invalid" $min) -}}
+{{- if kindIs "string" $min -}}
+{{- $pct := $min | trimSuffix "%" | int -}}
+{{- if gt (mul $pct $replicas) (mul (sub $replicas 1) 100) -}}
+{{- fail (printf "%s.minAvailable=%s of agentgateway.controller.replicaCount=%d rounds up to every replica; the budget would allow no eviction and every node drain would hang on the controller. Lower it, or remove it for maxUnavailable: 1" $p $min $replicas) -}}
+{{- end -}}
+{{- else if ge ($min | int) $replicas -}}
+{{- fail (printf "%s.minAvailable=%v is not below agentgateway.controller.replicaCount=%d; the budget would allow no eviction and every node drain would hang on the controller. Lower it, or remove it for maxUnavailable: 1" $p $min $replicas) -}}
+{{- end -}}
+{{- $_ := set $spec "minAvailable" $min -}}
+{{- else if not (kindIs "invalid" $max) -}}
+{{- if eq (toString $max | trimSuffix "%" | int) 0 -}}
+{{- fail (printf "%s.maxUnavailable=%v allows no eviction; every node drain would hang on the controller. Set 1, or %s.enabled: false for no budget" $p $max $p) -}}
+{{- end -}}
+{{- $_ := set $spec "maxUnavailable" $max -}}
+{{- else -}}
+{{- $_ := set $spec "maxUnavailable" 1 -}}
+{{- end -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "agentgateway") -}}
+{{- $range := dig "agentgateway" "versionRange" "" (.root.Values.components | default dict) -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $range | default "0.0.0" -}}
+{{- $want := include "agent-platform.agentgateway.controllerBudgetFloor" .root -}}
+{{- if lt ((semver $floor).Compare (semver $want)) 0 -}}
+{{- fail (printf "%s.enabled is true but the floor of components.agentgateway.versionRange (%q) is below %s, the first agentgateway chart whose values schema admits the budget (giantswarm/agentgateway#139): raise the range's floor to 2.8.25, or set %s.enabled: false" $p $range (trimSuffix "-0" $want) $p) -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $controller "podDisruptionBudget" $spec -}}
+{{- else -}}
+{{- $_ := unset $controller "podDisruptionBudget" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 agent-manager's entry of the operator's additionalRoleBindings
 (giantswarm/giantswarm#39706), as JSON {clusterRole, serviceAccount:
 {namespace, name}}, or {} while off. The reason: with tool approval on,

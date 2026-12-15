@@ -349,6 +349,10 @@ giantswarm/agent-platform#439) is merged into the four components' own
 nodeSelector / tolerations on the same copy, so the muster, valkey, kagent and
 klaus-gateway releases carry it as their charts' knobs. */ -}}
 {{- include "agent-platform.scheduling.apply" (dict "values" $shaped) -}}
+{{- /* The agentgateway controller's budget is rewritten to the PDB spec the
+packaging chart renders as written, or removed while it is off, on the same
+copy (agent-platform.agentgateway.controllerBudget.apply). */ -}}
+{{- include "agent-platform.agentgateway.controllerBudget.apply" (dict "root" $root "values" $shaped) -}}
 {{- /* The managers that call the Kubernetes API as the person take their
 provider and requested audiences from global.identity where their blocks leave
 them unset, on the same copy, before identity.apply reads the provider. */ -}}
