@@ -6557,17 +6557,13 @@ Usage: include "agent-platform.agentManager.organizations" $root | fromJson
 {{- if not (and (dig "oauth" "enabled" false $am) (dig "oauth" "downstream" "enabled" false $am)) -}}
 {{- fail "agentPlatformOrganizations.enabled needs agent-manager.oauth.enabled and agent-manager.oauth.downstream.enabled: the organization tools run as the caller, whose RoleBindings in the organization namespace grant the writes" -}}
 {{- end -}}
-{{- /* The floor of the range as Flux reads it: gitops.prereleases widens it
-as components.yaml does, so >=4.2.0 is >=4.2.0-0 there and admits the release
-candidates before the floor. A branch build's floor
+{{- /* The floor of the range as Flux reads it (agent-platform.componentRef):
+gitops.prereleases widens it as components.yaml does, so >=4.2.0 is >=4.2.0-0
+there and admits the release candidates before the floor. A branch build's floor
 (X.Y.Z-r<branch-hash>t<time>h<sha>) says nothing about the values its chart
 takes, and its prerelease sorts by the hash: nothing is derived for it, as for
 a floor below the release. */ -}}
-{{- $amEntry := index .Values.components "agent-manager" | default dict -}}
-{{- $amRange := toString ($amEntry.versionRange | default "") -}}
-{{- if and $amRange (dig "prereleases" false (.Values.gitops | default dict)) (not $amEntry.semverFilter) (ne (toString $amEntry.prereleases) "false") -}}
-{{- $amRange = (include "agent-platform.admitPrereleases" (dict "range" $amRange "key" "components.agent-manager.versionRange") | fromJson).range -}}
-{{- end -}}
+{{- $amRange := (include "agent-platform.componentRef" (dict "root" . "key" "agent-manager") | fromJson).range -}}
 {{- $amFloor := include "agent-platform.semverRangeFloor" $amRange -}}
 {{- if and $amFloor (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $amFloor).Prerelease))) (ge ((semver $amFloor).Compare (semver (include "agent-platform.agentManager.fluxNamespaceFloor" .))) 0) (include "agent-platform.agentManager.kustomizationReader" . | fromJson) -}}
 {{- $_ := set $out.tenants "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict)) -}}
@@ -6707,7 +6703,7 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- end -}}
 {{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
 {{- if and (not $platform) (not (kindIs "invalid" $ownPlatform)) -}}
-{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but below muster %s on the 5.x line or %s on the 6.x line (components.muster.versionRange %q), or while muster does not serve public-agents, the chart derives none, and muster's chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the range's floor to that release or later, from which the chart derives it itself" (toJson $ownPlatform) $platformFloor (include "agent-platform.muster.platformNamespacesFloor6" .) (dig "muster" "versionRange" "" .Values.components)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but below muster %s on the 5.x line or %s on the 6.x line (components.muster.versionRange %q, which muster's OCIRepository selects as %q), or while muster does not serve public-agents, the chart derives none, and muster's chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the selected range's floor to that release or later, from which the chart derives it itself (where gitops.prereleases widens a floor such as >=6.0.0 to 6.0.0-0, which admits earlier release candidates, keep it as written with components.muster.prereleases: false or an exact version)" (toJson $ownPlatform) $platformFloor (include "agent-platform.muster.platformNamespacesFloor6" .) (dig "muster" "versionRange" "" .Values.components) (include "agent-platform.componentRef" (dict "root" . "key" "muster") | fromJson).range) -}}
 {{- end -}}
 {{- if $list -}}
 {{- $out := dict "mcpServerNamespaceSelectors" $list -}}
@@ -8757,8 +8753,9 @@ than silently staying stable-only.
 {{/*
 The version constraint the OCIRepository of components.<key> selects with, as
 JSON {"range": ..., "filter": ...} — the one templates/components.yaml renders,
-and the one every check of the version a component runs reads (a range of its
-own estimate could differ from it): the entry's range, or — for a chart released
+and the one a check reads where the widening matters (muster's platformNamespaces
+floor, agent-manager's fluxNamespace floor), rather than an estimate of its own
+that could differ from it: the entry's range, or — for a chart released
 off this chart's tag (releasedWithChart) — this chart's exact version.
 gitops.prereleases widens a range (agent-platform.admitPrereleases; never the
 exact version, a dev channel's filtered one, nor a component with prereleases:

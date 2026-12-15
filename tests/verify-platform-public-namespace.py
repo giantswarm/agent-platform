@@ -408,8 +408,8 @@ def test_platform_names_below_the_effective_floor(chart):
         check(got == semver, f"{what}: muster's OCIRepository selects {semver!r}, the range the floor check read ({got!r})")
         r = on_.meta(chart, *on_.ON, *SHAPE, *extra, *OWN_PUBLIC)
         check(r.returncode != 0 and "is set, but below muster 5.78.0-rc.1 on the 5.x line or 6.0.0-rc.76 on the 6.x line" in r.stderr
-              and "muster.muster.platformNamespaces" in r.stderr,
-              f"{what}, its own platformNamespaces: the render fails naming muster.muster.platformNamespaces "
+              and "muster.muster.platformNamespaces" in r.stderr and f'selects as "{semver}"' in r.stderr,
+              f"{what}, its own platformNamespaces: the render fails naming muster.muster.platformNamespaces and the selected range {semver!r} "
               f"({r.stderr.strip().splitlines()[-1:] if r.stderr else 'rendered'})")
 
 
