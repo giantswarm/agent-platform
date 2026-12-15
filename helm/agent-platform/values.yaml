@@ -2047,9 +2047,6 @@ components:  # @schema additionalProperties: true
       # And agent-manager's entry of the operator's bindings
       # (agent-platform.operator.approvalReader).
       - agentPlatformOrganizations.approvalReader
-      # And agent-manager's credential-api entry of them
-      # (agent-platform.operator.credentialApiManager).
-      - agentPlatformOrganizations.credentialApiManager
       # And muster's Secret reader entry of them
       # (agent-platform.operator.musterSecretReader).
       - agentPlatformOrganizations.musterSecretReader
@@ -5344,6 +5341,12 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
 
 credentialApi:
   namespace: ""
+  # -- Derived: the managers agent-platform-operator binds to
+  # credential-api:manager in every organization namespace
+  # (agent-platform.operator.credentialApiManagers): agent-manager and
+  # connector-manager, each while it is on. Declared for the connectivity
+  # chart's schema only; an own value fails the render. Leave it unset.
+  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}}
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release
@@ -6551,21 +6554,6 @@ agentPlatformOrganizations:
   # here (components.agent-platform-connectivity.omitKeys), and an own value
   # fails the render. Leave it unset.
   approvalReader:
-    # -- Derived: the ClusterRole.
-    clusterRole: ""
-    # -- Derived: agent-manager's ServiceAccount.
-    serviceAccount:
-      namespace: ""
-      name: ""
-  # -- agent-manager's credential-api entry of the operator's
-  # additionalRoleBindings, which this chart derives onto the connectivity
-  # release while it is on (agent-platform.operator.credentialApiManager): the
-  # operator binds agent-manager's ServiceAccount in every organization
-  # namespace to credential-api:manager, so agent-manager opens credential-api
-  # operations there. Declared for the connectivity chart's schema only: never
-  # forwarded as set here (components.agent-platform-connectivity.omitKeys),
-  # and an own value fails the render. Leave it unset.
-  credentialApiManager:
     # -- Derived: the ClusterRole.
     clusterRole: ""
     # -- Derived: agent-manager's ServiceAccount.

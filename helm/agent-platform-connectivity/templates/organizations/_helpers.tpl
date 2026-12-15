@@ -147,8 +147,8 @@ into organization namespaces:
     (giantswarm/giantswarm#39706): with tool approval on it reads an agent's
     tool approval settings in the agent's release before it starts a Session,
     which the starter may not read.
-  - agent-manager, while agentPlatformOrganizations.credentialApiManager is
-    set (agent-platform.organizations.credentialApiManager), with
+  - each manager of credentialApi.managers (agent-manager and
+    connector-manager, which the meta chart derives), with
     credential-api:manager: create on operations.credential.giantswarm.io,
     which credential-api reviews before it opens an operation in the
     namespace; the API server serves no such resource, so the role grants no
@@ -165,11 +165,18 @@ into organization namespaces:
 {{- $bindings := dict
       (printf "%s/k8s-credential-provider" $ns) (list "k8s-credential-provider-secret-reader")
       (printf "%s/google-access-token-credential-provider" $ns) (list "google-access-token-credential-provider-secret-reader") -}}
-{{- range $pair := list (include "agent-platform.organizations.approvalReader" . | fromJson) (include "agent-platform.organizations.credentialApiManager" . | fromJson) (include "agent-platform.organizations.musterSecretReader" . | fromJson) -}}
+{{- range $pair := list (include "agent-platform.organizations.approvalReader" . | fromJson) (include "agent-platform.organizations.musterSecretReader" . | fromJson) -}}
 {{- with $pair -}}
 {{- $key := printf "%s/%s" .serviceAccount.namespace .serviceAccount.name -}}
 {{- $_ := set $bindings $key (append (get $bindings $key | default list) .clusterRole) -}}
 {{- end -}}
+{{- end -}}
+{{- range (.Values.credentialApi | default dict).managers -}}
+{{- if not (and .namespace .name) -}}
+{{- fail "credentialApi.managers needs namespace and name in every entry: the meta chart derives them (agent-platform.operator.credentialApiManagers)" -}}
+{{- end -}}
+{{- $key := printf "%s/%s" .namespace .name -}}
+{{- $_ := set $bindings $key (append (get $bindings $key | default list) "credential-api:manager") -}}
 {{- end -}}
 {{- $bindings | toJson -}}
 {{- end -}}
@@ -204,18 +211,6 @@ renders (organizations/clusterrole.yaml) and the binding map admits the pair
 */}}
 {{- define "agent-platform.organizations.approvalReader" -}}
 {{- include "agent-platform.organizations.bindingPair" (dict "root" . "key" "approvalReader" "source" "agent-platform.operator.approvalReader") -}}
-{{- end -}}
-
-{{/*
-agent-manager's credential-api entry of the operator's additionalRoleBindings
-(agent-platform.organizations.bindingPair): agentPlatformOrganizations.credentialApiManager,
-which the meta chart derives (agent-platform.operator.credentialApiManager
-there). Set, the binding map admits the pair
-(agent-platform.organizations.additionalRoleBindings); credential-api's chart renders
-the ClusterRole.
-*/}}
-{{- define "agent-platform.organizations.credentialApiManager" -}}
-{{- include "agent-platform.organizations.bindingPair" (dict "root" . "key" "credentialApiManager" "source" "agent-platform.operator.credentialApiManager") -}}
 {{- end -}}
 
 {{/*

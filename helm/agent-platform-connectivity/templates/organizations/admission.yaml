@@ -67,10 +67,11 @@ these.
     agent-platform:organization-flux only, and a ServiceAccount of its
     bindings (the binding map, agent-platform.organizations.additionalRoleBindings:
     Substrate's credential providers, each with its Secret reader,
-    agent-manager with its release reader and credential-api:manager, and
-    muster with its Secret reader) alone
-    to one of its own ClusterRoles, by a RoleBinding named after that
-    ClusterRole; a ClusterRole of the map it binds to its own ServiceAccount
+    agent-manager with its release reader, the managers of
+    credentialApi.managers with credential-api:manager, and muster with its
+    Secret reader) to one of its own ClusterRoles, by a RoleBinding named
+    after that ClusterRole whose other subjects hold the same ClusterRole in
+    the map; a ClusterRole of the map it binds to its own ServiceAccounts
     only. In the
     platform public namespace public-agents
     (agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639),
@@ -117,7 +118,8 @@ these.
     binding's namespace (the organization's Flux ServiceAccount), and a
     ServiceAccount of the binding map (Substrate's credential providers, and
     agent-manager while agentPlatformOrganizations.approvalReader or
-    credentialApiManager is set, muster while musterSecretReader is set). One
+    credential-api:manager for each of credentialApi.managers, muster while
+    musterSecretReader is set). One
     exception: the operator's RoleBinding agent-platform:everyone, to the
     ClusterRole agent-platform:platform-user, with exactly the installation's
     "everyone" (tenants.platform.users, system:authenticated by default), in
@@ -468,28 +470,31 @@ spec:
         request.namespace + '/' + object.metadata.name + ' to ' + object.roleRef.kind + ' ' + object.roleRef.name
     {{- end }}
     # A ServiceAccount of the binding map is bound to one of its own reader
-    # ClusterRoles only, alone, by a RoleBinding named after that ClusterRole;
-    # and a ClusterRole of the map binds its own ServiceAccount only:
-    # the operator's `bind` on those roles grants their rights to no one else.
+    # ClusterRoles only, by a RoleBinding named after that ClusterRole whose
+    # every subject is a ServiceAccount of the map with that ClusterRole (the
+    # operator binds a ClusterRole of several entries, credential-api:manager
+    # for agent-manager and connector-manager, by one RoleBinding); and a
+    # ClusterRole of the map binds its own ServiceAccounts only: the
+    # operator's `bind` on those roles grants their rights to no one else.
     - expression: >-
         request.resource.resource != 'rolebindings' || request.operation == 'DELETE' ||
         !(has(object.subjects) ? object.subjects : []).exists(s, s.kind == 'ServiceAccount' && has(s.namespace) && (s.namespace + '/' + s.name) in variables.bindings) ||
-        (size(object.subjects) == 1 && object.roleRef.kind == 'ClusterRole' &&
-        object.roleRef.name in variables.bindings[object.subjects[0].namespace + '/' + object.subjects[0].name] &&
-        object.metadata.name == object.roleRef.name)
+        (object.roleRef.kind == 'ClusterRole' && object.metadata.name == object.roleRef.name &&
+        object.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) && (s.namespace + '/' + s.name) in variables.bindings &&
+        object.roleRef.name in variables.bindings[s.namespace + '/' + s.name]))
       reason: Forbidden
       messageExpression: >-
-        'the agent-platform-operator binds a ServiceAccount of its bindings alone to one of its own ClusterRoles, by a RoleBinding named after it; refused: ' +
+        'the agent-platform-operator binds a ServiceAccount of its bindings only with ServiceAccounts of the same ClusterRole to one of its own ClusterRoles, by a RoleBinding named after it; refused: ' +
         request.namespace + '/' + object.metadata.name + ' to ' + object.roleRef.kind + ' ' + object.roleRef.name
     - expression: >-
         request.resource.resource != 'rolebindings' || request.operation == 'DELETE' ||
         !(object.roleRef.kind == 'ClusterRole' && variables.bindings.exists(k, object.roleRef.name in variables.bindings[k])) ||
-        (has(object.subjects) && size(object.subjects) == 1 && object.subjects[0].kind == 'ServiceAccount' && has(object.subjects[0].namespace) &&
-        (object.subjects[0].namespace + '/' + object.subjects[0].name) in variables.bindings &&
-        object.roleRef.name in variables.bindings[object.subjects[0].namespace + '/' + object.subjects[0].name])
+        (has(object.subjects) && size(object.subjects) > 0 &&
+        object.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) && (s.namespace + '/' + s.name) in variables.bindings &&
+        object.roleRef.name in variables.bindings[s.namespace + '/' + s.name]))
       reason: Forbidden
       messageExpression: >-
-        'the agent-platform-operator binds a ClusterRole of its bindings to its own ServiceAccount only; refused: ' +
+        'the agent-platform-operator binds a ClusterRole of its bindings to its own ServiceAccounts only; refused: ' +
         request.namespace + '/' + object.metadata.name + ' to ' + object.roleRef.name
     # In the platform public namespace: the WorkerPool's ServiceAccount, by
     # name, which the operator copies there with the pool; and the delete of

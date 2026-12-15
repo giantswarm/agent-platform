@@ -821,11 +821,10 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[14] | string | `"platformPublicNamespace"` |  |
 | components.agent-platform-connectivity.omitKeys[15] | string | `"agentPlatformOrganizations.operator"` |  |
 | components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.approvalReader"` |  |
-| components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.credentialApiManager"` |  |
-| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
-| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
-| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
-| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
+| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
+| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
+| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1507,6 +1506,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | credential-api.gatewayAPI.enabled | bool | `true` |  |
 | credential-api.gatewayAPI.parentRefs | list | `[]` |  |
 | credentialApi.namespace | string | `""` |  |
+| credentialApi.managers | list | `[]` | Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers): agent-manager and connector-manager, each while it is on. Declared for the connectivity chart's schema only; an own value fails the render. Leave it unset. |
 | model-manager.fullnameOverride | string | `"model-manager"` |  |
 | model-manager.observability.metrics.serviceMonitor.enabled | string | `"auto"` |  |
 | model-manager.observability.metrics.serviceMonitor.interval | string | `"60s"` |  |
@@ -1677,9 +1677,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentPlatformOrganizations.approvalReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706): the operator binds agent-manager's ServiceAccount in every organization namespace to a ClusterRole with get on HelmReleases only, so agent-manager reads an agent's tool approval settings for a starter who may not. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
 | agentPlatformOrganizations.approvalReader.clusterRole | string | `""` | Derived: the ClusterRole. |
 | agentPlatformOrganizations.approvalReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
-| agentPlatformOrganizations.credentialApiManager | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's credential-api entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.credentialApiManager): the operator binds agent-manager's ServiceAccount in every organization namespace to credential-api:manager, so agent-manager opens credential-api operations there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
-| agentPlatformOrganizations.credentialApiManager.clusterRole | string | `""` | Derived: the ClusterRole. |
-| agentPlatformOrganizations.credentialApiManager.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
 | agentPlatformOrganizations.musterSecretReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | muster's Secret reader entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.musterSecretReader): the operator binds muster's ServiceAccount in every organization namespace to muster-secret-reader (get on Secrets only), so muster reads the key a connector names there; the connectivity chart binds it in public-agents itself (giantswarm/giantswarm#39882). Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
 | agentPlatformOrganizations.musterSecretReader.clusterRole | string | `""` | Derived: the ClusterRole. |
 | agentPlatformOrganizations.musterSecretReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: muster's ServiceAccount. |

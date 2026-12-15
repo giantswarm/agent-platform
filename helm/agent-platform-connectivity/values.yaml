@@ -1,5 +1,13 @@
 credentialApi:
   namespace: agent-platform-credential-api
+  # -- The managers agent-platform-operator binds to credential-api:manager in
+  # every organization namespace, as ServiceAccounts {namespace, name}: the
+  # meta chart derives them (agent-platform.operator.credentialApiManagers
+  # there), agent-manager and connector-manager while each is on. With the
+  # organizations on, this chart's admission policies admit that binding by
+  # the operator alone; credential-api's chart renders the ClusterRole. Empty:
+  # no binding is admitted. Never set it yourself.
+  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}}
 
 global:
   registry: gsoci.azurecr.io
@@ -3481,22 +3489,6 @@ agentPlatformOrganizations:
   # HelmReleases, nothing else) and its admission policies admit that binding
   # by the operator alone. Unset: neither. Never set it yourself.
   approvalReader:
-    # -- The ClusterRole.
-    clusterRole: ""
-    # -- agent-manager's ServiceAccount.
-    serviceAccount:
-      namespace: ""
-      name: ""
-  # -- agent-manager's credential-api entry of the operator's
-  # additionalRoleBindings, derived by the meta chart while the organizations,
-  # agent-manager and credential-api are on
-  # (agent-platform.operator.credentialApiManager there): agent-platform-operator
-  # binds the ServiceAccount to credential-api:manager in every organization
-  # namespace, so agent-manager opens credential-api operations there and in
-  # no namespace it is not bound in. Set, this chart's admission policies
-  # admit that binding by the operator alone; credential-api's chart renders
-  # the ClusterRole. Unset: no binding is admitted. Never set it yourself.
-  credentialApiManager:
     # -- The ClusterRole.
     clusterRole: ""
     # -- agent-manager's ServiceAccount.
