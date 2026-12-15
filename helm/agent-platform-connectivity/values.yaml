@@ -3141,9 +3141,16 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     # namespaces; a run starts only once the API server enforces that policy.
     # A name that is no namespace, or no organization's, fails no upgrade: the
     # writing run fails on its writes there. Unset both after the move.
+    # platformNamespaces: the namespaces muster exposes without the namespace
+    # segment (muster.platformNamespaces); the meta chart sets it to muster's
+    # own list. Not empty, the runs pass it as --platform-namespaces, so a move
+    # into public-agents keeps every tool: selector, and the run's
+    # agent-manager must be 4.10.0-rc.1 or later on 4.x, 5.0.0-rc.37 or later
+    # on 5.x, else the render fails.
     connectorMove:
       movedConnectors: []
       organizationNamespaces: []
+      platformNamespaces: []
     # Namespaces the GitOps-owned agents' HelmReleases and OCIRepositories live
     # in (a HelmRelease with targetNamespace: kagent applied from elsewhere —
     # the fleet's flux-giantswarm): the Job reads them there (get and list on

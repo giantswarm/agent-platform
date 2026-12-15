@@ -1872,6 +1872,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentManager.migration.cutover | bool | `false` |  |
 | agentManager.migration.connectorMove.movedConnectors | list | `[]` |  |
 | agentManager.migration.connectorMove.organizationNamespaces | list | `[]` |  |
+| agentManager.migration.connectorMove.platformNamespaces | list | `[]` |  |
 | agentManager.migration.gitopsNamespaces | list | `[]` |  |
 | cluster-manager.fullnameOverride | string | `"cluster-manager"` |  |
 | cluster-manager.installation.name | string | `""` |  |

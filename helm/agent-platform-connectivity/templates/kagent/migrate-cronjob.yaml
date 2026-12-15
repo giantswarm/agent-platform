@@ -245,13 +245,21 @@ network policy are the main run's. While
 agent-platform-organization-migrate-scope renders
 (agent-platform.kagent.migration.organizationWrites), an init container first
 proves that the API server enforces it
-(agent-platform.kagent.migration.scopeProbe). The main run's arguments,
+(agent-platform.kagent.migration.scopeProbe). While
+connectorMove.platformNamespaces is not empty (the meta chart forwards
+muster's platformNamespaces there, giantswarm/agent-platform#1696), the runs
+also pass it as --platform-namespaces: muster exposes those namespaces'
+servers without the namespace segment, so the move renames only the server:
+selectors and keeps every tool: selector; empty, no such argument. The main run's arguments,
 environment and hash never carry the input: a writing run with it between
 step 1 of a move and the move would rename server:<name> and drop it as a
 duplicate of its copy (PRD Q51 d), so setting or changing it starts no run. */ -}}
 {{- include "agent-platform.kagent.migration.connectorMoveImage" $ }}
 {{- $orgs := $move.organizationNamespaces }}
 {{- $moveArgs := list (printf "--moved-connectors=%s" (join "," $move.movedConnectors)) (printf "--organization-namespaces=%s" (ternary (join "," $orgs) "none" (gt (len $orgs) 0))) (printf "--report-configmap=%s" (include "agent-platform.kagent.migration.connectorMoveReport" $)) }}
+{{- with $move.platformNamespaces }}
+{{- $moveArgs = append $moveArgs (printf "--platform-namespaces=%s" (join "," .)) }}
+{{- end }}
 {{- $probeNs := ternary $kagentNs "" (eq (include "agent-platform.kagent.migration.organizationWrites" $) "true") }}
 {{- $moveEnv := list }}
 {{- range $env }}

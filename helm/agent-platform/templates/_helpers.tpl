@@ -1310,6 +1310,15 @@ release generates (agent-platform.skillManager.serviceToken). */ -}}
 {{- $_ := set $amd "migration" (dict "image" (dict "tag" .)) -}}
 {{- $_ := set $derived "agentManager" $amd -}}
 {{- end -}}
+{{- /* The runs of a connector move get muster's platformNamespaces
+(agent-platform.connectorMove.platformNamespaces). */ -}}
+{{- with include "agent-platform.connectorMove.platformNamespaces" .root | fromJsonArray -}}
+{{- $amd := get $derived "agentManager" | default dict -}}
+{{- $mig := get $amd "migration" | default dict -}}
+{{- $_ := set $mig "connectorMove" (dict "platformNamespaces" .) -}}
+{{- $_ := set $amd "migration" $mig -}}
+{{- $_ := set $derived "agentManager" $amd -}}
+{{- end -}}
 {{- /* The namespace the agent-manager release installs into, when it is
 not the connectivity release's own, as workspaceManager.namespace: the
 connectivity release names the manager's ServiceAccount from it
@@ -3519,6 +3528,34 @@ operator configured outside this chart, is not checked. Emits nothing.
 {{- fail "agent-platform-operator.agentChart.migrationReport is agent-manager-moved-connectors-report, the report of the runs of agentManager.migration.connectorMove: the operator would read their ready mark as the cut-over's and move an organization's chart source on it; leave agent-platform-operator.agentChart.migrationReport unset (agent-manager-migrate-report)" -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+The platform namespaces the runs of a connector move pass to agent-manager's
+migrate as --platform-namespaces (giantswarm/agent-platform#1696), as a JSON
+list: while agentManager.migration.connectorMove.movedConnectors is set and
+the muster component is on, the platformNamespaces of muster's release, by the
+same derivation (agent-platform.muster.organizations), so the two lists cannot
+differ; else empty, and the connectivity release's values stay as they were.
+muster exposes the servers of those namespaces without the namespace segment,
+so a move into one of them renames no tool: migrate then keeps the tool:
+selectors. An own agentManager.migration.connectorMove.platformNamespaces
+fails the render: only muster's list is right.
+Usage: include "agent-platform.connectorMove.platformNamespaces" . | fromJsonArray
+*/}}
+{{- define "agent-platform.connectorMove.platformNamespaces" -}}
+{{- $move := dig "migration" "connectorMove" dict (.Values.agentManager | default dict) -}}
+{{- $out := list -}}
+{{- if kindIs "map" $move -}}
+{{- $own := dig "platformNamespaces" nil $move -}}
+{{- if not (kindIs "invalid" $own) -}}
+{{- fail (printf "agentManager.migration.connectorMove.platformNamespaces (%s) is set: the chart forwards muster's own platformNamespaces to the runs of the connector move, so the two lists never differ; leave agentManager.migration.connectorMove.platformNamespaces unset" (toJson $own)) -}}
+{{- end -}}
+{{- if and (dig "movedConnectors" list $move) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- $out = (include "agent-platform.muster.organizations" . | fromJson).platformNamespaces | default list -}}
+{{- end -}}
+{{- end -}}
+{{- $out | toJson -}}
 {{- end -}}
 
 {{/*
