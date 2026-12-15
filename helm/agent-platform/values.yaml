@@ -3462,6 +3462,15 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # versionRanges (components.kagent, kagent-crds) alone (README "Re-pinning the
   # kagent line"). Setting `tag` here would override the stamp for every
   # release the range admits.
+  # Each actor's sandbox limit (kagent's KAGENT_RUNTIME_MEMORY; a Harness's
+  # spec.resources.memory overrides it). Substrate books the whole limit on a
+  # worker, whose capacity is its own limits.memory less 64Mi: keep
+  # substrateWorkerPool.template.resources.limits.memory at memory × actors per
+  # worker + 64Mi, or no actor fits. 2Gi lets a coding agent build and test Go
+  # (giantswarm/giantswarm#39980).
+  config:
+    runtimeDefaults:
+      memory: 2Gi
   # controller is upstream kagent chart config forwarded verbatim (e.g. the
   # CNPG DSN volume/volumeMounts pattern documented above), so unknown keys
   # must stay allowed.
@@ -3790,10 +3799,12 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
     # limit their vCPUs — and replicas (above) multiply the capacity. Sizing (measured in agentlab): an idle worker holds ~16Mi
     # and a golden-booted actor ~20Mi; a Go ADK turn's working set (its model
     # client, tool calls and the gVisor overhead) is what the limit bounds. The
-    # defaults give one agent up to 2 vCPU / 2Gi and reserve 250m / 512Mi — the
-    # reservation covers a turn's working set, the limit bounds a heavy one;
-    # raise limits for heavier agents, replicas for more concurrency (a
-    # management cluster budgets replicas × limits — 4 × 2Gi/2vCPU here).
+    # defaults give one agent up to 2 vCPU / 2112Mi (one 2Gi actor,
+    # kagent.config.runtimeDefaults.memory, plus the 64Mi the worker keeps) and
+    # reserve 250m / 512Mi — the reservation covers a turn's working set, the
+    # limit bounds a heavy one; raise limits for heavier agents, replicas for
+    # more concurrency (a management cluster budgets replicas × limits —
+    # 4 × 2112Mi/2vCPU here).
     # README "Agent Substrate: worker capacity".
     #
     # Disruption (giantswarm/agent-platform#472; README "Voluntary disruption").
@@ -3891,7 +3902,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
           memory: 512Mi
         limits:
           cpu: "2"
-          memory: 2Gi
+          memory: 2112Mi
 
   # The kagent line's memory API needs pgvector: on the platform's CNPG Cluster
   # set postgres.vector.enabled as well (the database note above).

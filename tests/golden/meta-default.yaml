@@ -835,6 +835,9 @@ spec:
       mode: agentgateway-muster
       parentRefs: []
     kagent:
+      config:
+        runtimeDefaults:
+          memory: 2Gi
       controller:
         agentImage:
           repository: giantswarm/kagent/golang-adk
@@ -1115,7 +1118,7 @@ spec:
           resources:
             limits:
               cpu: "2"
-              memory: 2Gi
+              memory: 2112Mi
             requests:
               cpu: 250m
               memory: 512Mi

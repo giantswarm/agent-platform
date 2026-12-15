@@ -138,10 +138,18 @@ or `tolerations`.
   `kagent.substrateWorkerPool.template.resources.limits` bound the worker, and with
   it the sum of the sandboxes it hosts (a sandbox's memory is RAM of the worker,
   its CPU counts against the worker's vCPUs). The defaults request
-  `250m` / `512Mi` and limit to `2` vCPU / `2Gi`. Measured in agentlab: an idle
+  `250m` / `512Mi` and limit to `2` vCPU / `2112Mi`. Measured in agentlab: an idle
   worker holds ~16Mi and a golden-booted actor ~20Mi; a Go ADK turn's working set
   (the model client, tool calls and gVisor overhead) stays well under `2Gi`.
   Raise the limits for heavier agents.
+- **Each actor's sandbox has a memory limit of its own, booked whole on its
+  worker.** `kagent.config.runtimeDefaults.memory` (default here `2Gi`, kagent's
+  own `1Gi`; a `Harness`'s `spec.resources.memory` overrides it) caps the
+  sandbox's cgroup — a coding agent's `go build` and `go test` need the `2Gi`.
+  Substrate places an actor only on a worker whose unbooked capacity — its
+  `limits.memory` less the `64Mi` it keeps — covers the whole limit, whatever
+  the actor uses, so a worker fits `(limits.memory − 64Mi) / memory` actors:
+  raise the two together, or no actor fits.
 - **One CPU feature set per pool — one vendor and generation, not just one
   architecture.** An actor's golden snapshot is a gVisor checkpoint, and gVisor
   restores it only on a host whose CPU offers every feature the checkpoint
@@ -1073,6 +1081,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agent-platform-mcps.mcpServers | list | `[]` |  |
 | kagent.fullnameOverride | string | `"kagent"` |  |
 | kagent.registry | string | `"gsoci.azurecr.io"` |  |
+| kagent.config.runtimeDefaults.memory | string | `"2Gi"` |  |
 | kagent.controller.image.repository | string | `"giantswarm/kagent/controller-extensions"` |  |
 | kagent.controller.agentImage.repository | string | `"giantswarm/kagent/golang-adk"` |  |
 | kagent.controller.substrate.enabled | bool | `true` |  |
@@ -1127,7 +1136,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.substrateWorkerPool.template.resources.requests.cpu | string | `"250m"` |  |
 | kagent.substrateWorkerPool.template.resources.requests.memory | string | `"512Mi"` |  |
 | kagent.substrateWorkerPool.template.resources.limits.cpu | string | `"2"` |  |
-| kagent.substrateWorkerPool.template.resources.limits.memory | string | `"2Gi"` |  |
+| kagent.substrateWorkerPool.template.resources.limits.memory | string | `"2112Mi"` |  |
 | kagent.database.postgres.vectorEnabled | bool | `true` |  |
 | kagent.database.postgres.vectorSchema | string | `"public"` |  |
 | kagent.namespaceOverride | string | `"kagent"` |  |
