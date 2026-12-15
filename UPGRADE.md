@@ -19,6 +19,42 @@ The pinned BOM (`examples/customer-bom.yaml`) moves agentgateway to `2.8.25`.
 - **A single-node cluster**: a drain of its one node evicts the first controller pod, its replacement cannot schedule on the cordoned node, and the second eviction is refused until the drain times out (the same as the data plane's budget). Set `agentgateway.controller.podDisruptionBudget.enabled: false` there to render no budget.
 - **Changing the budget**: `minAvailable` replaces the default `maxUnavailable: 1`; no null is needed. The render refuses `selector` and any other key, both bounds, a value Kubernetes rejects, and a budget that allows no eviction against `agentgateway.controller.replicaCount` (`maxUnavailable: 0`, `minAvailable: 2` of two replicas).
 
+## \<current\> → \<next\> (connector-manager 0.2: helm-mcp-lib's `oauth` layout)
+
+The connector-manager component moves to its 0.2 line:
+
+| Component | Before | After |
+|---|---|---|
+| connector-manager | `>=0.1.0 <0.2.0` | `>=0.2.0 <0.3.0` |
+
+The pinned BOM (`examples/customer-bom.yaml`) moves connector-manager to `0.2.0`. From 0.2.0 the connector-manager chart takes mcp-oauth's settings in helm-mcp-lib's `oauth` layout (`oauth.authorizationServer.openIDProvider`, `oauth.resourceServer`, `oauth.encryptionKey`), and its schema refuses `oauth.idp`. The meta chart now derives the new layout and no `oauth.idp`: `oauth.resourceServer.authorizationServers` (the issuer) and, where `global.identity` leaves them unset, `oauth.authorizationServer.openIDProvider.issuer` and `.client.id` from muster's login. It derives no CA any more: the connector-manager chart reads `global.identity.ca` itself.
+
+### Operator action
+
+- **None while `components.connector-manager` is off**, the default.
+- **An own `connector-manager.oauth.idp` fails the render.** Move it to the new keys: `issuer` to `oauth.authorizationServer.openIDProvider.issuer`, the portal's client of `audiences` to `oauth.authorizationServer.openIDProvider.client.id`, and `caSecret` (`name`, `key`) to `oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef`. Leave out each one that `global.identity` already gives. The chart accepts that client and `global.identity.kubernetes.audiences`; for other audiences, list the issuer in `oauth.resourceServer.trustedIssuers` with every audience.
+- **An own `connector-manager.oauth.issuer`** (the server's public base URL, 0.1.x) moves to `connector-manager.oauth.authorizationServer.issuer`: the 0.2.x schema refuses `oauth.issuer`, and the meta chart does not check it.
+- **An own `connector-manager.muster.mcpServer.auth.requiredAudiences`** reaches the release unchanged, but the 0.2.x chart no longer adds its entries to the audiences it accepts: it accepts the client (`oauth.authorizationServer.openIDProvider.client.id`, else `global.identity.clientId`) and `global.identity.kubernetes.audiences`, and refuses the render for any other entry. For other audiences, list the issuer in `connector-manager.oauth.resourceServer.trustedIssuers` with every audience.
+- **The key of `connector-manager.credentials.apiURL`.** From 0.2.0-rc.10 the connector-manager chart generates its own key (giantswarm/connector-manager#74), and an own `connector-manager.oauth.encryptionKey.secretKeyRef` stands. On an earlier release candidate with `credentials.apiURL`, set `connector-manager.oauth.encryptionKey.secretKeyRef.name` to a Secret with a 32-byte key in the entry `encryption-key`: that chart refuses `credentials.apiURL` without it.
+- **The installer of the connector-manager release.** The chart that generates the key reads the Namespace `kube-system` at install (giantswarm/helm-mcp-lib#54), so the identity that installs the release needs read access to Namespaces at cluster scope. The Flux engine's tenant ServiceAccount has cluster-admin. With a `gitops.serviceAccountName` of your own, give it that read, or name the key Secret yourself: the chart then reads nothing at cluster scope.
+
+## \<current\> → \<next\> (the connectors of `public-agents` keep their names)
+
+With `agentPlatformOrganizations.enabled` and a floor of `components.muster.versionRange` at `5.78.0-rc.1` or later on the 5.x line (with `gitops.prereleases: true`, a floor of `5.78.0` also holds), or at `6.0.0-rc.76` or later on the 6.x line, the chart derives muster's `muster.platformNamespaces: [public-agents]` (giantswarm/giantswarm#39884). muster then exposes the tools, prompts and resources of the connectors in `public-agents` without the namespace, with the names they had in muster's namespace: `x_slack_<tool>`, not `x_public-agents_slack_<tool>` (giantswarm/muster#2142, #2143). The server keys keep the namespace: `server:public-agents/<name>` selectors and `muster ... --server public-agents/<name>` do not change. Organization namespaces keep the namespace in their names. A connector of `public-agents` whose names a connector of muster's namespace already exposes reads `Failed`, with the reason, until that one goes. This release raises the default of `components.muster.versionRange` to that floor, muster 5.78.0, the first stable release that takes the key:
+
+| Component | Before | After |
+|---|---|---|
+| muster | `>=5.76.0 <6.0.0` | `>=5.78.0 <6.0.0` |
+
+The pinned BOM (`examples/customer-bom.yaml`) moves muster to `5.78.0`. With `gitops.prereleases: true` the range admits the release candidates of 5.78.0 and later (`>=5.78.0-0 <6.0.0-0`). An installation with the organizations on and no muster range of its own gets the change with this release; one that holds a range below the floor keeps the namespaced names.
+
+### Operator action
+
+- Before you take this release, or raise the floor: give every agent setting that names a tool of `public-agents` as `x_public-agents_<name>_<tool>` (a `Block` or `Ask` entry, a `tool:` selector, a prompt, a muster preset) the old name `x_<name>_<tool>` beside it, with the same setting, and keep the namespaced name. Search Workflows too. No setting is then without a match on either side of the change.
+- Before you take this release, or raise the floor: list the `MCPServer`s of muster's namespace and of `public-agents`. Where a connector of muster's namespace has the same `toolPrefix` (else name) or `family.name` as the `toolPrefix` (else name) of one of `public-agents`, or one is the other followed by `_` and more, the one of `public-agents` reads `Failed` until the other goes.
+- To keep the namespaced names for a time, hold `components.muster.versionRange: ">=5.76.0 <6.0.0"`.
+- After the change, remove the `x_public-agents_*` names from the settings. Leave `muster.muster.platformNamespaces` unset: the chart derives it, and an own value that differs, any own value below the floor, and any own value with the organizations off fail the render.
+
 ## \<current\> → \<next\> (the agentgateway controller pods spread across nodes)
 
 The meta chart forwards a `topologySpreadConstraints` entry to the agentgateway release: `kubernetes.io/hostname`, `maxSkew: 1`, `whenUnsatisfiable: ScheduleAnyway`, selecting the controller's own label `agentgateway: agentgateway` (the data-plane pods share its name and instance labels) and `matchLabelKeys: [pod-template-hash]`. The two controller pods now land on separate nodes where the cluster has room. Their budget is the next section's.

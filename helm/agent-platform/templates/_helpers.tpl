@@ -875,7 +875,9 @@ overwrite would hide a values file that still spells the old key.
     each from the floor of that component's line that takes the key; kagent's
     controller.sessionToolImageRepositories comes from
     agent-platform.kagent.sessionToolImages.
-  connector-manager: the login (oauth.idp), muster's namespace and the
+  connector-manager: the login (oauth.resourceServer.authorizationServers,
+    and oauth.authorizationServer.openIDProvider where global.identity
+    leaves it unset), muster's namespace and the
     namespaces muster serves, muster's public URL and callback path, the
     musterPeers and commit mode from muster's token broker
     (agent-platform.connectorManager.derived); the connectivity release its
@@ -2674,7 +2676,8 @@ Usage: include "agent-platform.toolchainManager.mcpBackend" . | fromJson
 
 {{/*
 The issuer the connector-manager validates ID tokens of, while its OAuth is on
-(oauth.enabled, the chart's default): its own oauth.idp.issuer, else
+(oauth.enabled, the chart's default): its own
+oauth.authorizationServer.openIDProvider.issuer, else
 global.identity.issuerUrl, else muster's login
 (agent-platform.identity.musterLogin). Empty with its OAuth off or no issuer
 named.
@@ -2684,7 +2687,7 @@ Usage: include "agent-platform.connectorManager.issuer" .
 {{- $cm := index .Values "connector-manager" | default dict -}}
 {{- if dig "oauth" "enabled" true $cm -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
-{{- dig "oauth" "idp" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
+{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
 {{- end -}}
 {{- end -}}
 
@@ -2720,14 +2723,31 @@ Usage: include "agent-platform.connectorManager.namespaceSelector" . | fromJson
 {{/*
 What the connector-manager release receives beyond its block, while
 components.connector-manager is on; each key the block sets stands, the
-namespaces excepted:
-- oauth.idp.issuer (agent-platform.connectorManager.issuer), with oauth on;
-  none fails the render, as toolchain-manager's does;
-- oauth.idp.audiences: [global.identity.clientId, else the login's
-  clientId], the portal's ID tokens; and oauth.idp.caSecret from
-  global.identity.ca (secretName, key default ca.crt), the issuer's private
-  CA. muster.mcpServer.auth.requiredAudiences comes from
-  agent-platform.identity.defaults;
+namespaces excepted. The oauth keys are helm-mcp-lib's layout, which
+connector-manager reads from 0.2.0; an own oauth.idp, the 0.1.x layout that
+0.2.x's schema refuses, fails the render. With oauth on (oauth.enabled, the
+chart's default):
+- the issuer (agent-platform.connectorManager.issuer) must be named: none
+  fails the render, as toolchain-manager's does;
+- oauth.resourceServer.authorizationServers: [that issuer, without a
+  trailing slash, as ID tokens name it], unless the block lists its own:
+  helm-mcp-lib requires it while oauth.authorizationServer.enabled is false,
+  connector-manager's default;
+- oauth.authorizationServer.openIDProvider.issuer and .client.id from muster's
+  login (agent-platform.identity.musterLogin), each only where the block and
+  global.identity leave it unset and for the dex provider (the block's
+  openIDProvider.type, else global.identity.type, else dex), as
+  agent-platform.identity.applyLayout fills model-manager's. connector-manager
+  is a resource server only: no client Secret, no authorization server
+  issuer. The chart reads global.identity itself, the issuer's CA
+  (global.identity.ca) included, and derives the trusted issuer's audiences
+  from the client and global.identity.kubernetes.audiences;
+  muster.mcpServer.auth.requiredAudiences comes from
+  agent-platform.identity.defaults. Nothing derives oauth.encryptionKey or
+  credentials.apiURL: connector-manager's chart generates its own key from
+  0.2.0-rc.10 (giantswarm/connector-manager#74); an own
+  oauth.encryptionKey.secretKeyRef stands, and an earlier release candidate
+  with credentials.apiURL needs one;
 - muster.mcpServer.enabled: false while muster is off (the MCPServer CRD
   ships with it), and nothing below;
 - namespaces.default, muster's namespace (muster.muster.namespace, else its
@@ -2764,28 +2784,31 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $identity := dig "identity" dict (.Values.global | default dict) -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
 {{- $oauthOn := dig "oauth" "enabled" true $cm -}}
+{{- $ownOauth := dig "oauth" dict $cm | default dict -}}
+{{- if hasKey $ownOauth "idp" -}}
+{{- fail "connector-manager.oauth.idp is the layout of connector-manager 0.1.x, which 0.2.x refuses: remove it, and name the issuer in connector-manager.oauth.authorizationServer.openIDProvider.issuer and its client in .client.id (both default to global.identity, else muster's login), its CA in .certificateAuthority.secretKeyRef (default global.identity.ca), and the issuers the protected-resource metadata advertises in connector-manager.oauth.resourceServer.authorizationServers (default: that issuer)" -}}
+{{- end -}}
 {{- if $oauthOn -}}
-{{- $ownIdp := dig "oauth" "idp" dict $cm | default dict -}}
 {{- $issuer := include "agent-platform.connectorManager.issuer" . -}}
 {{- if not $issuer -}}
-{{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.idp.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
+{{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.authorizationServer.openIDProvider.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
 {{- end -}}
-{{- $idp := dict -}}
-{{- if not $ownIdp.issuer -}}{{- $_ := set $idp "issuer" $issuer -}}{{- end -}}
-{{- if not $ownIdp.audiences -}}
-{{- with toString ($identity.clientId | default ($login.clientID | default "")) -}}
-{{- $_ := set $idp "audiences" (list .) -}}
+{{- $oauth := dict -}}
+{{- if not (dig "resourceServer" "authorizationServers" list $ownOauth) -}}
+{{- $_ := set $oauth "resourceServer" (dict "authorizationServers" (list (trimSuffix "/" $issuer))) -}}
+{{- end -}}
+{{- $ownProvider := dig "authorizationServer" "openIDProvider" dict $ownOauth | default dict -}}
+{{- $provider := dict -}}
+{{- if and $login (eq (toString ($ownProvider.type | default ($identity.type | default "dex"))) "dex") -}}
+{{- if and $login.issuerURL (not $ownProvider.issuer) (not $identity.issuerUrl) -}}
+{{- $_ := set $provider "issuer" $login.issuerURL -}}
+{{- end -}}
+{{- if and $login.clientID (not (get ($ownProvider.client | default dict) "id")) (not $identity.clientId) -}}
+{{- $_ := set $provider "client" (dict "id" $login.clientID) -}}
 {{- end -}}
 {{- end -}}
-{{- $ownCa := $ownIdp.caSecret | default dict -}}
-{{- with $identity.ca -}}
-{{- if and .secretName (not $ownCa.name) -}}
-{{- $ca := dict "name" .secretName -}}
-{{- if not $ownCa.key -}}{{- $_ := set $ca "key" (.key | default "ca.crt") -}}{{- end -}}
-{{- $_ := set $idp "caSecret" $ca -}}
-{{- end -}}
-{{- end -}}
-{{- with $idp -}}{{- $_ := set $out "oauth" (dict "idp" .) -}}{{- end -}}
+{{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
+{{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- $_ := set $out "muster" (dict "mcpServer" (dict "enabled" false)) -}}
@@ -6144,9 +6167,9 @@ muster.mcpServer.auth.requiredAudiences from kubernetes.audiences, the
 audiences muster requests at login so the forwarded ID token passes the API
 server (AuthenticationConfiguration
 jwt[].issuer.audiences). A value in the block wins, an empty list included.
-The provider needs no fill: the managers on mcp-oauth's values layout fall back
-to global.identity.type themselves, and connector-manager's chart has no
-provider key (oauth.idp names an OpenID issuer). Emits nothing.
+The provider needs no fill: the managers on mcp-oauth's values layout,
+connector-manager's helm-mcp-lib layout included, fall back to
+global.identity.type themselves. Emits nothing.
 Usage: include "agent-platform.identity.defaults" (dict "values" $shaped)
 */}}
 {{- define "agent-platform.identity.defaults" -}}
@@ -6190,8 +6213,11 @@ provider, while muster's OAuth server is on (with it off, model-manager's oauth
 is off: componentDerivedValues).
 model-manager, agent-manager and cluster-manager are on mcp-oauth's values
 layout: agent-platform.identity.applyLayout fills their keys instead.
-connector-manager is not here: its chart reads oauth.idp, not oauth.dex, and
-agent-platform.connectorManager.derived fills it from the same login.
+connector-manager is not here: it is a resource server only, its block has no
+oauth key by default while its OAuth is on, and
+agent-platform.connectorManager.derived fills its
+oauth.authorizationServer.openIDProvider from the same login, by the rule of
+agent-platform.identity.applyLayout without the client Secret.
 agent-manager's oauth.authorizationServer.issuer is https://<host><pathPrefix>,
 the hostname and prefix of its route (agentManager.route.hostname, else
 agentgateway.<global.domain>); without a host it stays unset and the
@@ -6542,11 +6568,23 @@ namespace's, each to a person whom Kubernetes RBAC lets list mcpservers there
     namespace public-agents as an organization's namespace too. The API server
     sets the name label, and nobody can change it. The list replaces the
     single key: muster refuses both.
+  * with it, from the muster floor of agent-platform.muster.takesPlatformNamespaces
+    (5.78.0-rc.1 on the 5.x line), and while public-agents is not muster's own
+    namespace, {"platformNamespaces":
+    ["public-agents"]} (giantswarm/giantswarm#39884): muster exposes the
+    tools, prompts and resources of public-agents' servers without the
+    namespace, x_slack_<tool> and not x_public-agents_slack_<tool>, as before
+    the connectors moved there; the server keys (public-agents/slack, in
+    server: selectors) keep it. A server of muster's namespace that exposes
+    the same names keeps them, and the one of public-agents reads Failed
+    while it exists (giantswarm/muster#2142). Below that floor the names keep
+    the namespace.
 The organizations' label is the same one the connectivity chart's policies
 select the organization namespaces by, and only the operator sets it
 (agent-platform-organization-labels). With the switch off an own
 muster.muster.mcpServerNamespaceSelector or mcpServerNamespaceSelectors
-travels unchanged. The render fails, naming what is missing, when the switch
+travels unchanged; an own muster.muster.platformNamespaces fails the render
+then: the chart derives none. The render fails, naming what is missing, when the switch
 is on and:
   * an own muster.muster.mcpServerNamespaceSelector differs from the derived
     one, or is set at all from the floor: mergeOverwrite cannot remove it, so
@@ -6554,6 +6592,9 @@ is on and:
   * an own muster.muster.mcpServerNamespaceSelectors (an empty list is none)
     differs from the derived list, or is set at all below the floor, where
     the chart derives the single selector;
+  * an own muster.muster.platformNamespaces (an empty list too) differs from
+    the derived one, or is set at all where the chart derives none: below the
+    floor muster's chart refuses the key;
   * the floor of components.muster.versionRange is below
     agent-platform.muster.organizationsFloor, whose chart takes the selector
     (an earlier chart refuses the key);
@@ -6576,6 +6617,11 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 */}}
 {{- define "agent-platform.muster.organizations" -}}
 {{- if not (include "agent-platform.organizations.on" .) -}}
+{{- /* With the switch off muster serves no namespace but its own, and the chart derives no platformNamespaces: an own value (an empty list too) fails, as it does where the chart derives none with the switch on. */ -}}
+{{- $ownPlatform := dig "muster" "platformNamespaces" nil (.Values.muster | default dict) -}}
+{{- if not (kindIs "invalid" $ownPlatform) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but agentPlatformOrganizations.enabled is off: muster serves no namespace but its own, and the chart derives muster.platformNamespaces itself once the organizations are on: leave muster.muster.platformNamespaces unset" (toJson $ownPlatform)) -}}
+{{- end -}}
 {{- dict | toJson -}}
 {{- else -}}
 {{- $m := dig "muster" dict (.Values.muster | default dict) | default dict -}}
@@ -6602,7 +6648,7 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- end -}}
 {{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
 {{- if not (kindIs "invalid" (dig "mcpServerNamespaceSelectors" nil $m)) -}}
-{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s or later (the chart's default range >=5.75.0 <6.0.0 is at it: remove an own components.muster.versionRange), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor) -}}
+{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s or later (the chart's default range is at it: remove an own components.muster.versionRange), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor) -}}
 {{- end -}}
 {{- end -}}
 {{- $floor := include "agent-platform.muster.organizationsFloor" . -}}
@@ -6623,8 +6669,25 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- if not $viewers -}}
 {{- fail "agentPlatformOrganizations.enabled needs muster's MCP-server viewers, musterMcpServerViewers (or tenants.platform.users while musterMcpServerViewers is unset): muster lists the MCP servers of its own namespace as the person, and with no subject there the connectivity release binds nobody to list them (agent-platform:mcpserver-viewer)" -}}
 {{- end -}}
+{{- $platformFloor := include "agent-platform.muster.platformNamespacesFloor" . -}}
+{{- $platform := list -}}
+{{- $public := include "agent-platform.platformPublicNamespace" . -}}
+{{- /* muster refuses its own namespace as a platform namespace: its servers' names carry none already. */ -}}
+{{- if and $list (include "agent-platform.muster.takesPlatformNamespaces" .) (ne $public (include "agent-platform.muster.ownNamespace" .)) -}}
+{{- $platform = list $public -}}
+{{- end -}}
+{{- $ownPlatform := dig "platformNamespaces" nil $m -}}
+{{- if and $platform (not (kindIs "invalid" $ownPlatform)) (ne (toJson $ownPlatform) (toJson $platform)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) differs from the one agentPlatformOrganizations.enabled derives (%s): muster exposes the servers of public-agents without the namespace, and of no other namespace — leave muster.muster.platformNamespaces unset" (toJson $ownPlatform) (toJson $platform)) -}}
+{{- end -}}
+{{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
+{{- if and (not $platform) (not (kindIs "invalid" $ownPlatform)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but below muster %s on the 5.x line or %s on the 6.x line (components.muster.versionRange %q), or while muster does not serve public-agents, the chart derives none, and muster's chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the range's floor to that release or later, from which the chart derives it itself" (toJson $ownPlatform) $platformFloor (include "agent-platform.muster.platformNamespacesFloor6" .) (dig "muster" "versionRange" "" .Values.components)) -}}
+{{- end -}}
 {{- if $list -}}
-{{- dict "mcpServerNamespaceSelectors" $list | toJson -}}
+{{- $out := dict "mcpServerNamespaceSelectors" $list -}}
+{{- with $platform -}}{{- $_ := set $out "platformNamespaces" . -}}{{- end -}}
+{{- $out | toJson -}}
 {{- else -}}
 {{- dict "mcpServerNamespaceSelector" $selector | toJson -}}
 {{- end -}}
@@ -6659,6 +6722,63 @@ release scopes an entry of outbound.privateHosts to some namespaces
 {{- define "agent-platform.muster.namespaceSelectorsFloor" -}}5.75.0-rc.1{{- end -}}
 
 {{/*
+The first muster release that takes muster.platformNamespaces, the namespaces
+whose servers it exposes without the namespace segment (giantswarm/muster#2142;
+on the 5.68 line by the backport giantswarm/muster#2143, first in 5.78.0-rc.1).
+One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.muster.platformNamespacesFloor" -}}5.78.0-rc.1{{- end -}}
+
+{{/*
+The first muster release of the 6.x line that takes muster.platformNamespaces
+(giantswarm/muster#2142). One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.muster.platformNamespacesFloor6" -}}6.0.0-rc.76{{- end -}}
+
+{{/*
+"true" when the floor of each alternative of components.muster.versionRange
+(split on "||") is at or above the release that takes muster.platformNamespaces
+on its line, else empty. An alternative without a floor
+(agent-platform.semverRangeFloor) never holds. The floor of its line:
+  - 5.x and below: agent-platform.muster.platformNamespacesFloor, its
+    pre-release ignored as agent-platform.componentFloorAtLeast does, so a
+    floor of 5.78.0 widened to 5.78.0-0 by gitops.prereleases holds (5.78.0's
+    first release candidate takes the key);
+  - 6.x and later: agent-platform.muster.platformNamespacesFloor6, compared with
+    its release candidate number, because the 6.0.0 release candidates before
+    it refuse the key; a floor without a pre-release counts as widened to -0
+    with gitops.prereleases, so 6.0.0 then does not hold.
+The limit: it reads the floors only, as every muster floor of this chart does.
+An alternative with a pre-release floor and a plain <6.0.0 bound (Flux then
+admits 6.0.0 release candidates), or a bound above 6.0.0-0, also admits the
+6.0.0 release candidates before agent-platform.muster.platformNamespacesFloor6,
+which refuse the key. Flux takes the newest admitted tag, which takes it; only
+a registry whose newest such tag is older fails, loudly, at the muster
+release. Hold a 5.x release candidate floor with <6.0.0-0.
+Usage: include "agent-platform.muster.takesPlatformNamespaces" .
+*/}}
+{{- define "agent-platform.muster.takesPlatformNamespaces" -}}
+{{- $range := toString (dig "muster" "versionRange" "" .Values.components) -}}
+{{- $widened := dig "prereleases" false (.Values.gitops | default dict) -}}
+{{- $floor5 := semver (regexReplaceAll "-.*$" (include "agent-platform.muster.platformNamespacesFloor" .) "") -}}
+{{- $floor6 := semver (include "agent-platform.muster.platformNamespacesFloor6" .) -}}
+{{- $ok := and (trim $range) true -}}
+{{- range $alt := splitList "||" $range -}}
+{{- $raw := include "agent-platform.semverRangeFloor" $alt -}}
+{{- if not $raw -}}
+{{- $ok = false -}}
+{{- else if lt ((semver $raw).Major | int) 6 -}}
+{{- if lt ((semver (regexReplaceAll "-.*$" $raw "")).Compare $floor5) 0 -}}{{- $ok = false -}}{{- end -}}
+{{- else -}}
+{{- $v := $raw -}}
+{{- if and $widened (not (contains "-" $raw)) -}}{{- $v = printf "%s-0" $raw -}}{{- end -}}
+{{- if lt ((semver $v).Compare $floor6) 0 -}}{{- $ok = false -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $ok -}}true{{- end -}}
+{{- end -}}
+
+{{/*
 "true" while muster serves the platform public namespace public-agents
 (giantswarm/giantswarm#39882), else empty: the organizations on (the
 namespace exists, agent-platform.platformPublicNamespace), muster on, and the
@@ -6666,7 +6786,7 @@ floor of components.muster.versionRange at
 agent-platform.muster.namespaceSelectorsFloor or later, a release candidate of
 its version included (agent-platform.componentFloorAtLeast: with
 gitops.prereleases a floor of 5.75.0 widens to 5.75.0-0 and still holds). The
-chart's default range, >=5.75.0, is at it; an installation that holds a range
+chart's default range is at it; an installation that holds a range
 below it does not get it.
 It is the one condition of three things that go together, so that nobody
 loses mcpserver-editor in muster's namespace while muster does not serve

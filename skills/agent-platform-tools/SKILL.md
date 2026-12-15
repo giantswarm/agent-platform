@@ -198,7 +198,10 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
 - **Presets** fill in every tool once, on save, from the tools listed then: *Recommended* (rule Ask,
   read-only tools Allow, the rest Ask), *Allow all*, *Ask all*. `core_mcpserver_create` requires
   `preset` or explicit `approval`; `core_mcpserver_set_approval` changes them (pass `generation` from
-  `core_mcpserver_get` as `expectedGeneration`; a conflict means read again). Only a connector admin
+  `core_mcpserver_get` as `expectedGeneration`; a conflict means read again). connector-manager (0.2
+  and later) does the same: `x_connector-manager_create_connector` requires `preset` or `approval`,
+  and `x_connector-manager_set_connector_approval` changes them (pass the `etag` of `get_connector`
+  as `ifMatch`; `precondition_failed` means read again). Only a connector admin
   (whoever may update `mcpservers` in its namespace, the `connector-admin` role) may write them, and
   an agent writing them always asks a person. The portal wizard pre-selects *Allow all* on a trusted
   platform, *Recommended* on a governed one. The platform's management servers arrive on *Allow all*,

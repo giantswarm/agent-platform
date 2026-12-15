@@ -1017,7 +1017,7 @@ hooks:
   kubectlImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-k8s
-    tag: 1.37.3
+    tag: 1.37.4
   opensslImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-openssl
@@ -3096,7 +3096,7 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agent-manager
-      tag: 4.1.6
+      tag: 4.6.0
     # --dry-run: the report and the diffs, nothing written — a rehearsal of
     # one installation's cut-over before the real run.
     dryRun: false
@@ -3946,7 +3946,7 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
       # The registry tags this image `v1.33.5`, `v1.37.0`, ...: the `v` is part
       # of the tag, Renovate bumps the digits after it.
       # registry: gsoci.azurecr.io/giantswarm/kubectl
-      version: "v1.37.3"
+      version: "v1.37.4"
 
 # === Kubernetes MCP server (mcp-kubernetes) ===
 # The mcp-kubernetes chart's own values are forwarded verbatim by the meta
