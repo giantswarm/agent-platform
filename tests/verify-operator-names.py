@@ -391,7 +391,8 @@ def agreement(m, c):
     vaps = {d["metadata"]["name"]: d for d in c if d["kind"] == "ValidatingAdmissionPolicy"}
     for name in ("agent-platform-organization-operator-scope", "agent-platform-organization-operator-objects",
                  "agent-platform-organization-labels", "agent-platform-organization-copies",
-                 "agent-platform-organization-namespace-names", "agent-platform-organization-operator-organizations",
+                 "agent-platform-organization-namespace-names", "agent-platform-organization-target-namespaces",
+                 "agent-platform-organization-operator-organizations",
                  "agent-platform-organization-rolebinding-subjects"):
         out.append((name in vaps and f"'{user}'" in flat(vaps[name]), f"{name} names the operator as {user}"))
 

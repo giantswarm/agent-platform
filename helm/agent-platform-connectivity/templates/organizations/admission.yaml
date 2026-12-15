@@ -31,6 +31,13 @@ these.
     cluster-admin held too. An organization's namespace names are fixed, so a
     namespace made before its organization would stop the operator from
     creating it.
+  * agent-platform-organization-target-namespaces: only the operator's
+    ServiceAccount creates a Kustomization whose spec.targetNamespace is
+    agents-* or public-agents-*, or sets one to it, a cluster-admin held too.
+    gitops-commit sends a commit for a namespace that no Kustomization lists
+    to the one Kustomization that applies into it, so the operator's
+    Kustomization of each organization namespace stays that one. A write that
+    keeps spec.targetNamespace (kustomize-controller's finalizer) is not held.
   * agent-platform-organization-operator-organizations: on an `Organization`
     the operator's ServiceAccount adds and removes its own finalizer
     (agent-platform.organizations.finalizer) and nothing else: it creates
@@ -349,6 +356,48 @@ metadata:
     {{- include "labels.common" . | nindent 4 }}
 spec:
   policyName: agent-platform-organization-namespace-names
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-organization-target-namespaces
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["kustomizations"]
+  matchConditions:
+    # Every requester but the operator, a cluster-admin too.
+    - name: not-operator
+      expression: {{ printf "request.userInfo.username != '%s'" $operator | quote }}
+    - name: organization-target
+      expression: >-
+        has(object.spec.targetNamespace) &&
+        (object.spec.targetNamespace.startsWith('agents-') || object.spec.targetNamespace.startsWith('public-agents-'))
+    # A write that keeps the stored spec.targetNamespace sets nothing.
+    - name: sets-target
+      expression: >-
+        request.operation == 'CREATE' || !has(oldObject.spec.targetNamespace) ||
+        oldObject.spec.targetNamespace != object.spec.targetNamespace
+  validations:
+    - expression: "false"
+      reason: Forbidden
+      messageExpression: {{ printf "'only the agent-platform-operator (%s) sets spec.targetNamespace of a Kustomization to agents-* or public-agents-*, an organization namespace; refused for ' + request.userInfo.username + ': ' + object.metadata.namespace + '/' + object.metadata.name + ' into ' + object.spec.targetNamespace" $operator | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-organization-target-namespaces
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  policyName: agent-platform-organization-target-namespaces
   validationActions: [Deny]
 ---
 apiVersion: admissionregistration.k8s.io/v1

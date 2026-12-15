@@ -10,7 +10,8 @@ Kustomization, so agent-manager reads it with its own ServiceAccount
 (giantswarm/agent-manager#544). The meta chart derives that ServiceAccount
 onto the connectivity release (agentPlatformOrganizations.kustomizationReader,
 agent-platform.agentManager.kustomizationReader), and the connectivity chart
-binds it in the Flux namespace to a Role with get on Kustomizations alone
+binds it in the Flux namespace to a Role with get and list on Kustomizations
+and get on GitRepositories alone
 (make verify-organization-admission proves no organization policy holds the
 pair for the release's writer).
 
@@ -19,7 +20,8 @@ the connectivity chart with the values the meta render hands its release:
 - the organizations on and fluxNamespace set: the connectivity release
   carries agent-manager's ServiceAccount, and the connectivity chart renders
   the Role agent-manager-kustomization-reader in the Flux namespace with
-  exactly one rule (get on kustomize.toolkit.fluxcd.io kustomizations) and a
+  exactly two rules (get and list on kustomize.toolkit.fluxcd.io
+  kustomizations, get on source.toolkit.fluxcd.io gitrepositories) and a
   RoleBinding there of that Role to that ServiceAccount alone;
 - the ServiceAccount is agent-manager's: its own name
   (agent-manager.serviceAccount.name) in its own namespace
@@ -85,7 +87,8 @@ ORGS = ["--set", "agentPlatformOrganizations.enabled=true"]
 COMMIT = ["--set", f"agentPlatformOrganizations.fluxNamespace={FLUX_NS}",
           "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config"]
 NAME = "agent-manager-kustomization-reader"
-RULES = [{"apiGroups": ["kustomize.toolkit.fluxcd.io"], "resources": ["kustomizations"], "verbs": ["get"]}]
+RULES = [{"apiGroups": ["kustomize.toolkit.fluxcd.io"], "resources": ["kustomizations"], "verbs": ["get", "list"]},
+         {"apiGroups": ["source.toolkit.fluxcd.io"], "resources": ["gitrepositories"], "verbs": ["get"]}]
 ROLE_REF = {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": NAME}
 AGENT_MANAGER = {"namespace": RELEASE_NS, "name": "agent-manager"}
 CREATE_FALSE = "agent-manager.serviceAccount.create is false without agent-manager.serviceAccount.name"

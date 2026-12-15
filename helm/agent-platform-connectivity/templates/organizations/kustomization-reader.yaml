@@ -1,6 +1,7 @@
 {{- /*
-agent-manager's Kustomization reader (giantswarm/giantswarm#39600): get on
-Kustomizations in agentPlatformOrganizations.fluxNamespace, and nothing else,
+agent-manager's Kustomization reader (giantswarm/giantswarm#39600): get and list on
+Kustomizations and get on GitRepositories in
+agentPlatformOrganizations.fluxNamespace, and nothing else,
 for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader,
 which the meta chart derives while the organizations and agent-manager are on,
 fluxNamespace is set and no remote target is).
@@ -14,11 +15,14 @@ reads it with its own ServiceAccount where the member's read is refused
 (giantswarm/agent-manager#544), and keeps the member's answer while it may
 not. People get no new right.
 
-One verb on one kind: list or watch would read every Kustomization of the
-namespace at once, and the role reads no other kind (no GitRepository, no
-Secret). RBAC cannot narrow a Role to the names agents-* and public-agents-*,
-so the ServiceAccount may read any Kustomization of fluxNamespace by its name,
-the installation's own ones too: their spec and status, no Secret value.
+A new agent of an organization namespace goes to the directory of the
+Kustomization of fluxNamespace whose spec.targetNamespace is that namespace,
+the operator's (gitops-commit's WithKustomizationNamespaces), so the
+ServiceAccount also lists Kustomizations and gets their GitRepositories here,
+in this namespace only. RBAC cannot narrow a Role to the names agents-* and
+public-agents-*, so it reads every Kustomization and GitRepository of
+fluxNamespace, the installation's own ones too: their spec and status, no
+Secret value. It reads no other kind, and nothing in another namespace.
 
 Rendered with fluxNamespace only, the commit mode's namespace, which holds the
 installation's Flux source and so exists. No admission policy of the
@@ -39,6 +43,9 @@ metadata:
 rules:
   - apiGroups: ["kustomize.toolkit.fluxcd.io"]
     resources: ["kustomizations"]
+    verbs: ["get", "list"]
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: ["gitrepositories"]
     verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

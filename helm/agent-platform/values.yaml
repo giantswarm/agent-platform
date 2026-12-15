@@ -6472,8 +6472,9 @@ agentPlatformOrganizations:
   # erasure.fluxNamespace (derived); set, the ClusterRole
   # agent-platform:organization-flux renders for the ServiceAccounts and,
   # with agent-manager on and no remote target, the Role
-  # agent-manager-kustomization-reader in this namespace: get on every
-  # Kustomization here for agent-manager's ServiceAccount
+  # agent-manager-kustomization-reader in this namespace: get and list on
+  # every Kustomization and get on every GitRepository here for
+  # agent-manager's ServiceAccount
   # (agentPlatformOrganizations.kustomizationReader), which reads an
   # organization's own Kustomization for a member who may not, and, while
   # the migrate run reads the organization namespaces (the 3.x preflight or
@@ -6584,9 +6585,10 @@ agentPlatformOrganizations:
   # fluxNamespace is set and no remote target is
   # (agent-platform.agentManager.kustomizationReader,
   # giantswarm/giantswarm#39600): the connectivity chart binds it in
-  # fluxNamespace to a Role with get on Kustomizations only, so agent-manager
-  # reads an organization's own Kustomization (agents-<name>,
-  # public-agents-<name>) for a member who may not; the migrate run reads the
+  # fluxNamespace to a Role with get and list on Kustomizations and get on
+  # GitRepositories only, so agent-manager reads an organization's own
+  # Kustomization (agents-<name>, public-agents-<name>) for a member who may
+  # not, and finds the one that applies into an organization namespace; the migrate run reads the
   # organizations' Kustomizations in fluxNamespace only while it is derived.
   # Declared for the connectivity chart's schema only: never forwarded as set
   # here (components.agent-platform-connectivity.omitKeys), and an own value

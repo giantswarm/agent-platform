@@ -658,10 +658,14 @@ def fixtures():
         {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "workers", "namespace": ORG,
          "labels": {OBJECT_LABEL: "curated"}, "annotations": {"agent-platform.giantswarm.io/copied-from": "kagent/workers"}},
          "automountServiceAccountToken": False},
-        kustomization(ORG, FLUX_NS), kustomization(PUBLIC, FLUX_NS), kustomization("installation", FLUX_NS, uid=False),
+        kustomization("installation", FLUX_NS, uid=False),
     ]
     for o in objects:
         must(create(o, dry=False), f"create {o['kind']} {o['metadata'].get('namespace', '')}/{o['metadata']['name']}")
+    # Only the operator sets spec.targetNamespace to an organization namespace
+    # (agent-platform-organization-target-namespaces).
+    for o in (kustomization(ORG, FLUX_NS), kustomization(PUBLIC, FLUX_NS)):
+        must(create(o, as_=OP, dry=False), f"create Kustomization {FLUX_NS}/{o['metadata']['name']}")
     for n, (status, reason) in ORPHANED.items():
         set_orphaned(n, status, reason)
     must(kubectl(["delete", "namespace", OLD, "--wait=false"]), f"delete namespace {OLD}")
@@ -1485,6 +1489,21 @@ def prove_labels():
          names, "refused for jose: public-agents-ledger")
     case("a cluster-admin creates a namespace whose name only contains agents", create(ns("team-agents"), as_=PERSON))
     case("a cluster-admin creates the namespace public-agents (no organization's name)", create(ns("public-agents"), as_=PERSON))
+    targets = "agent-platform-organization-target-namespaces"
+
+    def into(name, namespace, target):
+        k = kustomization(name, namespace, uid=False)
+        k["spec"]["targetNamespace"] = target
+        return k
+    case("a cluster-admin creates no Kustomization into agents-* (an organization namespace)",
+         create(into("tenant", PLAIN, ORG), as_=PERSON), targets, f"refused for jose: {PLAIN}/tenant into {ORG}")
+    case("a cluster-admin creates no Kustomization into public-agents-*, in the Flux namespace either",
+         create(into("tenant", FLUX_NS, PUBLIC), as_=PERSON), targets, f"refused for jose: {FLUX_NS}/tenant into {PUBLIC}")
+    case("a cluster-admin creates a Kustomization into a namespace that is no organization's", create(into("tenant", PLAIN, PLAIN), as_=PERSON))
+    case("a cluster-admin moves no Kustomization into an organization namespace",
+         patch("kustomization", "installation", FLUX_NS, {"spec": {"targetNamespace": ORG2}}, as_=PERSON), targets, f"into {ORG2}")
+    case("a cluster-admin changes an organization's Kustomization and keeps its spec.targetNamespace (not held)",
+         patch("kustomization", ORG, FLUX_NS, {"metadata": {"finalizers": ["finalizers.fluxcd.io"]}}, as_=PERSON))
     labels = "agent-platform-organization-labels"
     case("a cluster-admin creates no namespace with the space label", create(ns("team-b", {SPACE: "public"}), as_=PERSON), labels,
          f"refused for jose: {SPACE}")
