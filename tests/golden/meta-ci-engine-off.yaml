@@ -2483,6 +2483,7 @@ spec:
       retries: 5
   values:
     conversion:
+      backupNamespace: kagent
       enabled: true
       image:
         registry: gsoci.azurecr.io

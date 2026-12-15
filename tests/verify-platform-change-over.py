@@ -162,7 +162,7 @@ COMPONENTS = {
     (META, "templates/_helpers.tpl", "agent-platform.operator.everyone"): (1, "the namespace of a ServiceAccount subject that names none"),
     (META, "templates/_helpers.tpl", "agent-platform.validateMusterConnectorAdmins"): (1, "the namespace of a ServiceAccount subject of the team that names none"),
     (META, "templates/_helpers.tpl", "agent-platform.changeOver.kagentNamespace"): (1, "a manager block's default before the change-over"),
-    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (2, "workspace-manager's kagent controller, the atenet router's admitted kagent controller"),
+    (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (3, "workspace-manager's kagent controller, the atenet router's admitted kagent controller, kagent-crds' CR backup Secrets beside the controller"),
     (CONN, "templates/namespace.yaml", ""): (2, "the kagent namespace itself"),
     (CONN, "templates/kagent/controller-route.yaml", ""): (1, "the kagent controller"),
     (CONN, "templates/kagent/controller-vpa.yaml", ""): (1, "the kagent controller"),

@@ -2023,6 +2023,14 @@ postgres.applicationDatabase.owner. An own value stands. */ -}}
 {{- end -}}
 {{- with $db -}}{{- $_ := set $derived "config" (dict "database" .) -}}{{- end -}}
 {{- end -}}
+{{- if eq .name "kagent-crds" -}}
+{{- /* The CR backup Secrets go to the kagent namespace: in the release
+namespace muster's Secret admission policy refuses a writer that may not get
+Secrets. An own value stands. */ -}}
+{{- if not (dig "conversion" "backupNamespace" "" (index .root.Values "kagent-crds" | default dict)) -}}
+{{- $_ := set $derived "conversion" (dict "backupNamespace" (include "agent-platform.kagent.namespace" .root)) -}}
+{{- end -}}
+{{- end -}}
 {{- if eq .name "kagent" -}}
 {{- /* The worker image follows the chart's Substrate pin, not the kagent build's
 stamp (giantswarm/agent-platform#466): a worker of another Substrate release

@@ -7934,8 +7934,10 @@ cloudnative-pg:  # @schema skipProperties: true; additionalProperties: true
 kagent-crds:  # @schema skipProperties: true; additionalProperties: true
   # The CR conversion from the 1.x line: a hook Job that stops the controller
   # (conversion.controllerDeployment, kagent/kagent-controller), keeps every
-  # api.kagent.dev object in Secrets named kagent-cr-backup-<n> in the release
-  # namespace and rewrites the objects to the 2.0 shape (an Agent's
+  # api.kagent.dev object in Secrets named kagent-cr-backup-<n> in the kagent
+  # namespace (conversion.backupNamespace, derived: muster's Secret admission
+  # policy refuses them in the release namespace) and rewrites the objects to
+  # the 2.0 shape (an Agent's
   # spec.egress becomes the EgressPolicy <agent>-egress). The Secrets stay
   # until deleted by hand (UPGRADE.md). The registry is written out so a mirror
   # (gitops.mirror) moves the Job's image too.
