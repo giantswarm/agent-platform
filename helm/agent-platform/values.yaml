@@ -1543,18 +1543,19 @@ components:  # @schema additionalProperties: true
     # or in a pull request, as the signed-in person, through muster only
     # (x_connector-manager_<tool>). Off by default.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.3.0 is the floor (giantswarm/connector-manager#81,
-    # giantswarm/giantswarm#39961). Its tools take organization and public
-    # in place of namespace, as agent-manager's do, and refuse a call that
-    # still sends namespace; without organization they act on the
+    # 0.4.0 is the floor (giantswarm/giantswarm#39961). From 0.3.0
+    # (giantswarm/connector-manager#81) its tools take organization and
+    # public in place of namespace, as agent-manager's do, and refuse a call
+    # that still sends namespace; without organization they act on the
     # platform's Public connectors, in muster's namespace and, from
     # namespaces.public (derived after the change-over), in public-agents.
     # Platform servers are not connectors, and get_info is gone, so
-    # governedServers.connector-manager no longer names it. The chart takes
-    # helm-mcp-lib's oauth layout as from 0.2.0 (oauth.idp, the 0.1.x
-    # layout, fails the render; giantswarm/giantswarm#39899). The ceiling
-    # is the next minor.
-    versionRange: ">=0.3.0 <0.4.0"
+    # governedServers.connector-manager no longer names it. 0.4.0 adds each
+    # connector's permissions to get_connector and list_connectors
+    # (giantswarm/connector-manager#83). The chart takes helm-mcp-lib's
+    # oauth layout as from 0.2.0 (oauth.idp, the 0.1.x layout, fails the
+    # render; giantswarm/giantswarm#39899). The ceiling is the next minor.
+    versionRange: ">=0.4.0 <0.5.0"
     valuesFrom: connector-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);

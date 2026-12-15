@@ -25,13 +25,13 @@ case below pins one property of that:
   organizations off and on, after the change-over, and with an own selector of muster's;
   with muster serving public-agents (its mcpServerNamespaceSelectors from muster
   5.75.0-rc.1), the organization selector, the list's first entry;
-  namespaces.public, where new Public connectors go (connector-manager 0.3), is public-agents
+  namespaces.public, where new Public connectors go (connector-manager 0.3.0 and later), is public-agents
   only while the change-over is on and muster serves public-agents (an own empty value
   takes it), and absent otherwise: the organizations off or on, and the change-over with
   muster below 5.75.0-rc.1;
   namespaces.default follows muster.muster.namespace and inKagentNamespace;
 - the governance entry muster gets for connector-manager: the reads list_connectors and
-  get_connector are safe, and get_info, which 0.3 removed, is not;
+  get_connector are safe, and get_info, which 0.3.0 removed, is not;
 - muster.url and muster.oauthCallbackPath from muster's mcpClient while it is on;
 - commit mode (github.tokenExchange) from muster's token broker client connector-manager: the
   client ID is the brokerClients key muster registers, whatever the Secret's client-id, and
@@ -49,8 +49,7 @@ case below pins one property of that:
   namespace, or kagent with inKagentNamespace);
 - the guards: no issuer, an own oauth.idp (the 0.1.x layout connector-manager refuses
   from 0.2.0), a differing namespace, selector or public namespace (another one after the
-  change-over, public-agents before it, one that is no string), the derived public namespace
-  with a connector-manager floor below 0.3.0, the exchange's broker without
+  change-over, public-agents before it, one that is no string), the exchange's broker without
   a baseUrl, with two audiences, another secret key, or a Secret in another namespace than
   the manager's (the reference's, or muster.muster.namespace).
 
@@ -216,7 +215,7 @@ def main(meta: str) -> int:
     }, "networkPolicy.mcpBackends.connector-manager")
     ok(f"on: one OCIRepository ({REPOSITORY}/{NAME}, {rng}) and one HelmRelease after muster, the sign-in derived from global.identity, "
        "muster's namespace and pods, no commit mode; connectivity gets the roster entry and the MCP backend entry (MCP port, no ingress policy, API and login egress)")
-    # connector-manager 0.3 has no get_info: a safe entry that names it matches no tool.
+    # connector-manager has no get_info from 0.3.0: a safe entry that names it matches no tool.
     governed = d[("HelmRelease", "muster")]["spec"]["values"]["muster"]["governance"]["governedServers"]
     expect([e.get("safe") for e in governed if e.get("role") == "connectorManager"], [["list_connectors", "get_connector"]],
            "muster's governance entry for connector-manager: its safe reads")
@@ -397,8 +396,6 @@ def main(meta: str) -> int:
          "namespaces.public (public-agents) differs", "namespaces.public public-agents before the change-over"),
         ([*IDENTITY, "--set-json", f"{NAME}.namespaces.public=false"], "namespaces.public (false) differs",
          "a namespaces.public that is no string (the connector-manager chart takes a string only)"),
-        ([*IDENTITY, *ORGANIZATIONS, *change_over, "--set", f"components.{NAME}.versionRange=>=0.2.0 <0.3.0"], "which connector-manager takes from 0.3.0",
-         "the change-over's namespaces.public with a connector-manager floor below 0.3.0, whose chart refuses the key"),
         ([*IDENTITY, "--set-json", f"muster.muster.oauth.server.tokenExchangeBroker={BROKER}", "--set", "muster.muster.oauth.server.baseUrl="],
          "baseUrl is empty", "a broker without muster's baseUrl"),
         ([*IDENTITY, *COMMIT, "--set-json", 'muster.muster.oauth.server.tokenExchangeBroker.clientAudiences.connector-manager=["a","b"]'],

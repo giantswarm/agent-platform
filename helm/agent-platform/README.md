@@ -707,7 +707,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.toolchain-manager.gatedRoster | bool | `true` |  |
 | components.connector-manager.chart | string | `"connector-manager"` |  |
 | components.connector-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.connector-manager.versionRange | string | `">=0.3.0 <0.4.0"` |  |
+| components.connector-manager.versionRange | string | `">=0.4.0 <0.5.0"` |  |
 | components.connector-manager.valuesFrom | string | `"connector-manager"` |  |
 | components.connector-manager.enabled | bool | `false` |  |
 | components.connector-manager.dependsOn[0] | string | `"muster"` |  |

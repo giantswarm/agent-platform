@@ -2768,13 +2768,10 @@ chart's default):
   change-over is on (agent-platform.changeOver) and muster serves it
   (agent-platform.muster.servesPlatformPublic), absent otherwise: new
   Public connectors then go there, except one that forwards the person's
-  identity, and without it they stay in muster's namespace. A floor of
-  components.connector-manager.versionRange below 0.3.0 fails the render
-  while namespaces.public is derived: the 0.2 chart refuses the key. An
-  own value that differs fails the render (an own empty namespaces.default
-  or namespaces.public is unset): the manager would write connectors
-  muster does not serve, or the change-over's connectors in the wrong
-  place;
+  identity, and without it they stay in muster's namespace. An own value
+  that differs fails the render (an own empty namespaces.default or
+  namespaces.public is unset): the manager would write connectors muster
+  does not serve, or the change-over's connectors in the wrong place;
 - muster.url and muster.oauthCallbackPath, muster's
   oauth.mcpClient.publicUrl and callbackPath, while mcpClient is on: the
   redirect URI a connector's OAuth client registers;
@@ -2849,9 +2846,6 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- if and (include "agent-platform.changeOver" .) (include "agent-platform.muster.servesPlatformPublic" .) -}}
 {{- $public = include "agent-platform.platformPublicNamespace" . -}}
 {{- $_ := set $namespaces "public" $public -}}
-{{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "connector-manager" "version" "0.3.0")) -}}
-{{- fail (printf "platformPublicNamespace.changeOver with muster serving public-agents derives connector-manager.namespaces.public, which connector-manager takes from 0.3.0 (the 0.2 chart's schema refuses the key): components.connector-manager.versionRange (%q) — raise the range's floor to 0.3.0" (dig "connector-manager" "versionRange" "" .Values.components)) -}}
-{{- end -}}
 {{- end -}}
 {{- $ownPublic := "" -}}
 {{- if not (kindIs "invalid" $ownNs.public) -}}{{- $ownPublic = toString $ownNs.public -}}{{- end -}}
