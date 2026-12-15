@@ -49,7 +49,8 @@ case below pins one property of that:
   namespace, or kagent with inKagentNamespace);
 - the guards: no issuer, an own oauth.idp (the 0.1.x layout connector-manager refuses
   from 0.2.0), a differing namespace, selector or public namespace (another one after the
-  change-over, public-agents before it), the exchange's broker without
+  change-over, public-agents before it, one that is no string), the derived public namespace
+  with a connector-manager floor below 0.3.0, the exchange's broker without
   a baseUrl, with two audiences, another secret key, or a Secret in another namespace than
   the manager's (the reference's, or muster.muster.namespace).
 
@@ -394,6 +395,10 @@ def main(meta: str) -> int:
          "namespaces.public (elsewhere) differs", "a namespaces.public other than public-agents after the change-over"),
         ([*IDENTITY, *ORGANIZATIONS, "--set", f"{NAME}.namespaces.public=public-agents"],
          "namespaces.public (public-agents) differs", "namespaces.public public-agents before the change-over"),
+        ([*IDENTITY, "--set-json", f"{NAME}.namespaces.public=false"], "namespaces.public (false) differs",
+         "a namespaces.public that is no string (the connector-manager chart takes a string only)"),
+        ([*IDENTITY, *ORGANIZATIONS, *change_over, "--set", f"components.{NAME}.versionRange=>=0.2.0 <0.3.0"], "which connector-manager takes from 0.3.0",
+         "the change-over's namespaces.public with a connector-manager floor below 0.3.0, whose chart refuses the key"),
         ([*IDENTITY, "--set-json", f"muster.muster.oauth.server.tokenExchangeBroker={BROKER}", "--set", "muster.muster.oauth.server.baseUrl="],
          "baseUrl is empty", "a broker without muster's baseUrl"),
         ([*IDENTITY, *COMMIT, "--set-json", 'muster.muster.oauth.server.tokenExchangeBroker.clientAudiences.connector-manager=["a","b"]'],

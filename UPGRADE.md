@@ -24,7 +24,7 @@ With `platformPublicNamespace.changeOver` on and muster serving `public-agents` 
 - **A client that sends `namespace` or calls `get_info` breaks.** Before you take this release, move every caller of `x_connector-manager_*` (a workflow, a script, an agent's prompt or skill) to `organization` and `public`, and drop its calls of `x_connector-manager_get_info`. An agent setting that names `x_connector-manager_get_info` (a `Block` or `Ask` entry, a `tool:` selector) matches nothing afterwards: remove it.
 - **An own `governedServers.connector-manager.safe` that names `get_info`**: remove the entry. muster counts a safe entry that names no tool of its server (`muster_governance_safe_list_unmatched`).
 - **Leave `connector-manager.namespaces.public` unset.** The chart derives it; an own value that differs from the derived one fails the render, also `public-agents` while the change-over is off.
-- **To keep the 0.2 tool API for a time**, hold `components.connector-manager.versionRange: ">=0.2.0 <0.3.0"`, only while the change-over is off: the 0.2 chart's schema refuses the derived `namespaces.public`, and its release then fails.
+- **To keep the 0.2 tool API for a time**, hold `components.connector-manager.versionRange: ">=0.2.0 <0.3.0"`, only while the change-over is off or muster does not serve `public-agents`: the 0.2 chart's schema refuses the derived `namespaces.public`, so the render fails, naming the range.
 
 ## \<current\> → \<next\> (the agentgateway controller gets a PodDisruptionBudget; agentgateway chart floor 2.8.25)
 
