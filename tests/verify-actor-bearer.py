@@ -14,7 +14,9 @@ with its Actor's JWT instead of the person's forwarded token:
   its oauth.server.baseUrl, only from agent-manager's and the agent chart's
   floors (agent-platform.agentManager.musterActorJwtFloor,
   agent-platform.agentChart.musterActorJwtFloor; unset: never), an own value
-  standing.
+  standing. The connectivity release gets the same audience as
+  agent-manager.muster.actorJwtAudience, and its migrate run passes it as
+  AGENT_MANAGER_MUSTER_ACTOR_JWT_AUDIENCE, so existing agents get it too.
 
 An own muster.muster.credentialProvider.actorBearer.enabled: false (passed to
 muster as written), muster's OAuth server off or kagent off derive neither.
@@ -31,6 +33,9 @@ import sys
 import tempfile
 
 HELM = os.environ.get("HELM", "helm")
+CONNECTIVITY = "agent-platform-connectivity"
+CONNECTIVITY_DIR = os.environ.get("CONNECTIVITY_DIR", "helm/agent-platform-connectivity")
+MIGRATION_ON = os.environ.get("MIGRATION_ON", "").split()
 AUDIENCE = "https://muster.ci.example.com"
 ISSUER = "https://idp.ate-system.svc"
 BASE = [
@@ -62,7 +67,7 @@ def releases(chart: str, *flags: str) -> dict:
         name = re.search(r"^  name: (\S+)", doc, re.M)
         if "\nkind: HelmRelease\n" in doc and name:
             out[name.group(1)] = doc
-    for want in ("muster", "agent-manager", "kagent"):
+    for want in ("muster", "agent-manager", "kagent", CONNECTIVITY):
         if want not in out:
             fail(f"no HelmRelease {want} in the render with {' '.join(flags) or 'the base flags'}")
     return out
@@ -130,16 +135,48 @@ def audience(rels: dict) -> str:
     return m.group(1) if m else ""
 
 
+def connectivity_audience(rels: dict) -> str:
+    m = re.search(r"^\s+actorJwtAudience: (\S+)$", block(block(rels[CONNECTIVITY], "agent-manager"), "muster"), re.M)
+    return m.group(1) if m else ""
+
+
+def migrate_audience(*flags: str) -> str:
+    """AGENT_MANAGER_MUSTER_ACTOR_JWT_AUDIENCE of the connectivity chart's migrate run."""
+    r = subprocess.run([HELM, "template", "t", CONNECTIVITY_DIR, *MIGRATION_ON, *flags], capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f"the connectivity render with {' '.join(flags) or 'the migration on'} failed\n{r.stderr}")
+    m = re.search(r"- name: AGENT_MANAGER_MUSTER_ACTOR_JWT_AUDIENCE\n\s+value: \"?([^\"\n]+)\"?$", r.stdout, re.M)
+    return m.group(1) if m else ""
+
+
+def assert_migrate_audience() -> None:
+    if "kind: CronJob" not in subprocess.run([HELM, "template", "t", CONNECTIVITY_DIR, *MIGRATION_ON], capture_output=True, text=True).stdout:
+        fail("MIGRATION_ON renders no migrate CronJob in the connectivity chart")
+    if migrate_audience():
+        fail("without agent-manager.muster.actorJwtAudience the migrate run still gets AGENT_MANAGER_MUSTER_ACTOR_JWT_AUDIENCE")
+    ok("no audience: the migrate run gets no AGENT_MANAGER_MUSTER_ACTOR_JWT_AUDIENCE")
+    got = migrate_audience("--set", f"agent-manager.muster.actorJwtAudience={AUDIENCE}")
+    if got != AUDIENCE:
+        fail(f"the migrate run's AGENT_MANAGER_MUSTER_ACTOR_JWT_AUDIENCE is {got or 'unset'}, want {AUDIENCE}")
+    ok("the migrate run passes agent-manager.muster.actorJwtAudience as AGENT_MANAGER_MUSTER_ACTOR_JWT_AUDIENCE")
+
+
 def assert_audience(chart: str) -> None:
-    if audience(releases(chart)):
-        fail("the placeholder floors are unset, yet agent-manager gets muster.actorJwtAudience")
+    rels = releases(chart)
+    if audience(rels) or connectivity_audience(rels):
+        fail("the placeholder floors are unset, yet agent-manager or the connectivity release gets muster.actorJwtAudience")
     ok("the floors unset: agent-manager gets no muster.actorJwtAudience")
     with tempfile.TemporaryDirectory() as tmp:
         floors = with_floors(chart, tmp, {"agentManager.musterActorJwtFloor": "4.6.0", "agentChart.musterActorJwtFloor": "2.6.0"})
-        got = audience(releases(floors))
+        rels = releases(floors)
+        got = audience(rels)
         if got != AUDIENCE:
             fail(f"at the floors agent-manager's muster.actorJwtAudience is {got or 'unset'}, want muster's oauth.server.baseUrl {AUDIENCE}")
         ok("at the floors agent-manager composes muster's oauth.server.baseUrl as the Actor's JWT audience")
+        got = connectivity_audience(rels)
+        if got != AUDIENCE:
+            fail(f"at the floors the connectivity release's agent-manager.muster.actorJwtAudience is {got or 'unset'}, want {AUDIENCE}")
+        ok("at the floors the connectivity release gets the same audience for the migrate run")
         own = "https://muster-audience.ci.example.com"
         got = audience(releases(floors, "--set", f"muster.muster.credentialProvider.actorBearer.audience={own}"))
         if got != own:
@@ -160,6 +197,7 @@ def assert_audience(chart: str) -> None:
 def main() -> int:
     chart = sys.argv[1]
     assert_audience(chart)
+    assert_migrate_audience()
     assert_bound(releases(chart))
     ok("workspaces off, Substrate on: muster serves the actor bearer and releases nothing, agent-manager binds, kagent lists no actor-JWT provider")
     assert_unbound(releases(chart, "--set", "muster.muster.credentialProvider.actorBearer.enabled=false"), "an own actorBearer.enabled false")

@@ -4102,7 +4102,7 @@ verify-workspace-session-admission: ## Assert kagent's jwt Session admission fol
 .PHONY: verify-actor-bearer
 verify-actor-bearer: ## Assert muster's actor bearer follows Substrate, not the workspaces switch (giantswarm/giantswarm#38993): with kagent on, muster's OAuth server on and workspaces off the muster release's credentialProvider is on with actorBearer and Substrate's issuer and releases nothing, the agent-manager release gets muster.actorBearer true and the kagent release lists the actor-JWT provider muster (muster's host and audience); an own actorBearer.enabled false, muster's OAuth server off and the default render (kagent off) derive none of the three. HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR))"
-	@python3 tests/verify-actor-bearer.py $(CHART_DIR)
+	@CONNECTIVITY_DIR=$(CONNECTIVITY_DIR) MIGRATION_ON="$(MIGRATION_ON)" python3 tests/verify-actor-bearer.py $(CHART_DIR)
 	@echo "muster's actor bearer verified."
 
 .PHONY: verify-migration
