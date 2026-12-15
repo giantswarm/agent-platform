@@ -14329,7 +14329,7 @@ spec:
         - ports:
             - port: "8443"
               protocol: TCP
-    # An external database: wherever substrate.postgres.readWriteConnectionString points.
+    # An external database: wherever substrate.postgres.readWriteConnectionStringSecretRef points.
     - toEntities:
         - cluster
         - world
@@ -15230,10 +15230,6 @@ spec:
     kind: ValidatingPolicy
   - name: disallow-host-path
     kind: ValidatingPolicy
-  - name: disallow-host-ports
-    kind: ValidatingPolicy
-  - name: disallow-privilege-escalation
-    kind: ValidatingPolicy
   - name: require-run-as-non-root-user
     kind: ValidatingPolicy
   - name: require-run-as-nonroot
@@ -15319,7 +15315,7 @@ spec:
   - name: restrict-seccomp-strict
     kind: ValidatingPolicy
   # Matched by resource name (policy-exceptions.yaml says why). Each name
-  # prefix (ate-api-server*, ...) matches the workload's own name and the
+  # prefix (atenet-router*, ...) matches the workload's own name and the
   # names of its ReplicaSets and Pods (<name>-...), not a look-alike name.
   matchConditions:
   - name: substrate-control-plane
@@ -15327,7 +15323,35 @@ spec:
       request.kind.kind in ['Pod', 'Deployment', 'ReplicaSet'] &&
       request.namespace == 'ate-system' &&
       object != null && has(object.metadata.name) &&
-      (object.metadata.name == 'ate-api-server' || object.metadata.name.startsWith('ate-api-server-') || object.metadata.name == 'ate-controller' || object.metadata.name.startsWith('ate-controller-') || object.metadata.name == 'atenet-router' || object.metadata.name.startsWith('atenet-router-') || object.metadata.name == 'atenet-egress' || object.metadata.name.startsWith('atenet-egress-') || object.metadata.name == 'dns' || object.metadata.name.startsWith('dns-'))
+      (object.metadata.name == 'atenet-router' || object.metadata.name.startsWith('atenet-router-') || object.metadata.name == 'atenet-egress' || object.metadata.name.startsWith('atenet-egress-'))
+---
+# Source: agent-platform-connectivity/templates/substrate/policy-exceptions-cel.yaml
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: substrate-api
+  namespace: kube-system
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+    agent-platform.giantswarm.io/substrate-workload: api
+spec:
+  policyRefs:
+  - name: restrict-seccomp-strict
+    kind: ValidatingPolicy
+  # Matched by resource name, as substrate-control-plane is.
+  matchConditions:
+  - name: substrate-api
+    expression: >-
+      request.kind.kind in ['Pod', 'Deployment', 'ReplicaSet'] &&
+      request.namespace == 'ate-system' &&
+      object != null && has(object.metadata.name) &&
+      (object.metadata.name == 'ate-api-server' || object.metadata.name.startsWith('ate-api-server-') || object.metadata.name == 'ate-controller' || object.metadata.name.startsWith('ate-controller-') || object.metadata.name == 'ate-idp-server' || object.metadata.name.startsWith('ate-idp-server-'))
 ---
 # Source: agent-platform-connectivity/templates/substrate/policy-exceptions-cel.yaml
 apiVersion: policies.kyverno.io/v1
@@ -15346,8 +15370,6 @@ metadata:
     agent-platform.giantswarm.io/substrate-workload: podcertificate-controller
 spec:
   policyRefs:
-  - name: require-run-as-nonroot
-    kind: ValidatingPolicy
   - name: restrict-seccomp-strict
     kind: ValidatingPolicy
   matchConditions:
@@ -15409,14 +15431,6 @@ spec:
     ruleNames:
       - host-path
       - autogen-host-path
-  - policyName: disallow-host-ports
-    ruleNames:
-      - host-ports-none
-      - autogen-host-ports-none
-  - policyName: disallow-privilege-escalation
-    ruleNames:
-      - privilege-escalation
-      - autogen-privilege-escalation
   - policyName: require-run-as-non-root-user
     ruleNames:
       - run-as-non-root-user
@@ -15567,11 +15581,45 @@ spec:
         namespaces:
         - ate-system
         names:
-        - ate-api-server*
-        - ate-controller*
         - atenet-router*
         - atenet-egress*
-        - dns*
+---
+# Source: agent-platform-connectivity/templates/substrate/policy-exceptions.yaml
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: substrate-api
+  namespace: kube-system
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+    agent-platform.giantswarm.io/substrate-workload: api
+    policy.giantswarm.io/migrated-to-cel: "true"
+spec:
+  exceptions:
+  - policyName: restrict-seccomp-strict
+    ruleNames:
+      - check-seccomp-strict
+      - autogen-check-seccomp-strict
+  # Matched by resource name, as substrate-control-plane is.
+  match:
+    any:
+    - resources:
+        kinds:
+        - Pod
+        - Deployment
+        - ReplicaSet
+        namespaces:
+        - ate-system
+        names:
+        - ate-api-server*
+        - ate-controller*
+        - ate-idp-server*
 ---
 # Source: agent-platform-connectivity/templates/substrate/policy-exceptions.yaml
 apiVersion: kyverno.io/v2
@@ -15591,10 +15639,6 @@ metadata:
     policy.giantswarm.io/migrated-to-cel: "true"
 spec:
   exceptions:
-  - policyName: require-run-as-nonroot
-    ruleNames:
-      - run-as-non-root
-      - autogen-run-as-non-root
   - policyName: restrict-seccomp-strict
     ruleNames:
       - check-seccomp-strict
@@ -15978,11 +16022,14 @@ spec:
   variables:
     - name: spec
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
-    # An Agent carries its template inline under spec.template.
+    # An Agent carries its template inline under spec.template.inline (or
+    # names an AgentTemplate in spec.template.ref, which this policy holds on
+    # its own write).
     - name: template
       expression: >-
         request.resource.resource == 'agents' ?
-        ('template' in variables.spec ? dyn(variables.spec.template) : dyn({})) : variables.spec
+        ('template' in variables.spec && 'inline' in dyn(variables.spec.template) ?
+        dyn(variables.spec.template.inline) : dyn({})) : variables.spec
     - name: sources
       expression: >-
         ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +
@@ -16153,16 +16200,24 @@ spec:
   variables:
     - name: spec
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
-    # An Agent carries its template inline under spec.template.
+    # An Agent carries its template inline under spec.template.inline (or
+    # names an AgentTemplate in spec.template.ref, which this policy holds on
+    # its own write).
     - name: template
       expression: >-
         request.resource.resource == 'agents' ?
-        ('template' in variables.spec ? dyn(variables.spec.template) : dyn({})) : variables.spec
+        ('template' in variables.spec && 'inline' in dyn(variables.spec.template) ?
+        dyn(variables.spec.template.inline) : dyn({})) : variables.spec
     - name: sources
       expression: >-
         request.resource.resource in ['agents', 'agenttemplates'] ?
         ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +
         ('plugins' in variables.template ? dyn(variables.template.plugins) : dyn([])) : dyn([])
+    - name: modelProviderRefs
+      expression: >-
+        request.resource.resource == 'modelproviderconfigs' ?
+        [string(variables.spec.?discoveryAuth.?secretRef.?name.orValue('')),
+         string(variables.spec.?modelConfigTemplate.?auth.?secretRef.?name.orValue(''))].filter(n, n != '') : dyn([])
     - name: musterRefs
       expression: >-
         request.resource.resource != 'mcpservers' ? dyn([]) :
@@ -16189,8 +16244,7 @@ spec:
         .map(d, has(d.authentication.secretKeyRef.name) ? string(d.authentication.secretKeyRef.name) : '') : dyn([])) +
         (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.spec ?
         [string(variables.spec.apiKeySecret)] : dyn([])) +
-        (request.resource.resource == 'modelproviderconfigs' && 'secretRef' in variables.spec ?
-        [has(variables.spec.secretRef.name) ? string(variables.spec.secretRef.name) : ''] : dyn([])) +
+        variables.modelProviderRefs +
         (request.resource.resource == 'mcpservers' ? variables.musterRefs : dyn([]))).distinct()
     # The names the authorizer is asked about.
     - name: checked

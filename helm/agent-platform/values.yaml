@@ -4127,8 +4127,8 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # kagent namespace from this block with its own Go ADK image at the digest
   # it was published with (config.harnessImages). This block is this chart's:
   # the meta chart writes it to the kagent release's harnesses map
-  # (harnesses.enabled from create, harnesses.kagent with the name kagent,
-  # compaction, env and image, harnesses.snapshotLocation) and does not forward
+  # (harnesses.kagent.enabled from create, with the name kagent, compaction,
+  # env and image; harnesses.snapshotLocation) and does not forward
   # it (agent-platform.kagent.harnesses).
   # An Agent names it by spec.harnessRef (the Generic agent chart renders
   # harnessRef.name: kagent); there is no admission label or selector. The
@@ -8113,20 +8113,19 @@ substrate:  # @schema skipProperties: true; additionalProperties: true
     # ate-secret:// URIs through: name is the URI authority, address the
     # host:port the gateway dials over mTLS (the provider's serving
     # certificate chains to the servicedns CA and names the address host).
-    # muster.giantswarm.io is muster's FetchSecret (its Service in the
-    # platform's namespace, port 50051), which answers a Session's provider
-    # hosts with the person's token and the ChatGPT login with the person's
-    # login: the meta chart turns it on with Substrate (muster.credentialProvider).
+    # The meta chart adds muster.giantswarm.io, muster's FetchSecret, while
+    # muster is on: its Service in the namespace muster lands in
+    # (agent-platform.muster.namespace), port 50051. It answers a Session's
+    # provider hosts with the person's token and the ChatGPT login with the
+    # person's login (muster.credentialProvider); an own entry of that name
+    # with another address fails the render.
     # google-access-token.k8s.io is the credential provider plugin
     # (components.google-access-token-credential-provider, its Service in
     # ate-system as its serving certificate names it), which answers a Vertex
     # AI ModelConfig's actor with a Google access token. An installation that
-    # overrides the list keeps both entries, or a workspace Session's git and
-    # API calls get the gateway's 403 and Vertex AI ModelConfigs stop
+    # overrides the list keeps that entry, or Vertex AI ModelConfigs stop
     # resolving.
     extraCredentialProviders:
-      - name: muster.giantswarm.io
-        address: muster.agent-platform.svc:50051
       - name: google-access-token.k8s.io
         address: google-access-token-credential-provider.ate-system.svc:50051
     # The gateway's ephemeral storage (giantswarm/agent-platform#880):

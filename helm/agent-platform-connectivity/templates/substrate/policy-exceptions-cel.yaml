@@ -29,7 +29,7 @@ metadata:
     agent-platform.giantswarm.io/substrate-workload: atelet
 spec:
   policyRefs:
-  {{- include "agent-platform.kyverno.policyRefs" (dict "root" $ "rules" (list "host-ports-none" "host-path" "restricted-volumes" "adding-capabilities-strict" "run-as-non-root" "run-as-non-root-user" "privilege-escalation" "check-seccomp-strict")) | nindent 2 }}
+  {{- include "agent-platform.kyverno.policyRefs" (dict "root" $ "rules" (list "host-path" "restricted-volumes" "adding-capabilities-strict" "run-as-non-root" "run-as-non-root-user" "check-seccomp-strict")) | nindent 2 }}
   matchConditions:
   - name: substrate-atelet
     expression: >-
@@ -112,7 +112,7 @@ spec:
   policyRefs:
   {{- include "agent-platform.kyverno.policyRefs" (dict "root" $ "rules" (list "require-drop-all" "run-as-non-root" "privilege-escalation" "check-seccomp-strict")) | nindent 2 }}
   # Matched by resource name (policy-exceptions.yaml says why). Each name
-  # prefix (ate-api-server*, ...) matches the workload's own name and the
+  # prefix (atenet-router*, ...) matches the workload's own name and the
   # names of its ReplicaSets and Pods (<name>-...), not a look-alike name.
   matchConditions:
   - name: substrate-control-plane
@@ -120,7 +120,27 @@ spec:
       request.kind.kind in ['Pod', 'Deployment', 'ReplicaSet'] &&
       request.namespace == '{{ $ns }}' &&
       object != null && has(object.metadata.name) &&
-      ({{- range $i, $name := list "ate-api-server" "ate-controller" "atenet-router" "atenet-egress" "dns" }}{{ if $i }} || {{ end }}object.metadata.name == '{{ $name }}' || object.metadata.name.startsWith('{{ $name }}-'){{ end }})
+      ({{- range $i, $name := list "atenet-router" "atenet-egress" }}{{ if $i }} || {{ end }}object.metadata.name == '{{ $name }}' || object.metadata.name.startsWith('{{ $name }}-'){{ end }})
+---
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: substrate-api
+  namespace: {{ $polexNs }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+    agent-platform.giantswarm.io/substrate-workload: api
+spec:
+  policyRefs:
+  {{- include "agent-platform.kyverno.policyRefs" (dict "root" $ "rules" (list "check-seccomp-strict")) | nindent 2 }}
+  # Matched by resource name, as substrate-control-plane is.
+  matchConditions:
+  - name: substrate-api
+    expression: >-
+      request.kind.kind in ['Pod', 'Deployment', 'ReplicaSet'] &&
+      request.namespace == '{{ $ns }}' &&
+      object != null && has(object.metadata.name) &&
+      ({{- range $i, $name := list "ate-api-server" "ate-controller" "ate-idp-server" }}{{ if $i }} || {{ end }}object.metadata.name == '{{ $name }}' || object.metadata.name.startsWith('{{ $name }}-'){{ end }})
 ---
 apiVersion: policies.kyverno.io/v1
 kind: PolicyException
@@ -132,7 +152,7 @@ metadata:
     agent-platform.giantswarm.io/substrate-workload: podcertificate-controller
 spec:
   policyRefs:
-  {{- include "agent-platform.kyverno.policyRefs" (dict "root" $ "rules" (list "run-as-non-root" "check-seccomp-strict")) | nindent 2 }}
+  {{- include "agent-platform.kyverno.policyRefs" (dict "root" $ "rules" (list "check-seccomp-strict")) | nindent 2 }}
   matchConditions:
   - name: substrate-podcertificate-controller
     expression: >-

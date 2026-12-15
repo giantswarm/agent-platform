@@ -27,7 +27,7 @@ listed), for every requester, cluster-admin included:
   * agent-platform-organization-workerpool-copy: a WorkerPool written there is
     a copy of the platform WorkerPool (kagent.substrateWorkerPool.name in the
     kagent namespace, the policy's parameter): the same name, workerImage,
-    template and sandboxClass; only replicas may differ. That is the sandbox
+    template and sandboxClasses; only replicas may differ. That is the sandbox
     shape of an organization. Without the platform WorkerPool every WorkerPool
     write there is refused.
 
@@ -164,7 +164,7 @@ spec:
       {{- toYaml $set.namespaces | nindent 6 }}
     resourceRules:
       - apiGroups: ["ate.dev"]
-        apiVersions: ["v1alpha1"]
+        apiVersions: ["*"]
         operations: ["CREATE", "UPDATE"]
         resources: ["workerpools"]
   validations:
@@ -177,7 +177,7 @@ spec:
       reason: Forbidden
       message: >-
         a WorkerPool in {{ $set.where }} is a copy of the WorkerPool {{ $kagentNs }}/{{ $pool }}:
-        the same name and spec (workerImage, template, sandboxClass), only replicas may differ
+        the same name and spec (workerImage, template, sandboxClasses), only replicas may differ
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

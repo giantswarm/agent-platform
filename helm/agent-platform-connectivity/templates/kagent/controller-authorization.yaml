@@ -14,7 +14,7 @@ while on) and to which an installation adds its own peers.
 */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent") }}
 {{- $kagent := .Values.kagent | default dict }}
-{{- $kagentNs := $kagent.namespaceOverride | default .Release.Namespace }}
+{{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
 {{- $fullname := $kagent.fullnameOverride | default "kagent" }}
 {{- $sa := dig "controller" "serviceAccount" "name" "" $kagent | default (printf "%s-controller" $fullname) }}
 ---
