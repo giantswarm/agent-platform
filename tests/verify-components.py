@@ -631,6 +631,11 @@ def main(meta: str, connectivity: str) -> int:
         fail("kagent.substrateWorkerPool.workerImage is set in values.yaml; the chart derives the worker from components.substrate.versionRange's floor, the key stays empty here (#466)")
     if not re.search(rf"^  workerImage: {re.escape(worker_image)}$", hr_values(on[("HelmRelease", "kagent")]), re.M):
         fail(f"the kagent release does not carry substrateWorkerPool.workerImage {worker_image!r}, the worker of the Substrate release the chart pins (the floor of components.substrate.versionRange) — the worker and the atelet are one Substrate release (#466)")
+    if not re.search(r"^  backupNamespace: kagent$", hr_values(on[("HelmRelease", "kagent-crds")]), re.M):
+        fail("the kagent-crds release does not carry conversion.backupNamespace kagent, the kagent namespace: in the release namespace muster's Secret admission policy refuses the CR backup")
+    own = docs(render(meta, [*ci, *ON, "--set", "kagent-crds.conversion.backupNamespace=elsewhere"]))
+    if not re.search(r"^  backupNamespace: elsewhere$", hr_values(own[("HelmRelease", "kagent-crds")]), re.M):
+        fail("an own kagent-crds.conversion.backupNamespace does not reach the kagent-crds release")
     if substrate_pins != {substrate_pin}:
         fail(f"the Substrate pin is not one version: the floor of components.substrate.versionRange {substrate_pin!r}, the BOM {sorted(substrate_pins)} — the two Substrate charts and the derived worker image are one release of the line")
     print(f"ok: the customer BOM pins the extras, the kagent line and the managers exactly, and not the wiring chart; the kagent release's worker image is {worker_image}, the chart's own Substrate pin")
