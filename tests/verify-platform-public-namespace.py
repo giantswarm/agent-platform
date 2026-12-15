@@ -48,7 +48,11 @@ that overlap). The two renders must say:
   is at the floor. Below it and with the organizations off it gets
   none; an own
   muster.muster.platformNamespaces fails the render where it differs, or where
-  the chart derives none (muster's chart below the floor refuses the key);
+  the chart derives none (muster's chart below the floor refuses the key).
+  The floor read is that of the range muster's OCIRepository selects: where
+  gitops.prereleases leaves it as written (the exact version 6.0.0,
+  components.muster.prereleases: false, a semverFilter) 6.0.0 meets the 6.x
+  floor 6.0.0-rc.76, where it widens >=6.0.0 to 6.0.0-0 it does not;
 - the Helm ServiceAccount (kagent.fluxServiceAccountName) is there with the
   Role of the kagent namespace, bound to it alone;
 - agent-manager migrate manages it (AGENT_MANAGER_MANAGED_NAMESPACES) and holds
@@ -321,6 +325,28 @@ def check_platform_names(chart, conn):
         m = on_.docs(on_.meta(chart, *(on_.ON if on else []), *SHAPE, *extra), f"meta, {what}")
         got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
         check(got == want, f"{what}: muster's release gets platformNamespaces {want} ({got})")
+    # The floor check reads the range muster's OCIRepository selects
+    # (agent-platform.componentRef), not an estimate of how gitops.prereleases
+    # widens it: where components.yaml keeps the range as written (an exact
+    # version, components.muster.prereleases: false, a semverFilter) a 6.x floor
+    # of 6.0.0 holds, and an own matching value renders.
+    pre = ["--set", "gitops.prereleases=true"]
+    for what, extra, semver in (
+        ("muster 6.0.0 with gitops.prereleases (an exact version stays as written)",
+         [*pre, "--set", "components.muster.versionRange=6.0.0"], "6.0.0"),
+        ("muster >=6.0.0 <7.0.0 with gitops.prereleases and components.muster.prereleases: false",
+         [*pre, "--set", "components.muster.prereleases=false", "--set", "components.muster.versionRange=>=6.0.0 <7.0.0"], ">=6.0.0 <7.0.0"),
+        ("muster >=6.0.0 <7.0.0 with gitops.prereleases and a semverFilter",
+         [*pre, "--set", "components.muster.semverFilter=^v?6[.]", "--set", "components.muster.versionRange=>=6.0.0 <7.0.0"], ">=6.0.0 <7.0.0"),
+    ):
+        for own in ([], ["--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]']):
+            label = f"{what}{', its own matching platformNamespaces' if own else ''}"
+            m = on_.docs(on_.meta(chart, *on_.ON, *SHAPE, *extra, *own), f"meta, {label}")
+            got = (values(m, "muster").get("muster") or {}).get("platformNamespaces")
+            check(got == [PUBLIC], f"{label}: muster's release gets platformNamespaces {[PUBLIC]} ({got})")
+            src = on_.find(m, "OCIRepository", on_.release(m, "muster")["chartRef"]["name"])
+            got = src["spec"]["ref"].get("semver") if src else None
+            check(got == semver, f"{label}: muster's OCIRepository selects {semver!r}, the range the floor check read ({got!r})")
     for what, extra, needle in (
         ("an own platformNamespaces that names another namespace at the floor",
          [*MUSTER_NAMES_AT, "--set-json", 'muster.muster.platformNamespaces=["shared"]'],
@@ -333,6 +359,17 @@ def check_platform_names(chart, conn):
          "differs from the one agentPlatformOrganizations.enabled derives"),
         ("an own empty platformNamespaces below the floor",
          [*MUSTER_AT, "--set-json", "muster.muster.platformNamespaces=[]"],
+         "is set, but below muster 5.78.0-rc.1 on the 5.x line"),
+        ("an own platformNamespaces below the 6.x floor",
+         ["--set", "components.muster.versionRange=>=6.0.0-rc.75 <7.0.0-0", "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'],
+         "is set, but below muster 5.78.0-rc.1 on the 5.x line or 6.0.0-rc.76 on the 6.x line"),
+        ("an own platformNamespaces at >=6.0.0 <7.0.0 widened by gitops.prereleases to 6.0.0-0",
+         ["--set", "components.muster.versionRange=>=6.0.0 <7.0.0", "--set", "gitops.prereleases=true",
+          "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'],
+         "is set, but below muster 5.78.0-rc.1 on the 5.x line or 6.0.0-rc.76 on the 6.x line"),
+        ("an own platformNamespaces at >=5.77.0 <6.0.0 widened by gitops.prereleases",
+         ["--set", "components.muster.versionRange=>=5.77.0 <6.0.0", "--set", "gitops.prereleases=true",
+          "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'],
          "is set, but below muster 5.78.0-rc.1 on the 5.x line"),
     ):
         r = on_.meta(chart, *on_.ON, *SHAPE, *extra)

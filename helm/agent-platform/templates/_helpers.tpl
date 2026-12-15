@@ -6761,18 +6761,22 @@ The first muster release of the 6.x line that takes muster.platformNamespaces
 {{- define "agent-platform.muster.platformNamespacesFloor6" -}}6.0.0-rc.76{{- end -}}
 
 {{/*
-"true" when the floor of each alternative of components.muster.versionRange
-(split on "||") is at or above the release that takes muster.platformNamespaces
-on its line, else empty. An alternative without a floor
-(agent-platform.semverRangeFloor) never holds. The floor of its line:
+"true" when the floor of each alternative (split on "||") of the range muster's
+OCIRepository selects is at or above the release that takes
+muster.platformNamespaces on its line, else empty. The range is the one
+templates/components.yaml renders (agent-platform.componentRef): with
+gitops.prereleases widened where it widens it, and as written where it does not
+(an exact version, a semverFilter, components.muster.prereleases: false). An
+alternative without a floor (agent-platform.semverRangeFloor) never holds. The
+floor of its line:
   - 5.x and below: agent-platform.muster.platformNamespacesFloor, its
     pre-release ignored as agent-platform.componentFloorAtLeast does, so a
     floor of 5.78.0 widened to 5.78.0-0 by gitops.prereleases holds (5.78.0's
     first release candidate takes the key);
   - 6.x and later: agent-platform.muster.platformNamespacesFloor6, compared with
     its release candidate number, because the 6.0.0 release candidates before
-    it refuse the key; a floor without a pre-release counts as widened to -0
-    with gitops.prereleases, so 6.0.0 then does not hold.
+    it refuse the key; a floor of 6.0.0 widened to 6.0.0-0 does not hold, the
+    exact version 6.0.0 or an unwidened >=6.0.0 does.
 The limit: it reads the floors only, as every muster floor of this chart does.
 An alternative with a pre-release floor and a plain <6.0.0 bound (Flux then
 admits 6.0.0 release candidates), or a bound above 6.0.0-0, also admits the
@@ -6783,8 +6787,7 @@ release. Hold a 5.x release candidate floor with <6.0.0-0.
 Usage: include "agent-platform.muster.takesPlatformNamespaces" .
 */}}
 {{- define "agent-platform.muster.takesPlatformNamespaces" -}}
-{{- $range := toString (dig "muster" "versionRange" "" .Values.components) -}}
-{{- $widened := dig "prereleases" false (.Values.gitops | default dict) -}}
+{{- $range := (include "agent-platform.componentRef" (dict "root" . "key" "muster") | fromJson).range -}}
 {{- $floor5 := semver (regexReplaceAll "-.*$" (include "agent-platform.muster.platformNamespacesFloor" .) "") -}}
 {{- $floor6 := semver (include "agent-platform.muster.platformNamespacesFloor6" .) -}}
 {{- $ok := and (trim $range) true -}}
@@ -6795,9 +6798,7 @@ Usage: include "agent-platform.muster.takesPlatformNamespaces" .
 {{- else if lt ((semver $raw).Major | int) 6 -}}
 {{- if lt ((semver (regexReplaceAll "-.*$" $raw "")).Compare $floor5) 0 -}}{{- $ok = false -}}{{- end -}}
 {{- else -}}
-{{- $v := $raw -}}
-{{- if and $widened (not (contains "-" $raw)) -}}{{- $v = printf "%s-0" $raw -}}{{- end -}}
-{{- if lt ((semver $v).Compare $floor6) 0 -}}{{- $ok = false -}}{{- end -}}
+{{- if lt ((semver $raw).Compare $floor6) 0 -}}{{- $ok = false -}}{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if $ok -}}true{{- end -}}
@@ -8751,6 +8752,44 @@ than silently staying stable-only.
 {{- fail (printf "gitops.prereleases: %s=%q has no version to admit pre-releases for; write the range with explicit bounds (>=A <B)" .key .range) -}}
 {{- end -}}
 {{- dict "range" (join " " $out) "admits" $admits | toJson -}}
+{{- end -}}
+
+{{/*
+The version constraint the OCIRepository of components.<key> selects with, as
+JSON {"range": ..., "filter": ...} — the one templates/components.yaml renders,
+and the one every check of the version a component runs reads (a range of its
+own estimate could differ from it): the entry's range, or — for a chart released
+off this chart's tag (releasedWithChart) — this chart's exact version.
+gitops.prereleases widens a range (agent-platform.admitPrereleases; never the
+exact version, a dev channel's filtered one, nor a component with prereleases:
+false) and filters the tags to releases and release candidates
+(agent-platform.releaseTagFilter). A range whose own bound carries a pre-release
+gets the same filter whatever gitops.prereleases says. Empty strings where
+there is none.
+Usage: include "agent-platform.componentRef" (dict "root" $root "key" "<component>") | fromJson
+*/}}
+{{- define "agent-platform.componentRef" -}}
+{{- $root := .root -}}
+{{- $key := .key -}}
+{{- $g := $root.Values.gitops | default dict -}}
+{{- $c := index ($root.Values.components | default dict) $key | default dict -}}
+{{- $semver := toString ($c.versionRange | default "") -}}
+{{- $filter := toString ($c.semverFilter | default "") -}}
+{{- if $c.releasedWithChart -}}
+{{- $ownVersion := include "agent-platform.chartVersion" $root -}}
+{{- $selfRepo := trimSuffix "/" (($g.self | default dict).repository | default "") -}}
+{{- if and $semver (not $c.semverFilter) (eq (trimSuffix "/" ($c.repository | default "")) $selfRepo) -}}
+{{- fail (printf "components.%s.versionRange=%q pins a chart that is released with this chart: its version is this chart's own (%s), and a pin behind or ahead of it fails the release on every installation (giantswarm/agent-platform#431, #441, #339). Remove the pin. A development build keeps its knobs: a semverFilter selects a dev channel, another repository a chart pushed by hand" $key $semver $ownVersion) -}}
+{{- end -}}
+{{- if not $semver }}{{ $semver = $ownVersion }}{{ end -}}
+{{- else if and $semver $g.prereleases (not $c.semverFilter) (ne (toString $c.prereleases) "false") -}}
+{{- $widened := include "agent-platform.admitPrereleases" (dict "range" $semver "key" (printf "components.%s.versionRange" $key)) | fromJson -}}
+{{- $semver = $widened.range -}}
+{{- if $widened.admits }}{{ $filter = include "agent-platform.releaseTagFilter" $root }}{{ end -}}
+{{- else if and $semver (not $filter) (regexMatch "(^|[ ,])[<>=~^]+v?[0-9]+(\\.[0-9]+){0,2}-" $semver) -}}
+{{- $filter = include "agent-platform.releaseTagFilter" $root -}}
+{{- end -}}
+{{- dict "range" $semver "filter" $filter | toJson -}}
 {{- end -}}
 
 {{/*
