@@ -28,8 +28,14 @@ CONNECTIVITY_DIR ?= helm/agent-platform-connectivity
 # refuse it.
 ifneq ($(VERIFY_LOCAL_CHARTS),)
 export VERIFY_LOCAL_CHARTS
+# A recursive make (tests/run-verify.py) inherits the wrapper first on PATH, so
+# it keeps the real helm its parent found instead of finding the wrapper.
+ifeq ($(origin VERIFY_REAL_HELM),undefined)
 export VERIFY_REAL_HELM := $(shell command -v $(HELM))
+endif
+ifeq ($(filter $(CURDIR)/tests/local-charts-bin,$(subst :, ,$(PATH))),)
 export PATH := $(CURDIR)/tests/local-charts-bin:$(PATH)
+endif
 override HELM := helm
 endif
 # The component floors and ranges, read from the one place they are declared:
