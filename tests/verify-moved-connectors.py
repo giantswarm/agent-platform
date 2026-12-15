@@ -494,6 +494,20 @@ def test_meta_platform():
                     "--organization-namespaces=none", f"--report-configmap={REPORT}"]
             check(args_ == want, f"{what}: {name} runs {want}, no --platform-namespaces ({args_})")
 
+    # The meta render refuses a migrate without --platform-namespaces itself:
+    # the default agent-manager range's floor, or an own release tag below it.
+    no_tag = [a for a in on if a not in PLATFORM_TAG]
+    for what, extra in (("the default agent-manager range", []), ("an own tag 5.0.0-rc.36", tag("5.0.0-rc.36"))):
+        r = on_.meta(META, *no_tag, *muster_floor, *extra, *MOVE)
+        check(r.returncode != 0 and "has no --platform-namespaces" in r.stderr and "4.10.0-rc.1" in r.stderr and "5.0.0-rc.37" in r.stderr,
+              f"the organizations on, muster at the floor, {what}: the meta render fails naming the flag and both versions "
+              f"({r.stderr.strip()[-250:]})")
+    for what, extra in (("a branch build", tag("4.6.0-r0a1b2c3t20261210120000h0123abc")), ("5.0.0-rc.37", tag("5.0.0-rc.37"))):
+        r = on_.meta(META, *no_tag, *muster_floor, *extra, *MOVE)
+        check(r.returncode == 0, f"the organizations on, muster at the floor, {what}: the meta render passes ({r.stderr.strip()[-250:]})")
+    r = on_.meta(META, *no_tag, *muster_floor)
+    check(r.returncode == 0, f"the move empty, the default agent-manager range: the meta render passes ({r.stderr.strip()[-250:]})")
+
     r = on_.meta(META, *on, *MOVE, *PLATFORM)
     check(r.returncode != 0 and "agentManager.migration.connectorMove.platformNamespaces" in r.stderr and "muster's own platformNamespaces" in r.stderr,
           f"an own agentManager.migration.connectorMove.platformNamespaces fails the meta render ({r.stderr.strip()[-200:]})")

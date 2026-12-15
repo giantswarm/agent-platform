@@ -3540,7 +3540,10 @@ differ; else empty, and the connectivity release's values stay as they were.
 muster exposes the servers of those namespaces without the namespace segment,
 so a move into one of them renames no tool: migrate then keeps the tool:
 selectors. An own agentManager.migration.connectorMove.platformNamespaces
-fails the render: only muster's list is right.
+fails the render: only muster's list is right. With the list not empty and
+the migration on, a migrate release without --platform-namespaces
+(agent-platform.agentManager.migrationImageTag below 4.10.0-rc.1 on 4.x,
+5.0.0-rc.37 on 5.x) fails the render too.
 Usage: include "agent-platform.connectorMove.platformNamespaces" . | fromJsonArray
 */}}
 {{- define "agent-platform.connectorMove.platformNamespaces" -}}
@@ -3553,6 +3556,18 @@ Usage: include "agent-platform.connectorMove.platformNamespaces" . | fromJsonArr
 {{- end -}}
 {{- if and (dig "movedConnectors" list $move) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- $out = (include "agent-platform.muster.organizations" . | fromJson).platformNamespaces | default list -}}
+{{- end -}}
+{{- end -}}
+{{- /* The runs then pass --platform-namespaces: refuse here, at the meta
+render, a migrate release without it, by the rules of the connectivity
+chart's agent-platform.kagent.migration.connectorMoveImage (a tag that reads
+as no release, and a branch build, pass), rather than leave the connectivity
+release to fail later in the cluster. */ -}}
+{{- if and $out (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (ne (toString (dig "migration" "enabled" true (.Values.agentManager | default dict))) "false") -}}
+{{- $tag := include "agent-platform.agentManager.migrationImageTag" . -}}
+{{- $release := regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
+{{- if and $release (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $release).Prerelease))) (not (semverCompare ">=4.10.0-rc.1 <5.0.0-0 || >=5.0.0-rc.37" $release)) -}}
+{{- fail (printf "agentManager.migration.connectorMove.movedConnectors is set and muster's release gets platformNamespaces (%s), which the move runs pass as --platform-namespaces, but their agent-manager (agentManager.migration.image.tag, or the floor of components.agent-manager.versionRange: %q) has no --platform-namespaces: it needs 4.10.0-rc.1 or later on 4.x, 5.0.0-rc.37 or later on 5.x; raise the range's floor or set the tag in a change of its own first" (join ", " $out) $tag) -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
