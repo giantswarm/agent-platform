@@ -397,8 +397,8 @@ def agreement(m, c):
         out.append((name in vaps and f"'{user}'" in flat(vaps[name]), f"{name} names the operator as {user}"))
 
     peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}}, "podSelector": {"matchLabels": names["podLabels"]}}
-    out.append((peer in release(m, "kagent")["values"]["controller"]["networkPolicy"]["from"],
-                "the kagent release admits the operator's pods by podLabels in its namespace"))
+    out.append((peer in release(m, "agent-platform-connectivity")["values"]["kagent"]["controller"]["networkPolicy"]["from"],
+                "the connectivity release admits the operator's pods to kagent by podLabels in its namespace"))
     flavor = ov["networkPolicy"]["flavor"] or "kubernetes"
     kind = "CiliumNetworkPolicy" if flavor == "cilium" else "NetworkPolicy"
     egress = find(c, kind, "agent-platform-connectivity-operator-egress")
@@ -466,7 +466,7 @@ def agreement(m, c):
     out.append((all(bool(s.get("namespace")) == (s["kind"] == "ServiceAccount") for s in forwarded),
                 f"every ServiceAccount of the operator's everyone names its namespace, no User or Group one ({forwarded})"))
 
-    label = release(m, "kagent")["values"]["controller"]["authorization"]["namespaceSelector"]
+    label = {e["name"]: e.get("value") for e in release(m, "kagent")["values"]["controller"].get("env", [])}["KAGENT_EXTENSIONS_NAMESPACE_SELECTOR"]
     # The platform public namespace the operator keeps: the connectivity
     # chart's Namespace, unlabelled, named by the policies that admit the
     # operator and hold the workers there.

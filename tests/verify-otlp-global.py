@@ -191,7 +191,8 @@ def exporters(values: dict) -> dict:
     """Every exporter's endpoint as its release (or the connectivity release, for the data plane) carries it."""
     kagent, muster, kg, sub, conn = (values[n] for n in ("kagent", "muster", "klaus-gateway", "substrate", "agent-platform-connectivity"))
     return {
-        "kagent": get(kagent, ["otel", "exporter", "otlp", "endpoint"]),
+        "kagent traces": get(kagent, ["config", "telemetry", "traces", "endpoint"]),
+        "kagent logs": get(kagent, ["config", "telemetry", "logs", "endpoint"]),
         "muster": get(muster, ["muster", "observability", "otel", "endpoint"]),
         "klaus-gateway": get(kg, ["observability", "otlpEndpoint"]),
         "substrate": get(sub, ["otel", "endpoint"]),
@@ -305,11 +306,11 @@ def case_defaults(meta: str, conn_chart: str, tmp: str) -> None:
     values, conn, k8s = meta_and_conn(meta, conn_chart, [], tmp, "defaults")
     expect("defaults: exporters", set(exporters(values).values()), {DEFAULT_EP})
     kagent, muster, kg, sub, cv = (values[n] for n in ("kagent", "muster", "klaus-gateway", "substrate", "agent-platform-connectivity"))
-    expect("defaults: kagent protocol", get(kagent, ["otel", "exporter", "otlp", "protocol"]), "grpc")
-    expect("defaults: kagent traces enabled", get(kagent, ["otel", "traces", "enabled"]), "true")
-    expect("defaults: kagent logs enabled", get(kagent, ["otel", "logs", "enabled"]), "true")
+    for signal in ("traces", "logs"):
+        expect(f"defaults: kagent {signal} protocol", get(kagent, ["config", "telemetry", signal, "protocol"]), "grpc")
+        expect(f"defaults: kagent runtime {signal} endpoint", get(kagent, ["config", "runtimeDefaults", "telemetry", signal, "endpoint"]), DEFAULT_EP)
     expect("defaults: kagent controller header", env(kagent, ["controller", "env"], "OTEL_EXPORTER_OTLP_HEADERS"), "X-Scope-OrgID=giantswarm")
-    expect("defaults: kagent Harness header", env(kagent, ["harness", "env"], "OTEL_EXPORTER_OTLP_HEADERS"), "X-Scope-OrgID=giantswarm")
+    expect("defaults: kagent Harness header", env(kagent, ["harnesses", "kagent", "env"], "OTEL_EXPORTER_OTLP_HEADERS"), "X-Scope-OrgID=giantswarm")
     expect("defaults: muster protocol", get(muster, ["muster", "observability", "otel", "protocol"]), "grpc")
     expect("defaults: muster headers", get(muster, ["muster", "observability", "otel", "headers"]), "X-Scope-OrgID=giantswarm")
     expect("defaults: klaus-gateway headers", get(kg, ["observability", "otlpHeaders", "X-Scope-OrgID"]), "giantswarm")
@@ -335,8 +336,8 @@ def case_customer(meta: str, conn_chart: str, tmp: str) -> None:
     values, conn, k8s = meta_and_conn(meta, conn_chart, flags, tmp, "customer")
     expect("customer: exporters", set(exporters(values).values()), {CUSTOMER_EP})
     kagent, muster, kg, sub, cv = (values[n] for n in ("kagent", "muster", "klaus-gateway", "substrate", "agent-platform-connectivity"))
-    for owner in ("controller", "harness"):
-        expect(f"customer: kagent {owner} headers", env(kagent, [owner, "env"], "OTEL_EXPORTER_OTLP_HEADERS"), "X-Scope-OrgID=acme,X-Team=platform")
+    for owner, path in (("controller", ["controller", "env"]), ("Harness", ["harnesses", "kagent", "env"])):
+        expect(f"customer: kagent {owner} headers", env(kagent, path, "OTEL_EXPORTER_OTLP_HEADERS"), "X-Scope-OrgID=acme,X-Team=platform")
     expect("customer: muster headers", get(muster, ["muster", "observability", "otel", "headers"]), "X-Scope-OrgID=acme,X-Team=platform")
     expect("customer: klaus-gateway tenant header", get(kg, ["observability", "otlpHeaders", "X-Scope-OrgID"]), "acme")
     expect("customer: klaus-gateway extra header", get(kg, ["observability", "otlpHeaders", "X-Team"]), "platform")
@@ -357,7 +358,7 @@ def case_customer(meta: str, conn_chart: str, tmp: str) -> None:
 
 def case_tls(meta: str, conn_chart: str, tmp: str) -> None:
     values, conn, _ = meta_and_conn(meta, conn_chart, ["--set", f"{OTLP}.endpoint=https://otlp.example.com"], tmp, "tls")
-    expect("tls: kagent endpoint", get(values["kagent"], ["otel", "exporter", "otlp", "endpoint"]), "https://otlp.example.com")
+    expect("tls: kagent endpoint", get(values["kagent"], ["config", "telemetry", "traces", "endpoint"]), "https://otlp.example.com")
     expect("tls: substrate signals left on", get(values["substrate"], ["otel", "traces", "enabled"]), None)
     # The actors' egress gateway reaches an external collector through its world
     # rule: no cluster entity there (giantswarm/agent-platform#1268).
@@ -388,7 +389,8 @@ def case_explicit(meta: str, conn_chart: str, tmp: str) -> None:
         flags += ["--set", f"{k}={v}"]
     values, conn, k8s = meta_and_conn(meta, conn_chart, flags, tmp, "explicit")
     expect("explicit: exporters", exporters(values), {
-        "kagent": CUSTOMER_EP,
+        "kagent traces": own["kagent.otel.traces.endpoint"],
+        "kagent logs": CUSTOMER_EP,
         "muster": own["muster.muster.observability.otel.endpoint"],
         "klaus-gateway": own["klausGateway.observability.otlpEndpoint"],
         "substrate": own["substrate.otel.endpoint"],
@@ -400,7 +402,7 @@ def case_explicit(meta: str, conn_chart: str, tmp: str) -> None:
            [("own-agent-manager", "4317")])
     expect("explicit: model-manager OTLP rules", otlp_rules(doc(conn, "CiliumNetworkPolicy", COMPONENT_POLICIES["model-manager"])),
            [("customer-otel", "14317")])
-    expect("explicit: kagent traces endpoint", get(values["kagent"], ["otel", "traces", "endpoint"]), own["kagent.otel.traces.endpoint"])
+    expect("explicit: kagent runtime traces endpoint", get(values["kagent"], ["config", "runtimeDefaults", "telemetry", "traces", "endpoint"]), own["kagent.otel.traces.endpoint"])
     expect("explicit: substrate tenant label", get(values["substrate"], ["podLabels", "observability.giantswarm.io/tenant"]), "own")
     expect("explicit: muster headers", get(values["muster"], ["muster", "observability", "otel", "headers"]), "X-Scope-OrgID=own")
     expect("explicit: kagent controller OTLP rules", sorted(otlp_rules(doc(conn, "CiliumNetworkPolicy", KAGENT_POLICIES[0]))),
@@ -431,14 +433,13 @@ def check_exports_nothing(meta: str, conn_chart: str, flags: list, tmp: str, wha
     values, conn, k8s = meta_and_conn(meta, conn_chart, flags, tmp, what.replace(" ", "-"))
     got = exporters(values)
     expect(f"{what}: exporters", {k: v for k, v in got.items() if k != "data plane"},
-           {"kagent": '""', "muster": '""', "klaus-gateway": '""', "substrate": '""',
+           {"kagent traces": None, "kagent logs": None, "muster": '""', "klaus-gateway": '""', "substrate": '""',
             **{c: '""' for c in COMPONENTS}})
     expect(f"{what}: mcp-kubernetes exporter", mcp_kubernetes(values)["tracingExporter"], "none")
     check_components(conn, k8s, None, what)
     expect(f"{what}: data-plane endpoint entry", got["data plane"], None)
     kagent = values["kagent"]
-    expect(f"{what}: kagent traces enabled", get(kagent, ["otel", "traces", "enabled"]), "false")
-    expect(f"{what}: kagent logs enabled", get(kagent, ["otel", "logs", "enabled"]), "false")
+    expect(f"{what}: kagent telemetry", get(kagent, ["config", "telemetry"]), None)
     expect(f"{what}: kagent controller header", env(kagent, ["controller", "env"], "OTEL_EXPORTER_OTLP_HEADERS"), None)
     for signal in ("traces", "metrics", "logs"):
         expect(f"{what}: substrate {signal} enabled (else localhost:4317)", get(values["substrate"], ["otel", signal, "enabled"]), "false")
@@ -456,7 +457,7 @@ def case_empty_tenant(meta: str, conn_chart: str, tmp: str) -> None:
             fail(f"no tenant: the {name} release still sends an X-Scope-OrgID header")
     kagent = values["kagent"]
     expect("no tenant: kagent controller header", env(kagent, ["controller", "env"], "OTEL_EXPORTER_OTLP_HEADERS"), None)
-    expect("no tenant: kagent Harness header", env(kagent, ["harness", "env"], "OTEL_EXPORTER_OTLP_HEADERS"), None)
+    expect("no tenant: kagent Harness header", env(kagent, ["harnesses", "kagent", "env"], "OTEL_EXPORTER_OTLP_HEADERS"), None)
     expect("no tenant: muster headers", get(values["muster"], ["muster", "observability", "otel", "headers"]), '""')
     expect("no tenant: klaus-gateway headers", get(values["klaus-gateway"], ["observability", "otlpHeaders"]), "{}")
     for c in COMPONENTS:
@@ -485,7 +486,7 @@ def case_http(meta: str, conn_chart: str, tmp: str) -> None:
     grpc = "http://otel-collector.customer-otel.svc:4317"
     flags = http + ["--set", f"klausGateway.observability.otlpEndpoint={grpc}", "--set", f"substrate.otel.endpoint={grpc}"]
     values, conn, k8s = meta_and_conn(meta, conn_chart, flags, tmp, "http")
-    expect("http: kagent protocol", get(values["kagent"], ["otel", "exporter", "otlp", "protocol"]), "http/protobuf")
+    expect("http: kagent protocol", get(values["kagent"], ["config", "telemetry", "traces", "protocol"]), "http/protobuf")
     expect("http: muster protocol", get(values["muster"], ["muster", "observability", "otel", "protocol"]), "http/protobuf")
     expect("http: data-plane protocol",
            env(values["agent-platform-connectivity"], ["gateway", "parameters", "dataPlaneEnv"], "OTEL_EXPORTER_OTLP_PROTOCOL"), "http/protobuf")

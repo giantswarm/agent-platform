@@ -368,33 +368,21 @@ def main(meta: str, connectivity: str) -> int:
             continue
         on = on_docs.get(key)
         if key == ("HelmRelease", "kagent"):
-            environment = block(block(on or "", "harness", 4), "env", 6)
+            # The provider CLIs' settings on the platform Harness's environment;
+            # the git settings are there with workspaces off too.
+            environment = block(block(block(on or "", "harnesses", 4), "kagent", 6), "env", 8)
             configured = environment
-            for name in ("GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GITLAB_HOST", "GLAB_CHECK_UPDATE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2"):
-                entry = re.search(rf"^      - name: {name}\n(?:        .*\n)+", configured, re.M)
+            for name in ("GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GITLAB_HOST", "GLAB_CHECK_UPDATE"):
+                entry = re.search(rf"^        - name: {name}\n(?:          .*\n)+", configured, re.M)
                 if not entry:
                     fail(f"workspace Harness lacks declared CLI setting {name}")
                 configured = configured.replace(entry.group(0), "", 1)
-            if configured == "      env:\n":
-                configured = "      env: []\n"
             on = on.replace(environment, configured, 1)
             # Session admission follows the manager's workspace grants.
-            session = block(block(on or "", "controller", 4), "session", 6)
-            if not re.search(r"^        admission:\n          jwt:\n", session, re.M):
-                fail(f"switching workspaces on did not derive kagent's Session admission onto {key}:\n{session}")
-            on = on.replace(session, "", 1)
-            # muster's actor-JWT provider follows Substrate, not the switch: the
-            # baseline lists it too when it derives one (tests/verify-actor-bearer.py).
-            doc = doc.replace(block(block(doc, "controller", 4), "session", 6), "", 1)
-            # And, in the kubernetes authorization mode, the manager's token audience
-            # and its pods admitted to the controller's API port
-            # (tests/verify-kagent-authorization.py pins both).
-            audience = "        serviceAccountTokenAudience: kagent\n"
-            peer = re.compile(r"^        - namespaceSelector:\n            matchLabels:\n              kubernetes\.io/metadata\.name: \S+\n"
-                              r"          podSelector:\n            matchLabels:\n              app\.kubernetes\.io/name: workspace-manager\n", re.M)
-            if audience not in on or not peer.search(on):
-                fail(f"switching workspaces on did not derive the manager's token audience and its NetworkPolicy peer onto {key}")
-            on = peer.sub("", on.replace(audience, "", 1), count=1)
+            admission = block(block(block(on or "", "config", 4), "sessions", 6), "admission", 8)
+            if not re.search(r"^        admission:\n          jwt:\n", admission, re.M):
+                fail(f"switching workspaces on did not derive kagent's Session admission onto {key}:\n{admission}")
+            on = on.replace(admission, "", 1)
             # And the manager's ServiceAccount as the kagent-extensions binary's
             # machine caller (tests/verify-kagent-extensions.py pins it).
             caller = re.compile(r"^(\s+- name: KAGENT_EXTENSIONS_MACHINE_CALLER\n\s+value: )(\S+)$", re.M)
@@ -440,7 +428,10 @@ def main(meta: str, connectivity: str) -> int:
             for want in (" name: github\n", "issuer: https://github.com/apps/ci-agents\n", "name: workspace-github\n"):
                 if want not in apps:
                     fail(f"switching workspaces on did not derive muster's github provider App ({want.strip()!r}) onto {key}:\n{apps}")
+            if "issuer: https://github.com/apps/ci-agents\n" in block(block(doc, "muster", 4), "providerApps", 6):
+                fail(f"the github provider App is on {key} with workspaces off")
             on = on.replace(apps, "", 1)
+            doc = doc.replace(block(block(doc, "muster", 4), "providerApps", 6), "", 1)
             # And muster governs the component's server (muster.governance
             # .governedServers, tests/verify-tool-approval.py): one entry.
             governed = re.compile(r"^        - role: workspaceManager\n(?:          .*\n)*", re.M)

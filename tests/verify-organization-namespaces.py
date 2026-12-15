@@ -191,8 +191,8 @@ def release(objs, name):
 def check_meta(chart):
     off = docs(meta(chart))
     expect(release(off, "agent-platform-operator") is None, "off, no agent-platform-operator release renders")
-    authz = release(off, "kagent")["values"]["controller"]["authorization"]
-    expect(authz.get("namespaceSelector") == NEW, f"off, kagent lists a person's agents over {NEW}")
+    env = {x["name"]: x.get("value") for x in release(off, "kagent")["values"]["controller"].get("env", [])}
+    expect(env.get("KAGENT_EXTENSIONS_NAMESPACE_SELECTOR") == NEW, f"off, the extensions binary lists a person's agents over {NEW}")
     conn = release(off, "agent-platform-connectivity")["values"]
     expect("agent-platform-operator" not in conn["components"], "off, the connectivity roster carries no agent-platform-operator entry")
 
@@ -208,8 +208,8 @@ def check_meta(chart):
 
     on = docs(meta(chart, *ON))
     operator_peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": RELEASE_NS}}, "podSelector": {"matchLabels": {"app.kubernetes.io/name": "agent-platform-operator"}}}
-    expect(operator_peer in release(on, "kagent")["values"]["controller"]["networkPolicy"]["from"], "kagent admits the operator through controller.networkPolicy.from even with platform policies disabled")
-    expect(operator_peer not in release(off, "kagent")["values"]["controller"]["networkPolicy"]["from"], "organizations off: kagent admits no operator")
+    expect(operator_peer in release(on, "agent-platform-connectivity")["values"]["kagent"]["controller"]["networkPolicy"]["from"], "the connectivity release admits the operator to kagent through kagent.controller.networkPolicy.from even with platform policies disabled")
+    expect(operator_peer not in release(off, "agent-platform-connectivity")["values"]["kagent"]["controller"]["networkPolicy"]["from"], "organizations off: kagent admits no operator")
     op = release(on, "agent-platform-operator")
     expect(op is not None, "on, the agent-platform-operator release renders")
     expect("crds" not in op.get("install", {}) and "crds" not in op.get("upgrade", {}),
@@ -387,8 +387,8 @@ def check_meta(chart):
            "off, an own muster list of namespace selectors travels unchanged")
     kagent = release(on, "kagent")["values"]["controller"]
     env = {x["name"]: x.get("value") for x in kagent.get("env", [])}
-    expect(kagent["authorization"]["namespaceSelector"] == NEW and env.get("KAGENT_EXTENSIONS_NAMESPACE_SELECTOR") == NEW,
-           f"kagent's authorizer and the extensions binary list a person's agents over {NEW}")
+    expect(env.get("KAGENT_EXTENSIONS_NAMESPACE_SELECTOR") == NEW,
+           f"the extensions binary lists a person's agents over {NEW}")
     grants = release(on, "substrate")["values"]["credentialProvider"]["namespacePolicies"]
     sel = {"matchExpressions": [{"key": NEW, "operator": "Exists"}]}
     expect({"ownNamespaceSelector": sel} in grants and any(g.get("atespace") == "ate-golden" and g.get("allowedNamespaceSelector") == sel for g in grants),
@@ -824,7 +824,7 @@ def egress_policy(ns, secret):
 
 def workerpool(ns):
     return {"apiVersion": "ate.dev/v1", "kind": "WorkerPool", "metadata": {"name": POOL, "namespace": ns},
-            "spec": {"replicas": 1, "workerImage": "ghcr.io/x/ateom:1", "sandboxClass": "gvisor",
+            "spec": {"replicas": 1, "workerImage": "ghcr.io/x/ateom:1", "sandboxClasses": [{"name": "gvisor"}],
                      "template": {"labels": {"team": "x"}, "serviceAccountName": "workers"}}}
 
 
@@ -949,7 +949,7 @@ def prove_operator_scope():
     case("the operator writes a WorkerPool in the kagent namespace", create(workerpool("kagent"), as_=op), "agent-platform-organization-operator-scope")
     case("a person's NetworkPolicy in kube-system is not the operator's policy's business", create(netpol("kube-system"), as_=PERSON))
     agent = lambda ns: {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "Agent", "metadata": {"name": "probe", "namespace": ns},
-                        "spec": {"templateRef": {"name": "t"}, "harnessRef": {"name": "kagent"}}}
+                        "spec": {"template": {"ref": {"name": "t"}}, "harnessRef": {"name": "kagent"}}}
     must(create(agent("kagent"), dry=False), "create a platform Agent")
     case("the operator deletes a platform Agent in the kagent namespace",
          kubectl(["delete", "agent", "probe", "-n", "kagent", "--dry-run=server", "--wait=false"], None, op), "agent-platform-organization-operator-scope")

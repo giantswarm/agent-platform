@@ -18,8 +18,20 @@ HELM_PLATFORM = $(shell uname -s | tr A-Z a-z)-$(shell uname -m | sed 's/x86_64/
 HELM_PINNED_DIR = .bin/helm-$(HELM_PINNED_VERSION)
 HELM_PINNED = $(CURDIR)/$(HELM_PINNED_DIR)/$(HELM_PLATFORM)/helm
 HELM_VERSION = $(shell $(HELM) version --short 2>/dev/null)
-GOLDEN_HELM = $(if $(filter file,$(origin HELM)),$(if $(filter $(HELM_PINNED_VERSION)+%,$(HELM_VERSION)),$(HELM),$(HELM_PINNED)),$(HELM))
+GOLDEN_HELM = $(if $(filter file override,$(origin HELM)),$(if $(filter $(HELM_PINNED_VERSION)+%,$(HELM_VERSION)),$(HELM),$(HELM_PINNED)),$(HELM))
 CONNECTIVITY_DIR ?= helm/agent-platform-connectivity
+# Charts a branch pins ahead of their release (tests/localcharts.py):
+# VERIFY_LOCAL_CHARTS=<host:port> names the local registry `make local-charts`
+# fills, and every helm call runs through tests/helm-local-charts (`helm` first
+# on PATH, HELM named so), which fetches a version only that registry holds from
+# it and otherwise runs the helm the call would have run. The release checks
+# refuse it.
+ifneq ($(VERIFY_LOCAL_CHARTS),)
+export VERIFY_LOCAL_CHARTS
+export VERIFY_REAL_HELM := $(shell command -v $(HELM))
+export PATH := $(CURDIR)/tests/local-charts-bin:$(PATH)
+override HELM := helm
+endif
 # The component floors and ranges, read from the one place they are declared:
 # components.<name>.versionRange in the meta chart's values.yaml. A recipe asks
 # here instead of naming a version, so a floor move is one edit plus
@@ -67,7 +79,7 @@ SUBSTRATE_ON := --set components.substrate.enabled=true --set components.substra
 # Agent CR, per-agent Deployment or config Secret is left to mutate) and no
 # PolicyException either (the v1alpha2 agent Deployments' seccomp exception went
 # with them; its successor is Substrate's substrate-workers). With Agent
-# Substrate on, its five PolicyExceptions join, each with its policies.kyverno.io/v1
+# Substrate on, its six PolicyExceptions join, each with its policies.kyverno.io/v1
 # sibling (verify-kyverno holds their rule lists to the workloads).
 KYVERNO_ALL := $(VM) --set components.kagent.enabled=true --set components.agent-sandbox.enabled=true
 # The golden render deliberately uses the kubernetes networkPolicy flavor: the
@@ -203,6 +215,9 @@ DATAPLANE_RBAC := agentgateway-listenerset-t
 # The agents' Helm identity's role in organization namespaces, rendered with kagent on
 # (giantswarm/agent-platform#1268); not the migration's.
 TENANT_FLUX_RBAC := agent-platform-tenant-flux
+# The kagent controller's TokenReview and SubjectAccessReview rights
+# (templates/kagent/controller-authorization.yaml), rendered with kagent on.
+KAGENT_REVIEWS_RBAC := agent-platform-connectivity-kagent-controller-reviews
 # The admission of a tenant's EgressPolicy, ModelConfig, Agent, AgentTemplate and RemoteMCPServer credentials
 # (giantswarm/agent-platform#1040), an intended change of the default render with kagent on (verify-tenant-rbac asserts
 # it); dropped from the golden until GOLDEN_REF carries it.
@@ -231,10 +246,10 @@ WIRING_PG_GOLDEN_DROP += $(CREDENTIAL_DESTINATIONS)
 # agent-platform-tenant-flux (giantswarm/agent-platform#1268) is new with kagent on: the
 # connectivity chart renders it now that agent-manager's tenant reconciler is gone;
 # verify-organization-namespaces asserts it. Drop it once GOLDEN_REF carries it.
-# agent-platform-tenant-credential-kind-names and its -warn twin (giantswarm/giantswarm#40002)
-# are new with kagent on; verify-tenant-credential-kind-names asserts them. Drop them once
-# GOLDEN_REF carries them.
-GOLDEN_EXCLUDE := kagent-declarative-seccomp agent-platform-connectivity-kagent-controller-ingress kagent $(DASHBOARDS_GOLDEN_DROP) $(TENANT_RBAC_ALL) $(TENANT_EGRESS_ADMISSION) $(TENANT_SECRET_DELETES) $(CREDENTIAL_DESTINATIONS) agent-platform-tenant-flux agent-platform-tenant-credential-kind-names agent-platform-tenant-credential-kind-names-warn
+# KAGENT_REVIEWS_RBAC is new with kagent 2.0, whose chart no longer renders the
+# controller's TokenReview and SubjectAccessReview rights; verify-kagent-authorization
+# asserts them. Drop it once GOLDEN_REF carries it.
+GOLDEN_EXCLUDE := kagent-declarative-seccomp agent-platform-connectivity-kagent-controller-ingress kagent $(DASHBOARDS_GOLDEN_DROP) $(TENANT_RBAC_ALL) $(TENANT_EGRESS_ADMISSION) $(TENANT_SECRET_DELETES) $(CREDENTIAL_DESTINATIONS) agent-platform-tenant-flux $(KAGENT_REVIEWS_RBAC)
 # Any reference is enough: the assertions read the rendered exception, not the image.
 PGVECTOR_IMG := gsoci.azurecr.io/giantswarm/pgvector:0.8.2-18-bookworm
 
@@ -291,7 +306,7 @@ verify-modes: ## Assert the single ingress topology (agentgateway in front of mu
 	@if grep -q "kyverno.io" $(VERIFY_TMP)/vm-pe-none.out; then \
 		echo "FAIL: kyverno.io objects still render under kyvernoPolicies.enabled=false"; grep -n "kyverno.io" $(VERIFY_TMP)/vm-pe-none.out; exit 1; \
 	else echo "ok: no kyverno.io kinds"; fi
-	@echo "--> the default (kyverno) render carries one kyverno.io object — the agent-sandbox ClusterPolicy — no kagent Agent mutation and no app: kagent exception; Substrate on adds its five PolicyExceptions, each with its policies.kyverno.io/v1 sibling"
+	@echo "--> the default (kyverno) render carries one kyverno.io object — the agent-sandbox ClusterPolicy — no kagent Agent mutation and no app: kagent exception; Substrate on adds its six PolicyExceptions, each with its policies.kyverno.io/v1 sibling"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(KYVERNO_ALL) >$(VERIFY_TMP)/vm-pe-kyverno.out 2>&1 || { cat $(VERIFY_TMP)/vm-pe-kyverno.out; exit 1; }
 	@if [ "$$(grep -c '^apiVersion: kyverno.io/' $(VERIFY_TMP)/vm-pe-kyverno.out)" != "1" ]; then \
 		echo "FAIL: expected 1 kyverno.io object, got $$(grep -c '^apiVersion: kyverno.io/' $(VERIFY_TMP)/vm-pe-kyverno.out)"; grep -n -A3 '^apiVersion: kyverno.io/' $(VERIFY_TMP)/vm-pe-kyverno.out; exit 1; \
@@ -303,26 +318,26 @@ verify-modes: ## Assert the single ingress topology (agentgateway in front of mu
 		echo "FAIL: the one ClusterPolicy must be the agent-sandbox pod-security policy"; exit 1; \
 	else echo "ok: 1 kyverno.io object, no Agent mutation, no app: kagent exception"; fi
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(KYVERNO_ALL) $(SUBSTRATE_ON) >$(VERIFY_TMP)/vm-pe-substrate.out 2>&1 || { cat $(VERIFY_TMP)/vm-pe-substrate.out; exit 1; }
-	@if [ "$$(grep -c '^apiVersion: kyverno.io/v2$$' $(VERIFY_TMP)/vm-pe-substrate.out)" != "5" ] || [ "$$(grep -c '^apiVersion: policies.kyverno.io/v1$$' $(VERIFY_TMP)/vm-pe-substrate.out)" != "5" ] || [ "$$(grep -c '^kind: PolicyException' $(VERIFY_TMP)/vm-pe-substrate.out)" != "10" ]; then \
-		echo "FAIL: expected the five Substrate PolicyExceptions in kyverno.io/v2 and their five policies.kyverno.io/v1 siblings, got $$(grep -c '^kind: PolicyException' $(VERIFY_TMP)/vm-pe-substrate.out)"; exit 1; \
-	else echo "ok: Substrate on renders substrate-atelet, substrate-workers, substrate-control-plane, substrate-podcertificate-controller, substrate-credential-provider, each in kyverno.io/v2 and policies.kyverno.io/v1"; fi
+	@if [ "$$(grep -c '^apiVersion: kyverno.io/v2$$' $(VERIFY_TMP)/vm-pe-substrate.out)" != "6" ] || [ "$$(grep -c '^apiVersion: policies.kyverno.io/v1$$' $(VERIFY_TMP)/vm-pe-substrate.out)" != "6" ] || [ "$$(grep -c '^kind: PolicyException' $(VERIFY_TMP)/vm-pe-substrate.out)" != "12" ]; then \
+		echo "FAIL: expected the six Substrate PolicyExceptions in kyverno.io/v2 and their six policies.kyverno.io/v1 siblings, got $$(grep -c '^kind: PolicyException' $(VERIFY_TMP)/vm-pe-substrate.out)"; exit 1; \
+	else echo "ok: Substrate on renders substrate-atelet, substrate-workers, substrate-control-plane, substrate-api, substrate-podcertificate-controller, substrate-credential-provider, each in kyverno.io/v2 and policies.kyverno.io/v1"; fi
 	@echo "--> kyvernoPolicyExceptions: legacy.enabled=false renders the policies.kyverno.io/v1 exceptions alone, enabled=false none; both in kyvernoPolicies.policyExceptionNamespace"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(KYVERNO_ALL) $(SUBSTRATE_ON) --set kyvernoPolicyExceptions.legacy.enabled=false >$(VERIFY_TMP)/vm-pe-cel.out 2>&1 || { cat $(VERIFY_TMP)/vm-pe-cel.out; exit 1; }
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(KYVERNO_ALL) $(SUBSTRATE_ON) --set kyvernoPolicyExceptions.enabled=false >$(VERIFY_TMP)/vm-pe-off.out 2>&1 || { cat $(VERIFY_TMP)/vm-pe-off.out; exit 1; }
-	@if [ "$$(grep -c '^apiVersion: kyverno.io/v2$$' $(VERIFY_TMP)/vm-pe-cel.out)" != "0" ] || [ "$$(grep -c '^apiVersion: policies.kyverno.io/v1$$' $(VERIFY_TMP)/vm-pe-cel.out)" != "5" ]; then \
-		echo "FAIL: legacy.enabled=false must render the five policies.kyverno.io/v1 exceptions and no kyverno.io/v2 one"; exit 1; \
+	@if [ "$$(grep -c '^apiVersion: kyverno.io/v2$$' $(VERIFY_TMP)/vm-pe-cel.out)" != "0" ] || [ "$$(grep -c '^apiVersion: policies.kyverno.io/v1$$' $(VERIFY_TMP)/vm-pe-cel.out)" != "6" ]; then \
+		echo "FAIL: legacy.enabled=false must render the six policies.kyverno.io/v1 exceptions and no kyverno.io/v2 one"; exit 1; \
 	elif grep -q '^kind: PolicyException' $(VERIFY_TMP)/vm-pe-off.out; then \
 		echo "FAIL: kyvernoPolicyExceptions.enabled=false still renders a PolicyException"; exit 1; \
-	elif [ "$$(grep -A3 '^kind: PolicyException' $(VERIFY_TMP)/vm-pe-substrate.out | grep -c '^  namespace: kube-system$$')" != "10" ]; then \
+	elif [ "$$(grep -A3 '^kind: PolicyException' $(VERIFY_TMP)/vm-pe-substrate.out | grep -c '^  namespace: kube-system$$')" != "12" ]; then \
 		echo "FAIL: the PolicyExceptions are not all in kube-system, the default kyvernoPolicies.policyExceptionNamespace"; exit 1; \
 	else echo "ok: kyvernoPolicyExceptions toggles; every exception in kube-system"; fi
-	@echo "--> kyvernoPolicies.enabled=auto resolves per API group: the kyverno.io/v2 exceptions with kyverno.io/v1, the policies.kyverno.io/v1 ones with policies.kyverno.io/v1/PolicyException (connectivity: the five Substrate ones; meta: the CSI companion's two)"
+	@echo "--> kyvernoPolicies.enabled=auto resolves per API group: the kyverno.io/v2 exceptions with kyverno.io/v1, the policies.kyverno.io/v1 ones with policies.kyverno.io/v1/PolicyException (connectivity: the six Substrate ones; meta: the CSI companion's two)"
 	@for case in "none::0:0" "kyverno:--api-versions kyverno.io/v1:1:0" "cel:--api-versions policies.kyverno.io/v1 --api-versions policies.kyverno.io/v1/PolicyException:0:1" "both:--api-versions kyverno.io/v1 --api-versions policies.kyverno.io/v1 --api-versions policies.kyverno.io/v1/PolicyException:1:1"; do \
 		name=$${case%%:*}; rest=$${case#*:}; apis=$${rest%%:*}; rest=$${rest#*:}; v2=$${rest%%:*}; cel=$${rest#*:}; \
 		$(HELM) template t $(CONNECTIVITY_DIR) $(filter-out $(FLEET_APIS),$(KYVERNO_ALL)) $(SUBSTRATE_ON) $$apis >$(VERIFY_TMP)/vm-pe-auto-$$name.out 2>&1 || { cat $(VERIFY_TMP)/vm-pe-auto-$$name.out; exit 1; }; \
 		$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set muster.muster.credentialProvider.releasable.github=https://github.com/apps/ci-agents --namespace agent-platform -f tests/fixtures/workspaces-csi-companion-efs-values.yaml $$apis >$(VERIFY_TMP)/vm-pe-auto-meta-$$name.out 2>&1 || { cat $(VERIFY_TMP)/vm-pe-auto-meta-$$name.out; exit 1; }; \
 		got="$$(grep -c '^apiVersion: kyverno.io/v2$$' $(VERIFY_TMP)/vm-pe-auto-$$name.out) $$(grep -c '^apiVersion: policies.kyverno.io/v1$$' $(VERIFY_TMP)/vm-pe-auto-$$name.out) $$(grep -c '^apiVersion: kyverno.io/v2$$' $(VERIFY_TMP)/vm-pe-auto-meta-$$name.out) $$(grep -c '^apiVersion: policies.kyverno.io/v1$$' $(VERIFY_TMP)/vm-pe-auto-meta-$$name.out)"; \
-		want="$$((v2 * 5)) $$((cel * 5)) $$((v2 * 2)) $$((cel * 2))"; \
+		want="$$((v2 * 6)) $$((cel * 6)) $$((v2 * 2)) $$((cel * 2))"; \
 		if [ "$$got" != "$$want" ]; then echo "FAIL: auto, $$name served: kyverno.io/v2, policies.kyverno.io/v1 exceptions (connectivity, meta) = $$got, want $$want"; exit 1; fi; \
 		echo "ok: auto, $$name served: $$got"; \
 	done
@@ -918,8 +933,8 @@ verify-llm-routing: ## Assert the llmRouting toggle: off renders nothing of the 
 	@echo "--> the MutatingAdmissionPolicy writes the provider's own block name"
 	@$(HELM) template t $(CONNECTIVITY_DIR) -f $(CONNECTIVITY_DIR)/ci/test-llm-routing-values.yaml -a admissionregistration.k8s.io/v1/MutatingAdmissionPolicy --set-json 'llmRouting.models=[{"name":"openai","provider":"OpenAI","baseURL":"https://api.openai.com/v1","match":"gpt-*"}]' >$(VERIFY_TMP)/vl-openai.out 2>&1 || { cat $(VERIFY_TMP)/vl-openai.out; exit 1; }
 	@grep -q 'object.spec.openAI.baseUrl' $(VERIFY_TMP)/vl-openai.out || { echo "FAIL: the policy reads the lower-cased provider name, not the ModelConfigSpec block; every CEL evaluation would error"; exit 1; }
-	@if $(HELM) template t $(CONNECTIVITY_DIR) -f $(CONNECTIVITY_DIR)/ci/test-llm-routing-values.yaml -a admissionregistration.k8s.io/v1/MutatingAdmissionPolicy --set-json 'llmRouting.models=[{"name":"gemini","provider":"Gemini","baseURL":"https://generativelanguage.googleapis.com/v1beta","match":"gemini-*"}]' 2>/dev/null | grep -q 'kind: MutatingAdmissionPolicy'; then \
-		echo "FAIL: the policy renders for a provider whose block carries no baseUrl; the mutation would be pruned"; exit 1; \
+	@if $(HELM) template t $(CONNECTIVITY_DIR) -f $(CONNECTIVITY_DIR)/ci/test-llm-routing-values.yaml -a admissionregistration.k8s.io/v1/MutatingAdmissionPolicy --set-json 'llmRouting.models=[{"name":"groq","provider":"Groq","baseURL":"https://api.groq.com/openai/v1","match":"llama-*"}]' 2>/dev/null | grep -q 'kind: MutatingAdmissionPolicy'; then \
+		echo "FAIL: the policy renders for a provider with no ModelConfig block carrying a baseUrl (Groq); the mutation would be pruned"; exit 1; \
 	else echo "ok: provider block name"; fi
 	@echo "--> the MutatingAdmissionPolicy renders only where the API server serves the GA group"
 	@if grep -q 'kind: MutatingAdmissionPolicy' $(VERIFY_TMP)/vl-ci.out; then \
@@ -1631,9 +1646,15 @@ verify-components: ## Assert the roster: the standalone chart's extras (backstag
 # before the component release; .circleci/custom.yml runs this on tags, before the
 # connectivity push (the meta chart's push-chart-release gates on it through the
 # generated pipeline's chart release gate).
+.PHONY: local-charts
+local-charts: pinned-helm ## Package the component charts of LOCAL_CHARTS_SRC (chart directories of local checkouts, e.g. a kagent or Substrate branch not yet released) and push them to the local registry VERIFY_LOCAL_CHARTS=<host:port> names, each at the floor of its range under its repository path (tests/local-charts.sh; starts a zot container with podman when nothing answers there). Every verify target run with the same VERIFY_LOCAL_CHARTS then fetches a version only that registry holds from it (tests/localcharts.py); the release checks refuse it.
+	@[ -n "$(VERIFY_LOCAL_CHARTS)" ] || { echo "FAIL: set VERIFY_LOCAL_CHARTS=<host:port>"; exit 1; }
+	@CHART_DIR=$(CHART_DIR) bash tests/local-charts.sh $(LOCAL_CHARTS_SRC)
+
 .PHONY: verify-release-floors
 verify-release-floors: ## Assert, on a release tag, that every component range and every BOM pin resolves to a chart that is pullable from its registry — no UNRELEASED/RENDER_AGAINST fallback; a floor or pin nobody can pull fails naming the component and the version the release waits for (rerun the tag's workflow from failed once it is out). Network: gsoci.azurecr.io (ghcr.io for the CloudNativePG chart).
 	@echo "====> $@ ($(CHART_DIR))"
+	@if [ -n "$(VERIFY_LOCAL_CHARTS)" ]; then echo "FAIL: $@ checks what the registries publish; unset VERIFY_LOCAL_CHARTS"; exit 1; fi
 	@python3 tests/verify-components-charts.py $(CHART_DIR) --strict
 	@echo "every component floor and BOM pin is published; the release is installable."
 
@@ -2243,7 +2264,7 @@ verify-kagent-netpol: ## Assert no egress to kagent's built-in tool server rende
 	else echo "ok: oauth2-proxy ingress peers"; fi
 	@echo "--> oauth2-proxy off: no oauth2-proxy policy, peers ignored"
 	@if python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set-json 'kagent.oauth2ProxyIngress.additionalPeers=[{"app":"teleport-kube-agent"}]' 2>&1 | grep -q 'teleport-kube-agent'; then echo "FAIL: oauth2-proxy peers render while oauth2-proxy is off"; exit 1; else echo "ok: inert while oauth2-proxy is off"; fi
-	@echo "--> Substrate's bundled stores (#381): the bundled Postgres and rustfs reachable from their consumers only, in both flavours; none of it with the CNPG Cluster and an S3 store"
+	@echo "--> Substrate's bundled stores (#381): rustfs reachable from its consumers only, in both flavours, and no Postgres policy (the Substrate chart deploys none); none of it with an S3 store"
 	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set substrate.rustfs.enabled=true >$(VERIFY_TMP)/vkn-stores.out 2>&1 || { cat $(VERIFY_TMP)/vkn-stores.out; exit 1; }
 	@python3 tests/verify-substrate-store-netpol.py --cilium $(VERIFY_TMP)/vkn-stores.out
 	@python3 tests/render_model_manager_policy.py --helm "$(HELM)" template t $(CONNECTIVITY_DIR) $(KAGENT_NETPOL) --set substrate.rustfs.enabled=true --set networkPolicy.flavor=kubernetes >$(VERIFY_TMP)/vkn-stores-k8s.out 2>&1 || { cat $(VERIFY_TMP)/vkn-stores-k8s.out; exit 1; }
@@ -2831,7 +2852,7 @@ verify-identity: ## Assert the kagent-flux tenant identity (ONE value: ServiceAc
 	@echo "--> with the migration and the Organization namespaces on, kagent-flux still holds only the agent chart's rights; the migrate run and its start hook run as their own identity"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(MIGRATION_ON) $(MIGRATION_TENANTS) --set 'agentManager.migration.gitopsNamespaces[0]=flux-giantswarm' >$(VERIFY_TMP)/vid-mig.out 2>&1 || { cat $(VERIFY_TMP)/vid-mig.out; exit 1; }
 	@python3 tests/verify-flux-identity.py $(VERIFY_TMP)/vid-mig.out kagent-flux kagent --migration
-	@$(GOLDEN_DROP) $(VERIFY_TMP)/vid-on.out "$(DATAPLANE_RBAC)"
+	@$(GOLDEN_DROP) $(VERIFY_TMP)/vid-on.out "$(DATAPLANE_RBAC) $(KAGENT_REVIEWS_RBAC)"
 	@if grep -q '^kind: ClusterRoleBinding$$' $(VERIFY_TMP)/vid-on.out; then echo "FAIL: the identity must be namespace-scoped, no ClusterRoleBinding"; exit 1; fi
 	@echo "ok: identity rendered"
 	@echo "--> kagent off: neither object, and no kagent Namespace either"
@@ -3059,19 +3080,20 @@ verify-postgres: ## Assert the postgres.backup wiring (plugin ObjectStore + Sche
 	@grep -q 'derive "substrate" "substrate" "kagent"' $(VERIFY_TMP)/vp-db-hook.out || { echo "FAIL: the databases hook does not derive the Secret into the Cluster's namespace"; exit 1; }
 	@grep -q 'derive "substrate" "substrate" "ate-system"' $(VERIFY_TMP)/vp-db-hook.out || { echo "FAIL: the databases hook does not derive the Secret into ate-system (where ate-api-server reads it)"; exit 1; }
 	@awk "/^  name: kagent-pg-cluster$$/,/^---/" $(VERIFY_TMP)/vp-db.out | grep -A1 'app: ate-api-server' | grep -q 'io.kubernetes.pod.namespace: ate-system' || { echo "FAIL: the CNPG policy does not admit ate-api-server from ate-system"; exit 1; }
-	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set postgres.enabled=true >$(VERIFY_TMP)/vp-db-meta.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-meta.out; exit 1; }
-	@awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-meta.out | grep -A2 'connectionStringSecretRef:' | grep -q 'name: kagent-pg-substrate-app' || { echo "FAIL: the meta chart does not derive substrate.postgres.connectionStringSecretRef from the Cluster"; exit 1; }
-	@awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-meta.out | grep -A6 '^    postgres:' | grep -q 'enabled: false' || { echo "FAIL: the bundled Substrate Postgres is not off with the platform Cluster on"; exit 1; }
+	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set postgres.enabled=true --set substrate.postgres.readWriteConnectionStringSecretRef=null >$(VERIFY_TMP)/vp-db-meta.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-meta.out; exit 1; }
+	@for ref in readWriteConnectionStringSecretRef ownerConnectionStringSecretRef; do awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-meta.out | grep -A2 "^      $$ref:" | grep -q 'name: kagent-pg-substrate-app' || { echo "FAIL: the meta chart does not derive substrate.postgres.$$ref from the Cluster"; exit 1; }; done
+	@if awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-meta.out | grep -A12 '^    postgres:' | grep -q '^      enabled:'; then echo "FAIL: substrate.postgres.enabled reached the substrate release, whose chart deploys no PostgreSQL"; exit 1; fi
 	@for key in readWriteRole ownerRole; do awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-meta.out | grep -q "^      $$key: kagent$$" || { echo "FAIL: the meta chart does not derive substrate.postgres.$$key as the Cluster's application role (kagent)"; exit 1; }; done
-	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set postgres.enabled=true --set postgres.applicationDatabase.owner=platform >$(VERIFY_TMP)/vp-db-meta-owner.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-meta-owner.out; exit 1; }
+	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set postgres.enabled=true --set substrate.postgres.readWriteConnectionStringSecretRef=null --set postgres.applicationDatabase.owner=platform >$(VERIFY_TMP)/vp-db-meta-owner.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-meta-owner.out; exit 1; }
 	@for key in readWriteRole ownerRole; do awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-meta-owner.out | grep -q "^      $$key: platform$$" || { echo "FAIL: substrate.postgres.$$key does not follow postgres.applicationDatabase.owner"; exit 1; }; done
 	@if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set postgres.enabled=true --set substrate.postgres.ownerRole=postgres >$(VERIFY_TMP)/vp-db-g-role.out 2>&1; then echo "FAIL: a Substrate role other than the Cluster's application role rendered"; exit 1; \
 	elif ! grep -q 'runs SET ROLE on every connection' $(VERIFY_TMP)/vp-db-g-role.out; then echo "FAIL: the Substrate role guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-db-g-role.out; exit 1; else echo "ok: Substrate role guard"; fi
-	@if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set substrate.postgres.enabled=false --set substrate.postgres.connectionString=postgres://x >$(VERIFY_TMP)/vp-db-g-conn.out 2>&1; then echo "FAIL: the Substrate chart's removed substrate.postgres.connectionString rendered"; exit 1; \
-	elif ! grep -q 'rename the key' $(VERIFY_TMP)/vp-db-g-conn.out; then echo "FAIL: the removed-key guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-db-g-conn.out; exit 1; else echo "ok: removed substrate.postgres.connectionString guard"; fi
-	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false >$(VERIFY_TMP)/vp-db-meta-off.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-meta-off.out; exit 1; }
-	@awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-meta-off.out | grep -A6 '^    postgres:' | grep -q 'enabled: true' || { echo "FAIL: without the platform Cluster the substrate release does not run its bundled Postgres (auto)"; exit 1; }
-	@if grep -q 'enabled: auto' $(VERIFY_TMP)/vp-db-meta-off.out; then echo "FAIL: an unresolved substrate.postgres.enabled: auto reached a child release"; exit 1; fi
+	@for key in connectionString readWriteConnectionString connectionStringSecretRef.name; do \
+		if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set substrate.postgres.$$key=x >$(VERIFY_TMP)/vp-db-g-conn.out 2>&1; then echo "FAIL: the Substrate chart's removed substrate.postgres.$$key rendered"; exit 1; \
+		elif ! grep -q 'is gone from the Substrate chart' $(VERIFY_TMP)/vp-db-g-conn.out; then echo "FAIL: the removed-key guard of substrate.postgres.$$key failed for the wrong reason"; cat $(VERIFY_TMP)/vp-db-g-conn.out; exit 1; fi; \
+	done
+	@if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set substrate.postgres.enabled=true >$(VERIFY_TMP)/vp-db-g-bundled.out 2>&1; then echo "FAIL: substrate.postgres.enabled: true rendered, but the Substrate chart deploys no PostgreSQL"; exit 1; \
+	elif ! grep -q 'the Substrate chart deploys no PostgreSQL' $(VERIFY_TMP)/vp-db-g-bundled.out; then echo "FAIL: the bundled-Postgres guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-db-g-bundled.out; exit 1; else echo "ok: removed Substrate database keys and the bundled Postgres fail"; fi
 	@echo "ok: the Substrate database on the Cluster"
 	@echo "--> postgres.databases: an installation's own entry renders a Database and a derived Secret; a name that is not an identifier, or the initdb database's, fails"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(PG_ON) --set postgres.databases.sessions-v2.name=sessions_v2 --set 'postgres.databases.sessions-v2.extensions[0]=vector' >$(VERIFY_TMP)/vp-db-own.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-own.out; exit 1; }
@@ -3089,25 +3111,23 @@ verify-postgres: ## Assert the postgres.backup wiring (plugin ObjectStore + Sche
 	@awk "/^  name: kagent-pg-substrate-v2$$/,/^---/" $(VERIFY_TMP)/vp-db-v2.out | grep -q 'name: substrate_v2$$' || { echo "FAIL: no Database kagent-pg-substrate-v2 named substrate_v2"; exit 1; }
 	@grep -q 'derive "substrate-v2" "substrate_v2" "ate-system"' $(VERIFY_TMP)/vp-db-v2.out || { echo "FAIL: the databases hook does not derive kagent-pg-substrate-v2-app into ate-system"; exit 1; }
 	@awk "/^kind: Database$$/,/^---/" $(VERIFY_TMP)/vp-db-v2.out | grep -q '^  name: kagent-pg-substrate$$' || { echo "FAIL: the previous Substrate Database went with the switch"; exit 1; }
-	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set postgres.enabled=true $(PG_SUBSTRATE_V2) >$(VERIFY_TMP)/vp-db-v2-meta.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-v2-meta.out; exit 1; }
-	@awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-v2-meta.out | grep -A2 'connectionStringSecretRef:' | grep -q 'name: kagent-pg-substrate-v2-app' || { echo "FAIL: the meta chart does not derive substrate.postgres.connectionStringSecretRef from postgres.substrateDatabase"; exit 1; }
+	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set postgres.enabled=true --set substrate.postgres.readWriteConnectionStringSecretRef=null $(PG_SUBSTRATE_V2) >$(VERIFY_TMP)/vp-db-v2-meta.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-v2-meta.out; exit 1; }
+	@for ref in readWriteConnectionStringSecretRef ownerConnectionStringSecretRef; do awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-v2-meta.out | grep -A2 "^      $$ref:" | grep -q 'name: kagent-pg-substrate-v2-app' || { echo "FAIL: the meta chart does not derive substrate.postgres.$$ref from postgres.substrateDatabase"; exit 1; }; done
 	@if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set postgres.enabled=true --set postgres.substrateDatabase=missing >$(VERIFY_TMP)/vp-db-g5.out 2>&1; then echo "FAIL: the meta chart rendered a postgres.substrateDatabase naming no entry"; exit 1; \
 	elif ! grep -q 'postgres.substrateDatabase (missing) names no postgres.databases entry' $(VERIFY_TMP)/vp-db-g5.out; then echo "FAIL: the meta chart's database key guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-db-g5.out; exit 1; else echo "ok: database key guard (meta)"; fi
 	@if $(HELM) template t $(CONNECTIVITY_DIR) $(PG_ON) $(SUBSTRATE_ON) --set postgres.substrateDatabase=missing >$(VERIFY_TMP)/vp-db-g6.out 2>&1; then echo "FAIL: the connectivity chart rendered a postgres.substrateDatabase naming no entry"; exit 1; \
 	elif ! grep -q 'postgres.substrateDatabase (missing) names no postgres.databases entry' $(VERIFY_TMP)/vp-db-g6.out; then echo "FAIL: the connectivity chart's database key guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-db-g6.out; exit 1; else echo "ok: database key guard (connectivity)"; fi
 	@if $(HELM) template t $(CONNECTIVITY_DIR) $(PG_ON) $(SUBSTRATE_ON) $(PG_SUBSTRATE_V2) --set 'postgres.databases.substrate-v2.secretNamespaces[0]=elsewhere' >$(VERIFY_TMP)/vp-db-g7.out 2>&1; then echo "FAIL: the fresh Substrate database's Secret rendered without ate-system among its namespaces"; exit 1; \
 	elif ! grep -q 'postgres.databases.substrate-v2.secretNamespaces must include ate-system' $(VERIFY_TMP)/vp-db-g7.out; then echo "FAIL: secretNamespaces guard of the fresh entry failed for the wrong reason"; cat $(VERIFY_TMP)/vp-db-g7.out; exit 1; else echo "ok: ate-system Secret guard (fresh entry)"; fi
-	@echo "--> postgres off: no Database, no hook; Substrate then runs its bundled Postgres (auto)"
+	@echo "--> postgres off: no Database, no hook; Substrate on an external database by Secret (examples/managed-cloud.yaml): the meta chart forwards the references unchanged; ate-api-server's policy opens :5432 beyond the cluster; no database at all fails"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.kagent.enabled=true $(SUBSTRATE_ON) >$(VERIFY_TMP)/vp-db-off.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-off.out; exit 1; }
 	@if grep -qE 'kind: Database|t-postgres-databases' $(VERIFY_TMP)/vp-db-off.out; then echo "FAIL: databases render without the platform Cluster"; exit 1; fi
-	@awk "/^  name: substrate-ate-api-server$$/,/^---/" $(VERIFY_TMP)/vp-db-off.out | grep -q 'app: postgres' || { echo "FAIL: without the Cluster, ate-api-server's policy does not open the bundled Postgres"; exit 1; }
-	@if $(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.kagent.enabled=true $(SUBSTRATE_ON) --set substrate.postgres.enabled=false >$(VERIFY_TMP)/vp-db-g4.out 2>&1; then echo "FAIL: Substrate with no database at all rendered"; exit 1; \
-	elif ! grep -q 'has no database' $(VERIFY_TMP)/vp-db-g4.out; then echo "FAIL: the no-database guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-db-g4.out; exit 1; else echo "ok: no-database guard"; fi
-	@echo "--> an external database by Secret (substrate.postgres.connectionStringSecretRef, examples/managed-cloud.yaml): the meta chart renders, forwards the reference unchanged with the bundled Postgres off; ate-api-server's policy opens :5432 beyond the cluster"
-	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set substrate.postgres.enabled=false --set substrate.postgres.connectionStringSecretRef.name=substrate-postgres >$(VERIFY_TMP)/vp-db-ext.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-ext.out; exit 1; }
-	@awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-ext.out | grep -A3 'connectionStringSecretRef:' | grep -q 'name: substrate-postgres' || { echo "FAIL: the meta chart does not forward an external substrate.postgres.connectionStringSecretRef"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.kagent.enabled=true $(SUBSTRATE_ON) --set substrate.postgres.enabled=false --set substrate.postgres.connectionStringSecretRef.name=substrate-postgres >$(VERIFY_TMP)/vp-db-ext-c.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-ext-c.out; exit 1; }
-	@awk "/^  name: substrate-ate-api-server$$/,/^---/" $(VERIFY_TMP)/vp-db-ext-c.out | grep -q 'An external database' || { echo "FAIL: with an external database by Secret, ate-api-server's policy does not open :5432 beyond the cluster"; exit 1; }
+	@awk "/^  name: substrate-ate-api-server$$/,/^---/" $(VERIFY_TMP)/vp-db-off.out | grep -q 'An external database' || { echo "FAIL: with an external database by Secret, ate-api-server's policy does not open :5432 beyond the cluster"; exit 1; }
+	@if grep -q 'app: postgres$$' $(VERIFY_TMP)/vp-db-off.out; then echo "FAIL: a policy still names the bundled Postgres the Substrate chart no longer deploys"; exit 1; fi
+	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-postgres --set substrate.postgres.ownerConnectionStringSecretRef.name=substrate-postgres >$(VERIFY_TMP)/vp-db-ext.out 2>&1 || { cat $(VERIFY_TMP)/vp-db-ext.out; exit 1; }
+	@for ref in readWriteConnectionStringSecretRef ownerConnectionStringSecretRef; do awk "/^  name: substrate$$/,/^---/" $(VERIFY_TMP)/vp-db-ext.out | grep -A2 "^      $$ref:" | grep -q 'name: substrate-postgres' || { echo "FAIL: the meta chart does not forward an external substrate.postgres.$$ref"; exit 1; }; done
+	@if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set components.flux.enabled=false --set substrate.postgres.readWriteConnectionStringSecretRef=null >$(VERIFY_TMP)/vp-db-g4.out 2>&1; then echo "FAIL: Substrate with no database at all rendered"; exit 1; \
+	elif ! grep -q 'control plane has no database, and the Substrate chart deploys none' $(VERIFY_TMP)/vp-db-g4.out; then echo "FAIL: the no-database guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-db-g4.out; exit 1; else echo "ok: no-database guard"; fi
 	@echo "ok: external database by Secret"
 	@echo "ok: $@"
 
@@ -3924,7 +3944,7 @@ verify-kagent-upgrade-backup: ## Assert the backup before kagent 2.0 migrates it
 
 .PHONY: verify-postgres-kagent-v2
 verify-postgres: verify-postgres-kagent-v2
-verify-postgres-kagent-v2: ## Assert the kagent_v2 database entry (#346): the CNPG Database (name, owner, vector, retain) on the platform Cluster, the 30-day drop of the 0.10 database (applicationDatabase.ensure), the entry reaching the connectivity databases hook (its mechanism is verify-postgres' own, #342) to feed the derived Secret kagent-pg-kagent-v2-app, the controller mount example, the meta chart's forwarding, and the entry's component/postgres gating.
+verify-postgres-kagent-v2: ## Assert the kagent_v2 database entry (#346): the CNPG Database (name, owner, vector, retain) on the platform Cluster, the 30-day drop of the 0.10 database (applicationDatabase.ensure), the entry reaching the connectivity databases hook (its mechanism is verify-postgres' own, #342) to feed the derived Secret kagent-pg-kagent-v2-app, the controller's connection Secret references in the chart's examples, the meta chart's forwarding, and the entry's component/postgres gating.
 	@echo "====> $@ ($(CONNECTIVITY_DIR), $(CHART_DIR))"
 	@echo "--> postgres on: ONE Database, kagent-pg-kagent-v2 (kagent_v2, owner kagent, vector, retain) on the existing Cluster; the 0.10 database is no Database of the chart by default"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(PG_ON) >$(VERIFY_TMP)/vpv2.out 2>&1 || { cat $(VERIFY_TMP)/vpv2.out; exit 1; }
@@ -3956,10 +3976,9 @@ verify-postgres-kagent-v2: ## Assert the kagent_v2 database entry (#346): the CN
 	@grep -q 'derive "kagent-v2" "kagent_v2" "kagent"' $(VERIFY_TMP)/vpv2-job.out || { echo "FAIL: the databases hook does not derive kagent-v2 (kagent_v2) in the kagent namespace"; grep derive $(VERIFY_TMP)/vpv2-job.out; exit 1; }
 	@grep -q 'cluster="kagent-pg"' $(VERIFY_TMP)/vpv2-job.out || { echo "FAIL: the derive hook does not source the bootstrap Secret of the kagent-pg Cluster"; exit 1; }
 	@echo "ok: derive hook carries kagent-v2"
-	@echo "--> the controller mount follows the derived Secret kagent-pg-kagent-v2-app where the chart documents it"
-	@grep -q 'secretName: kagent-pg-kagent-v2-app' $(CONNECTIVITY_DIR)/ci/test-postgres-values.yaml || { echo "FAIL: ci/test-postgres-values.yaml does not mount kagent-pg-kagent-v2-app"; exit 1; }
-	@grep -q 'urlFile: /etc/cnpg/uri' $(CONNECTIVITY_DIR)/ci/test-postgres-values.yaml || { echo "FAIL: ci/test-postgres-values.yaml lost the urlFile mount"; exit 1; }
-	@grep -q 'secretName: kagent-pg-kagent-v2-app' $(CONNECTIVITY_DIR)/values.yaml || { echo "FAIL: the connectivity values.yaml mount example still names the bootstrap Secret"; exit 1; }
+	@echo "--> the controller's connection Secret references follow the derived Secret kagent-pg-kagent-v2-app where the chart documents it"
+	@python3 -c 'import sys,yaml; pg=yaml.safe_load(open(sys.argv[1]))["kagent"]["database"]["postgres"]; want={"name": "kagent-pg-kagent-v2-app", "key": "uri"}; sys.exit(0 if pg.get("readWriteConnectionStringSecretRef")==want and pg.get("ownerConnectionStringSecretRef")==want else "FAIL: ci/test-postgres-values.yaml does not reference kagent-pg-kagent-v2-app/uri in both connection Secret references: %s" % pg)' $(CONNECTIVITY_DIR)/ci/test-postgres-values.yaml
+	@grep -q '`kagent-pg-kagent-v2-app` in the kagent namespace' $(CONNECTIVITY_DIR)/values.yaml || { echo "FAIL: the connectivity values.yaml kagent note does not name the derived Secret kagent-pg-kagent-v2-app"; exit 1; }
 	@grep -q 'connection Secret `kagent-pg-kagent-v2-app`' $(CHART_DIR)/values.yaml || { echo "FAIL: the meta values.yaml database note does not name the derived Secret kagent-pg-kagent-v2-app"; exit 1; }
 	@if grep -q 'secretName: kagent-pg-app' $(CONNECTIVITY_DIR)/values.yaml $(CHART_DIR)/values.yaml $(CONNECTIVITY_DIR)/ci/test-postgres-values.yaml; then echo "FAIL: a mount example still names the bootstrap Secret kagent-pg-app"; exit 1; fi
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) -f $(CONNECTIVITY_DIR)/ci/test-postgres-values.yaml >/dev/null 2>&1 || { echo "FAIL: ci/test-postgres-values.yaml does not render"; exit 1; }
@@ -4020,7 +4039,7 @@ verify-identity-migration: ## Assert the migration's one cluster-scoped right: w
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(MIGRATION_ON) >$(VERIFY_TMP)/vim-on.out 2>&1 || { cat $(VERIFY_TMP)/vim-on.out; exit 1; }
 	@python3 tests/verify-flux-identity.py $(VERIFY_TMP)/vim-on.out kagent-flux kagent --migration
 	@$(PICK) $(VERIFY_TMP)/vim-on.out ClusterRole $(MIGRATION_JOB)-crds >/dev/null || { echo "FAIL: no ClusterRole $(MIGRATION_JOB)-crds with the migration on"; exit 1; }
-	@$(GOLDEN_DROP) $(VERIFY_TMP)/vim-on.out "$(TENANT_RBAC) $(DATAPLANE_RBAC) $(TENANT_FLUX_RBAC) $(MIGRATION_JOB)-crds"
+	@$(GOLDEN_DROP) $(VERIFY_TMP)/vim-on.out "$(TENANT_RBAC) $(DATAPLANE_RBAC) $(TENANT_FLUX_RBAC) $(KAGENT_REVIEWS_RBAC) $(MIGRATION_JOB)-crds"
 	@if grep -qE '^kind: ClusterRole(Binding)?$$' $(VERIFY_TMP)/vim-on.out; then echo "FAIL: a cluster-scoped RBAC object other than $(MIGRATION_JOB)-crds renders with the migration on"; grep -n -A3 -E '^kind: ClusterRole(Binding)?$$' $(VERIFY_TMP)/vim-on.out; exit 1; fi
 	@echo "ok: only the 0.x CRD contract is cluster-scoped"
 	@echo "--> agentPlatformOrganizations on (#1268): the run covers no organization namespace (no AGENT_MANAGER_MULTI_TENANT, no ClusterRole $(MIGRATION_JOB)-tenants); the organizations' credential-refs refusal names the fix"
@@ -4036,10 +4055,10 @@ verify-identity-migration: ## Assert the migration's one cluster-scoped right: w
 	@echo "ok: renamed identity"
 	@echo "--> off: no ClusterRoleBinding with the migration off, with agent-manager off (verify-identity's own kagent-only case), with kagent off"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(MIGRATION_ON) --set agentManager.migration.enabled=false >$(VERIFY_TMP)/vim-off.out 2>&1 || { cat $(VERIFY_TMP)/vim-off.out; exit 1; }
-	@$(GOLDEN_DROP) $(VERIFY_TMP)/vim-off.out "$(TENANT_RBAC) $(DATAPLANE_RBAC) $(TENANT_FLUX_RBAC)"
+	@$(GOLDEN_DROP) $(VERIFY_TMP)/vim-off.out "$(TENANT_RBAC) $(DATAPLANE_RBAC) $(TENANT_FLUX_RBAC) $(KAGENT_REVIEWS_RBAC)"
 	@if grep -qE '^kind: ClusterRole(Binding)?$$' $(VERIFY_TMP)/vim-off.out; then echo "FAIL: a cluster-scoped object renders with the migration off"; exit 1; fi
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(MANAGERS_MIN) >$(VERIFY_TMP)/vim-noam.out 2>&1 || { cat $(VERIFY_TMP)/vim-noam.out; exit 1; }
-	@$(GOLDEN_DROP) $(VERIFY_TMP)/vim-noam.out "$(TENANT_RBAC) $(DATAPLANE_RBAC) $(TENANT_FLUX_RBAC)"
+	@$(GOLDEN_DROP) $(VERIFY_TMP)/vim-noam.out "$(TENANT_RBAC) $(DATAPLANE_RBAC) $(TENANT_FLUX_RBAC) $(KAGENT_REVIEWS_RBAC)"
 	@if grep -qE '^kind: ClusterRole(Binding)?$$' $(VERIFY_TMP)/vim-noam.out; then echo "FAIL: a cluster-scoped object renders with agent-manager off"; exit 1; fi
 	@echo "ok: none while off"
 	@echo "ok: $@"
@@ -4190,7 +4209,7 @@ verify-migration: ## Assert the agent-manager migrate Job of the kagent API v2 c
 		$(PICK) $(VERIFY_TMP)/vmig-gitops.out RoleBinding $(MIGRATION_JOB) $$ns | grep -A3 '^subjects:' | grep -q 'name: $(MIGRATION_JOB)$$' || { echo "FAIL: the RoleBinding in $$ns does not bind the migration's identity"; exit 1; }; \
 	done
 	@python3 -c 'import sys,yaml; want={("helm.toolkit.fluxcd.io","helmreleases","get"),("helm.toolkit.fluxcd.io","helmreleases","list"),("source.toolkit.fluxcd.io","ocirepositories","get")}; got={d["metadata"]["namespace"]: {(g,r,v) for x in d["rules"] for g in x["apiGroups"] for r in x["resources"] for v in x["verbs"]} for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"]=="Role" and d["metadata"]["name"]==sys.argv[2]}; bad={ns: sorted(got.get(ns, set()) ^ want) for ns in sys.argv[3:] if got.get(ns) != want}; sys.exit(f"FAIL: a GitOps-namespace Role is not what agent-manager migrate calls there (get, list on helmreleases to find the releases that render into its namespaces; get on ocirepositories, the chart source such a release names): it differs by {bad}" if bad else 0)' $(VERIFY_TMP)/vmig-gitops.out $(MIGRATION_JOB) flux-giantswarm flux-team
-	@$(GOLDEN_DROP) $(VERIFY_TMP)/vmig-gitops.out "$(TENANT_RBAC) $(DATAPLANE_RBAC) $(TENANT_FLUX_RBAC) $(MIGRATION_JOB)-crds"
+	@$(GOLDEN_DROP) $(VERIFY_TMP)/vmig-gitops.out "$(TENANT_RBAC) $(DATAPLANE_RBAC) $(TENANT_FLUX_RBAC) $(KAGENT_REVIEWS_RBAC) $(MIGRATION_JOB)-crds"
 	@if grep -q '^kind: ClusterRoleBinding$$' $(VERIFY_TMP)/vmig-gitops.out; then echo "FAIL: the GitOps namespaces added a cluster-scoped binding"; exit 1; fi
 	@$(PICK) $(VERIFY_TMP)/vmig-gitops.out CronJob $(MIGRATION_JOB) kagent | grep -A1 'name: AGENT_MANAGER_MIGRATE_GITOPS_NAMESPACES' | grep -q 'value: flux-giantswarm,flux-team' || { echo "FAIL: the GitOps namespaces do not reach the command (AGENT_MANAGER_MIGRATE_GITOPS_NAMESPACES)"; exit 1; }
 	@if grep -q 'helm.sh/hook' $(VERIFY_TMP)/vmig-role-flux-giantswarm.out; then echo "FAIL: the GitOps-namespace Role is a hook resource"; exit 1; fi
@@ -4728,7 +4747,7 @@ verify-kagent-authorization: ## Assert the kagent controller's authorizer on the
 	@echo "ok: $@"
 
 .PHONY: verify-kagent-a2a-url
-verify-kagent-a2a-url: ## Assert the address the kagent controller's agent cards advertise: while kagent, agentgateway and kagent.controllerRoute are on, the kagent release carries controller.a2aGatewayUrl https://<kagent.controllerRoute.hostname, else agentgateway.<global.domain>>, the hostname the connectivity release's public A2A HTTPRoute serves, in edge mode too; an own value stands; nothing with the route or agentgateway off; the kagent chart at the range's floor hands it to the controller as KAGENT_GATEWAY_URL. Needs PyYAML. Network: gsoci.azurecr.io (the kagent chart at the floor). HELM selects the binary.
+verify-kagent-a2a-url: ## Assert the address the kagent controller's agent cards advertise: while kagent, agentgateway and kagent.controllerRoute are on, the kagent release carries config.gateway.publicUrl https://<kagent.controllerRoute.hostname, else agentgateway.<global.domain>>, the hostname the connectivity release's public A2A HTTPRoute serves, in edge mode too; an own value stands; nothing with the route or agentgateway off; the kagent chart at the range's floor hands it to the controller as controller.yaml gateway.publicUrl. Needs PyYAML. Network: gsoci.azurecr.io (the kagent chart at the floor). HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
 	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
 	@HELM="$(HELM)" python3 tests/verify-kagent-a2a-url.py $(CHART_DIR) $(CONNECTIVITY_DIR)
@@ -4742,7 +4761,7 @@ verify-kagent-extensions: ## Assert the kagent controller run as the kagent-exte
 	@echo "ok: $@"
 
 .PHONY: verify-klausgateway-refusals
-verify-klausgateway-refusals: ## Assert klaus-gateway's egress refusal notices (giantswarm/giantswarm#38667): klausGateway.refusals.enabled auto resolves on with the default ranges and off below klaus-gateway 4.11.0 or kagent 1.20.0 (no refusals block to the klaus-gateway release, no session reader, connectivity off, no -klausgateway-refusals-egress) and on above them with Slack, kagent and Substrate on (the derived egressService, kagentTarget and kagentAudience beside the block's own keys, agent-platform/klaus-gateway as the controller's session reader admitted to its API port, the gateway's egress to atenet-egress's stats port and the controller's API port in both flavours, and the gateway's ServiceAccount granted get on sessions.api.kagent.dev); enabled false or Slack off keeps it off; enabled true below the floors, an own egressService and an own session reader that differ fail. Needs PyYAML. HELM selects the binary.
+verify-klausgateway-refusals: ## Assert klaus-gateway's egress refusal notices (giantswarm/giantswarm#38667): klausGateway.refusals.enabled auto resolves on with the default ranges and off below klaus-gateway 4.11.0 (no refusals block to the klaus-gateway release, no session reader for the controller's binary, connectivity off, no -klausgateway-refusals-egress) and on above it with Slack, kagent and Substrate on (the derived egressService, kagentTarget and kagentAudience beside the block's own keys, agent-platform/klaus-gateway as the controller binary's session reader with the token audience and admitted to its API port by the connectivity release, the gateway's egress to atenet-egress's stats port and the controller's API port in both flavours, and the gateway's ServiceAccount granted get on sessions.api.kagent.dev); enabled false or Slack off keeps it off; enabled true below the floor, an own egressService and an own session reader that differ fail. Needs PyYAML. HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
 	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
 	@HELM="$(HELM)" python3 tests/verify-klausgateway-refusals.py $(CHART_DIR) $(CONNECTIVITY_DIR)

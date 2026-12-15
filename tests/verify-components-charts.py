@@ -128,6 +128,7 @@ import yaml
 
 import fluxsemver
 import floors
+import localcharts
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 # The release name every render here uses. It also names the chart's own
@@ -469,6 +470,8 @@ def registry_get(url: str, target: str, accept: str = "application/json") -> tup
     anonymously, answering the token challenge (again, once, when a held token
     is refused); the JSON body and the response headers. A throttled answer,
     the token's included, is retried with backoff (registry_open)."""
+    if not STRICT:
+        target = localcharts.route(url, target)
     for attempt in range(2):
         headers = {"Accept": accept}
         if url in TOKENS:
@@ -488,7 +491,16 @@ def registry_get(url: str, target: str, accept: str = "application/json") -> tup
 
 def registry_tags(url: str) -> list[str]:
     """Every tag of an OCI repository (`oci://host/path`), anonymously,
-    following the distribution API's Link pagination."""
+    following the distribution API's Link pagination, with the local
+    registry's (VERIFY_LOCAL_CHARTS, tests/localcharts.py) when one is named."""
+    tags = published_tags(url)
+    if STRICT:
+        return tags
+    return tags + [t for t in localcharts.tags(url) if t not in tags]
+
+
+def published_tags(url: str) -> list[str]:
+    """registry_tags of the registry url names alone."""
     host, _, path = url.removeprefix("oci://").partition("/")
     next_url, tags = f"https://{host}/v2/{path}/tags/list?n=1000", []
     for _ in range(100):
@@ -637,61 +649,43 @@ def kagent_crds() -> tuple[object, dict[str, dict]]:
 
 
 def check_harnesses(manifest: str, values: str, what: str) -> None:
-    """The kagent chart renders the platform Harness plus one per forwarded
-    kagent.harnesses entry, each valid against the pinned Harness CRD. The
-    platform Harness carries no admission selector: an Agent names its Harness
-    by spec.harnessRef, and the line's CRD has no allowedAgentTemplates. A
-    claude or codex entry reaches its Harness as forwarded (snapshot location,
-    env) and takes the chart's claude-harness or codex-harness image at its
-    digest; a claude one carries no turn limits, which the line withdrew from
-    the Harness API in 1.12.0. A byo entry (omp) runs its own image and
-    command and carries its displayName as the portal's annotation."""
-    entries = (yaml.safe_load(values) or {}).get("harnesses") or []
+    """The kagent chart renders the Harnesses of the forwarded kagent.harnesses
+    block, each valid against the pinned Harness CRD: with harnesses.enabled,
+    one per enabled built-in (kagent, claude, codex: its name, else
+    <runtime>-default) and one per harnesses.additional entry. A built-in
+    reaches its Harness as forwarded: its runtime block, its snapshot location
+    (its own, else harnesses.snapshotLocation) and its env. The chart pins no
+    image (the controller's config.harnessImages runs it); a byo Harness (omp)
+    is the connectivity release's."""
+    block = (yaml.safe_load(values) or {}).get("harnesses") or {}
+    want = {}
+    if block.get("enabled"):
+        for runtime in ("kagent", "claude", "codex"):
+            entry = block.get(runtime) or {}
+            if entry.get("enabled", True):
+                want[entry.get("name") or f"{runtime}-default"] = (runtime, entry)
+        for entry in block.get("additional") or []:
+            want[entry["name"]] = (entry.get("runtime", "claude"), entry)
     rendered = [d for d in yaml.safe_load_all(manifest) if isinstance(d, dict) and d.get("kind") == "Harness"]
-    if len(rendered) != 1 + len(entries):
-        fail(f"{what} renders {len(rendered)} Harness objects, expected the platform Harness and {len(entries)} from kagent.harnesses")
+    by_name = {h["metadata"]["name"]: h for h in rendered}
+    if sorted(by_name) != sorted(want):
+        fail(f"{what} renders the Harnesses {sorted(by_name)}, expected {sorted(want)} from kagent.harnesses")
     if any(h.get("apiVersion") != "api.kagent.dev/v1alpha3" for h in rendered):
         fail(f"{what} renders a Harness outside api.kagent.dev/v1alpha3, the group the line serves")
-    by_name = {h["metadata"]["name"]: h for h in rendered}
-    platform = [h for name, h in by_name.items() if name not in {e["name"] for e in entries}]
-    if len(platform) != 1 or "allowedAgentTemplates" in platform[0]["spec"]:
-        fail(f"{what} renders the platform Harness with an admission selector, or not at all; the line's Harness has none (an Agent names it by spec.harnessRef)")
-    for entry in entries:
-        spec = by_name.get(entry["name"], {}).get("spec")
-        if spec is None:
-            fail(f"{what} renders no Harness for the kagent.harnesses entry {entry['name']!r}")
-        runtime = entry.get("runtime", "claude")
-        if runtime not in ("claude", "codex", "byo"):
-            continue
-        harness = by_name[entry["name"]]
-        if runtime == "byo":
-            got = {
-                "runtime": [r for r in ("kagent", "claude", "codex", "byo") if r in spec],
-                "image": spec.get("workload", {}).get("image"),
-                "command": spec.get("workload", {}).get("command"),
-                "displayName": harness.get("metadata", {}).get("annotations", {}).get("ui.giantswarm.io/display-name"),
-                "snapshotLocation": spec.get("substrate", {}).get("snapshotPolicy", {}).get("location"),
-            }
-            want = {"runtime": ["byo"], "image": entry.get("image"), "command": entry.get("command"), "displayName": entry.get("displayName"), "snapshotLocation": entry.get("snapshotLocation")}
-            if got != want:
-                fail(f"{what} renders the byo Harness {entry['name']!r} off its entry:\n  got      {got}\n  expected {want}")
-            continue
+    for name, (runtime, entry) in want.items():
+        spec = by_name[name]["spec"]
         got = {
             "runtime": [r for r in ("kagent", "claude", "codex", "byo") if r in spec],
             "snapshotLocation": spec.get("substrate", {}).get("snapshotPolicy", {}).get("location"),
             "env": spec.get("env"),
-            "settings": spec.get(runtime),
         }
-        want = {"runtime": [runtime], "snapshotLocation": entry.get("snapshotLocation"), "env": entry.get("env"), "settings": {}}
-        if got != want:
-            fail(f"{what} renders the {runtime} Harness {entry['name']!r} off its entry:\n  got      {got}\n  expected {want}")
-        image = spec.get("workload", {}).get("image", "")
-        if "image" not in entry and not re.search(rf"/{runtime}-harness@sha256:[0-9a-f]{{64}}$", image):
-            fail(f"{what} renders the {runtime} Harness {entry['name']!r} with image {image!r}, not the chart's {runtime}-harness at its digest")
+        expected = {"runtime": [runtime], "snapshotLocation": entry.get("snapshotLocation") or block.get("snapshotLocation"), "env": entry.get("env")}
+        if got != expected:
+            fail(f"{what} renders the {runtime} Harness {name!r} off its entry:\n  got      {got}\n  expected {expected}")
     module, crds = kagent_crds()
     if errors := [e for h in rendered for e in module.validate(h, crds, what)]:
         fail("a rendered Harness does not validate against the pinned Harness CRD:\n  " + "\n  ".join(errors))
-    print(f"ok: {what} renders the platform Harness (no admission selector) and {len(entries)} from kagent.harnesses, "
+    print(f"ok: {what} renders the Harnesses {sorted(by_name)} of kagent.harnesses, "
           f"valid against the Harness CRD at {module.KAGENT_LINE_REF}")
 
 

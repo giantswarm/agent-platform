@@ -114,6 +114,7 @@ CONNECTIVITY_ON = [
     *ON,
 ]
 SUBSTRATE_NAMESPACE = "ate-system"
+SUBSTRATE_RELEASES = ("substrate", "substrate-atelet", "substrate-podcert")
 KAGENT_NAMESPACE = "kagent"
 # Exceptions that select something other than a Substrate workload, with the
 # one rule each may name.
@@ -537,10 +538,15 @@ def organizations(connectivity: str) -> None:
 
 def component_release(meta: str, name: str, flags: list[str]) -> tuple[str, str, str]:
     """A component's OCI url, version constraint and forwarded values, as the meta chart renders its release."""
+    return component_release_in(meta, name, flags)[:3]
+
+
+def component_release_in(meta: str, name: str, flags: list[str]) -> tuple[str, str, str, str]:
+    """component_release and the namespace the release installs into."""
     docs = render(meta, ["-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false", *flags])
     oci = next(d for d in docs if d["kind"] == "OCIRepository" and d["metadata"]["name"] == name)
     hr = next(d for d in docs if d["kind"] == "HelmRelease" and d["metadata"]["name"] == name)
-    return oci["spec"]["url"], oci["spec"]["ref"]["semver"], yaml.safe_dump(hr["spec"]["values"])
+    return oci["spec"]["url"], oci["spec"]["ref"]["semver"], yaml.safe_dump(hr["spec"]["values"]), hr["spec"].get("targetNamespace", SUBSTRATE_NAMESPACE)
 
 
 def component_workloads(name: str, url: str, constraint: str, values: str, namespace: str) -> list[dict]:
@@ -645,8 +651,12 @@ def companion(meta: str, connectivity: str, preset: str, fixture: str) -> None:
 
 
 def main(meta: str, connectivity: str) -> int:
-    url, constraint, values = component_release(meta, "substrate", ON)
-    workloads = [*component_workloads("substrate", url, constraint, values, SUBSTRATE_NAMESPACE), WORKER_POD]
+    # Substrate 2.0 is three workload releases: the control plane, atelet and
+    # the pod certificate controller.
+    workloads = [WORKER_POD]
+    for release in SUBSTRATE_RELEASES:
+        url, constraint, values, namespace = component_release_in(meta, release, ON)
+        workloads = [*component_workloads(release, url, constraint, values, namespace), *workloads]
     pes, cel = split(render(connectivity, [*CONNECTIVITY_ON, *FLEET_APIS]))
     if not pes:
         fail("the connectivity render carries no PolicyException with kagent, Substrate and Kyverno on")

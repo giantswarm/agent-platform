@@ -191,9 +191,13 @@ def main():
         expr = pol["spec"]["mutations"][0]["applyConfiguration"]["expression"]
         if f'"{MARK}": "{url}"' not in expr or f'baseUrl: "{url}"' not in expr:
             fail(f"{name} does not write and mark {url}: {expr}")
+        # A ChatGPT login is a ModelConfig on the Codex backend that names its
+        # baseUrl, which base-url-absent already leaves alone.
         chatgpt = [c for c in pol["spec"]["matchConditions"] if "chatgptOAuth" in c["expression"]]
-        if (url == ORIGIN + "/v1") != bool(chatgpt):
-            fail(f"{name}: a ChatGPT login condition {chatgpt}, want one on the OpenAI policy only")
+        if chatgpt:
+            fail(f"{name}: a ChatGPT login condition {chatgpt} on the chatgptOAuth credential type, which kagent 2.0 does not have")
+        if not any(c["name"] == "base-url-absent" for c in pol["spec"]["matchConditions"]):
+            fail(f"{name}: no base-url-absent condition, so a ModelConfig that names its baseUrl (a ChatGPT login) is rerouted")
 
     print("--> the hook renders on and off wherever the policies would, with its RBAC")
     off = render(chart, *MAP, "--set", "llmRouting.enabled=false")

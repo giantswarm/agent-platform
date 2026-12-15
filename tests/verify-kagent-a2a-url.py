@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Assert the public A2A address the kagent controller's agent cards advertise.
 
-The controller builds every card's interfaces from controller.a2aGatewayUrl:
-JSON-RPC at <url>/agents/<namespace>/<name>, then gRPC at <url>. The kagent
-chart defaults it to the controller's in-cluster plaintext Service, which no
-caller outside the cluster reaches. While the controller route is on, the meta
+The controller builds every card's interfaces from config.gateway.publicUrl
+(controller.yaml): JSON-RPC at <url>/agents/<namespace>/<name>, then gRPC at
+<url>. The kagent chart defaults it to the controller's in-cluster plaintext
+Service, which no caller outside the cluster reaches. While the controller route is on, the meta
 chart derives https://<controller hostname> onto the kagent release, the
 hostname the connectivity release's public kagent-controller-public GRPCRoute
 serves; an own value stands.
@@ -35,7 +35,7 @@ BASE = [
     "--set", "gateway.jwksEgress.enabled=true",
 ]
 ROUTE = ["--set", "kagent.controllerRoute.enabled=true"]
-URL = "kagent.controller.a2aGatewayUrl"
+URL = "kagent.config.gateway.publicUrl"
 
 
 def fail(msg: str) -> None:
@@ -66,7 +66,7 @@ def release_values(flags: list, release: str) -> dict:
 
 
 def a2a_url(flags: list):
-    return release_values(flags, "kagent").get("controller", {}).get("a2aGatewayUrl")
+    return ((release_values(flags, "kagent").get("config") or {}).get("gateway") or {}).get("publicUrl")
 
 
 def expect(got, want, what: str) -> None:
@@ -126,9 +126,9 @@ def main() -> None:
            "agentgateway off: nothing derived (no route serves the address)")
 
     floor = kagent_floor()
-    data = kagent_configmap(release_values(ROUTE, "kagent"), floor)
-    expect(data.get("KAGENT_GATEWAY_URL"), "https://agentgateway.ci.example.com",
-           f"the kagent chart {floor} hands the derived address to the controller (KAGENT_GATEWAY_URL)")
+    config = yaml.safe_load(kagent_configmap(release_values(ROUTE, "kagent"), floor)["controller.yaml"])
+    expect(config["gateway"]["publicUrl"], "https://agentgateway.ci.example.com",
+           f"the kagent chart {floor} hands the derived address to the controller (controller.yaml gateway.publicUrl)")
 
 
 if __name__ == "__main__":

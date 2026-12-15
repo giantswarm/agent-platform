@@ -611,7 +611,7 @@ def ocirepository(namespace, labelled=True):
 
 def workerpool(namespace, sandbox_class="gvisor", name=POOL, replicas=2):
     return {"apiVersion": "ate.dev/v1", "kind": "WorkerPool", "metadata": {"name": name, "namespace": namespace},
-            "spec": {"replicas": replicas, "workerImage": "ghcr.io/x/ateom:1", "sandboxClass": sandbox_class,
+            "spec": {"replicas": replicas, "workerImage": "ghcr.io/x/ateom:1", "sandboxClasses": [{"name": sandbox_class}],
                      "template": {"labels": {"team": "x"}, "serviceAccountName": "workers"}}}
 
 
@@ -1943,7 +1943,7 @@ def prove_platform_public_namespace():
          create({**netpol, "metadata": {**netpol["metadata"], "namespace": "kagent"}}, as_=OP), scope, kagent_scope)
     quota = {"apiVersion": "v1", "kind": "ResourceQuota", "metadata": {"name": "agent-platform-organization-objects"}, "spec": {"hard": {"pods": "10"}}}
     others = (("a ResourceQuota", quota), ("a HelmRelease", helmrelease("shared", None)),
-              ("an Agent", kagent_object("Agent", "a", None, {"templateRef": {"name": "t"}, "harnessRef": {"name": "kagent"}})),
+              ("an Agent", kagent_object("Agent", "a", None, {"template": {"ref": {"name": "t"}}, "harnessRef": {"name": "kagent"}})),
               ("an AgentTemplate", kagent_object("AgentTemplate", "t", None, {})), ("a RemoteMCPServer", remote_mcp_server(None)))
     for what, obj in others:
         for n, by in ((PLATFORM_PUBLIC, scope), (ORG, None)):
