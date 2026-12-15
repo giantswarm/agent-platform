@@ -5938,6 +5938,9 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     dryRun: false
     # preflightSemver, cutover and connectorMove (unset): forwarded when set;
     # documented in the connectivity chart's values.yaml and UPGRADE.md.
+    # With connectorMove.movedConnectors set, the chart adds
+    # connectorMove.platformNamespaces itself: muster's derived
+    # platformNamespaces (giantswarm/agent-platform#1696); an own one fails.
     gitopsNamespaces: []
 
 # === Skill repositories ===

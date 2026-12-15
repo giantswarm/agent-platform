@@ -54,7 +54,21 @@ Makefile's MIGRATION_ON and MIGRATION_TENANTS), on the 2.x and the 3.x line
   connectivity release, and fails while the move is set and
   agent-platform-operator.agentChart.migrationReport names the runs' report
   (read from the rendered CronJob); another name, or that name without the
-  move, renders.
+  move, renders;
+- muster's platformNamespaces (giantswarm/agent-platform#1696): with
+  connectorMove.platformNamespaces set, both runs add
+  --platform-namespaces=<list> as their last argument and nothing else of the
+  render changes; without the move it renders nothing. A release tag without
+  the flag (below 4.10.0-rc.1 on 4.x, 5.0.0-rc.37 on 5.x) fails the render
+  naming the input and both versions; from them, a tag that reads as no
+  release and a branch build render. The meta chart forwards, with the move,
+  the platformNamespaces of muster's release in the same render (the
+  organizations on, muster at its floor or the default range), so both runs
+  of the connectivity chart rendered with the forwarded values get
+  --platform-namespaces=public-agents, and the main run's CronJob is the one
+  without the move; with the organizations off or muster below the floor it
+  forwards none and the runs' arguments are as before; with the move empty
+  nothing; an own connectorMove.platformNamespaces fails the meta render.
 
 The migrate run's Flux reader in the organizations' Flux namespace while the
 move names organization namespaces is verify-kustomization-reader's.
@@ -66,12 +80,17 @@ Usage: verify-moved-connectors.py CONNECTIVITY_CHART META_CHART
 """
 
 import copy
+import importlib.util
 import os
 import shlex
 import subprocess
 import sys
 
 import yaml
+
+_spec = importlib.util.spec_from_file_location("operator_names", os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify-operator-names.py"))
+on_ = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(on_)
 
 HELM = os.environ.get("HELM", "helm")
 CONN, META = sys.argv[1:3]
@@ -109,6 +128,11 @@ def lst(key, items):
 MOVE = lst("movedConnectors", MOVE_ENTRIES)
 ORGS = lst("organizationNamespaces", ORG_NAMESPACES)
 WITH_FLAG = tag("4.4.0")
+# muster's platformNamespaces, as the meta chart forwards it
+# (giantswarm/agent-platform#1696), and a migrate with --platform-namespaces.
+PLATFORM_NAMESPACES = ["public-agents"]
+PLATFORM = lst("platformNamespaces", PLATFORM_NAMESPACES)
+PLATFORM_TAG = tag("4.10.0")
 
 failures = []
 
@@ -361,6 +385,134 @@ def meta_forward():
     check(r.returncode == 0, f"the meta render passes while {OPERATOR_REPORT} names the runs' report without the move ({r.stderr.strip()[-200:]})")
 
 
+def test_platform_args():
+    """connectorMove.platformNamespaces on the connectivity chart: the input set,
+    both runs add --platform-namespaces=<list> as their last argument and
+    nothing else of the render changes (the main run's CronJob and hash among
+    it); the move empty, the list renders nothing."""
+    for line, extra in LINES:
+        what = f"{line}, platformNamespaces with the move"
+        move = render(f"{line}, the move", *extra, *GITOPS, *PLATFORM_TAG, *MOVE)
+        both = render(what, *extra, *GITOPS, *PLATFORM_TAG, *MOVE, *PLATFORM)
+        m, b = by_key(move), by_key(both)
+        runs_ = {("CronJob", "kagent", DRY), ("CronJob", "kagent", WRITE)}
+        check(set(m) == set(b) and all(b[k] == d for k, d in m.items() if k not in runs_),
+              f"{what}: every object but the two runs is the move's render, the main run's CronJob among them "
+              f"({sorted(k for k in set(m) | set(b) if k not in runs_ and m.get(k) != b.get(k))})")
+        for name in (DRY, WRITE):
+            before, after = pick(move, "CronJob", name), pick(both, "CronJob", name)
+            if before is None or after is None:
+                check(False, f"{what}: {name} renders")
+                continue
+            want = [*container(before)["args"], f"--platform-namespaces={','.join(PLATFORM_NAMESPACES)}"]
+            check(container(after)["args"] == want, f"{what}: {name} runs {want} ({container(after)['args']})")
+            check(not [a for a in container(before)["args"] if a.startswith("--platform-namespaces")],
+                  f"{line}, the move without platformNamespaces: {name} gets no --platform-namespaces ({container(before)['args']})")
+            a, z = copy.deepcopy(after), copy.deepcopy(before)
+            for cj in (a, z):
+                container(cj).pop("args")
+            check(a == z, f"{what}: the rest of {name} is the move's")
+        empty = render(f"{line}, the input empty", *extra, *GITOPS, *PLATFORM_TAG)
+        check(render(f"{line}, platformNamespaces alone", *extra, *GITOPS, *PLATFORM_TAG, *PLATFORM) == empty,
+              f"{line}, platformNamespaces without moved connectors: the render is the render without connectorMove")
+
+
+def test_platform_image_guard():
+    """With --platform-namespaces passed, a release without it fails the render
+    (below 4.10.0-rc.1 on 4.x, 5.0.0-rc.37 on 5.x) and every other tag renders."""
+    line = LINES[1][1]
+    for t in ("4.6.0", "4.9.9", "4.10.0-rc.0", "5.0.0-rc.36", "v5.0.0-rc.20"):
+        failed, err = refused(*line, *tag(t), *MOVE, *PLATFORM)
+        check(failed and "has no --platform-namespaces" in err and t in err and "4.10.0-rc.1" in err and "5.0.0-rc.37" in err
+              and "agentManager.migration.image.tag" in err,
+              f"platformNamespaces set, agentManager.migration.image.tag {t}: the render fails naming the input, the tag and both versions ({err[-300:]})")
+        failed, err = refused(*line, *tag(t), *MOVE)
+        check(not failed, f"no platformNamespaces, agentManager.migration.image.tag {t}: the render passes ({err[-200:]})")
+    for t in ("4.10.0-rc.1", "4.10.0", "4.11.2", "5.0.0-rc.37", "5.0.0", "5.2.0", "v5.0.0", "branch-0123abc",
+              "4.6.0-r0a1b2c3t20261210120000h0123abc", "5.0.0-rd1b2c3t20261210120000h0123abc"):
+        failed, err = refused(*line, *tag(t), *MOVE, *PLATFORM)
+        check(not failed, f"platformNamespaces set, agentManager.migration.image.tag {t}: the render passes ({err[-200:]})")
+    for what, extra, message in (
+        ("platformNamespaces a string", ["--set-string", "agentManager.migration.connectorMove.platformNamespaces=public-agents"],
+         "connectorMove.platformNamespaces must be a list of non-empty strings"),
+        ("an empty platform namespace", lst("platformNamespaces", [""]), "every entry is a non-empty string"),
+        ("a platform namespace that is no namespace name", lst("platformNamespaces", ["Public_Agents"]),
+         "connectorMove.platformNamespaces: \"Public_Agents\" is no namespace name"),
+    ):
+        failed, err = refused(*line, *PLATFORM_TAG, *MOVE, *extra)
+        check(failed and message in err, f"{what}: the render fails naming it ({err[-200:]})")
+
+
+def test_meta_platform():
+    """The meta chart forwards muster's platformNamespaces with the move, from the
+    same derivation as muster's release; where it derives none, nothing, and the
+    runs' arguments are as without it."""
+    common = ["--set", "components.kagent.enabled=true", "--set", "components.agent-manager.enabled=true",
+              "--set-json", 'tenants.platform.users=[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"customer:everyone"}]',
+              *PLATFORM_TAG]
+    on = [*on_.ON, *common]
+    muster_floor = ["--set", "components.muster.versionRange=>=5.78.0-rc.1 <6.0.0-0"]
+    below = ["--set", "components.muster.versionRange=>=5.75.0-rc.1 <6.0.0-0"]
+
+    def forwarded(m):
+        return ((on_.release(m, CHART)["values"].get("agentManager") or {}).get("migration") or {}).get("connectorMove")
+
+    def muster_list(m):
+        return (on_.release(m, "muster")["values"].get("muster") or {}).get("platformNamespaces")
+
+    for what, extra in (("the organizations on, muster at the platformNamespaces floor", muster_floor),
+                        ("the organizations on, the default muster range", [])):
+        m = on_.docs(on_.meta(META, *on, *extra, *MOVE), f"meta, {what}")
+        got = (forwarded(m) or {}).get("platformNamespaces")
+        check(got == ["public-agents"] and got == muster_list(m),
+              f"{what}: the connectivity release gets connectorMove.platformNamespaces, muster's platformNamespaces ({got}, {muster_list(m)})")
+        c = on_.connectivity_of(CONN, m, what)
+        for name in (DRY, WRITE):
+            cj = next((d for d in c if d.get("kind") == "CronJob" and d["metadata"]["name"] == name), None)
+            args = container(cj)["args"] if cj else []
+            check(cj is not None and args[-1] == "--platform-namespaces=public-agents" and args.count(args[-1]) == 1,
+                  f"{what}: {name} gets --platform-namespaces=public-agents ({args})")
+        without = on_.docs(on_.meta(META, *on, *extra), f"meta, {what}, no move")
+        check(forwarded(without) is None, f"{what}, the move empty: the connectivity release gets no connectorMove ({forwarded(without)})")
+        cw = on_.connectivity_of(CONN, without, f"{what}, no move")
+        main_name = next(d["metadata"]["name"] for d in cw if d.get("kind") == "CronJob" and d["metadata"]["name"].endswith(MAIN))
+        check(next(d for d in c if d.get("kind") == "CronJob" and d["metadata"]["name"] == main_name)
+              == next(d for d in cw if d.get("kind") == "CronJob" and d["metadata"]["name"] == main_name),
+              f"{what}: the main run's CronJob, its arguments and hash, is the one without the move")
+
+    for what, extra, orgs in (("the organizations off", muster_floor, False),
+                              ("muster below the platformNamespaces floor", below, True)):
+        args = (on if orgs else common) + extra
+        m = on_.docs(on_.meta(META, *args, *MOVE), f"meta, {what}")
+        check(forwarded(m) == {"movedConnectors": MOVE_ENTRIES} and muster_list(m) is None,
+              f"{what}: muster gets no platformNamespaces and the connectivity release only the move ({forwarded(m)}, {muster_list(m)})")
+        c = on_.connectivity_of(CONN, m, what)
+        for name in (DRY, WRITE):
+            cj = next((d for d in c if d.get("kind") == "CronJob" and d["metadata"]["name"] == name), None)
+            args_ = container(cj)["args"] if cj else None
+            want = ["migrate", *(["--dry-run"] if name == DRY else []), f"--moved-connectors={','.join(MOVE_ENTRIES)}",
+                    "--organization-namespaces=none", f"--report-configmap={REPORT}"]
+            check(args_ == want, f"{what}: {name} runs {want}, no --platform-namespaces ({args_})")
+
+    # The meta render refuses a migrate without --platform-namespaces itself:
+    # the default agent-manager range's floor, or an own release tag below it.
+    no_tag = [a for a in on if a not in PLATFORM_TAG]
+    for what, extra in (("the default agent-manager range", []), ("an own tag 5.0.0-rc.36", tag("5.0.0-rc.36"))):
+        r = on_.meta(META, *no_tag, *muster_floor, *extra, *MOVE)
+        check(r.returncode != 0 and "has no --platform-namespaces" in r.stderr and "4.10.0-rc.1" in r.stderr and "5.0.0-rc.37" in r.stderr,
+              f"the organizations on, muster at the floor, {what}: the meta render fails naming the flag and both versions "
+              f"({r.stderr.strip()[-250:]})")
+    for what, extra in (("a branch build", tag("4.6.0-r0a1b2c3t20261210120000h0123abc")), ("5.0.0-rc.37", tag("5.0.0-rc.37"))):
+        r = on_.meta(META, *no_tag, *muster_floor, *extra, *MOVE)
+        check(r.returncode == 0, f"the organizations on, muster at the floor, {what}: the meta render passes ({r.stderr.strip()[-250:]})")
+    r = on_.meta(META, *no_tag, *muster_floor)
+    check(r.returncode == 0, f"the move empty, the default agent-manager range: the meta render passes ({r.stderr.strip()[-250:]})")
+
+    r = on_.meta(META, *on, *MOVE, *PLATFORM)
+    check(r.returncode != 0 and "agentManager.migration.connectorMove.platformNamespaces" in r.stderr and "muster's own platformNamespaces" in r.stderr,
+          f"an own agentManager.migration.connectorMove.platformNamespaces fails the meta render ({r.stderr.strip()[-200:]})")
+
+
 def main():
     for line, extra in LINES:
         nothing_new_while_empty(line, extra)
@@ -369,6 +521,9 @@ def main():
     image_guard()
     kind_guards()
     meta_forward()
+    test_platform_args()
+    test_platform_image_guard()
+    test_meta_platform()
     if failures:
         sys.exit(f"FAIL: {len(failures)} check(s) failed: {'; '.join(failures)}")
 
