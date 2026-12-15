@@ -211,11 +211,11 @@ gitops:
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/kubectl
-      tag: v1.37.3
+      tag: v1.37.4
     helmImage:
       registry: gsoci.azurecr.io
       repository: giantswarm/alpine-k8s
-      tag: 1.37.3
+      tag: 1.37.4
   # === Self-management (the chart holds its own release) ===
   # Where the chart brings the engine, the engine also holds the chart: the
   # release renders its own OCIRepository + HelmRelease (both named after the
@@ -525,7 +525,15 @@ components:  # @schema additionalProperties: true
     # platformPublicNamespace.changeOver the same floor closes muster's own
     # namespace to tenants.platformTeam (agent-platform.muster.closesOwnNamespace).
     # An installation that holds a range below it keeps the single selector.
-    versionRange: ">=5.76.0 <6.0.0"
+    # Floor 5.78.0 (giantswarm/giantswarm#39884): muster exposes the servers
+    # of the namespaces named in platformNamespaces without the namespace
+    # segment (giantswarm/muster#2142, #2143), and the chart names
+    # public-agents there while muster serves it
+    # (agent-platform.muster.platformNamespacesFloor): its connectors keep the
+    # names they had in muster's namespace, x_slack_<tool> and not
+    # x_public-agents_slack_<tool>. An installation that holds a range below
+    # it keeps the namespace in those names.
+    versionRange: ">=5.78.0 <6.0.0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -1530,18 +1538,19 @@ components:  # @schema additionalProperties: true
     # or in a pull request, as the signed-in person, through muster only
     # (x_connector-manager_<tool>). Off by default.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.1.0 is connector-manager's first stable release, and the floor. It
-    # takes muster.url and muster.oauthCallbackPath (the redirect URI a
-    # connector's OAuth client registers), asks for a connector's new key
-    # through a Secret reference without a name, sends URL elicitations as
-    # each MCP revision defines them, refuses a mode commit write into a
-    # Kustomization that substitutes from ConfigMaps or Secrets
-    # (giantswarm/connector-manager#45), and lets a suspend_connector or
-    # restart_connector in mode commit change only that field of the
-    # connector's file in git (giantswarm/connector-manager#48);
-    # update_connector writes the live connector. The ceiling is the next
-    # minor.
-    versionRange: ">=0.1.0 <0.2.0"
+    # 0.2.0 is the floor. Its chart takes mcp-oauth's settings in
+    # helm-mcp-lib's oauth layout (oauth.authorizationServer.openIDProvider,
+    # oauth.resourceServer, oauth.encryptionKey) and its schema refuses the
+    # 0.1.x oauth.idp, so this chart derives the new layout and no longer
+    # oauth.idp (agent-platform.connectorManager.derived); a 0.1.x chart
+    # cannot take what it derives (giantswarm/giantswarm#39899). 0.2.0 also
+    # adds set_connector_approval (approval settings are required on create,
+    # with an etag and ifMatch), lets update_connector change only the spec
+    # fields it is sent, writes nothing after a cancelled credential entry,
+    # and seals the credential page's requestState only with the server's
+    # own key (giantswarm/connector-manager#58, #60, #62, #65). The ceiling
+    # is the next minor.
+    versionRange: ">=0.2.0 <0.3.0"
     valuesFrom: connector-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -3266,7 +3275,7 @@ valkey:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/valkey
-      tag: "9.2.1"
+      tag: "9.2.2"
     auth:
       enabled: true
       # Name of a pre-created Secret holding the default user's password under
@@ -7409,12 +7418,18 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 # (components.connector-manager; giantswarm/connector-manager, see its
 # values.yaml). While the component is on the chart derives, each key this
 # block sets standing:
-#   - oauth.idp.issuer: global.identity.issuerUrl, else muster's login
-#     (muster.muster.oauth.server.dex.issuerUrl); with oauth.enabled (the
-#     chart's default) none fails the render;
-#   - oauth.idp.audiences: [global.identity.clientId, else the login's
-#     client], the portal's ID tokens;
-#   - oauth.idp.caSecret: global.identity.ca, the issuer's private CA;
+#   - oauth.resourceServer.authorizationServers: [the issuer], with
+#     oauth.enabled (the chart's default). The issuer is
+#     oauth.authorizationServer.openIDProvider.issuer, else
+#     global.identity.issuerUrl, else muster's login
+#     (muster.muster.oauth.server.dex.issuerUrl); none fails the render;
+#   - oauth.authorizationServer.openIDProvider.issuer and .client.id: muster's
+#     login (its dex.issuerUrl and dex.clientId), each only where
+#     global.identity leaves it unset. The connector-manager chart reads
+#     global.identity itself, the issuer's CA (global.identity.ca)
+#     included. connector-manager is a resource server only: no client
+#     Secret is derived. An own oauth.idp (the 0.1.x layout, which
+#     connector-manager 0.2.x refuses) fails the render;
 #   - muster.mcpServer.auth.requiredAudiences:
 #     global.identity.kubernetes.audiences, as for agent-manager and
 #     cluster-manager;
@@ -7436,7 +7451,11 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 # connector; with them off an own muster.muster.mcpServerNamespaceSelector,
 # else none) are derived too, and an own value that differs fails the
 # render. credentials.apiURL stays empty: this chart derives none of its
-# credential-api settings (docs/credential-api.md).
+# credential-api settings and no oauth.encryptionKey (docs/credential-api.md).
+# The connector-manager chart generates its own key from 0.2.0-rc.10
+# (giantswarm/connector-manager#74); an own oauth.encryptionKey.secretKeyRef
+# (a Secret with a 32-byte key) stands, and an earlier release candidate
+# with credentials.apiURL needs one.
 # The connectivity release gets networkPolicy.mcpBackends.connector-manager:
 # muster's egress to the MCP port (service.mcpPort), and on Cilium the pods'
 # egress to the Kubernetes API and the login, and a policy that admits the
@@ -7586,7 +7605,7 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
       registry: gsoci.azurecr.io
       name: giantswarm/kubectl
       # registry: gsoci.azurecr.io/giantswarm/kubectl
-      version: "v1.37.3"
+      version: "v1.37.4"
   # --- The backstage chart's own values (forwarded verbatim) ---
   ingress:
     enabled: false
@@ -8044,7 +8063,7 @@ hooks:
   kubectlImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-k8s
-    tag: 1.37.3
+    tag: 1.37.4
   opensslImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-openssl

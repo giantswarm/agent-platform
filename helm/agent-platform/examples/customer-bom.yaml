@@ -37,7 +37,7 @@ gitops:
   interval: 30m
 
 components:
-  muster:                        { versionRange: "5.76.0" }
+  muster:                        { versionRange: "5.78.0" }
   agentgateway:                  { versionRange: "2.8.0" }
   valkey:                        { versionRange: "0.1.4" }
   agent-platform-mcps:         { versionRange: "0.15.0" }
@@ -63,7 +63,7 @@ components:
   # The toolchain surface (components.toolchain-manager, off by default).
   toolchain-manager:             { versionRange: "0.6.0" }
   # The connector surface (components.connector-manager, off by default).
-  connector-manager:             { versionRange: "0.1.0" }
+  connector-manager:             { versionRange: "0.2.0" }
   # The skill sources (components.skill-manager, follows agent-manager).
   skill-manager:                 { versionRange: "0.5.0" }
   # The organizations' operator (components.agent-platform-operator, follows

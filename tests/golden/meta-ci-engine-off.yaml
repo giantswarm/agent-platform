@@ -380,7 +380,7 @@ spec:
         image:
           name: giantswarm/kubectl
           registry: gsoci.azurecr.io
-          version: v1.37.3
+          version: v1.37.4
       disabledExtensions:
       - page:gs/clusters
       - nav-item:gs/clusters
@@ -622,7 +622,7 @@ spec:
       kubectlImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-k8s
-        tag: 1.37.3
+        tag: 1.37.4
       opensslImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-openssl
@@ -1609,7 +1609,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/valkey
-          tag: 9.2.1
+          tag: 9.2.2
         metrics:
           exporter:
             securityContext:
@@ -3302,7 +3302,7 @@ spec:
           mv "$stage/appendonlydir" /data/appendonlydir
           rm -rf "$stage"
           echo "converted dump.rdb ($keys keys) into /data/appendonlydir"
-        image: gsoci.azurecr.io/giantswarm/valkey:9.2.1
+        image: gsoci.azurecr.io/giantswarm/valkey:9.2.2
         name: append-only-conversion
         resources:
           limits:
@@ -3328,7 +3328,7 @@ spec:
       image:
         registry: gsoci.azurecr.io
         repository: giantswarm/valkey
-        tag: 9.2.1
+        tag: 9.2.2
       metrics:
         exporter:
           securityContext:
@@ -3785,7 +3785,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=5.76.0 <6.0.0"
+    semver: ">=5.78.0 <6.0.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
