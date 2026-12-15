@@ -385,7 +385,7 @@ def meta_forward():
     check(r.returncode == 0, f"the meta render passes while {OPERATOR_REPORT} names the runs' report without the move ({r.stderr.strip()[-200:]})")
 
 
-def platform_args():
+def test_platform_args():
     """connectorMove.platformNamespaces on the connectivity chart: the input set,
     both runs add --platform-namespaces=<list> as their last argument and
     nothing else of the render changes (the main run's CronJob and hash among
@@ -417,7 +417,7 @@ def platform_args():
               f"{line}, platformNamespaces without moved connectors: the render is the render without connectorMove")
 
 
-def platform_image_guard():
+def test_platform_image_guard():
     """With --platform-namespaces passed, a release without it fails the render
     (below 4.10.0-rc.1 on 4.x, 5.0.0-rc.37 on 5.x) and every other tag renders."""
     line = LINES[1][1]
@@ -443,7 +443,7 @@ def platform_image_guard():
         check(failed and message in err, f"{what}: the render fails naming it ({err[-200:]})")
 
 
-def meta_platform():
+def test_meta_platform():
     """The meta chart forwards muster's platformNamespaces with the move, from the
     same derivation as muster's release; where it derives none, nothing, and the
     runs' arguments are as without it."""
@@ -507,9 +507,9 @@ def main():
     image_guard()
     kind_guards()
     meta_forward()
-    platform_args()
-    platform_image_guard()
-    meta_platform()
+    test_platform_args()
+    test_platform_image_guard()
+    test_meta_platform()
     if failures:
         sys.exit(f"FAIL: {len(failures)} check(s) failed: {'; '.join(failures)}")
 
