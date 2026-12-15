@@ -15,6 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import localcharts  # noqa: E402
 
 REAL = os.environ.get("VERIFY_REAL_HELM") or sys.exit("VERIFY_REAL_HELM is not set: the helm binary this wrapper runs")
+if os.path.realpath(REAL) == os.path.realpath(__file__):
+    sys.exit(f"VERIFY_REAL_HELM ({REAL}) is this wrapper, not a helm binary: it would run itself forever")
 
 
 def version(args: list[str]) -> str:
