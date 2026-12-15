@@ -2,6 +2,19 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (actors get 2Gi of memory)
+
+Agent sandboxes were OOM-killed at kagent's 1Gi default while building and testing Go repositories (giantswarm/giantswarm#39980). The meta chart now sets `kagent.config.runtimeDefaults.memory: 2Gi` and raises the worker limit `kagent.substrateWorkerPool.template.resources.limits.memory` from `2Gi` to `2112Mi`. Substrate books an actor's whole limit on a worker, whose capacity is its memory limit less 64Mi, so each worker still holds one actor. The worker requests stay at `512Mi`: a worker can now use about 2.1Gi against them, and under node memory pressure the kubelet evicts it before pods that stay within their requests.
+
+The render now fails when the worker's `limits.memory` holds no actor of `kagent.config.runtimeDefaults.memory`, `kagent.harness.resources.memory` or any `kagent.harnesses[].resources.memory`, and gives the minimum (the actor's limit + 64Mi).
+
+### Operator action
+
+- **An own worker `limits.memory`** below `2112Mi` (the old default `2Gi` included) fails the render. Raise it to at least the actor's limit + 64Mi (times the actors a worker should hold), or keep the old actor size with `kagent.config.runtimeDefaults.memory: 1Gi`.
+- **Existing Sessions keep their limits** (see "per-actor runtime limits" below). Create a new Session to get 2Gi.
+- **Agents that use their full 2Gi often**: raise `kagent.substrateWorkerPool.template.resources.requests.memory` towards the limit, so the scheduler reserves the memory on the node and a worker is not evicted under memory pressure. This reserves the memory even while agents are idle.
+- The worker template changes, so the pool's Deployment rolls once (one worker at a time under its PodDisruptionBudget). A turn in flight on a replaced worker, or a Session paused on it, is lost: roll out in a quiet window.
+
 ## \<current\> → \<next\> (credential-api 0.9)
 
 The default of `components.credential-api.versionRange` moves to the 0.9 line. credential-api 0.9 accepts a `contentSchema` on an uploaded JSON field and checks the file against it (giantswarm/credential-api#80); managers send one for a Google service account key, and 0.8 refuses such a request. The chart's values are unchanged.

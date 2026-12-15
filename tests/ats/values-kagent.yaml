@@ -56,6 +56,11 @@ kagent:
         cpu: 50m
   ui:
     replicas: 0
+  # The actor's limit fits the smoke's 1Gi worker (its limit less the 64Mi the
+  # worker keeps): a golden boot, not a build.
+  config:
+    runtimeDefaults:
+      memory: 512Mi
   harness:
     # The actors' snapshot store: the bundled RustFS below, s3://<bucket>/<prefix>.
     snapshotLocation: s3://ate-snapshots/kagent

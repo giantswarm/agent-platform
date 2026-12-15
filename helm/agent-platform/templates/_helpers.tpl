@@ -4680,7 +4680,11 @@ at the render, instead:
   - any other key WorkerPool.spec.template does not have (labels, annotations,
     nodeSelector, tolerations, priorityClassName, nodeAffinity, resources are
     the fields of the pinned line; a typo such as `nodeSelectors` would be
-    pruned in silence).
+    pruned in silence);
+  - a resources.limits.memory that holds no actor: a gVisor worker's capacity
+    is its memory limit less the 64Mi it keeps, and Substrate books an actor's
+    whole limit (kagent.config.runtimeDefaults.memory, or a Harness's
+    resources.memory), so a smaller worker places no actor at all.
 */}}
 {{- define "agent-platform.validateWorkerPool" -}}
 {{- $template := dig "substrateWorkerPool" "template" (dict) .Values.kagent -}}
@@ -4708,6 +4712,41 @@ at the render, instead:
 {{- fail (printf "kagent.substrateWorkerPool.template.nodeSelector.%s is %v (%s), not a string: a nodeSelector value is a string (WorkerPool.spec.template.nodeSelector is map[string]string), so quote it — the CPU generation pin is karpenter.k8s.aws/instance-generation: \"6\"" $key $value (kindOf $value)) -}}
 {{- end -}}
 {{- end -}}
+{{- with dig "resources" "limits" "memory" "" $template -}}
+{{- $limit := . -}}
+{{- $worker := include "agent-platform.memoryBytes" (dict "value" . "key" "kagent.substrateWorkerPool.template.resources.limits.memory") | int64 -}}
+{{- $actors := list (list "kagent.config.runtimeDefaults.memory" (dig "config" "runtimeDefaults" "memory" "1Gi" $.Values.kagent)) -}}
+{{- with dig "harness" "resources" "memory" "" $.Values.kagent -}}
+{{- $actors = append $actors (list "kagent.harness.resources.memory" .) -}}
+{{- end -}}
+{{- range $i, $h := (dig "harnesses" (list) $.Values.kagent) -}}
+{{- with dig "resources" "memory" "" $h -}}
+{{- $actors = append $actors (list (printf "kagent.harnesses[%d].resources.memory" $i) .) -}}
+{{- end -}}
+{{- end -}}
+{{- range $actors -}}
+{{- $actor := include "agent-platform.memoryBytes" (dict "value" (index . 1) "key" (index . 0)) | int64 -}}
+{{- if lt $worker (add $actor 67108864) -}}
+{{- fail (printf "kagent.substrateWorkerPool.template.resources.limits.memory %v holds no actor of %s %v: a worker's capacity is its memory limit less the 64Mi it keeps, and Substrate books an actor's whole limit, so no session would be placed (giantswarm/giantswarm#39980). Raise the worker's limit to at least %dMi, or lower the actor's" $limit (index . 0) (index . 1) (add (div (add $actor 1048575) 1048576) 64)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A Kubernetes memory quantity (dict "value" "key") in bytes: a plain or decimal
+number with no suffix, a binary (Ki, Mi, Gi, Ti) or a decimal (k, M, G, T)
+suffix. Anything else fails the render naming the key.
+*/}}
+{{- define "agent-platform.memoryBytes" -}}
+{{- $q := toString .value -}}
+{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$" $q) -}}
+{{- fail (printf "%s %q is not a memory quantity this chart reads (a number with an optional Ki, Mi, Gi, Ti, k, M, G or T suffix)" .key $q) -}}
+{{- end -}}
+{{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "k" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 -}}
+{{- $suffix := regexFind "[A-Za-z]+$" $q -}}
+{{- $number := trimSuffix $suffix $q -}}
+{{- mulf (float64 $number) (get $units $suffix) | floor | int64 -}}
 {{- end -}}
 
 {{/*
