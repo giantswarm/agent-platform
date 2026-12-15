@@ -66,16 +66,33 @@ The move is one way. The kagent chart's migration job converts the 1.x database 
 
 ### During the upgrade
 
-Flux applies the releases in their dependency order: the CRDs, the connectivity release, `substrate-podcert`, `substrate`, `substrate-atelet`, then `kagent`.
+Substrate 1.x moves to 2.0 only with its state converted while it is stopped (the Substrate runbook, giantswarm/substrate `docs/guides/upgrade.md`, "Giant Swarm line: the 1.x to 2.0 step"). Flux cannot order that, so the upgrade is an operator procedure: hold the releases, convert, then let Flux continue. Below, `<ns>` is the release namespace (`agent-platform`), `<owner>` is `postgres.applicationDatabase.owner` and `<cluster>` is `postgres.clusterName` in `postgres.namespace`.
 
-1. **The CR conversion.** The kagent-crds release runs its conversion Job: it stops `kagent/kagent-controller`, saves every `api.kagent.dev` object in Secrets named `kagent-cr-backup-<n>` in the kagent-crds release namespace, and rewrites them (an Agent's `spec.egress` becomes the EgressPolicy `<agent>-egress`).
-2. **The connectivity release** mints the new CA pool `postgres-ca-pool` in `podcertificate-controller-system` beside the other two, labels the kagent namespace `ate.dev/api-access: "true"`, and grants the kagent controller its TokenReviews and SubjectAccessReviews.
-3. **Substrate.** The `substrate` release removes the podcertificate-controller and the atelet DaemonSet it rendered on 1.x; the `substrate-podcert` and `substrate-atelet` releases render them again (both run with drift detection, which recreates an object the substrate release removed after they took it over). Before it reaches the nodes:
-   - stop the actors on each node and delete `/var/lib/ate/image-cache` there: the 2.0 atelet uses a new image cache layout;
-   - delete the Job `rustfs-bucket-init` in `ate-system` if it exists;
-   - migrate the stored `ate.dev` objects from `v1alpha1` to `v1`: Substrate 2.0 ships no conversion webhook, so run the storage-version migration (ate-convert) once the 2.0 CRDs are applied.
-   The atenet router now admits only mTLS clients; the chart lists the kagent controller (`substrate.atenetRouter.ingressAllowedSPIFFEIDs`). A client of the router other than the kagent controller is added there.
-4. **kagent.** The migration Job (a pre-upgrade hook on the image `giantswarm/kagent/controller`) scales the 1.x controller to zero, converts the database and logs a report of it before and after. Then the 2.0 controller starts.
+1. **Hold the releases.** On the 1.x release, suspend the HelmReleases that must not move or scale back up: `flux -n <ns> suspend helmrelease kagent kagent-crds agent-platform-connectivity substrate substrate-crds`.
+2. **Stop kagent and Substrate.** Scale `kagent/kagent-controller` to 0. Suspend every running actor and wait until none is in transition (`kubectl ate get actors -A`). Then scale `ate-api-server`, `ate-controller` and `atenet-egress` in `ate-system` to 0 and delete the `atelet` DaemonSet's pods by scaling it off the nodes (`kubectl -n ate-system patch daemonset atelet -p '{"spec":{"template":{"spec":{"nodeSelector":{"agent-platform.giantswarm.io/upgrade":"hold"}}}}}'`; the 2.0 `substrate-atelet` release renders it again).
+3. **Create the 2.x schema.** On the CNPG Cluster both Substrate roles are `<owner>`: `kubectl cnpg psql <cluster> -n <postgres.namespace> -- -d substrate -c 'CREATE SCHEMA IF NOT EXISTS substrate AUTHORIZATION <owner>'`. An external database runs the 2.x `pkg/postgressetup/setup.sql` instead.
+4. **Convert the database and the snapshots.** Run the image `gsoci.azurecr.io/giantswarm/substrate/ate-convert:<2.0 version>` as a Job in `ate-system` with `ATE_CONVERT_SOURCE_DSN` from the Secret `<cluster>-substrate-app` (key `uri`), the object store environment the 1.x `ate-api-server` writes snapshots with (`ATE_STORAGE_BACKEND`, `AWS_*`), and the worker's security context (root, `SYS_ADMIN` among the gVisor worker capabilities, seccomp and AppArmor `Unconfined`): the snapshot step restores each snapshot in runsc. Arguments: `--target-role=<owner> --worker-binary=/opt/ate-convert/ateworker-gvisor --runsc=/opt/ate-convert/gvisor/runsc --runsc-flags=/opt/ate-convert/internal_flags.json --work-dir=<scratch volume, twice the largest snapshot>`, plus `--sandbox-asset-url` and `--sandbox-asset-sha256` of the default SandboxConfig version's amd64 asset (in the `substrate` chart's `sandboxconfig-gvisor.yaml`). Run it with `--dry-run` first, then without, then with `--verify`. Schema `public` is read only.
+5. **Move the Substrate objects to `ate.dev/v1`.** `ate-convert crds prepare --state-dir=<dir kept until step 8> --worker-image=gsoci.azurecr.io/giantswarm/substrate/ateworker-gvisor:<2.0 version>` exports every WorkerPool, SandboxConfig and CSIDriverConfig, deletes them and sets each CRD's stored version to `v1`.
+6. **Re-point the Helm release manifests.** The stored manifests of three releases name `ate.dev/v1alpha1` (connectivity: `CSIDriverConfig`; kagent: `WorkerPool`; substrate: `SandboxConfig`), and Helm cannot read them once 2.0 stops serving it (`unable to build kubernetes objects from current release manifest`). Re-point them with [helm-mapkubeapis](https://github.com/helm/helm-mapkubeapis) and this map file:
+   ```yaml
+   mappings:
+     - deprecatedAPI: "apiVersion: ate.dev/v1alpha1\nkind: CSIDriverConfig\n"
+       newAPI: "apiVersion: ate.dev/v1\nkind: CSIDriverConfig\n"
+       removedInVersion: "v1.0"
+     - deprecatedAPI: "apiVersion: ate.dev/v1alpha1\nkind: WorkerPool\n"
+       newAPI: "apiVersion: ate.dev/v1\nkind: WorkerPool\n"
+       removedInVersion: "v1.0"
+     - deprecatedAPI: "apiVersion: ate.dev/v1alpha1\nkind: SandboxConfig\n"
+       newAPI: "apiVersion: ate.dev/v1\nkind: SandboxConfig\n"
+       removedInVersion: "v1.0"
+   ```
+   `helm mapkubeapis <release> --namespace <release's storage namespace> --mapfile ate-v1.yaml` for `agent-platform-connectivity`, `kagent` and `substrate` (`--dry-run` first).
+7. **Wipe the image cache** (`/var/lib/ate/image-cache`) on every node that ran atelet: the 2.0 cache layout differs.
+8. **Upgrade.** Move the chart to this release and resume `substrate-crds` alone. Once it is Ready, run `ate-convert crds restore --state-dir=<dir>`, then resume the other releases. Flux applies them in dependency order: kagent-crds, the connectivity release, `substrate-podcert`, `substrate`, `substrate-atelet`, then `kagent`.
+   - **kagent-crds** runs its CR conversion Job: it saves every `api.kagent.dev` object in Secrets named `kagent-cr-backup-<n>` in the kagent namespace and rewrites them (an Agent's `spec.egress` becomes the EgressPolicy `<agent>-egress`).
+   - **The connectivity release** issues the new CA pool `postgres-ca-pool` in `podcertificate-controller-system` beside the other two, labels the kagent namespace `ate.dev/api-access: "true"`, and grants the kagent controller its TokenReviews and SubjectAccessReviews.
+   - **Substrate.** The `substrate` release removes the podcertificate-controller and the atelet DaemonSet it rendered on 1.x; `substrate-podcert` and `substrate-atelet` render them again (with drift detection, which recreates an object the substrate release removed after they took it over). Delete the Job `rustfs-bucket-init` in `ate-system` if it exists. The atenet router now admits only mTLS clients; the chart lists the kagent controller (`substrate.atenetRouter.ingressAllowedSPIFFEIDs`). A client of the router other than the kagent controller is added there.
+   - **kagent.** The migration Job (a pre-upgrade hook on the image `giantswarm/kagent/controller`) converts the database and logs a report of it before and after. Then the 2.0 controller starts, and every converted actor resumes once at `VOLUMES` fidelity: its durable directories come back, its process memory does not.
 
 ### After the upgrade
 
@@ -86,6 +103,8 @@ Flux applies the releases in their dependency order: the CRDs, the connectivity 
 ### Rolling back
 
 There is no rollback of the database: migration `giantswarm/000003` does not run backwards. To go back to 1.x, suspend the kagent and kagent-crds HelmReleases, restore the backup you took before the upgrade into a new Cluster or database, restore the CRs from the `kagent-cr-backup-<n>` Secrets, and pin the 1.x ranges again.
+
+Substrate goes back by its runbook: reinstall the 1.x release against schema `public` (never written), copy each snapshot's `manifest.fork.json` back over `manifest.json`, and reverse step 5 (re-create the exported objects at `ate.dev/v1alpha1` and re-point the three release manifests back). Anything done on 2.0 after the cut-over is lost.
 
 ## \<current\> → \<next\> (skill-manager 0.6)
 
