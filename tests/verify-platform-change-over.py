@@ -176,7 +176,6 @@ COMPONENTS = {
     (CONN, "templates/kagent/migrate-networkpolicy-cilium.yaml", ""): (1, "agent-manager migrate's pod"),
     (CONN, "templates/kagent/migrate-networkpolicy-kubernetes.yaml", ""): (1, "agent-manager migrate's pod"),
     (CONN, "templates/kagent/migrate-rbac.yaml", ""): (1, "agent-manager migrate's ServiceAccount"),
-    (CONN, "templates/agent-manager/skill-manager-token.yaml", ""): (1, "agent-manager migrate's pod"),
     (CONN, "templates/organizations/migrate-scope.yaml", ""): (1, "agent-manager migrate's writes"),
     (CONN, "templates/klausgateway/netpol.yaml", ""): (1, "the kagent controller"),
     (CONN, "templates/organization-erasure/netpol.yaml", ""): (1, "the kagent controller"),

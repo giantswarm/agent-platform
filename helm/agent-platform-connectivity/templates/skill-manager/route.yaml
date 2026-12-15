@@ -1,0 +1,74 @@
+{{- /*
+The skill-manager's authorization server on its own host
+(skillManager.route.hostname, which the meta chart derives from the
+skill-manager's OAuth issuer): muster signs people in there, Dex and GitHub
+send them back there, and its OAuth metadata is served at the host's root.
+The data plane's route, on the agentgateway Gateway, sends the host to the
+skill-manager's Service, whose NetworkPolicy admits the agentgateway pods.
+When the data plane is not the edge, the public route on the edge Gateway
+sends the host to the data plane. Rendered while the meta chart derives the
+hostname: the skill-manager on with its OAuth and its authorization server.
+*/ -}}
+{{- $route := dig "route" dict (.Values.skillManager | default dict) -}}
+{{- with $route.hostname }}
+{{- if ne $route.namespace $.Release.Namespace }}
+{{- fail (printf "skillManager.route: the skill-manager (%s) is not in this release's namespace (%s), where the data plane's route to its Service is: install it in %s" $route.namespace $.Release.Namespace $.Release.Namespace) }}
+{{- end }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: skill-manager
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+    app.kubernetes.io/component: skill-manager
+spec:
+  parentRefs:
+    - name: {{ $.Values.gateway.name }}
+      namespace: {{ $.Release.Namespace }}
+      group: gateway.networking.k8s.io
+      kind: Gateway
+      {{- if include "agent-platform.edgeIsDataPlane" $ }}
+      sectionName: https
+      {{- end }}
+  hostnames:
+    - {{ . | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      {{- with (include "agent-platform.routeTimeouts" $) }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      backendRefs:
+        - name: {{ $route.service }}
+          port: {{ $route.port }}
+{{- if not (include "agent-platform.edgeIsDataPlane" $) }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: skill-manager-public
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+    app.kubernetes.io/component: skill-manager
+spec:
+  parentRefs:
+    {{- include "agent-platform.parentRefs" (dict "ctx" $ "override" ($.Values.ingress.parentRefs | default list) "key" "ingress.parentRefs") | nindent 4 }}
+  hostnames:
+    - {{ . | quote }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      {{- with (include "agent-platform.routeTimeouts" $) }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      backendRefs:
+        - name: {{ $.Values.gateway.name }}
+          port: 8080
+{{- end }}
+{{- end }}

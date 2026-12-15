@@ -651,7 +651,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-manager.dependsOn[1] | string | `"kagent"` |  |
 | components.skill-manager.chart | string | `"skill-manager"` |  |
 | components.skill-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.skill-manager.versionRange | string | `">=0.5.0 <0.6.0"` |  |
+| components.skill-manager.versionRange | string | `">=0.6.0 <0.7.0"` |  |
 | components.skill-manager.valuesFrom | string | `"skill-manager"` |  |
 | components.skill-manager.dependsOn[0] | string | `"muster"` |  |
 | components.skill-manager.gatedRoster | bool | `true` |  |
@@ -1625,14 +1625,11 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | skill-manager.observability.otel.endpoint | string | `"auto"` |  |
 | skill-manager.observability.otel.protocol | string | `"auto"` |  |
 | skill-manager.observability.otel.headers | string | `"auto"` |  |
+| skill-manager.observability.metrics.serviceMonitor.enabled | string | `"auto"` |  |
+| skill-manager.observability.metrics.serviceMonitor.interval | string | `"60s"` |  |
+| skill-manager.observability.metrics.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | skill-manager.oauth.enabled | bool | `true` |  |
-| skill-manager.oauth.dex.allowPrivateURLs | bool | `false` |  |
 | skill-manager.muster.mcpServer.enabled | bool | `true` |  |
-| skill-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
-| skill-manager.muster.mcpServer.auth.requiredAudiences[0] | string | `"dex-k8s-authenticator"` |  |
-| skill-manager.serviceMonitor.enabled | string | `"auto"` |  |
-| skill-manager.serviceMonitor.interval | string | `"60s"` |  |
-| skill-manager.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | defaultAgent.displayName | string | `"General Assistant"` |  |
 | defaultAgent.description | string | `"Start here. Handles everyday tasks with your connectors and helps you find or create the right agent."` |  |
 | defaultAgent.modelConfig | string | `""` |  |
