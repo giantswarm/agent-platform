@@ -1106,19 +1106,8 @@ each session at its start (agent-manager 2.9.0, giantswarm/agent-manager#228). *
 {{- if $bearer.enabled -}}
 {{- include "agent-platform.validateToolsetBinding" .root -}}
 {{- $_ := set $musterValues "actorBearer" true -}}
-{{- /* The audience agent-manager composes into every agent's muster
-RemoteMCPServer (spec.actorJwt), so the egress gateway adds the Actor's JWT:
-muster's actorBearer audience, else its oauth.server.baseUrl, muster's own.
-Only while agent-manager and the agent chart line take the keys
-(agent-platform.agentManager.musterActorJwtFloor,
-agent-platform.agentChart.musterActorJwtFloor); an own value stands. */ -}}
-{{- $chartFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "agentChart" "semver" "" (index .root.Values "agent-manager" | default dict)) | default "0.0.0") "" -}}
-{{- $wantChart := include "agent-platform.agentChart.musterActorJwtFloor" .root -}}
-{{- if and (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.musterActorJwtFloor" .root))) $wantChart (ge ((semver $chartFloor).Compare (semver $wantChart)) 0) -}}
-{{- $audience := $bearer.audience | default (dig "muster" "oauth" "server" "baseUrl" "" (.root.Values.muster | default dict)) -}}
-{{- if and $audience (not (dig "muster" "actorJwtAudience" "" (index .root.Values "agent-manager" | default dict))) -}}
-{{- $_ := set $musterValues "actorJwtAudience" $audience -}}
-{{- end -}}
+{{- with include "agent-platform.agentManager.musterActorJwtAudience" .root -}}
+{{- $_ := set $musterValues "actorJwtAudience" . -}}
 {{- end -}}
 {{- end -}}
 {{- /* The toolchain-manager's tools by the name muster gives them, while the
@@ -1302,6 +1291,12 @@ NetworkPolicy admits to the API port (kagent/controller-authorization.yaml). */ 
 every organization namespace (agent-platform.operator.credentialApiManagers):
 the connectivity chart's admission policies admit that binding from this list. */ -}}
 {{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" (include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray)) -}}
+{{- end -}}
+{{- /* The audience agent-manager's own release gets
+(agent-platform.agentManager.musterActorJwtAudience), so the migrate run writes
+it into the agents composed before it (kagent/migrate-cronjob.yaml). */ -}}
+{{- with include "agent-platform.agentManager.musterActorJwtAudience" .root -}}
+{{- $_ := set $derived "agent-manager" (dict "muster" (dict "actorJwtAudience" .)) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -7873,6 +7868,28 @@ while components.toolchain-manager is on (agent-platform.componentDerivedValues)
 One line, no comment inside the define.
 */}}
 {{- define "agent-platform.agentManager.toolchainsFloor" -}}2.14.0{{- end -}}
+
+{{/*
+The audience agent-manager composes into every agent's muster RemoteMCPServer
+(spec.actorJwt), so the egress gateway adds the Actor's JWT: muster's
+actorBearer audience, else its oauth.server.baseUrl, while muster trusts the
+actor JWT and agent-manager and the agent chart line take the keys
+(agent-platform.agentManager.musterActorJwtFloor,
+agent-platform.agentChart.musterActorJwtFloor). Empty when one of those does
+not hold or agent-manager.muster.actorJwtAudience is set: an own value stands
+and is forwarded as it is.
+*/}}
+{{- define "agent-platform.agentManager.musterActorJwtAudience" -}}
+{{- $am := index .Values "agent-manager" | default dict -}}
+{{- $bearer := (include "agent-platform.muster.credentialProvider" . | fromJson).actorBearer | default dict -}}
+{{- $wantChart := include "agent-platform.agentChart.musterActorJwtFloor" . -}}
+{{- if and $bearer.enabled $wantChart (not (dig "muster" "actorJwtAudience" "" $am)) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.musterActorJwtFloor" .))) -}}
+{{- $chartFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "agentChart" "semver" "" $am) | default "0.0.0") "" -}}
+{{- if ge ((semver $chartFloor).Compare (semver $wantChart)) 0 -}}
+{{- $bearer.audience | default (dig "muster" "oauth" "server" "baseUrl" "" (.Values.muster | default dict)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 The first release of the agent-manager line whose chart takes
