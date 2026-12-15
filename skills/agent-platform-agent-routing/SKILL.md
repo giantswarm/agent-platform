@@ -102,8 +102,8 @@ An agent of a public namespace (`public: true` in the list) gets no start link a
 **New session**: name it by its display name, else technical name, with its organization. From an
 MCP client, `x_agent-manager_start_session` with its `organization` and `public: true` starts it.
 
-Example, for an agent `release-notes` in the platform namespace `public-agents` (`namespaces.default`
-of `x_agent-manager_get_info`) on the installation `gazelle`:
+Example, for an agent `release-notes` that `x_agent-manager_list_agents` lists in the platform
+namespace `public-agents` on the installation `gazelle`:
 
 ```text
 [Start a session with Release Notes](/?agent=gazelle%2Fpublic-agents%2Frelease-notes#prompt=Draft%20the%20release%20notes%20for%20agent-platform%20v4.2.0)
