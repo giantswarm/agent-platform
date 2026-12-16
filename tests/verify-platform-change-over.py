@@ -161,7 +161,6 @@ COMPONENTS = {
     (META, "templates/_helpers.tpl", "agent-platform.operator.derived"): (1, "the operator's curated sources (platformNamespace)"),
     (META, "templates/_helpers.tpl", "agent-platform.operator.everyone"): (1, "the namespace of a ServiceAccount subject that names none"),
     (META, "templates/_helpers.tpl", "agent-platform.validateMusterConnectorAdmins"): (1, "the namespace of a ServiceAccount subject of the team that names none"),
-    (META, "templates/_helpers.tpl", "agent-platform.skillManager.callerNamespaces"): (1, "agent-manager migrate's pod"),
     (META, "templates/_helpers.tpl", "agent-platform.changeOver.kagentNamespace"): (1, "a manager block's default before the change-over"),
     (META, "templates/_helpers.tpl", "agent-platform.componentDerivedValues"): (1, "workspace-manager's kagent controller"),
     (CONN, "templates/namespace.yaml", ""): (2, "the kagent namespace itself"),
