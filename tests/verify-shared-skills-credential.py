@@ -41,7 +41,6 @@ Usage: verify-shared-skills-credential.py META_CHART CONNECTIVITY_CHART
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -151,7 +150,7 @@ MAP_API = ["--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionP
 SOURCES = ["--set", "skillManager.sources[0]=https://github.com/giantswarm/agent-skills",
            "--set", f"skillManager.sources[1].url={LISTED}"]
 ON = ["--set", "agentPlatformOrganizations.enabled=true", "--set", "skillManager.sharedCredential.enabled=true",
-      "--set", "components.agent-manager.versionRange=>=999.0.0 <1000.0.0", *SOURCES]
+      "--set", "components.agent-manager.versionRange=>=5.0.0-rc.50 <6.0.0", *SOURCES]
 
 
 def meta_render(meta, *extra):
@@ -171,26 +170,6 @@ def derived(r):
 
 
 def meta_checks(meta):
-    # No production release is claimed before the implementation is merged.
-    r = meta_render(meta, *ON)
-    results.append((r.returncode != 0 and "no verified agent-manager release yet" in r.stderr,
-                    "activation stays closed until an implementation artifact is verified"))
-    # Exercise the derivation and floor comparison with an explicitly synthetic
-    # version in a temporary chart. This cannot enable the committed chart.
-    with tempfile.TemporaryDirectory() as tmp:
-        fixture = os.path.join(tmp, "agent-platform")
-        shutil.copytree(meta, fixture)
-        helper = os.path.join(fixture, "templates", "_helpers.tpl")
-        text = open(helper).read()
-        marker = '{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}{{- end -}}'
-        if marker not in text:
-            fail("update this gate test when the verified implementation release is known")
-        with open(helper, "w") as out:
-            out.write(text.replace(marker, '{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}999.0.0{{- end -}}'))
-        meta_fixture_checks(fixture)
-
-
-def meta_fixture_checks(meta):
     want = {"secretName": SHARED, "repositories": ["https://github.com/giantswarm/agent-skills", LISTED]}
     am, conn = derived(meta_render(meta, *ON))
     results.append((am == want and conn == want, "the meta chart hands both releases the shared credential"))
@@ -198,14 +177,53 @@ def meta_fixture_checks(meta):
     am, conn = derived(meta_render(meta, "--set", "agentPlatformOrganizations.enabled=true", *SOURCES))
     results.append((am is None and conn is None, "off, neither release carries it"))
     print(("ok:  " if results[-1][0] else "FAIL:"), results[-1][1], "|", am, conn)
+    for version in (">=5.0.0-rc.50 <6.0.0", ">=5.0.0-rc.51 <6.0.0", ">=5.0.0 <6.0.0"):
+        am, conn = derived(meta_render(meta, *ON, "--set", f"components.agent-manager.versionRange={version}"))
+        results.append((am == want and conn == want, f"the verified floor and later versions work: {version}"))
+    for version in (">=4.9.0 <5.0.0", ">=5.0.0-rc.49 <6.0.0", ">=5.0.0-0 <6.0.0",
+                    "<6.0.0", ">=5.0.0-rc.50 <6.0.0 || >=4.9.0 <5.0.0"):
+        # Keep the unrelated migration image check from rejecting a floorless
+        # range first, so this assertion exercises the shared issuer's gate.
+        r = meta_render(meta, *ON, "--set", f"components.agent-manager.versionRange={version}",
+                        "--set", "agentManager.migration.image.tag=5.0.0-rc.50")
+        results.append((r.returncode != 0 and "floor of 5.0.0-rc.50" in r.stderr,
+                        f"a range that admits an unimplemented version is refused: {version}"))
+    manager_chart(meta)
     for what, extra, message in (
             ("the organizations off", ["--set", "agentPlatformOrganizations.enabled=false"], "needs agentPlatformOrganizations.enabled"),
-            ("an agent-manager floor below the verified implementation", ["--set", "components.agent-manager.versionRange=>=4.8.0 <5.0.0"], "floor of 999.0.0"),
             ("a source off github.com", ["--set", "skillManager.sources[2]=https://gitlab.example.com/a/b"], "canonical HTTPS github.com repository URL")):
         r = meta_render(meta, *ON, *extra)
         ok = r.returncode != 0 and message in r.stderr
         results.append((ok, f"it fails the render with {what}"))
         print(("ok:  " if ok else "FAIL:"), results[-1][1], "|", (r.stderr.strip().splitlines() or [""])[-1][:200])
+
+
+def manager_chart(meta):
+    """The actual published implementation chart must accept the derived values."""
+    # Installation credentials normally arrive through valuesFrom. Use names
+    # of fixture Secrets, without creating or reading any real credentials.
+    r = meta_render(meta, *ON, "--set", "global.identity.clientId=fixture-manager",
+                    "--set", "global.identity.existingSecret=fixture-oauth",
+                    "--set", "agent-manager.skills.github.app.secretName=fixture-skills-app")
+    if r.returncode != 0:
+        fail(r.stderr)
+    values = next(d["spec"]["values"] for d in yaml.safe_load_all(r.stdout)
+                  if d and d.get("kind") == "HelmRelease" and d["metadata"]["name"] == "agent-manager")
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml") as f:
+        yaml.safe_dump(values, f)
+        f.flush()
+        r = subprocess.run([HELM, "template", "agent-manager", "oci://gsoci.azurecr.io/charts/giantswarm/agent-manager",
+                            "--version", "5.0.0-rc.50", "-n", "agent-platform", "-f", f.name], capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f"the published manager chart refuses the derived values:\n{r.stderr}")
+    deployment = next(d for d in yaml.safe_load_all(r.stdout) if d and d.get("kind") == "Deployment")
+    container = deployment["spec"]["template"]["spec"]["containers"][0]
+    required = {f"--skills-shared-secret-name={SHARED}", "--skills-shared-revision=1",
+                f"--skills-shared-repositories=https://github.com/giantswarm/agent-skills,{LISTED}"}
+    results.append((required <= set(container["args"]) and deployment["spec"]["replicas"] == 1
+                    and deployment["spec"]["strategy"]["type"] == "Recreate"
+                    and container["image"] == "gsoci.azurecr.io/giantswarm/agent-manager:5.0.0-rc.50",
+                    "the published manager chart wires the shared issuer, its revision and implementation image"))
 
 
 def kubectl(args, stdin=None, as_=None, groups=("system:masters",)):

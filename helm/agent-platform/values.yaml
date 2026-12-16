@@ -5982,8 +5982,8 @@ skillManager:
     - https://github.com/giantswarm/agent-skills
   # Opt-in private repositories shared with editors and consuming-agent users
   # across all Organizations. Minting and admission use this same sources set.
-  # Needs agentPlatformOrganizations.enabled and a verified implementation
-  # release of agent-manager; sharedSkillsFloor stays empty until then.
+  # Needs agentPlatformOrganizations.enabled and agent-manager >=5.0.0-rc.50.
+  # Earlier candidates and the v4 line lack the verified implementation.
   # Only approved artifact URLs may use the reserved token key. Renewal and
   # additions preserve overlap tokens; removal retires all unexpired tokens
   # with removed access. Prepared files and Sessions are not recalled.

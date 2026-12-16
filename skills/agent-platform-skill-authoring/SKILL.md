@@ -81,6 +81,10 @@ pinning or reading it answers with the App's sign-in link over MCP, and `403` wi
 `grant_required` over skill-manager's REST API), and a credential Secret in the
 agent's namespace to boot: the agent's `gitAuthSecretName`, else the installation's (`get_info`).
 Without the Secret the skill fetch fails and the agent never boots.
+Shared private skills need agent-manager 5.0.0-rc.50 or later on the v5 line;
+earlier candidates and the v4 line are refused until a verified backport exists.
+This version check does not authorize an installation upgrade: see
+`docs/shared-private-skills.md` for the stable rollout gates.
 Where the installation enables shared private skills, `get_info.sharedSkills.sources` names
 repositories available to all Organizations. No Secret is entered for these sources. Public
 sources can be mixed in and fetch anonymously. An unsupported private source is refused by

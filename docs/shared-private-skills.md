@@ -46,17 +46,35 @@ Organization's Secret. Re-enabling the same release updates the retained guards.
 
 ## Release and activation gate
 
-**No verified implementation release is recorded yet.** The helper
-`agent-platform.agentManager.sharedSkillsFloor` is intentionally empty, so an
-attempt to enable the mode fails at render time. Version 4.9.0 does not contain
-this implementation. After agent-manager PR 664 merges, verify the published
-artifact contains scoped issuance, durable retirement and revision fencing,
-and set the helper to that actual release. The v4 backport has its own release
-gate. Do not select a proposed or guessed version.
+**The first verified implementation is agent-manager 5.0.0-rc.50.**
+[PR 664](https://github.com/giantswarm/agent-manager/pull/664) merged as
+`893bc88619d206a5ef15c075f28903b242d36813`, the commit named by
+[release v5.0.0-rc.50](https://github.com/giantswarm/agent-manager/releases/tag/v5.0.0-rc.50).
+The published artifacts were checked on 2026-12-16:
 
-The verification suite exercises future floor comparisons with a synthetic
-version in a temporary chart; that fixture cannot enable this chart. The
-default render stays unchanged. `make verify-shared-skills-credential` runs
+- Chart `oci://gsoci.azurecr.io/charts/giantswarm/agent-manager:5.0.0-rc.50`,
+  digest `sha256:beb666134daeef1a9e6fbea59ca039a8fd4b7d1646533b7ca3f735ac26918e13`:
+  the schema accepts the derived values; the Deployment selects one replica,
+  Recreate, the shared source set, the reserved Secret and the Helm release revision.
+- Image `gsoci.azurecr.io/giantswarm/agent-manager:5.0.0-rc.50`,
+  digest `sha256:2b15a4456468e9f325286d7ee0d92117b241b3cfee66b5532b1a1913ed356672`:
+  its OCI revision and the binary's embedded Go build revision match the merge
+  commit above (`vcs.modified=false`). That implementation includes
+  scoped issuance, durable retirement and release-revision fencing.
+
+`agent-platform.agentManager.sharedSkillsFloor` records this version. The check
+compares release-candidate numbers too: 5.0.0-rc.49 and the v4 line are refused.
+It also refuses ranges without a lower bound or with an older alternative.
+The v4 backport in [PR 665](https://github.com/giantswarm/agent-manager/pull/665)
+needs its own published artifact check before a v4 floor can be added.
+
+This verifies compatibility with a candidate; it does not permit a major-version
+upgrade or candidate rollout on gazelle. The stable rollout still needs the v4
+backport and the later migration and lab proof slices.
+
+The verification suite renders the published manager chart with the actual
+derived values and checks the version boundary. The default render stays
+unchanged. `make verify-shared-skills-credential` runs
 against a disposable local API server with real kagent CRDs and tenant RBAC.
 It is not a private GitHub fetch or an installation rollout.
 

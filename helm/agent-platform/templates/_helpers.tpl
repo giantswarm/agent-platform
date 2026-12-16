@@ -7774,13 +7774,13 @@ comment inside the define.
 {{- define "agent-platform.agentManager.skillManagerFloor" -}}2.24.0{{- end -}}
 
 {{/*
-The first VERIFIED agent-manager release with scoped issuance, durable
+The first verified agent-manager release with scoped issuance, durable
 retirement and release-revision fencing (agent-manager#664 / #690).
-Empty until that PR is merged and its published artifact is verified. 4.9.0
-does not contain it. Do not guess the next release number. Keep activation
-closed until the implementation release is known; admission can ship off.
+The published chart and image carry 893bc88619d206a5ef15c075f28903b242d36813;
+see docs/shared-private-skills.md for artifact digests. Earlier candidates
+and the v4 line lack it. A stable v4 backport needs separate verification.
 */}}
-{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}{{- end -}}
+{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}5.0.0-rc.50{{- end -}}
 
 {{/*
 The shared skills credential (skillManager.sharedCredential.enabled): a Secret
@@ -7827,10 +7827,10 @@ Usage: include "agent-platform.skills.sharedCredential" $ | fromJson
 {{- fail "skillManager.sharedCredential.secretName must be agent-platform-shared-skills-token" -}}
 {{- end -}}
 {{- $floor := include "agent-platform.agentManager.sharedSkillsFloor" . -}}
-{{- if not $floor -}}
-{{- fail "skillManager.sharedCredential.enabled has no verified agent-manager release yet; verify the artifact containing agent-manager#664 and set agent-platform.agentManager.sharedSkillsFloor before activation" -}}
-{{- end -}}
-{{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $floor)) -}}
+{{/* Keep the prerelease, as installationModelsFloor does: componentFloorAtLeast
+would admit earlier 5.0.0 candidates whose charts refuse sharedCredential. */}}
+{{- $configuredFloor := include "agent-platform.semverRangeFloor" (dig "agent-manager" "versionRange" "" .Values.components) -}}
+{{- if not (and $configuredFloor (ge ((semver $configuredFloor).Compare (semver $floor)) 0)) -}}
 {{- fail (printf "skillManager.sharedCredential.enabled needs an agent-manager versionRange floor of %s or later" $floor) -}}
 {{- end -}}
 {{- dict "secretName" (dig "sharedCredential" "secretName" "agent-platform-shared-skills-token" .Values.skillManager) "repositories" $repos | toJson -}}
