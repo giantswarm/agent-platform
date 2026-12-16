@@ -1450,7 +1450,7 @@ own entry of that name would declare it twice: the render fails. */ -}}
 {{- $derived = include "agent-platform.toolchainManager.derived" .root | fromJson -}}
 {{- end -}}
 {{- if eq .name "connector-manager" -}}
-{{- $derived = include "agent-platform.connectorManager.derived" .root | fromJson -}}
+{{- $derived = include "agent-platform.connectorManager.derived" . | fromJson -}}
 {{- end -}}
 {{- if eq .name "skill-manager" -}}
 {{- /* The skill sources: the platform's first, then skillManager.sources
@@ -2814,12 +2814,13 @@ chart's default):
   the manager fails the render, as do more than one audience and another
   secret key. With OAuth off, or without the client, commit mode stays off.
 Emits JSON, {} while the component is off.
-Usage: include "agent-platform.connectorManager.derived" . | fromJson
+Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values" $vals) | fromJson
 */}}
 {{- define "agent-platform.connectorManager.derived" -}}
 {{- $out := dict -}}
+{{- $cm := .values -}}
+{{- with .root -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
-{{- $cm := index .Values "connector-manager" | default dict -}}
 {{- $identity := dig "identity" dict (.Values.global | default dict) -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
 {{- $oauthOn := dig "oauth" "enabled" true $cm -}}
@@ -2849,19 +2850,32 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $_ := set $provider "client" (dict "id" $login.clientID) -}}
 {{- end -}}
 {{- end -}}
-{{- if and $isDex (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}
+{{- $effectiveIdentity := dig "global" "identity" dict $cm -}}
+{{- $effectiveType := $ownProvider.type | default ($effectiveIdentity.type | default "dex") -}}
+{{- if and (eq $effectiveType "dex") (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}
 {{- /* helm-mcp-lib 0.10 requires explicit trust. Preserve the Dex ID tokens
      that its earlier OpenID Provider fallback accepts. */ -}}
-{{- $clientID := dig "client" "id" "" $ownProvider | default ($identity.clientId | default ($login.clientID | default "")) -}}
-{{- $audiences := concat (list $clientID) (dig "kubernetes" "audiences" list $identity) | compact | uniq -}}
-{{- if and $issuer $audiences -}}
-{{- $entry := dict "issuer" $issuer "jwksURI" (printf "%s/keys" $issuer) "openIDProvider" true "audiences" $audiences
-      "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $issuer).hostname) -}}
+{{- $effectiveProvider := mergeOverwrite (deepCopy $ownProvider) $provider -}}
+{{- $trustedIssuer := $effectiveProvider.issuer | default ($effectiveIdentity.issuerUrl | default "") | trimSuffix "/" -}}
+{{- $clientID := dig "client" "id" "" $effectiveProvider | default ($effectiveIdentity.clientId | default "") -}}
+{{- $kubeAudiences := dig "kubernetes" "audiences" list $effectiveIdentity -}}
+{{- $audiences := concat (list $clientID) $kubeAudiences | compact | uniq -}}
+{{- /* connector-manager checks this only for an implicit issuer. Keep the
+     registration's requested audiences within the trust derived here. */ -}}
+{{- range (dig "muster" "mcpServer" "auth" "requiredAudiences" list $cm | default $kubeAudiences) -}}
+{{- if not (has . $audiences) -}}
+{{- fail (printf "connector-manager.muster.mcpServer.auth.requiredAudiences names %s, which the derived Dex issuer does not accept (it accepts %s): set connector-manager.oauth.resourceServer.trustedIssuers with every required audience" . (toJson $audiences)) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $trustedIssuer $audiences -}}
+{{- $entry := dict "issuer" $trustedIssuer "jwksURI" (printf "%s/keys" $trustedIssuer) "openIDProvider" true "audiences" $audiences
+      "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $trustedIssuer).hostname) -}}
 {{- $ca := dig "certificateAuthority" "secretKeyRef" dict $ownProvider | default dict -}}
 {{- if $ca.name -}}
-{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $ca.name "key" (dig "key" "ca.crt" $ca))) -}}
-{{- else if dig "ca" "secretName" "" $identity -}}
-{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $identity.ca.secretName "key" ($identity.ca.key | default "ca.crt"))) -}}
+{{- $key := required "connector-manager.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.key is required with its name" (dig "key" "ca.crt" $ca) -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $ca.name "key" $key)) -}}
+{{- else if dig "ca" "secretName" "" $effectiveIdentity -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $effectiveIdentity.ca.secretName "key" ($effectiveIdentity.ca.key | default "ca.crt"))) -}}
 {{- end -}}
 {{- $_ := set $resourceServer "trustedIssuers" (list $entry) -}}
 {{- end -}}
@@ -2948,6 +2962,7 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $_ := set $x "existingSecret" (toString $ref.name) -}}
 {{- end -}}
 {{- with $x -}}{{- $_ := set $out "github" (dict "tokenExchange" .) -}}{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

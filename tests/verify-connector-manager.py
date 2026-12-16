@@ -82,6 +82,7 @@ IDENTITY = [
     "--set", "global.identity.clientId=platform",
     "--set", "global.identity.existingSecret=platform-oauth",
 ]
+OWN_AUDIENCE = ["--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["other-audience"]']
 # Without global.identity's issuer: the kagent line's controller with the
 # extensions needs one, and the skill-manager the login's Secret.
 NO_ISSUER = ["--set", "global.identity.issuerUrl=", "--set", "kagent.controller.image.repository=giantswarm/kagent/controller",
@@ -198,12 +199,13 @@ def test_derived_trusted_issuer(meta: str) -> None:
     ok("Dex trust uses the normalized issuer, keys endpoint and client and Kubernetes audiences")
 
 
-def test_trusted_issuer_ca(vals: dict) -> None:
-    issuers = trusted_issuers(vals)
-    expect([entry.get("certificateAuthority") for entry in issuers or []],
-           [{"secretKeyRef": {"name": "dex-ca", "key": "roots.pem"}}],
-           "the trusted issuer's CA from global.identity.ca")
-    ok("Dex trust names the platform CA Secret and key")
+def test_trusted_issuer_ca(meta: str) -> None:
+    for flags, key in (([], "ca.crt"), (["--set", "global.identity.ca.key=roots.pem"], "roots.pem")):
+        vals = values(meta, [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca", *flags])
+        expect([entry.get("certificateAuthority") for entry in trusted_issuers(vals) or []],
+               [{"secretKeyRef": {"name": "dex-ca", "key": key}}],
+               f"the trusted issuer's CA from global.identity.ca with key {key}")
+    ok("Dex trust names the platform CA Secret with the default or configured key")
 
 
 def test_explicit_trusted_issuers(meta: str) -> None:
@@ -258,18 +260,42 @@ def pod_trusted_issuer(chart: Path, release: dict, vals: dict) -> dict:
     fail(f"the pod's CA file {ca_file} has no mounted Secret key")
 
 
-def test_trusted_issuer_matches_legacy_chart(source: dict, release: dict) -> None:
-    vals = release["values"]
+def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: dict) -> None:
+    platform_ca = ["--set", "global.identity.ca.secretName=dex-ca", "--set", "global.identity.ca.key=roots.pem"]
+    cases = (
+        (release, {"name": "dex-ca", "key": "ca.crt"}),
+        (releases(meta, [*IDENTITY, *platform_ca,
+                         "--set", f"{NAME}.global.identity.issuerUrl=https://component-dex.ci.example.com/",
+                         "--set", f"{NAME}.global.identity.clientId=component-client",
+                         "--set-json", f'{NAME}.global.identity.kubernetes.audiences=["component-audience"]',
+                         "--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["component-audience"]',
+                         "--set", f"{NAME}.global.identity.ca.secretName=component-ca",
+                         "--set", f"{NAME}.global.identity.ca.key=component.pem"])[NAME],
+         {"name": "component-ca", "key": "component.pem"}),
+        (releases(meta, [*IDENTITY, *platform_ca,
+                         "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.name=provider-ca",
+                         "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.key=provider.pem"])[NAME],
+         {"name": "provider-ca", "key": "provider.pem"}),
+    )
     with tempfile.TemporaryDirectory() as tmp:
         current = pull_chart(source["url"], source["ref"]["semver"], Path(tmp) / "current")
         version = yaml.safe_load((current / "Chart.yaml").read_text())["version"]
         # 0.4.2 bundles helm-mcp-lib 0.8.0, which still derives trust from the OpenID Provider.
         legacy = current if version == "0.4.2" else pull_chart(source["url"], "0.4.2", Path(tmp) / "legacy")
-        explicit = pod_trusted_issuer(current, release, vals)
-        legacy_values = deepcopy(vals)
-        del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
-        expect(explicit, pod_trusted_issuer(legacy, release, legacy_values),
-               f"the pod's trusted issuer in {NAME} {version} against helm-mcp-lib 0.8.0 derivation")
+        for case, ca in cases:
+            explicit = pod_trusted_issuer(current, case, case["values"])
+            legacy_values = deepcopy(case["values"])
+            del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
+            expect(explicit, pod_trusted_issuer(legacy, case, legacy_values),
+                   f"the pod's trusted issuer in {NAME} {version} with CA {ca['name']} against helm-mcp-lib 0.8.0")
+            expect(explicit["caSecretKeyRef"], ca, "the CA Secret and key mounted in the pod")
+
+        # A custom list can satisfy a registration outside the default Dex audiences.
+        own = {**trusted_issuers(release["values"])[0], "audiences": ["other-audience"]}
+        custom = releases(meta, [*IDENTITY, *platform_ca, *OWN_AUDIENCE,
+                                 "--set-json", f"{NAME}.oauth.resourceServer.trustedIssuers={json.dumps([own])}"])[NAME]
+        expect(pod_trusted_issuer(current, custom, custom["values"])["audiences"], ["other-audience"],
+               "the pod's trusted audiences with a custom list")
     ok(f"{NAME} {version} gives the pod the same issuer, keys, audiences, header policy and CA as helm-mcp-lib 0.8.0")
 
 
@@ -290,9 +316,10 @@ def main(meta: str) -> int:
     test_derived_trusted_issuer(meta)
     test_explicit_trusted_issuers(meta)
     test_trusted_issuer_when_disabled(meta)
+    test_trusted_issuer_ca(meta)
 
     # --- on -------------------------------------------------------------------
-    flags = [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca", "--set", "global.identity.ca.key=roots.pem",
+    flags = [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca",
              "--set-json", 'global.identity.kubernetes.audiences=["dex-k8s-authenticator"]']
     d = documents(helm(meta, [*ON, *flags]))
     oci, hr = d.get(("OCIRepository", NAME)), d.get(("HelmRelease", NAME))
@@ -304,14 +331,13 @@ def main(meta: str) -> int:
     expect((oci["spec"]["url"], oci["spec"]["ref"]["semver"], oci["spec"]["ref"].get("semverFilter")),
            (f"{REPOSITORY}/{NAME}", rng, want_filter), "the OCIRepository's source, range and tag filter")
     expect((hr["spec"]["releaseName"], hr["spec"]["dependsOn"]), (NAME, [{"name": "muster"}]), "the HelmRelease's name and dependsOn")
-    test_trusted_issuer_ca(hr["spec"]["values"])
-    test_trusted_issuer_matches_legacy_chart(oci["spec"], hr["spec"])
+    test_trusted_issuer_matches_legacy_chart(meta, oci["spec"], hr["spec"])
     vals = dict(hr["spec"]["values"])
     if "global" not in vals:
         fail("the release values carry no global")
     vals.pop("global")
     expect(vals, {
-        "oauth": {"resourceServer": dex_resource_server("dex.ci.example.com", "platform", {"name": "dex-ca", "key": "roots.pem"})},
+        "oauth": {"resourceServer": dex_resource_server("dex.ci.example.com", "platform", {"name": "dex-ca", "key": "ca.crt"})},
         "muster": {"mcpServer": {"auth": {"requiredAudiences": ["dex-k8s-authenticator"]}}},
         "namespaces": {"default": NS},
         "networkPolicy": {"musterPeers": MUSTER_PEERS},
@@ -498,6 +524,7 @@ def main(meta: str) -> int:
     # --- guards -----------------------------------------------------------------------------------
     for flags, needle, what in (
         (NO_ISSUER, "needs the platform's login", "no issuer"),
+        ([*IDENTITY, *OWN_AUDIENCE], "requiredAudiences names other-audience", "a required audience outside derived Dex trust"),
         ([*IDENTITY, "--set", f"{NAME}.oauth.idp.issuer=https://dex.ci.example.com"],
          "oauth.idp is the layout of connector-manager 0.1.x", "an own oauth.idp"),
         ([*IDENTITY, "--set", f"{NAME}.namespaces.default=elsewhere"], "differs from muster's namespace", "a differing namespaces.default"),

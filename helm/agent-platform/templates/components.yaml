@@ -402,7 +402,7 @@ namespace, where the policies and bindings name its ServiceAccount
 {{- if and $gc.gatedRoster (not (index $roster $gated).enabled) }}{{- $_ := set $vals "components" (omit $vals.components $gated) }}{{- end }}
 {{- end }}
 {{- /* Derived values reach a whole-tree release too (see derived values above). */ -}}
-{{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key) | fromJson) }}
+{{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson) }}
 {{- else }}
 {{- with $c.valuesFrom }}{{- $vals = index $shaped . | default dict }}{{- end }}
 {{- with $c.valuesFile }}{{- $vals = include "agent-platform.componentValuesFile" (dict "root" $root "path" .) | fromJson }}{{- end }}
@@ -417,7 +417,7 @@ nest the forwarded block under that key so Helm hands it to the subchart. */ -}}
 {{- if ne $c.injectGlobal false }}{{- $vals = merge (deepCopy $vals) (dict "global" $shaped.global) }}{{- end }}
 {{- /* Derived values win over the block's own copy (the helper fails the
 render when the two disagree). */ -}}
-{{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key) | fromJson) }}
+{{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson) }}
 {{- if eq $key "model-manager" }}
 {{- $release := deepCopy $root.Release }}
 {{- $_ := set $release "Namespace" (include "agent-platform.componentNamespace" (dict "root" $root "name" $key)) }}
