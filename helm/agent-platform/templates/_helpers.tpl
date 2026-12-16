@@ -1049,10 +1049,14 @@ schema refuses the key. An installation's own rbac.namespaces stays. */ -}}
 {{- $_ := set $derived "flux" (dict "helmReleaseServiceAccount" $sa) -}}
 {{- /* agent-manager opens credential-api operations at credential-api's
 in-cluster Service, with a projected token for credential-api's audience, while
-credential-api is on and the agent-manager floor takes the key
-(agent-platform.agentManager.credentialApiFloor). Own values stand. */ -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api")) (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.credentialApiFloor" .root))) -}}
-{{- $ownCredentials := dig "credentials" dict (index .root.Values "agent-manager" | default dict) -}}
+credential-api and the manager's downstream OAuth are on and the floor supports the operation
+schema from credential-api/client v0.8.0 (giantswarm/agent-manager#682 and
+#683). Own values stand. */ -}}
+{{- $managerFloor := include "agent-platform.semverRangeFloor" (dig "agent-manager" "versionRange" "" .root.Values.components) -}}
+{{- $manager := index .root.Values "agent-manager" | default dict -}}
+{{- $downstreamOAuth := and (dig "oauth" "enabled" false $manager) (dig "oauth" "downstream" "enabled" false $manager) -}}
+{{- if and $downstreamOAuth (include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api")) $managerFloor (semverCompare ">=4.9.0-rc.2 <5.0.0-0 || >=5.0.0-rc.41" $managerFloor) -}}
+{{- $ownCredentials := dig "credentials" dict $manager -}}
 {{- $credentials := dict -}}
 {{- if not $ownCredentials.apiURL -}}
 {{- $_ := set $credentials "apiURL" (printf "http://credential-api.%s.svc:8080" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
@@ -3439,9 +3443,6 @@ no comment inside the define.
 {{- /* The first agent-manager taking muster.toolApproval.releaseNamespaces
 (trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
 {{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
-{{- /* The first agent-manager taking credentials.apiURL, which opens credential-api
-operations (giantswarm/agent-manager#594); empty until it is released. */ -}}
-{{- define "agent-platform.agentManager.credentialApiFloor" -}}{{- end -}}
 {{- /* The first agent-manager that reads the RemoteMCPServer of an agent
 whose release names a valuesFrom with the first reader that may
 (giantswarm/agent-manager#526): an earlier one reads it with the reader that
