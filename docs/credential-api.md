@@ -8,6 +8,8 @@ The component is off by default and installs credential-api `>=0.9.0 <0.10.0`: t
 components:
   credential-api:
     enabled: true
+  agent-manager:
+    versionRange: ">=4.9.0 <5.0.0"
 credential-api:
   installation: example
   existingSecret: credential-api
@@ -53,7 +55,7 @@ The chart binds no other manager. Where a key may be sent is not credential-api'
 
 ## agent-manager
 
-From the agent-manager version `agent-platform.agentManager.credentialApiFloor` names, and while `components.agent-manager.versionRange` starts at or above it, the chart derives `agent-manager.credentials.apiURL` (credential-api's in-cluster Service, `http://credential-api.<namespace>.svc:8080`) and `agent-manager.credentials.audience` (`credential-api.audience`); own values stand. agent-manager then opens credential-api operations for models and egress policies with a projected token for that audience. The floor is empty until that agent-manager is released, so nothing is derived before.
+With credential-api and agent-manager's downstream OAuth enabled, the chart derives `agent-manager.credentials.apiURL` (the in-cluster Service, `http://credential-api.<namespace>.svc:8080`) and `agent-manager.credentials.audience` (`credential-api.audience`). The version range must begin at `4.9.0-rc.2` or later on 4.x, or `5.0.0-rc.41` or later on 5.x. Explicit values take precedence. Agent-manager uses a projected token for that audience to open operations for models and egress policies. MCP URL elicitation directs people to the credential page.
 
 ## Connectors
 
