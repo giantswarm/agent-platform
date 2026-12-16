@@ -2861,13 +2861,18 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- $kubeAudiences := dig "kubernetes" "audiences" list $effectiveIdentity -}}
 {{- $audiences := concat (list $clientID) $kubeAudiences | compact | uniq -}}
 {{- /* connector-manager checks this only for an implicit issuer. Keep the
-     registration's requested audiences within the trust derived here. */ -}}
+     registration's requested audiences within the trust derived here. A
+     values reference can supply an explicit list at reconciliation time. */ -}}
+{{- $canDerive := true -}}
 {{- range (dig "muster" "mcpServer" "auth" "requiredAudiences" list $cm | default $kubeAudiences) -}}
 {{- if not (has . $audiences) -}}
+{{- if not (dig "valuesFromRefs" list (index $.root.Values.components "connector-manager")) -}}
 {{- fail (printf "connector-manager.muster.mcpServer.auth.requiredAudiences names %s, which the derived Dex issuer does not accept (it accepts %s): set connector-manager.oauth.resourceServer.trustedIssuers with every required audience" . (toJson $audiences)) -}}
 {{- end -}}
+{{- $canDerive = false -}}
 {{- end -}}
-{{- if and $trustedIssuer $audiences -}}
+{{- end -}}
+{{- if and $canDerive $trustedIssuer $audiences -}}
 {{- $entry := dict "issuer" $trustedIssuer "jwksURI" (printf "%s/keys" $trustedIssuer) "openIDProvider" true "audiences" $audiences
       "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $trustedIssuer).hostname) -}}
 {{- $ca := dig "certificateAuthority" "secretKeyRef" dict $ownProvider | default dict -}}

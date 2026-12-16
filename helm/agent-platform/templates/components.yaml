@@ -387,6 +387,7 @@ namespace, where the policies and bindings name its ServiceAccount
 {{- $child := include "agent-platform.childName" (dict "root" $root "name" $name) }}
 {{- /* passthrough values */ -}}
 {{- $vals := dict }}
+{{- $derived := dict }}
 {{- if $c.forwardAllValues }}
 {{- $vals = mergeOverwrite (deepCopy $shaped) (dict "components" $roster) }}
 {{- /* Hold back the top-level blocks the chart does not read yet (see omitKeys above). */ -}}
@@ -402,7 +403,8 @@ namespace, where the policies and bindings name its ServiceAccount
 {{- if and $gc.gatedRoster (not (index $roster $gated).enabled) }}{{- $_ := set $vals "components" (omit $vals.components $gated) }}{{- end }}
 {{- end }}
 {{- /* Derived values reach a whole-tree release too (see derived values above). */ -}}
-{{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson) }}
+{{- $derived = include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson }}
+{{- $vals = mergeOverwrite (deepCopy $vals) $derived }}
 {{- else }}
 {{- with $c.valuesFrom }}{{- $vals = index $shaped . | default dict }}{{- end }}
 {{- with $c.valuesFile }}{{- $vals = include "agent-platform.componentValuesFile" (dict "root" $root "path" .) | fromJson }}{{- end }}
@@ -417,7 +419,8 @@ nest the forwarded block under that key so Helm hands it to the subchart. */ -}}
 {{- if ne $c.injectGlobal false }}{{- $vals = merge (deepCopy $vals) (dict "global" $shaped.global) }}{{- end }}
 {{- /* Derived values win over the block's own copy (the helper fails the
 render when the two disagree). */ -}}
-{{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson) }}
+{{- $derived = include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson }}
+{{- $vals = mergeOverwrite (deepCopy $vals) $derived }}
 {{- if eq $key "model-manager" }}
 {{- $release := deepCopy $root.Release }}
 {{- $_ := set $release "Namespace" (include "agent-platform.componentNamespace" (dict "root" $root "name" $key)) }}
@@ -507,6 +510,28 @@ the range a component really selects. */ -}}
 {{- $source := include "agent-platform.sourceName" (dict "child" $child "entry" $c "semver" $semver) }}
 {{- /* The owning team's annotation (see teamAnnotation above). */ -}}
 {{- $teamAnnotation := ne (toString $c.teamAnnotation) "false" }}
+{{- $valuesFrom := $c.valuesFromRefs | default list }}
+{{- if and (eq $key "connector-manager") $valuesFrom }}
+{{- with dig "oauth" "resourceServer" "trustedIssuers" list $derived }}
+{{- /* Flux applies inline values after valuesFrom. Pass the derived list
+     in the first reference so an installation's references can replace it. */ -}}
+{{- $defaultsName := printf "%s-trusted-issuers" $child }}
+{{- $valuesFrom = prepend $valuesFrom (dict "kind" "ConfigMap" "name" $defaultsName) }}
+{{- $vals = include "agent-platform.omitPath" (dict "vals" $vals "path" "oauth.resourceServer.trustedIssuers") | fromJson }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $defaultsName }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "labels.common" $root | nindent 4 }}
+    reconcile.fluxcd.io/watch: "Enabled"
+data:
+  values.yaml: |
+    {{- toYaml (dict "oauth" (dict "resourceServer" (dict "trustedIssuers" .))) | nindent 4 }}
+{{- end }}
+{{- end }}
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: OCIRepository
@@ -655,7 +680,7 @@ spec:
   postRenderers:
     {{- toYaml . | nindent 4 }}
   {{- end }}
-  {{- with $c.valuesFromRefs }}
+  {{- with $valuesFrom }}
   valuesFrom:
     {{- toYaml . | nindent 4 }}
   {{- end }}
