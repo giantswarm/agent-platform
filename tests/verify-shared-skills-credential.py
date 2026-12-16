@@ -58,6 +58,9 @@ CREATOR = "agent-platform-shared-skills-creator"
 CONSUMERS = "agent-platform-shared-skills-consumers"
 PODS = "agent-platform-shared-skills-pods"
 POLICIES = (REFS, WRITES, CREATOR, CONSUMERS, PODS)
+# Both policies protect shared references in Organization namespaces. The API
+# server does not promise which denial it reports first.
+SHARED_REFUSAL = (REFS, CONSUMERS)
 KAGENT = "kagent"
 ORG_NS = "agents-team"
 EDITOR = "alice"
@@ -228,7 +231,8 @@ def case(name, rc_out, refused_by=None):
     rc, out = rc_out
     last = out.strip().splitlines()[-1] if out.strip() else ""
     if refused_by:
-        ok = (rc != 0 and f"ValidatingAdmissionPolicy '{refused_by}'" in out and "denied request" in out
+        policies = (refused_by,) if isinstance(refused_by, str) else refused_by
+        ok = (rc != 0 and any(f"ValidatingAdmissionPolicy '{p}'" in out for p in policies) and "denied request" in out
               and "resulted in error" not in out and "failed expression" not in out)
     else:
         ok = rc == 0
@@ -303,16 +307,16 @@ def prove(rendered_agent):
     for url in ("https://evil.example.com/giantswarm/claude-code", "https://github.com/giantswarm/claude-code-evil",
                 "https://github.com/someone/claude-code", "https://github.com/giantswarm/claude-code/../other",
                 "https://github.com.evil.example/giantswarm/claude-code"):
-        case(f"an Agent naming it on {url} is refused", create(agent(url)), refused_by=REFS)
+        case(f"an Agent naming it on {url} is refused", create(agent(url)), refused_by=SHARED_REFUSAL)
     rc, out = create(agent("http://github.com/giantswarm/claude-code"))
     ok = rc != 0 and "credentialRef requires an https URL" in out
     results.append((ok, "an Agent naming it on an http URL is refused by the CRD"))
     print(("ok:  " if ok else "FAIL:"), "an Agent naming it on an http URL is refused by the CRD |", out.strip().splitlines()[-1] if out.strip() else "")
     case("a plugin naming it on another repository is refused",
-         create(agent("https://github.com/giantswarm/other", plugin=True)), refused_by=REFS)
+         create(agent("https://github.com/giantswarm/other", plugin=True)), refused_by=SHARED_REFUSAL)
     case("a cluster-admin's Agent naming it on another host is refused",
-         create(agent("https://evil.example.com/x"), as_="jose", groups=("system:masters",)), refused_by=REFS)
-    case("a RemoteMCPServer naming it as a header is refused", create(remote_mcp_server(SHARED)), refused_by=REFS)
+         create(agent("https://evil.example.com/x"), as_="jose", groups=("system:masters",)), refused_by=SHARED_REFUSAL)
+    case("a RemoteMCPServer naming it as a header is refused", create(remote_mcp_server(SHARED)), refused_by=SHARED_REFUSAL)
     case("the installation's skills credential on a listed repository is still refused",
          create(agent(LISTED, credential=INSTALLATION)), refused_by=REFS)
     case("a tenant credential on any repository is still admitted",
@@ -341,14 +345,14 @@ def prove(rendered_agent):
              create(obj, as_="root", groups=("system:masters",)), refused_by=CONSUMERS)
     wrong_key = agent(LISTED)
     wrong_key["spec"]["template"]["skills"][0]["source"]["git"]["credentialRef"]["key"] = "history.json"
-    case("the protected retirement history cannot be an artifact credential", create(wrong_key), refused_by=REFS)
+    case("the protected retirement history cannot be an artifact credential", create(wrong_key), refused_by=SHARED_REFUSAL)
     case("the shared credential is refused outside Organization namespaces",
          create(agent(LISTED, ns=KAGENT), as_="root", groups=("system:masters",)), refused_by=CONSUMERS)
     for url in (LISTED + "?redirect=https://example.invalid", LISTED + "#fragment",
                 LISTED.replace("github.com", "github.com:443"),
                 LISTED.replace("github.com", "user@github.com"),
                 LISTED.replace("/claude-code", "/%63laude-code"), LISTED + "//"):
-        case("noncanonical artifact URL is refused: " + url, create(agent(url)), refused_by=REFS)
+        case("noncanonical artifact URL is refused: " + url, create(agent(url)), refused_by=SHARED_REFUSAL)
     for field in ("containers", "initContainers", "ephemeralContainers"):
         container = {"name": "reader", "image": "example.invalid/test:1",
                      "env": [{"name": "TOKEN", "valueFrom": {"secretKeyRef": {"name": SHARED, "key": "token"}}}]}
