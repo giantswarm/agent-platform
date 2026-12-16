@@ -58,19 +58,23 @@ and make verify-idp-egress's. HELM selects the binary.
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 import yaml
 
 import floors
+import fluxsemver
 
 HELM = os.environ.get("HELM", "helm")
 NAME = "connector-manager"
 NS = "agent-platform"
 REPOSITORY = "oci://gsoci.azurecr.io/charts/giantswarm"
 RELEASE_TAG_FILTER = "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
+ETAG_FLOOR = fluxsemver.Version("0.5.0")
 ON = ["--set", f"components.{NAME}.enabled=true"]
 IDENTITY = [
     "--set", "global.domain=ci.example.com",
@@ -175,15 +179,25 @@ def refused(meta: str, flags: list, needle: str, what: str) -> None:
     ok(f"guard: {what}")
 
 
-def main(meta: str) -> int:
-    rng = floors.range_of(NAME, meta)
-    # --- off by default -------------------------------------------------------
-    off = helm(meta, IDENTITY)
-    if NAME in off:
-        fail(f"the default render names {NAME}: nothing of it may reach an installation that leaves it off")
-    ok("off by default: no release, and neither the roster entry nor the block reach connectivity")
+def test_approval_skill_uses_etag() -> None:
+    skill = Path(__file__).resolve().parents[1] / "skills" / "agent-platform-tools" / "SKILL.md"
+    text = skill.read_text(encoding="utf-8")
+    if any(key in text for key in ("ifMatch", "precondition_failed")):
+        fail("agent-platform-tools still documents the legacy connector concurrency API")
+    approval_tool = "`x_connector-manager_set_connector_approval`"
+    paragraph = next((p for p in text.split("\n\n") if approval_tool in p), "")
+    guidance = " ".join(paragraph.partition(approval_tool)[2].split())
+    if not re.search(r"`etag`.*`get_connector`.*as `etag`.*`conflict`.*read.*again", guidance):
+        fail("agent-platform-tools must tell agents to pass get_connector's etag as etag and read again on conflict")
+    ok("agent-platform-tools uses etag for connector approval and reads again on conflict")
 
-    # --- on -------------------------------------------------------------------
+
+def test_enabled_connector_manager(meta: str) -> None:
+    floor = fluxsemver.Version(floors.floor(NAME, meta))
+    if floor < ETAG_FLOOR:
+        fail(f"the connector-manager floor {floor} predates etag writes in {ETAG_FLOOR}")
+    major, minor, _ = floor.core
+    rng = f">={floor.text} <{major}.{minor + 1}.0"
     flags = [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca", "--set-json", 'global.identity.kubernetes.audiences=["dex-k8s-authenticator"]']
     d = documents(helm(meta, [*ON, *flags]))
     oci, hr = d.get(("OCIRepository", NAME)), d.get(("HelmRelease", NAME))
@@ -214,12 +228,23 @@ def main(meta: str) -> int:
         "kubernetesAPI": True, "identityProvider": {"provider": "dex", "issuerUrl": "https://dex.ci.example.com"},
     }, "networkPolicy.mcpBackends.connector-manager")
     ok(f"on: one OCIRepository ({REPOSITORY}/{NAME}, {rng}) and one HelmRelease after muster, the sign-in derived from global.identity, "
-       "muster's namespace and pods, no commit mode; connectivity gets the roster entry and the MCP backend entry (MCP port, no ingress policy, API and login egress)")
+       "muster's namespace and pods, no commit mode or namespaces.flux; connectivity gets the roster entry and the MCP backend entry (MCP port, no ingress policy, API and login egress)")
     # connector-manager has no get_info from 0.3.0: a safe entry that names it matches no tool.
     governed = d[("HelmRelease", "muster")]["spec"]["values"]["muster"]["governance"]["governedServers"]
     expect([e.get("safe") for e in governed if e.get("role") == "connectorManager"], [["list_connectors", "get_connector"]],
            "muster's governance entry for connector-manager: its safe reads")
     ok("muster governs connector-manager with the safe reads list_connectors and get_connector, without get_info")
+
+
+def main(meta: str) -> int:
+    test_approval_skill_uses_etag()
+    # --- off by default -------------------------------------------------------
+    off = helm(meta, IDENTITY)
+    if NAME in off:
+        fail(f"the default render names {NAME}: nothing of it may reach an installation that leaves it off")
+    ok("off by default: no release, and neither the roster entry nor the block reach connectivity")
+
+    test_enabled_connector_manager(meta)
 
     # muster's login names a Secret too: a resource server takes none.
     login = [*NO_ISSUER, "--set", "global.identity.clientId=",
@@ -284,6 +309,7 @@ def main(meta: str) -> int:
         ns = rel[NAME]["values"]["namespaces"]
         expect((ns.get("selector"), ns.get("public")), (org, want_public),
                f"{what}: connector-manager's namespaces.selector (the organization selector) and namespaces.public")
+        expect("flux" in ns, False, f"{what}: connector-manager must not derive namespaces.flux")
     rel = releases(meta, [*IDENTITY, "--set", "components.muster.inKagentNamespace=true", "--set", "components.kagent.enabled=true", "--set", "kagent.namespaceOverride=kagent"])
     expect(rel[NAME]["values"]["namespaces"], {"default": "kagent"}, "with muster in the kagent namespace, namespaces")
     expect(rel[NAME]["values"]["networkPolicy"]["musterPeers"][0]["namespaceSelector"], {"matchLabels": {"kubernetes.io/metadata.name": "kagent"}},
