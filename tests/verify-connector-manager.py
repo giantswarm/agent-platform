@@ -9,9 +9,9 @@ case below pins one property of that:
 
 - off by default: no release, and nothing of the render names connector-manager (neither
   its roster entry, gatedRoster, nor its block, omitKeys, reaches connectivity);
-- on: ONE OCIRepository (the catalog's connector-manager chart on its range: stable
-  releases only with a stable range, release tags and release candidates only with a
-  release-candidate floor) and ONE
+- on with chart defaults: the catalog's connector-manager source has the 0.5 range,
+  the customer BOM pins it to 0.5.0, and the release has no namespaces.flux;
+- on with CI values: ONE OCIRepository and ONE
   HelmRelease after muster, the block forwarded with the sign-in derived in
   helm-mcp-lib's oauth layout (oauth.resourceServer.authorizationServers the issuer;
   oauth.authorizationServer.openIDProvider's issuer and client ID from muster's login only
@@ -58,7 +58,6 @@ and make verify-idp-egress's. HELM selects the binary.
 """
 
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -66,15 +65,10 @@ from pathlib import Path
 
 import yaml
 
-import floors
-import fluxsemver
-
 HELM = os.environ.get("HELM", "helm")
 NAME = "connector-manager"
 NS = "agent-platform"
 REPOSITORY = "oci://gsoci.azurecr.io/charts/giantswarm"
-RELEASE_TAG_FILTER = "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
-ETAG_FLOOR = fluxsemver.Version("0.5.0")
 ON = ["--set", f"components.{NAME}.enabled=true"]
 IDENTITY = [
     "--set", "global.domain=ci.example.com",
@@ -105,8 +99,11 @@ def ok(msg: str) -> None:
     print(f"ok: {msg}")
 
 
-def helm(meta: str, flags: list, expect_fail: bool = False):
-    cmd = [HELM, "template", "t", meta, "-n", NS, "-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false", *flags]
+def helm(meta: str, flags: list, expect_fail: bool = False, *, ci_values: bool = True):
+    cmd = [HELM, "template", "t", meta, "-n", NS]
+    if ci_values:
+        cmd += ["-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false"]
+    cmd += flags
     r = subprocess.run(cmd, capture_output=True, text=True)
     if expect_fail:
         if r.returncode == 0:
@@ -187,27 +184,42 @@ def test_approval_skill_uses_etag() -> None:
     approval_tool = "`x_connector-manager_set_connector_approval`"
     paragraph = next((p for p in text.split("\n\n") if approval_tool in p), "")
     guidance = " ".join(paragraph.partition(approval_tool)[2].split())
-    if not re.search(r"`etag`.*`get_connector`.*as `etag`.*`conflict`.*read.*again", guidance):
+    if ("Pass the `etag` of `get_connector` as `etag`." not in guidance
+            or "On `conflict`, read the connector again." not in guidance):
         fail("agent-platform-tools must tell agents to pass get_connector's etag as etag and read again on conflict")
     ok("agent-platform-tools uses etag for connector approval and reads again on conflict")
 
 
-def test_enabled_connector_manager(meta: str) -> None:
-    floor = fluxsemver.Version(floors.floor(NAME, meta))
-    if floor < ETAG_FLOOR:
-        fail(f"the connector-manager floor {floor} predates etag writes in {ETAG_FLOOR}")
-    major, minor, _ = floor.core
-    rng = f">={floor.text} <{major}.{minor + 1}.0"
+def test_connector_manager_default_and_bom(meta: str) -> None:
+    defaults = [*ON, *IDENTITY]
+    d = documents(helm(meta, defaults, ci_values=False))
+    source = d[("OCIRepository", NAME)]["spec"]
+    expect(source["url"], f"{REPOSITORY}/{NAME}", "the OCIRepository's chart URL")
+    expect(source["ref"], {"semver": ">=0.5.0 <0.6.0"}, "the OCIRepository's default range")
+    namespaces = d[("HelmRelease", NAME)]["spec"]["values"]["namespaces"]
+    expect("flux" in namespaces, False, "the default HelmRelease omits namespaces.flux")
+
+    pinned = documents(helm(meta, [*defaults, "-f", f"{meta}/examples/customer-bom.yaml"], ci_values=False))
+    expect(pinned[("OCIRepository", NAME)]["spec"]["ref"]["semver"], "0.5.0", "the customer BOM pin")
+    ok("the connector-manager source renders its 0.5 range and BOM pin, with namespaces.flux unset by default")
+
+
+def main(meta: str) -> int:
+    test_approval_skill_uses_etag()
+    test_connector_manager_default_and_bom(meta)
+
+    # --- off by default -------------------------------------------------------
+    off = helm(meta, IDENTITY)
+    if NAME in off:
+        fail(f"the default render names {NAME}: nothing of it may reach an installation that leaves it off")
+    ok("off by default: no release, and neither the roster entry nor the block reach connectivity")
+
+    # --- on -------------------------------------------------------------------
     flags = [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca", "--set-json", 'global.identity.kubernetes.audiences=["dex-k8s-authenticator"]']
     d = documents(helm(meta, [*ON, *flags]))
     oci, hr = d.get(("OCIRepository", NAME)), d.get(("HelmRelease", NAME))
     if not oci or not hr:
         fail(f"components.{NAME} on did not render one OCIRepository + one HelmRelease")
-    # A release-candidate floor renders the release tag filter (no branch build of the
-    # line); a stable range renders none.
-    want_filter = RELEASE_TAG_FILTER if "-" in rng else None
-    expect((oci["spec"]["url"], oci["spec"]["ref"]["semver"], oci["spec"]["ref"].get("semverFilter")),
-           (f"{REPOSITORY}/{NAME}", rng, want_filter), "the OCIRepository's source, range and tag filter")
     expect((hr["spec"]["releaseName"], hr["spec"]["dependsOn"]), (NAME, [{"name": "muster"}]), "the HelmRelease's name and dependsOn")
     vals = dict(hr["spec"]["values"])
     if "global" not in vals:
@@ -227,24 +239,14 @@ def test_enabled_connector_manager(meta: str) -> None:
         "namespace": NS, "ports": [8081], "podSelector": {"app.kubernetes.io/name": NAME}, "ingressPolicy": False,
         "kubernetesAPI": True, "identityProvider": {"provider": "dex", "issuerUrl": "https://dex.ci.example.com"},
     }, "networkPolicy.mcpBackends.connector-manager")
-    ok(f"on: one OCIRepository ({REPOSITORY}/{NAME}, {rng}) and one HelmRelease after muster, the sign-in derived from global.identity, "
-       "muster's namespace and pods, no commit mode or namespaces.flux; connectivity gets the roster entry and the MCP backend entry (MCP port, no ingress policy, API and login egress)")
+    ok("on: one OCIRepository and one HelmRelease after muster, the sign-in derived from global.identity, "
+       "muster's namespace and pods, no commit mode; connectivity gets the roster entry and the MCP backend entry (MCP port, no ingress policy, API and login egress)")
     # connector-manager has no get_info from 0.3.0: a safe entry that names it matches no tool.
     governed = d[("HelmRelease", "muster")]["spec"]["values"]["muster"]["governance"]["governedServers"]
     expect([e.get("safe") for e in governed if e.get("role") == "connectorManager"], [["list_connectors", "get_connector"]],
            "muster's governance entry for connector-manager: its safe reads")
     ok("muster governs connector-manager with the safe reads list_connectors and get_connector, without get_info")
 
-
-def main(meta: str) -> int:
-    test_approval_skill_uses_etag()
-    # --- off by default -------------------------------------------------------
-    off = helm(meta, IDENTITY)
-    if NAME in off:
-        fail(f"the default render names {NAME}: nothing of it may reach an installation that leaves it off")
-    ok("off by default: no release, and neither the roster entry nor the block reach connectivity")
-
-    test_enabled_connector_manager(meta)
 
     # muster's login names a Secret too: a resource server takes none.
     login = [*NO_ISSUER, "--set", "global.identity.clientId=",
