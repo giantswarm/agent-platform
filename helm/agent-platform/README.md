@@ -1931,6 +1931,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent-crds.conversion.enabled | bool | `true` |  |
 | kagent-crds.conversion.image.registry | string | `"gsoci.azurecr.io"` |  |
 | substrate.preview[0] | string | `"PerTemplateSnapshotLocation"` |  |
+| substrate.preview[1] | string | `"GoldenEgressPolicy"` |  |
 | substrate.createNamespace | bool | `false` |  |
 | substrate.image.registry | string | `"gsoci.azurecr.io"` |  |
 | substrate.image.repository | string | `"giantswarm/substrate"` |  |
@@ -1941,7 +1942,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | substrate.credentialProvider.namespacePolicies[0].allowedNamespaces[0] | string | `"kagent"` |  |
 | substrate.credentialProvider.namespacePolicies[1].atespace | string | `"ate-golden"` |  |
 | substrate.credentialProvider.namespacePolicies[1].allowedNamespaces[0] | string | `"kagent"` |  |
-| substrate.postgres.schema | string | `"public"` |  |
+| substrate.postgres.schema | string | `"substrate"` |  |
 | substrate.rustfs.enabled | bool | `false` |  |
 | substrate.otel.endpoint | string | `"auto"` |  |
 | substrate.otel.metrics.enabled | bool | `false` |  |

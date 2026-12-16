@@ -1587,9 +1587,10 @@ spec:
       postgres:
         readWriteConnectionStringSecretRef:
           name: substrate-db
-        schema: public
+        schema: substrate
       preview:
       - PerTemplateSnapshotLocation
+      - GoldenEgressPolicy
       rustfs:
         enabled: false
     substrate-crds: {}
@@ -3123,6 +3124,10 @@ spec:
     - name: substrate-podcert
     - name: agent-platform-connectivity
   values:
+    ateApi:
+      authorization:
+        bootstrapOwners:
+        - spiffe://cluster.local/ns/kagent/sa/kagent-controller
     ateController:
       busyWorker:
         annotations:
@@ -3188,9 +3193,10 @@ spec:
     postgres:
       readWriteConnectionStringSecretRef:
         name: substrate-db
-      schema: public
+      schema: substrate
     preview:
     - PerTemplateSnapshotLocation
+    - GoldenEgressPolicy
     rustfs:
       enabled: false
 ---
@@ -3295,9 +3301,10 @@ spec:
     postgres:
       readWriteConnectionStringSecretRef:
         name: substrate-db
-      schema: public
+      schema: substrate
     preview:
     - PerTemplateSnapshotLocation
+    - GoldenEgressPolicy
     rustfs:
       enabled: false
     substrateReleaseName: substrate

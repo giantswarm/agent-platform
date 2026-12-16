@@ -2129,6 +2129,16 @@ stands. */ -}}
 {{- $sa := dig "controller" "serviceAccount" "name" "" $kagent | default (printf "%s-controller" ($kagent.fullnameOverride | default "kagent")) -}}
 {{- $_ := set $derived "atenetRouter" (dict "ingressAllowedSPIFFEIDs" (list (printf "spiffe://cluster.local/ns/%s/sa/%s" (include "agent-platform.kagent.namespace" .root) $sa))) -}}
 {{- end -}}
+{{- /* Substrate 2.x authorizes every ate-api call: the kagent controller,
+which creates the atespaces, is a bootstrap owner by its pod identity, as
+`kagent install` makes it (kagent helm/README.md, "Alpha3 enables API
+authorization"). The chart's default, the shared ate-client, is left out. An
+own list stands. */ -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent")) (not (dig "ateApi" "authorization" "bootstrapOwners" list (.root.Values.substrate | default dict))) -}}
+{{- $kagent := .root.Values.kagent | default dict -}}
+{{- $sa := dig "controller" "serviceAccount" "name" "" $kagent | default (printf "%s-controller" ($kagent.fullnameOverride | default "kagent")) -}}
+{{- $_ := set $derived "ateApi" (mergeOverwrite (get $derived "ateApi" | default dict) (dict "authorization" (dict "bootstrapOwners" (list (printf "spiffe://cluster.local/ns/%s/sa/%s" (include "agent-platform.kagent.namespace" .root) $sa))))) -}}
+{{- end -}}
 {{- end -}}
 {{- if and $substrateRelease (include "agent-platform.componentEnabled" (dict "root" .root "name" "muster")) -}}
 {{- /* The egress gateway resolves ate-secret://muster.giantswarm.io/ URIs
@@ -2151,6 +2161,22 @@ through muster's FetchSecret, in the namespace muster lands in. */ -}}
 {{- if eq .name "substrate-atelet" -}}
 {{- /* atelet's objects keep the names the substrate release grants by. */ -}}
 {{- $_ := set $derived "substrateReleaseName" (include "agent-platform.childName" (dict "root" .root "name" "substrate")) -}}
+{{- /* The substrate chart wires its bundled RustFS into ate-api-server's
+object store plugin itself; the substrate-atelet chart reads no rustfs block,
+so atelet's plugin gets the same environment here. */ -}}
+{{- $substrate := .root.Values.substrate | default dict -}}
+{{- if dig "rustfs" "enabled" false $substrate -}}
+{{- $rustfs := $substrate.rustfs -}}
+{{- $env := list
+      (dict "name" "AWS_REGION" "value" "us-east-1")
+      (dict "name" "AWS_ENDPOINT_URL" "value" (printf "http://rustfs.%s.svc:9000" (dig "substrate" "targetNamespace" "ate-system" (.root.Values.components | default dict))))
+      (dict "name" "AWS_S3_USE_PATH_STYLE" "value" "true")
+      (dict "name" "AWS_ACCESS_KEY_ID" "value" (toString (required "substrate.rustfs.accessKey is required with substrate.rustfs.enabled" $rustfs.accessKey)))
+      (dict "name" "AWS_SECRET_ACCESS_KEY" "value" (toString (required "substrate.rustfs.secretKey is required with substrate.rustfs.enabled" $rustfs.secretKey))) -}}
+{{- $plugin := get $derived "objectStorePlugin" | default dict -}}
+{{- $_ := set $plugin "extraEnv" (concat (get $plugin "extraEnv" | default (dig "objectStorePlugin" "extraEnv" list $substrate)) $env) -}}
+{{- $_ := set $derived "objectStorePlugin" $plugin -}}
+{{- end -}}
 {{- /* atelet pulls a Session's tool images with
 toolchain-manager.registryPullSecret, after the installation's own entries,
 while the toolchain-manager is on. */ -}}
