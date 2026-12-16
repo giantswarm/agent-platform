@@ -38,6 +38,7 @@ run (the envtest binaries). HELM selects the binary.
 Usage: verify-shared-skills-credential.py META_CHART CONNECTIVITY_CHART
 """
 
+import importlib.util
 import json
 import os
 import re
@@ -47,8 +48,13 @@ import tempfile
 
 import yaml
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 from apiserver import APIServer  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("components_charts", os.path.join(HERE, "verify-components-charts.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
 
 HELM = os.environ.get("HELM", "helm")
 REFS = "agent-platform-tenant-credential-refs"
@@ -119,8 +125,9 @@ def kagent_crds(meta):
 
 def muster_crd(meta):
     component = yaml.safe_load(open(os.path.join(meta, "values.yaml")))["components"]["muster"]
-    floor = re.match(r"^>=\s*(\S+)", component["versionRange"]).group(1)
-    r = subprocess.run([HELM, "show", "crds", f"{component['repository']}/muster", "--version", floor],
+    url = f"{component['repository']}/{component['chart']}"
+    floor = cc.floor_chart("muster", url, component["versionRange"])
+    r = subprocess.run([HELM, "show", "crds", url, "--version", floor],
                        capture_output=True, text=True)
     if r.returncode != 0:
         fail(f"helm show crds muster {floor}:\n{r.stderr}")

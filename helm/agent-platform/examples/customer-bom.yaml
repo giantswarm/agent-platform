@@ -38,7 +38,7 @@ gitops:
   interval: 30m
 
 components:
-  muster:                        { versionRange: "5.78.0" }
+  muster:                        { versionRange: "5.81.0-rc.1" }
   agentgateway:                  { versionRange: "2.8.25" }
   valkey:                        { versionRange: "0.4.22" }
   agent-platform-mcps:         { versionRange: "0.17.0" }
@@ -49,12 +49,12 @@ components:
   substrate-podcert:             { versionRange: "2.0.0" }
   substrate-atelet:              { versionRange: "2.0.0" }
   google-access-token-credential-provider: { versionRange: "0.3.0" }
-  klaus-gateway:                 { versionRange: "4.23.0" }
+  klaus-gateway:                 { versionRange: "5.0.0-rc.1" }
   agent-sandbox:                 { versionRange: "0.2.31" }
   dicebear:                      { versionRange: "0.3.10" }
   model-manager:                 { versionRange: "2.0.0" }
   credential-api:                { versionRange: "0.9.0" }
-  agent-manager:                 { versionRange: "4.6.0" }
+  agent-manager:                 { versionRange: "5.0.0-rc.52" }
   # The default agent (components.default-agent): the agent chart.
   default-agent:       { versionRange: "2.6.0" }
   vm-manager:                    { versionRange: "0.30.0" }
@@ -71,12 +71,12 @@ components:
   skill-manager:                 { versionRange: "0.7.0" }
   # The organizations' operator (components.agent-platform-operator, follows
   # agentPlatformOrganizations.enabled, off by default).
-  agent-platform-operator:       { versionRange: "0.8.0" }
+  agent-platform-operator:       { versionRange: "0.10.0-rc.1" }
   # The standalone chart's extras (off by default; the pins apply when an
   # installation turns them on). Snapshot of the agent-platform-standalone
   # chart's tested pins on 2026-09-08; the kserve charts move together (one
   # upstream repository).
-  backstage:                     { versionRange: "2.68.0" }
+  backstage:                     { versionRange: "3.68.0-rc.1" }
   mcp-kubernetes:                { versionRange: "1.16.0" }
   cloudnative-pg:                { versionRange: "0.29.0" }
   kserve-llmisvc-crd:            { versionRange: "0.7.1" }

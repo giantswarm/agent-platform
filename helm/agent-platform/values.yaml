@@ -533,7 +533,12 @@ components:  # @schema additionalProperties: true
     # names they had in muster's namespace, x_slack_<tool> and not
     # x_public-agents_slack_<tool>. An installation that holds a range below
     # it keeps the namespace in those names.
-    versionRange: ">=5.78.0 <6.0.0"
+    # Floor 5.81.0-0 (kagent 2.0, giantswarm/giantswarm#39525): a session
+    # binding without providers authorizes the bound actor for every provider
+    # (giantswarm/muster#2175), which agent-manager's kagent.api.v1 line sends:
+    # kagent 2.0 lists no providers on a Session, and its compiled egress
+    # policy is the one gate of which providers the gateway asks muster for.
+    versionRange: ">=5.81.0-0 <6.0.0-0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -1066,7 +1071,10 @@ components:  # @schema additionalProperties: true
     # routing store with the Secret link store (giantswarm/klaus-gateway#651),
     # which this chart then derives as klausGateway.replicaCount: 2; an earlier
     # chart refuses more than one Slack replica.
-    versionRange: ">=4.23.0 <5.0.0"
+    # The floor is 5.0.0-0: the gateway speaks kagent 2.0's kagent.api.v1
+    # (giantswarm/klaus-gateway#738); the 4.x line speaks kagent.api.v1alpha1,
+    # which kagent 2.0 does not serve.
+    versionRange: ">=5.0.0-0 <6.0.0-0"
     valuesFrom: klausGateway
     # klausGateway.observability.enabled is this chart's knob (auto | true |
     # false, resolved by agent-platform.shape.apply); the klaus-gateway chart's
@@ -1244,8 +1252,13 @@ components:  # @schema additionalProperties: true
     # elicitations agent-manager relays; agent-manager.oauth.encryptionKey
     # names a Secret of the installation's own instead
     # (giantswarm/agent-manager#650).
-    # Stable releases only: production installations follow no candidate.
-    versionRange: ">=4.6.0 <5.0.0"
+    # The 5.x line is the floor: the session tools call kagent 2.0's
+    # kagent.api.v1 and bind every Session with a Substrate actor in muster
+    # without a provider list (giantswarm/agent-manager#710); the 4.x line
+    # calls kagent.api.v1alpha1, which kagent 2.0 does not serve. The floor
+    # names a release candidate that exists (5.0.0-rc.52): the migrate run
+    # starts agent-manager at the floor (agentManager.migration.image.tag).
+    versionRange: ">=5.0.0-rc.52 <6.0.0-0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1621,9 +1634,13 @@ components:  # @schema additionalProperties: true
     # this chart forwards it only from that floor.
     # 0.9.0 keeps and adopts the agent chart's source kagent/agent in the
     # platform namespace (giantswarm/agent-platform-operator#96), which the
-    # operator-scope policy admits from this chart; it needs no other wiring,
-    # so the range spans 0.8 and 0.9; the next minor (0.10.0) is outside it.
-    versionRange: ">=0.8.0 <0.10.0"
+    # operator-scope policy admits from this chart; it needs no other wiring.
+    # 0.10.0 is the floor: the erasure calls kagent 2.0's kagent.api.v1
+    # SessionService and Substrate 2.0's ate-api, and the curated copies are
+    # kagent 2.0 Agents and ate.dev/v1 WorkerPools
+    # (giantswarm/agent-platform-operator#121); 0.9 speaks the 1.x APIs. The
+    # next minor (0.11.0) is outside the range.
+    versionRange: ">=0.10.0-0 <0.11.0-0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
@@ -1669,7 +1686,10 @@ components:  # @schema additionalProperties: true
     # The floor is 2.68.0: the image preloads the OpenTelemetry SDK and the
     # chart takes observability.otel, the OTLP trace export
     # global.observability.traces.otlp derives (giantswarm/giantswarm#36711).
-    versionRange: ">=2.68.0 <4.0.0"
+    # The floor is 3.68.0-0: the portal backend speaks kagent 2.0's
+    # kagent.api.v1 (giantswarm/backstage#3879); earlier portals speak
+    # kagent.api.v1alpha1, which kagent 2.0 does not serve.
+    versionRange: ">=3.68.0-0 <4.0.0-0"
     valuesFrom: backstage
     # The backstage chart validates its values with additionalProperties: false,
     # and these keys are not its own: the connectivity chart reads them for the

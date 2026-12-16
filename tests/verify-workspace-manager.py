@@ -263,7 +263,8 @@ def test_workspace_source_versions(meta: str, oci: str) -> str:
     must_have(oci, (f"url: {REPOSITORY}/{NAME}",), "the OCIRepository")
     floor = fluxsemver.Version(floors.floor(NAME, meta))
     major, minor, _ = floor.core
-    default = f">={floor.text} <{major}.{minor + 1}.0"
+    ceiling = f"{major}.{minor + 1}.0" + ("-0" if floor.prerelease else "")
+    default = f">={floor.text} <{ceiling}"
     must_have(oci, (f'semver: "{default}"',), "the workspace-manager OCIRepository")
     if floor < fluxsemver.Version(GRANT_FLOOR):
         fail(f"the default workspace-manager range {default!r} floors below {GRANT_FLOOR}, the first release whose person's token is muster's grant")

@@ -680,7 +680,7 @@ verify-meta: ## Assert the app-of-apps meta-package render (pure renderer with t
 	@echo "--> customer BOM pins every range to an exact version"
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml -f $(CHART_DIR)/examples/customer-bom.yaml $(ENGINE_OFF) >$(VERIFY_TMP)/ap-bom.out 2>&1 || { cat $(VERIFY_TMP)/ap-bom.out; exit 1; }
 	@$(FLOORS) bom
-	@grep -qF "semver: \"$$($(FLOORS) floor muster)\"" $(VERIFY_TMP)/ap-bom.out || { echo "FAIL: the BOM's muster pin did not reach its OCIRepository"; exit 1; }
+	@grep -qF "semver: \"$$($(FLOORS) pin muster)\"" $(VERIFY_TMP)/ap-bom.out || { echo "FAIL: the BOM's muster pin did not reach its OCIRepository"; exit 1; }
 	@if grep -qE 'semver: "[0-9]+\.x"' $(VERIFY_TMP)/ap-bom.out; then echo "FAIL: BOM still contains an unpinned x-range"; exit 1; fi
 	@echo "ok: customer BOM pinned"
 	@echo "--> gitops.namespace routes the Flux CRs to an exempt ns, targetNamespace routes workloads"
@@ -3149,7 +3149,7 @@ PRESETS_MUSTER_MIN := 5.12.0
 # agent-platform.muster.presetIconsFloor, and a release below it.
 PRESETS_ICONS_MUSTER_MIN := 5.61.0
 PRESETS_ICONS_MUSTER_BELOW := 5.60.1
-PRESETS_MUSTER_VERSION = $(shell $(FLOORS) floor muster)
+PRESETS_MUSTER_VERSION = $(shell $(FLOORS) pin muster)
 # The muster chart's own render guards want the OAuth inputs an installation
 # supplies; these are placeholders for the render, not part of the assertion.
 PRESETS_MUSTER_SETS := --set muster.oauth.server.baseUrl=https://muster.ci.example.com --set muster.oauth.server.dex.issuerUrl=https://dex.ci.example.com --set muster.oauth.server.dex.clientId=platform --set muster.oauth.server.existingSecret=muster-oauth

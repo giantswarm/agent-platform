@@ -242,7 +242,7 @@ agent-platform.operator.additionalRoleBindingsFloor or later; else empty.
 */}}
 {{- define "agent-platform.operator.keepsBindings" -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
-{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.additionalRoleBindingsFloor" .)) $floor) -}}true{{- end -}}
+{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.additionalRoleBindingsFloor" .)) (regexReplaceAll "-0$" $floor "")) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -345,7 +345,7 @@ Usage: include "agent-platform.operator.everyone" . | fromJson
 */}}
 {{- define "agent-platform.operator.everyone" -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
-{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.everyoneFloor" .)) $floor) -}}
+{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.everyoneFloor" .)) (regexReplaceAll "-0$" $floor "")) -}}
 {{- $kagentNs := include "agent-platform.kagent.namespace" . -}}
 {{- $keys := list -}}
 {{- $out := list -}}
@@ -399,7 +399,7 @@ Usage: include "agent-platform.operator.platformPublicNamespace" . | fromJson
 {{- define "agent-platform.operator.platformPublicNamespace" -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
 {{- $name := include "agent-platform.platformPublicNamespace" . -}}
-{{- if and $name $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.platformPublicNamespaceFloor" .)) $floor) -}}
+{{- if and $name $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.platformPublicNamespaceFloor" .)) (regexReplaceAll "-0$" $floor "")) -}}
 {{- $kagent := .Values.kagent | default dict -}}
 {{- $harnesses := list -}}
 {{- if ne (toString (dig "harness" "create" true $kagent)) "false" -}}
