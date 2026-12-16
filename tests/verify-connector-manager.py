@@ -235,24 +235,29 @@ def pull_chart(url: str, version: str, directory: Path) -> Path:
     return directory / NAME
 
 
-def connector_manager_pod(chart: Path, release: dict, vals: dict, *values_files: Path) -> dict:
+def connector_manager_pod(chart: Path, release: dict, vals: dict, *values_files: Path,
+                          set_values: tuple[str, ...] = ()) -> dict:
     files = [arg for path in values_files for arg in ("-f", str(path))]
     result = subprocess.run([HELM, "template", release["releaseName"], str(chart),
-                             "-n", release.get("targetNamespace") or NS, *files, "-f", "-"],
+                             "-n", release.get("targetNamespace") or NS, *files, "-f", "-", *set_values],
                             input=yaml.safe_dump(vals), capture_output=True, text=True, timeout=300)
     if result.returncode:
         fail(f"the {NAME} chart refuses the forwarded values:\n{result.stderr}")
     return documents(result.stdout)[("Deployment", release["releaseName"])]["spec"]["template"]["spec"]
 
 
-def pod_trusted_issuer(chart: Path, release: dict, vals: dict, *values_files: Path) -> dict:
-    pod = connector_manager_pod(chart, release, vals, *values_files)
+def pod_trusted_issuer(chart: Path, release: dict, vals: dict, *values_files: Path,
+                       set_values: tuple[str, ...] = ()) -> dict:
+    pod = connector_manager_pod(chart, release, vals, *values_files, set_values=set_values)
     container = pod["containers"][0]
     env = {item["name"]: item.get("value") for item in container["env"]}
     issuers = json.loads(env["OAUTH_TRUSTED_ISSUERS"])
     expect(len(issuers), 1, "the number of issuers in the connector-manager pod")
     issuer = issuers[0]
-    ca_file = PurePosixPath(issuer.pop("caFile"))
+    ca_path = issuer.pop("caFile", None)
+    if ca_path is None:
+        return issuer
+    ca_file = PurePosixPath(ca_path)
     for mount in container["volumeMounts"]:
         mount_path = PurePosixPath(mount["mountPath"])
         if not ca_file.is_relative_to(mount_path):
@@ -305,6 +310,32 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
     ok("referenced values can supply trust, change the provider CA or turn OAuth off in the connector-manager pod")
 
 
+def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> None:
+    ref = {"kind": "ConfigMap", "name": "installation-image", "valuesKey": "tag", "targetPath": "image.tag", "literal": True}
+    flags = [*IDENTITY, "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ref])}"]
+    for ca_flags, ca in (([], None), (["--set", "global.identity.ca.secretName=dex-ca"], {"name": "dex-ca", "key": "ca.crt"})):
+        release = releases(meta, [*flags, *ca_flags])[NAME]
+        expect(release["valuesFrom"], [ref], "the unrelated Flux reference")
+        vals = release["values"]
+        expect(len(trusted_issuers(vals) or []), 1, "derived trust alongside a literal image tag reference")
+        # Flux applies literal targetPath values after inline values.
+        image_override = ("--set-literal", "image.tag=installation")
+        actual = pod_trusted_issuer(current, release, vals, set_values=image_override)
+        legacy_values = deepcopy(vals)
+        del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
+        expect(actual, pod_trusted_issuer(legacy, release, legacy_values, set_values=image_override),
+               "pod trust parity with a literal image tag reference")
+        expect(actual.get("caSecretKeyRef"), ca, "pod CA with a literal image tag reference")
+
+    scaling_ref = {"kind": "ConfigMap", "name": "installation-scaling", "targetPath": "replicaCount"}
+    scaling = releases(meta, [*IDENTITY, "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ref, scaling_ref])}"])[NAME]
+    expect(trusted_issuers(scaling["values"]), None, "a nonliteral reference may assign additional paths")
+    pod = connector_manager_pod(current, scaling, scaling["values"], set_values=("--set", "replicaCount=2,oauth.enabled=false"))
+    if "OAUTH_TRUSTED_ISSUERS" in {item["name"] for item in pod["containers"][0].get("env", [])}:
+        fail("the pod has trusted issuers with OAuth disabled by nonliteral reference data")
+    ok("literal image tag references preserve pod trust with and without a CA Secret")
+
+
 def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: dict) -> None:
     platform_ca = ["--set", "global.identity.ca.secretName=dex-ca", "--set", "global.identity.ca.key=roots.pem"]
     cases = (
@@ -342,7 +373,8 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
         expect(pod_trusted_issuer(current, custom, custom["values"])["audiences"], ["other-audience"],
                "the pod's trusted audiences with a custom list")
         test_referenced_trusted_issuers(meta, current, legacy, Path(tmp))
-    ok(f"{NAME} {version} gives the pod the same issuer, keys, audiences, header policy and CA as helm-mcp-lib 0.8.0")
+        test_unrelated_values_reference(meta, current, legacy)
+    ok(f"{source['url']} {source['ref']['semver']} selected {version}; pod trust matches helm-mcp-lib 0.8.0")
 
 
 def dex_resource_server(host: str, client: str, ca: dict | None = None) -> dict:

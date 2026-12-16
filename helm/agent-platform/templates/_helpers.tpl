@@ -2856,10 +2856,15 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- end -}}
 {{- $effectiveIdentity := dig "global" "identity" dict $cm -}}
 {{- $effectiveType := $ownProvider.type | default ($effectiveIdentity.type | default "dex") -}}
-{{- $valuesFrom := dig "valuesFromRefs" list (index .Values.components "connector-manager") -}}
-{{- /* Flux resolves references after this render. They can supply the trust
-     list or change the OAuth settings that determine the default trust. */ -}}
-{{- if and (not $valuesFrom) (eq $effectiveType "dex") (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}
+{{- $mayOverrideTrust := false -}}
+{{- range (dig "valuesFromRefs" list (index .Values.components "connector-manager")) -}}
+{{- /* Flux resolves references later. Nonliteral data can assign additional
+     keys through Helm's parser. Allow only known unrelated literal paths. */ -}}
+{{- if not (and (eq .literal true) (has .targetPath (list "image.tag" "image.pullPolicy"))) -}}
+{{- $mayOverrideTrust = true -}}
+{{- end -}}
+{{- end -}}
+{{- if and (not $mayOverrideTrust) (eq $effectiveType "dex") (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}
 {{- /* helm-mcp-lib 0.10 requires explicit trust. Preserve the Dex ID tokens
      that its earlier OpenID Provider fallback accepts. */ -}}
 {{- $effectiveProvider := mergeOverwrite (deepCopy $ownProvider) $provider -}}
