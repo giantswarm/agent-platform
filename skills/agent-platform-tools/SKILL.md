@@ -129,6 +129,16 @@ In an organization namespace a muster `MCPServer` names only `tenant-credential-
 own namespace ("may name only tenant credentials"): pick an existing one or add a new key. In
 `public-agents` the same holds unless the writer may `get` the Secret it names.
 
+An organization's tool server is a muster `MCPServer` in its namespace with
+`spec.auth.principalAudience`. The organization's principal reaches it with its own token for that
+audience. When the server also names a provider App in `spec.auth.grantApp`, the organization's
+members reach the same server with their grant of that App. A member without the grant gets
+`auth_required` naming the App: give them the link. Once they grant it, the server's tools appear
+under the same names the principal sees. Without `grantApp` the server has no credential for a
+person and shows a member no tools. muster sends a grant only to a URL the platform lists for the App
+(`providerApps[].serverURLs`). A server whose URL is not on that list is `Failed` with
+`GrantAppNotAllowed`: report it to the platform operator.
+
 connector-manager's tools (from 0.3.0) take a connector's place as `organization` and `public`,
 never `namespace` (a call that sends it is refused). With `organization`: that organization's
 namespace, or its public namespace with `public: true`. Without it: the platform's Public connectors,
@@ -204,8 +214,8 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
 - `filter_tools` and `describe_tool` report each tool's `approval` for **you**: `setting`; `source`
   (`tool`, `connector`, `unreviewed`, `builtin`, `governance`, `unavailable`, and with agent tool
   lists `agent`, `agent-exception`); `new` for a tool without its own entry; `unavailable` with the
-  reason when asking calls are refused here. `connectorAdmin` says whether you may change the
-  connector's settings; the result's `governance` field says `trusted` or `governed`.
+  reason when asking calls are refused here. The result's `governance` field says `trusted` or
+  `governed`.
 - **Presets** fill in every tool once, on save, from the tools listed then: *Recommended* (rule Ask,
   read-only tools Allow, the rest Ask), *Allow all*, *Ask all*. `core_mcpserver_create` requires
   `preset` or explicit `approval`; `core_mcpserver_set_approval` changes them (pass `generation` from
@@ -214,7 +224,9 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
   and `x_connector-manager_set_connector_approval` changes them (pass the `etag` of `get_connector`
   as `ifMatch`; `precondition_failed` means read again). Only a connector admin
   (whoever may update `mcpservers` in its namespace, the `connector-admin` role) may write them, and
-  an agent writing them always asks a person. The portal wizard pre-selects *Allow all* on a trusted
+  an agent writing them always asks a person. Whether you are one: connector-manager's
+  `permissions.updateConnector` (above); otherwise the write, made as you, decides, and a refusal
+  names the missing right. The portal wizard pre-selects *Allow all* on a trusted
   platform, *Recommended* on a governed one. The platform's management servers arrive on *Allow all*,
   its infrastructure servers (Kubernetes, Prometheus, Cluster API) on *Recommended*, with
   Kubernetes' `exec` and `port_forward` blocked.
@@ -336,7 +348,8 @@ clients. Procedure and version prerequisites:
   Backend sign-ins use `auth_required` or URL elicitation instead.
 - `auth_required` naming a provider App (structured `apps`, each with its `authUrl`) answers a call
   that needs the person's grant of that GitHub App: a commit (`mode: commit` on agent-manager,
-  cluster-manager or model-manager), or pinning or reading a private skill. Where the manager
+  cluster-manager or model-manager), pinning or reading a private skill, or a tool of an
+  organization's server that names the App in `spec.auth.grantApp`. Where the manager
   fetches the grant per call (its `github.tokenExchange`), only that call asks and everything else
   works without it; a manager still pinned to its App asks at sign-in, before any call. Give the
   person the link and call again once they signed in.
