@@ -46,7 +46,7 @@ an argument.
 | An organization's agents, members, models, connectors, egress policies, credentials | `organization: <name>` |
 | Its public namespace: the agents, models, connectors, egress policies and credentials it shares | `organization: <name>` with `public: true` |
 | The agents of every public namespace (`x_agent-manager_list_agents` only) | `public: true`, no `organization` |
-| The Platform: the installation's own agents (the platform namespace) and models (cluster admins) | no `organization` |
+| The Platform: the installation's own agents (the platform namespace) and models (who may write ModelConfigs there) | no `organization` |
 | An organization's agent on one of its workload clusters | `organization: <name>` with `cluster` |
 | The organization itself (`get_organization`, `create_organization`, `update_organization`, `delete_organization`) | `name: <name>`; `public` changes nothing |
 
@@ -230,8 +230,11 @@ agent-manager cannot confirm (`managed: unconfirmed`) or has not answered.
 
 The optional credential-api component provides person-bound browser submission on `credentials.<installation domain>`. Managers pass the Secret's name, its fields and the objects that use it, never a value; a manager opens one only in a namespace where it is bound to `credential-api:manager`, and where the key goes is decided by who may write those objects (organization admins). Its own OAuth session must match the operation's issuer and subject; another person or another identity cannot save, including an admin using someone else's link. On “Ask an admin”, the admin starts setup with their own sign-in. Check the installation, initiating actor, namespace, Secret and every consumer before entering a value. Never send credentials through a tool or chat. See [credential-api configuration](../../docs/credential-api.md). Existing consumers keep their current flow until their migration slices; model-manager owns model credentials in that migration.
 
-- **Platform models**: cluster admins use the same model and credential tools without
-  `organization`, or the installation's configuration in git. The
+- **Platform models**: the same model and credential tools without `organization`, for a
+  person whom RBAC allows the tool's verb on ModelConfigs in agent-manager's default namespace
+  (`create` or `update` to set a model or replace its key, `delete` to delete it): a cluster
+  admin, and the platform team (`agent-platform:admin`) where that namespace is `public-agents`.
+  Or the installation's configuration in git. The
   credential operation declares `scope: platform`; it is not an organization.
   This also works with organizations disabled: organization and installation
   models share the one `agent-manager.credentials.uiURL` form.
