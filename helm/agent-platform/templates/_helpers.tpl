@@ -2863,6 +2863,9 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- $clientID := dig "client" "id" "" $effectiveProvider | default ($effectiveIdentity.clientId | default "") -}}
 {{- $kubeAudiences := dig "kubernetes" "audiences" list $effectiveIdentity -}}
 {{- $audiences := concat (list $clientID) $kubeAudiences | compact | uniq -}}
+{{- if not $audiences -}}
+{{- fail "connector-manager's derived Dex trust needs a client ID or Kubernetes audiences: set global.identity.clientId or global.identity.kubernetes.audiences" -}}
+{{- end -}}
 {{- /* connector-manager checks this only for an implicit issuer. Keep the
      registration's requested audiences within the trust derived here. */ -}}
 {{- range (dig "muster" "mcpServer" "auth" "requiredAudiences" list $cm | default $kubeAudiences) -}}
@@ -2870,7 +2873,7 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- fail (printf "connector-manager.muster.mcpServer.auth.requiredAudiences names %s, which the derived Dex issuer does not accept (it accepts %s): set connector-manager.oauth.resourceServer.trustedIssuers with every required audience" . (toJson $audiences)) -}}
 {{- end -}}
 {{- end -}}
-{{- if and $trustedIssuer $audiences -}}
+{{- if $trustedIssuer -}}
 {{- $entry := dict "issuer" $trustedIssuer "jwksURI" (printf "%s/keys" $trustedIssuer) "openIDProvider" true "audiences" $audiences
       "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $trustedIssuer).hostname) -}}
 {{- $ca := dig "certificateAuthority" "secretKeyRef" dict $ownProvider | default dict -}}

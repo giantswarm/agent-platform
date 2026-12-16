@@ -570,6 +570,8 @@ def main(meta: str) -> int:
     # --- guards -----------------------------------------------------------------------------------
     for flags, needle, what in (
         (NO_ISSUER, "needs the platform's login", "no issuer"),
+        ([*IDENTITY, "--set", "global.identity.clientId=", "--set-json", "global.identity.kubernetes.audiences=[]"],
+         "needs a client ID or Kubernetes audiences", "no accepted audiences"),
         ([*IDENTITY, *OWN_AUDIENCE], "requiredAudiences names other-audience", "a required audience outside derived Dex trust"),
         ([*IDENTITY, "--set", f"{NAME}.oauth.idp.issuer=https://dex.ci.example.com"],
          "oauth.idp is the layout of connector-manager 0.1.x", "an own oauth.idp"),
