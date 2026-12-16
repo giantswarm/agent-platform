@@ -181,13 +181,15 @@ def meta_checks(meta):
         am, conn = derived(meta_render(meta, *ON, "--set", f"components.agent-manager.versionRange={version}"))
         results.append((am == want and conn == want, f"the verified floor and later versions work: {version}"))
     for version in (">=4.9.0 <5.0.0", ">=5.0.0-rc.49 <6.0.0", ">=5.0.0-0 <6.0.0",
-                    "<6.0.0", ">=5.0.0-rc.50 <6.0.0 || >=4.9.0 <5.0.0"):
-        # Keep the unrelated migration image check from rejecting a floorless
-        # range first, so this assertion exercises the shared issuer's gate.
-        r = meta_render(meta, *ON, "--set", f"components.agent-manager.versionRange={version}",
-                        "--set", "agentManager.migration.image.tag=5.0.0-rc.50")
+                    ">=5.0.0-rc.50 <6.0.0 || >=4.9.0 <5.0.0"):
+        r = meta_render(meta, *ON, "--set", f"components.agent-manager.versionRange={version}")
         results.append((r.returncode != 0 and "floor of 5.0.0-rc.50" in r.stderr,
                         f"a range that admits an unimplemented version is refused: {version}"))
+    # The existing migration-image gate rejects an unbounded range before the
+    # shared-credential helper is reached. Require that concrete refusal.
+    r = meta_render(meta, *ON, "--set", "components.agent-manager.versionRange=<6.0.0")
+    results.append((r.returncode != 0 and "agentManager.migration.image.tag is empty" in r.stderr
+                    and '"<6.0.0" has no floor' in r.stderr, "the existing gate refuses an unbounded range"))
     manager_chart(meta)
     for what, extra, message in (
             ("the organizations off", ["--set", "agentPlatformOrganizations.enabled=false"], "needs agentPlatformOrganizations.enabled"),
