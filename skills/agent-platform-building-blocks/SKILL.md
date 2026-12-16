@@ -82,3 +82,7 @@ to open the pull request.
 Toolchains and workspaces are opt-in per installation: their **Customize** tab appears and their
 tools (`x_toolchain-manager_*`, `x_workspace-manager_*` in `filter_tools`) exist only where it runs
 them. Absent: say so, and that the installation's operators can turn it on.
+
+From workspace-manager 0.18.0, pass the opaque `etag` from `get_workspace` or `list_workspaces`
+to `update_workspace`. Status updates leave it unchanged. On a conflict, read the workspace
+again and reconcile the edits before retrying.

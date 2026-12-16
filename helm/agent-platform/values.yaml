@@ -1483,9 +1483,12 @@ components:  # @schema additionalProperties: true
     # minor: a workspace-manager minor rolls in with the chart release that
     # renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    # 0.17.0 is the floor: the first stable release whose MCPServer carries its
+    # 0.17.0 was the first stable release whose MCPServer carries its
     # tool approval (spec.approval, giantswarm/giantswarm#38902).
-    versionRange: ">=0.17.0 <0.18.0"
+    # From 0.18.0, workspaces carry an opaque etag that update_workspace
+    # accepts to detect conflicting edits without rejecting status-only
+    # changes (giantswarm/workspace-manager#278).
+    versionRange: ">=0.18.0 <0.19.0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With
