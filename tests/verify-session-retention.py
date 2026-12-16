@@ -16,7 +16,10 @@ drives both. Each case below pins one property:
   1h30m); a longer one fails the render naming both keys;
 - a TTL of 0 never deletes a Session: it reaches kagent and derives no
   cleanupAfter (the manager refuses 0 and keeps its own default);
-- a TTL that is not a Go duration (30d) fails the render naming the key.
+- a TTL that is not a Go duration (30d) fails the render naming the key;
+- the kagent release carries controller.stalledTurnTimeout 15m by default (the
+  kagent chart's own default is 1h), the only path that ends a turn whose actor
+  crashed (giantswarm/giantswarm#39917), and an installation's own value stands.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
 """
@@ -72,6 +75,16 @@ def session_idle_ttl(render: str) -> str:
     return m.group(1)
 
 
+def stalled_turn_timeout(render: str) -> str:
+    doc = release(render, "kagent")
+    if not doc:
+        fail("no kagent HelmRelease rendered")
+    m = re.search(r"^    controller:\n(?:      .*\n|\s*\n)*?      stalledTurnTimeout: \"?([^\"\n]*)\"?$", doc, re.M)
+    if not m:
+        fail(f"the kagent release carries no controller.stalledTurnTimeout:\n{doc}")
+    return m.group(1)
+
+
 def cleanup_after(render: str) -> str:
     """workspace-manager's sessions.cleanupAfter, "" when not forwarded."""
     doc = release(render, "workspace-manager")
@@ -96,6 +109,13 @@ def main(chart: str) -> None:
     if release(off, "workspace-manager"):
         fail("a workspace-manager release renders with workspaces off")
     ok("kagent carries sessionIdleTTL 336h with workspaces off")
+
+    if stalled_turn_timeout(off) != "15m":
+        fail(f"the kagent release's stalledTurnTimeout is {stalled_turn_timeout(off)!r}, not 15m")
+    ok("kagent carries stalledTurnTimeout 15m")
+    if stalled_turn_timeout(helm(chart, ["--set", "kagent.controller.stalledTurnTimeout=30m"])) != "30m":
+        fail("an own stalledTurnTimeout 30m does not reach kagent")
+    ok("an own stalledTurnTimeout 30m reaches kagent")
 
     on = helm(chart, ON)
     if (session_idle_ttl(on), cleanup_after(on)) != ("336h", "336h"):
