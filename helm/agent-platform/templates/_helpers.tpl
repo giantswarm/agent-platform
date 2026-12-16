@@ -1454,6 +1454,11 @@ and alloy-metrics on the metrics port. */ -}}
 {{- range (include "agent-platform.skillManager.callerNamespaces" .root | fromJson).list -}}
 {{- $from = append $from (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .))) -}}
 {{- end -}}
+{{- $connectivityNamespace := include "agent-platform.componentNamespace" (dict "root" .root "name" "agent-platform-connectivity") -}}
+{{- $skillManagerNamespace := include "agent-platform.componentNamespace" (dict "root" .root "name" "skill-manager") -}}
+{{- if ne $connectivityNamespace $skillManagerNamespace -}}
+{{- $from = append $from (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $connectivityNamespace)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "agentgateway"))) -}}
+{{- end -}}
 {{- $metrics := dict "from" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" "kube-system")) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "alloy" "app.kubernetes.io/instance" "alloy-metrics")))) "ports" (list (dict "port" "metrics" "protocol" "TCP")) -}}
 {{- $_ := set $derived "networkPolicy" (dict "ingress" (list (dict "from" $from "ports" (list (dict "port" "http" "protocol" "TCP"))) $metrics)) -}}
 {{- end -}}
@@ -1731,7 +1736,9 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 its passwordKey; a user without its password in the Secret stops the Valkey,
 so nothing is declared here. */ -}}
 {{- with include "agent-platform.skillManager.valkey" .root | fromJson -}}
-{{- if not (dig "aclUsers" .username "permissions" "" $auth) -}}
+{{- $permissions := dig "aclUsers" .username "permissions" "" $auth -}}
+{{- $usesSharedSecret := dig "aclUsers" .username "passwordKey" "" $auth -}}
+{{- if or (not $permissions) (and (not $usesSharedSecret) (eq $permissions "resetchannels -@all")) -}}
 {{- $users := get $out "aclUsers" | default dict -}}
 {{- $_ := set $users .username (dict "permissions" .permissions) -}}
 {{- $_ := set $out "aclUsers" $users -}}
@@ -8010,12 +8017,23 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 {{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
 {{- $user := get $users "skill-manager" | default dict -}}
 {{- if and (hasKey $users "skill-manager") (include "agent-platform.componentEnabled" (dict "root" . "name" "skill-manager")) (eq (include "agent-platform.componentEnabled" (dict "root" . "name" "valkey")) "true") -}}
-{{- $passwordKey := required "valkey.valkey.auth.aclUsers.skill-manager.passwordKey is required: the key of the user's password in the Valkey's users Secret (valkey.valkey.auth.usersExistingSecret)" (dig "passwordKey" "" $user) -}}
-{{- $secret := required "valkey.valkey.auth.aclUsers.skill-manager needs the Valkey's users Secret (valkey.valkey.auth.usersExistingSecret)" (include "agent-platform.valkeySecretName" .) -}}
+{{- $passwordKey := dig "passwordKey" "" $user -}}
+{{- $secret := "" -}}
+{{- if $passwordKey -}}
+{{- $secret = required "valkey.valkey.auth.aclUsers.skill-manager needs the Valkey's users Secret (valkey.valkey.auth.usersExistingSecret)" (include "agent-platform.valkeySecretName" .) -}}
+{{- else -}}
+{{- range dig "valkey" "valuesFromRefs" list .Values.components -}}
+{{- if and (eq .kind "Secret") (eq .targetPath "valkey.auth.aclUsers.skill-manager.password") -}}
+{{- $secret = .name -}}
+{{- $passwordKey = default "values.yaml" .valuesKey -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := required "valkey.valkey.auth.aclUsers.skill-manager.passwordKey is required when the Valkey HelmRelease has no Secret reference for the user's password" $secret -}}
+{{- end -}}
 {{- $ns := include "agent-platform.componentNamespace" (dict "root" . "name" "skill-manager") -}}
 {{- $valkeyNs := include "agent-platform.componentNamespace" (dict "root" . "name" "valkey") -}}
 {{- if ne $ns $valkeyNs -}}
-{{- fail (printf "valkey.valkey.auth.aclUsers.skill-manager: the skill-manager (%s) and the Valkey (%s) are in different namespaces, and the skill-manager reads its Valkey password from the Valkey's users Secret: install both in one namespace" $ns $valkeyNs) -}}
+{{- fail (printf "valkey.valkey.auth.aclUsers.skill-manager: the skill-manager (%s) and the Valkey (%s) are in different namespaces: install both in one namespace" $ns $valkeyNs) -}}
 {{- end -}}
 {{- $prefix := printf "%s:skill-manager:" $ns -}}
 {{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval" -}}

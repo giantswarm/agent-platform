@@ -486,11 +486,28 @@ with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
     yaml.safe_dump({"skillManager": {"route": route}, "global": {"domain": "example.io"}, "ingress": {"parentRefs": [{"name": "edge"}]}}, f)
     f.flush()
     cdocs = render(CONN, "-f", f.name)
-inner, public = find(cdocs, "HTTPRoute", "skill-manager"), find(cdocs, "HTTPRoute", "skill-manager-public")
+inner, public = find(cdocs, "HTTPRoute", "ap-skill-manager"), find(cdocs, "HTTPRoute", "ap-skill-manager-public")
+if find(cdocs, "HTTPRoute", "skill-manager"):
+    fail("the connectivity chart uses the skill-manager release's HTTPRoute name")
 if not inner or inner["spec"]["hostnames"] != ["skill-manager.example.io"] or inner["spec"]["rules"][0]["backendRefs"] != [{"name": "skill-manager", "port": 8080}]:
     fail(f"the data plane's route to the skill-manager is {inner!r}")
 if not public or public["spec"]["parentRefs"] != [{"name": "edge"}] or public["spec"]["rules"][0]["backendRefs"] != [{"name": "agentgateway", "port": 8080}]:
     fail(f"the edge's route to the data plane for the skill-manager is {public!r}")
+if find(cdocs, "ReferenceGrant", "ap-skill-manager"):
+    fail("the skill-manager route in its Service namespace needs no ReferenceGrant")
+with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
+    yaml.safe_dump({"skillManager": {"route": {**route, "namespace": "skills"}}}, f)
+    f.flush()
+    cross = render(CONN, "-f", f.name)
+backend = find(cross, "HTTPRoute", "ap-skill-manager")["spec"]["rules"][0]["backendRefs"]
+if backend != [{"name": "skill-manager", "namespace": "skills", "port": 8080}]:
+    fail(f"the cross-namespace skill-manager route has backends {backend!r}")
+grant = find(cross, "ReferenceGrant", "ap-skill-manager")
+if not grant or grant["metadata"]["namespace"] != "skills" or grant["spec"] != {
+    "from": [{"group": "gateway.networking.k8s.io", "kind": "HTTPRoute", "namespace": "agent-platform"}],
+    "to": [{"group": "", "kind": "Service", "name": "skill-manager"}],
+}:
+    fail(f"the cross-namespace ReferenceGrant does not target only skill-manager: {grant!r}")
 egress = find(cdocs, "NetworkPolicy", "agentgateway-dataplane") or next((d for d in cdocs if d["kind"] == "NetworkPolicy" and "dataplane" in d["metadata"]["name"]), None)
 if egress and not any(r.get("to", [{}])[0].get("podSelector", {}).get("matchLabels") == {"app.kubernetes.io/name": "skill-manager"} for r in egress["spec"].get("egress", [])):
     fail("the data plane's NetworkPolicy does not reach the skill-manager")
@@ -523,6 +540,17 @@ if v["oauth"]["authorizationServer"]["storage"] != {"type": "memory"}:
     fail(f"skill-manager's own storage type is not kept: {v['oauth']['authorizationServer']['storage']!r}")
 refused(META, "passwordKey is required", *ON, *FLOORS, "--set", "valkey.valkey.auth.usersExistingSecret=valkey-credentials", "--set-json", "valkey.valkey.auth.aclUsers.skill-manager={}")
 refused(META, "different namespaces", *ON, *FLOORS, *USER, "--set", "components.skill-manager.targetNamespace=skills")
+dedicated = [
+    "--set-string", "valkey.valkey.auth.aclUsers.skill-manager.permissions=resetchannels -@all",
+    "--set-json", 'components.valkey.valuesFromRefs=[{"kind":"Secret","name":"skill-manager-valkey","valuesKey":"password","targetPath":"valkey.auth.aclUsers.skill-manager.password"}]',
+]
+docs = render(META, *ON, *FLOORS, *dedicated)
+valkey = find(docs, "HelmRelease", "valkey")["spec"]
+if valkey["values"]["valkey"]["auth"]["aclUsers"]["skill-manager"]["permissions"] != user["permissions"]:
+    fail("the skill-manager's dedicated password changes its Valkey permissions")
+secret_ref = sm_values(docs)["oauth"]["authorizationServer"]["storage"]["valkey"]["password"]["secretKeyRef"]
+if secret_ref != {"name": "skill-manager-valkey", "key": "password"}:
+    fail(f"the skill-manager's dedicated password reference is {secret_ref!r}")
 print("ok: with its Valkey user declared, the skill-manager keeps its OAuth state on the platform Valkey under its own prefix, as its own ACL user")
 
 schema = json.load(open(f"{META}/values.schema.json"))
