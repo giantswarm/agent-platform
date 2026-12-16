@@ -115,7 +115,7 @@ PLAIN_NS = "team-a"
 PUBLIC_NS = "public-agents"  # the platform public namespace (giantswarm/giantswarm#39639), no organization label
 POOL = "kagent-default"
 PERSON = "jose"
-LISTENER = "http://agentgateway.agent-platform.svc:8081"
+LISTENER = "http://agentgateway.agent-platform.svc.cluster.local:8081"
 MAP_API = ["--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
 # The proxy pods of muster's Gateway (ci/test-substrate-values.yaml's ingress.parentRefs), as
 # Envoy Gateway labels them and agent-platform.route.envoyPeer selects them.
