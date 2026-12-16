@@ -204,8 +204,8 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
 - `filter_tools` and `describe_tool` report each tool's `approval` for **you**: `setting`; `source`
   (`tool`, `connector`, `unreviewed`, `builtin`, `governance`, `unavailable`, and with agent tool
   lists `agent`, `agent-exception`); `new` for a tool without its own entry; `unavailable` with the
-  reason when asking calls are refused here. `connectorAdmin` says whether you may change the
-  connector's settings; the result's `governance` field says `trusted` or `governed`.
+  reason when asking calls are refused here. The result's `governance` field says `trusted` or
+  `governed`.
 - **Presets** fill in every tool once, on save, from the tools listed then: *Recommended* (rule Ask,
   read-only tools Allow, the rest Ask), *Allow all*, *Ask all*. `core_mcpserver_create` requires
   `preset` or explicit `approval`; `core_mcpserver_set_approval` changes them (pass `generation` from
@@ -214,7 +214,9 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
   and `x_connector-manager_set_connector_approval` changes them (pass the `etag` of `get_connector`
   as `ifMatch`; `precondition_failed` means read again). Only a connector admin
   (whoever may update `mcpservers` in its namespace, the `connector-admin` role) may write them, and
-  an agent writing them always asks a person. The portal wizard pre-selects *Allow all* on a trusted
+  an agent writing them always asks a person. Whether you are one: connector-manager's
+  `permissions.updateConnector` (above); otherwise the write, made as you, decides, and a refusal
+  names the missing right. The portal wizard pre-selects *Allow all* on a trusted
   platform, *Recommended* on a governed one. The platform's management servers arrive on *Allow all*,
   its infrastructure servers (Kubernetes, Prometheus, Cluster API) on *Recommended*, with
   Kubernetes' `exec` and `port_forward` blocked.
