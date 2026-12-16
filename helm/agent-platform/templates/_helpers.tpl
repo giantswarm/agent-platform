@@ -2874,7 +2874,9 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- end -}}
 {{- end -}}
 {{- if $trustedIssuer -}}
-{{- $entry := dict "issuer" $trustedIssuer "jwksURI" (printf "%s/keys" $trustedIssuer) "openIDProvider" true "audiences" $audiences
+{{- /* The old library trims a trailing slash for the keys URI after
+     connector-manager has normalized the token issuer. */ -}}
+{{- $entry := dict "issuer" $trustedIssuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $trustedIssuer)) "openIDProvider" true "audiences" $audiences
       "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $trustedIssuer).hostname) -}}
 {{- $ca := dig "certificateAuthority" "secretKeyRef" dict $ownProvider | default dict -}}
 {{- if $ca.name -}}

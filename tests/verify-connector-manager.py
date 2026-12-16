@@ -310,7 +310,7 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
     cases = (
         (release, {"name": "dex-ca", "key": "ca.crt"}),
         (releases(meta, [*IDENTITY, *platform_ca,
-                         "--set", f"{NAME}.global.identity.issuerUrl=https://component-dex.ci.example.com/",
+                         "--set", f"{NAME}.global.identity.issuerUrl=https://component-dex.ci.example.com/dex//",
                          "--set", f"{NAME}.global.identity.clientId=component-client",
                          "--set-json", f'{NAME}.global.identity.kubernetes.audiences=["component-audience"]',
                          "--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["component-audience"]',
