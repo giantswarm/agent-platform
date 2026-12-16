@@ -2264,6 +2264,18 @@ targets its two Substrate releases at the same names.
 {{- define "agent-platform.substrate.podcertNamespace" -}}podcertificate-controller-system{{- end -}}
 
 {{/*
+The user name of Substrate's conversion Job (ate-convert, ServiceAccount
+ate-convert in Substrate's namespace), which the 1.x to 2.0 upgrade runs with
+Substrate stopped: `crds prepare` exports and deletes every WorkerPool,
+`crds restore` creates them again at ate.dev/v1. The WorkerPool policies of the
+organization namespaces and the platform public namespace admit it next to
+agent-platform-operator, for WorkerPools only.
+*/}}
+{{- define "agent-platform.substrate.conversionUser" -}}
+system:serviceaccount:{{ include "agent-platform.substrate.namespace" . }}:ate-convert
+{{- end -}}
+
+{{/*
 The Substrate egress gateway as the data plane sees it. A kagent API v2 agent is
 a Substrate actor in the shared WorkerPool, and every actor connection leaves
 the worker as a mTLS CONNECT through atenet-egress, which authenticates the
