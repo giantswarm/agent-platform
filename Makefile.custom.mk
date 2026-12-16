@@ -777,8 +777,8 @@ LLM_AI_POLICIES := python3 -c 'import sys,yaml; [print(d["metadata"]["name"]) fo
 # The data-plane network policy of a render (either flavour).
 DATAPLANE_DOC := awk '/^  name: agent-platform-connectivity-dataplane$$/{f=1} f&&/^---/{exit} f'
 # The LLMEndpoint document without and with llmRouting.external, as LLM_ENDPOINT_DOC prints it.
-LLM_ENDPOINT_IN := true {"apiVersion": "agent-platform.giantswarm.io/v1alpha1", "kind": "LLMEndpoint", "spec": {"endpoint": "http://agentgateway.default.svc:8081", "parentRefs": [$(LLM_PARENT_LISTENER)]}}
-LLM_ENDPOINT_EXT := true {"apiVersion": "agent-platform.giantswarm.io/v1alpha1", "kind": "LLMEndpoint", "spec": {"endpoint": "http://agentgateway.default.svc:8081", "externalEndpoint": "https://llm.ex.test", "parentRefs": [$(LLM_PARENT_LISTENER), $(LLM_PARENT_EXTERNAL)]}}
+LLM_ENDPOINT_IN := true {"apiVersion": "agent-platform.giantswarm.io/v1alpha1", "kind": "LLMEndpoint", "spec": {"endpoint": "http://agentgateway.default.svc.cluster.local:8081", "parentRefs": [$(LLM_PARENT_LISTENER)]}}
+LLM_ENDPOINT_EXT := true {"apiVersion": "agent-platform.giantswarm.io/v1alpha1", "kind": "LLMEndpoint", "spec": {"endpoint": "http://agentgateway.default.svc.cluster.local:8081", "externalEndpoint": "https://llm.ex.test", "parentRefs": [$(LLM_PARENT_LISTENER), $(LLM_PARENT_EXTERNAL)]}}
 
 .PHONY: verify-llm-routing
 verify-llm-routing: ## Assert the llmRouting toggle: off renders nothing of the LLM path (the Gateway's metrics policy is not its — verify-metric-labels); on renders the listener and every provider model attached to it directly (llmRouting.models; no in-cluster HTTPRoute, no routes map, the retired pathPrefixes and routes keys refused), with llmRouting.external a root route (PathPrefix /) on the HTTPS listener with the chart's edge and on a listener of its own behind a public Gateway, and with a serving model-manager (this release's slice or a node pool's) the LLMEndpoint document, model-manager's Role on agentgatewaymodels and the data plane's egress to the served models (giantswarm/agent-platform#603); and the guards fire.
@@ -952,8 +952,8 @@ verify-llm-routing: ## Assert the llmRouting toggle: off renders nothing of the 
 	@grep -q 'failurePolicy: Ignore' $(VERIFY_TMP)/vl-map.out || { echo "FAIL: the policy fails closed; a CEL error would block every ModelConfig write"; exit 1; }
 	@grep -q 'kubernetes.io/metadata.name: kagent' $(VERIFY_TMP)/vl-map.out || { echo "FAIL: the policy is not scoped to the kagent namespace"; exit 1; }
 	@grep -q 'base-url-absent' $(VERIFY_TMP)/vl-map.out || { echo "FAIL: the policy has no baseUrl guard; it would overwrite a model pointed at another upstream"; exit 1; }
-	@grep -q 'baseUrl: "http://agentgateway.default.svc:8081"' $(VERIFY_TMP)/vl-map.out || { echo "FAIL: the policy writes the wrong listener URL"; exit 1; }
-	@awk '/^kind: MutatingAdmissionPolicy$$/{f=1} f&&/^  name: .*-modelconfig-llm-routing-openai$$/{g=1} g&&/^---/{exit} g' $(VERIFY_TMP)/vl-map.out | grep -q 'baseUrl: "http://agentgateway.default.svc:8081/v1"' || { echo "FAIL: no policy for the listener's OpenAI entry writing the listener URL with /v1; a codex ModelConfig created by agent-manager or Backstage would bypass the listener"; exit 1; }
+	@grep -q 'baseUrl: "http://agentgateway.default.svc.cluster.local:8081"' $(VERIFY_TMP)/vl-map.out || { echo "FAIL: the policy writes the wrong listener URL"; exit 1; }
+	@awk '/^kind: MutatingAdmissionPolicy$$/{f=1} f&&/^  name: .*-modelconfig-llm-routing-openai$$/{g=1} g&&/^---/{exit} g' $(VERIFY_TMP)/vl-map.out | grep -q 'baseUrl: "http://agentgateway.default.svc.cluster.local:8081/v1"' || { echo "FAIL: no policy for the listener's OpenAI entry writing the listener URL with /v1; a codex ModelConfig created by agent-manager or Backstage would bypass the listener"; exit 1; }
 	@if $(HELM) template t $(CONNECTIVITY_DIR) -f $(CONNECTIVITY_DIR)/ci/test-llm-routing-values.yaml -a admissionregistration.k8s.io/v1/MutatingAdmissionPolicy --set llmRouting.modelConfigPolicy.enabled=false 2>/dev/null | grep -q 'kind: MutatingAdmissionPolicy'; then \
 		echo "FAIL: llmRouting.modelConfigPolicy.enabled=false still rendered the policy"; exit 1; \
 	else echo "ok: admission policy gated on the GA group and its own toggle"; fi

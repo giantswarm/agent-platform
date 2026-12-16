@@ -41,7 +41,7 @@ import tempfile
 import yaml
 
 MARK = "agent-platform.giantswarm.io/llm-routing-base-url"
-ORIGIN = "http://agentgateway.default.svc:8081"
+ORIGIN = "http://agentgateway.default.svc.cluster.local:8081"
 MAP = ["-a", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
 HOOK = "t-llm-routing-modelconfigs"
 

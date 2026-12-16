@@ -1037,10 +1037,12 @@ Usage: include "agent-platform.metricLabels" . | fromYamlArray
 {{/*
 In-cluster URL of the LLM listener on the data-plane Gateway. The host is
 gateway.name: the agentgateway controller provisions the data-plane Service
-under the Gateway's own name.
+under the Gateway's own name. It is the fully qualified name: a Substrate 2.x
+sandbox resolves only the names its egress policy lists and expands no search
+domain (kagent helm/README.md).
 */}}
 {{- define "agent-platform.llmBaseUrl" -}}
-{{- printf "http://%s.%s.svc:%d" .Values.gateway.name .Release.Namespace (.Values.llmRouting.listener.port | int) -}}
+{{- printf "http://%s.%s.svc.cluster.local:%d" .Values.gateway.name .Release.Namespace (.Values.llmRouting.listener.port | int) -}}
 {{- end -}}
 
 {{/*
