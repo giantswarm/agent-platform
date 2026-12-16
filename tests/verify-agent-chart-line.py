@@ -106,8 +106,8 @@ PLACEHOLDERS = list(LAST_WITHOUT)
 # are exercised while the chart itself keeps them unset.
 # They sit above the default component ranges, so the default render is below
 # every one of them.
-TEST_FLOORS = {"muster.agentApprovalFloor": "5.89.0", "agentManager.agentChartV3Floor": "4.6.0",
-               "agentManager.toolApprovalFloor": "4.6.0", "muster.governanceFloor": "5.89.0",
+TEST_FLOORS = {"muster.agentApprovalFloor": "5.89.0", "agentManager.agentChartV3Floor": "4.89.0",
+               "agentManager.toolApprovalFloor": "4.89.0", "muster.governanceFloor": "5.89.0",
                "muster.sessionBindingsPortFloor": "5.89.0"}
 # agent-manager and muster below the chart's own floors (the last lines
 # without the feature).
@@ -423,7 +423,7 @@ with tempfile.TemporaryDirectory() as tmp:
     muster = [a.replace("{floor}", TEST_FLOORS["muster.agentApprovalFloor"]) for a in MUSTER]
     for what, args in (("muster", ["--set", "components.muster.versionRange=>=5.89.0 <6.0.0 || >=5.0.0", *am]),
                        ("muster, exact alternatives", ["--set", "components.muster.versionRange=5.89.0 || 5.66.2", *am]),
-                       ("agent-manager", ["--set", "components.agent-manager.versionRange=>=4.6.0 || >=4.5.0", *muster])):
+                       ("agent-manager", ["--set", "components.agent-manager.versionRange=>=4.89.0 || >=4.6.0", *muster])):
         refused(f"|| range of {what} below its floor", "admits a release below", *LINE, *DEFAULT_AGENT, *args)
 META = META_ORIG
 

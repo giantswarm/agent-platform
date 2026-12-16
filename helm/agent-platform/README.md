@@ -138,10 +138,18 @@ or `tolerations`.
   `kagent.substrateWorkerPool.template.resources.limits` bound the worker, and with
   it the sum of the sandboxes it hosts (a sandbox's memory is RAM of the worker,
   its CPU counts against the worker's vCPUs). The defaults request
-  `250m` / `512Mi` and limit to `2` vCPU / `2Gi`. Measured in agentlab: an idle
+  `250m` / `512Mi` and limit to `2` vCPU / `2112Mi`. Measured in agentlab: an idle
   worker holds ~16Mi and a golden-booted actor ~20Mi; a Go ADK turn's working set
   (the model client, tool calls and gVisor overhead) stays well under `2Gi`.
   Raise the limits for heavier agents.
+- **Each actor's sandbox has a memory limit of its own, booked whole on its
+  worker.** `kagent.config.runtimeDefaults.memory` (default here `2Gi`, kagent's
+  own `1Gi`; a `Harness`'s `spec.resources.memory` overrides it) caps the
+  sandbox's cgroup — a coding agent's `go build` and `go test` need the `2Gi`.
+  Substrate places an actor only on a worker whose unbooked capacity — its
+  `limits.memory` less the `64Mi` it keeps — covers the whole limit, whatever
+  the actor uses, so a worker fits `(limits.memory − 64Mi) / memory` actors:
+  raise the two together, or no actor fits.
 - **One CPU feature set per pool — one vendor and generation, not just one
   architecture.** An actor's golden snapshot is a gVisor checkpoint, and gVisor
   restores it only on a host whose CPU offers every feature the checkpoint
@@ -385,7 +393,7 @@ included. Concepts and prompts: [Governing tool calls](https://github.com/giants
 | Value | What it does |
 |-------|--------------|
 | `governance.mode` | `trusted` (default) or `governed`; anything else fails the render. `governed` asks a person before an agent runs any tool of a governed server that is not on its safe list (new tools too) and any muster tool but its reads; it fails the render below `agent-platform.muster.governanceFloor`. |
-| `governedServers` | Per source `{role, safe}`: `safe` is the read tools agents call unasked. Sources: the manager components, `kagent`, `mcp-kubernetes`, or any other key as a muster server key (`namespace/name` outside muster's namespace). `null` drops a source; `governanceExempt` lists shipped sources left ungoverned. The earlier `muster.muster.governance.servers.<role>` shape fails the render. |
+| `governedServers` | Per source `{role, safe, family}`. The optional `family` includes registrations whose `group` selects that MCPServer family in agent-platform-mcps. The manager components, `kagent` and `mcp-kubernetes` also include their bundled servers. Other keys without `family` identify a Muster server (`namespace/name` outside Muster's namespace). `safe` skips the extra prompt in governed mode. `null` drops a source. |
 | `governance.roleFloors` | Role to tool names that ask agents in both modes, added to muster's built-in floors. A role declared here is valid in `governedServers`. |
 
 Persons get the connectors' settings only; no agent tool changes the mode. `governance` is a map
@@ -437,7 +445,7 @@ connectors' settings.
 The platform's core runs as single replicas — the agentgateway data plane, muster, the kagent controller, klaus-gateway, agent-manager — and each carries long-lived streams (MCP sessions, A2A and portal SSE turns, the LLM listener). A voluntary eviction (Karpenter consolidation, a node drain) cuts them mid-turn (giantswarm/agent-platform#431). Two guards, both on by default:
 
 - **`karpenter.sh/do-not-disrupt: "true"`** on the pods that carry live streams — the agentgateway data plane (`gateway.parameters.podAnnotations`, rendered by the connectivity chart through `AgentgatewayParameters`), muster (`muster.podAnnotations`), the kagent controller (`kagent.controller.podAnnotations`) and klaus-gateway (`klausGateway.podAnnotations`). Karpenter's consolidation, drift and expiry work around the node until the NodePool's `terminationGracePeriod`; an involuntary disruption (spot interruption, node failure) is not affected. Set the value to `"false"` (or drop the key) to opt out per component.
-- **`PodDisruptionBudget minAvailable: 1`** on muster (`muster.podDisruptionBudget`, the muster chart's knob), the kagent controller (`kagent.controller.pdb`, the kagent chart's knob), klaus-gateway (`klausGateway.podDisruptionBudget`, the klaus-gateway chart's knob, 1.1.0+) and agent-manager (`agentManager.podDisruptionBudget`, rendered by the connectivity chart). With one replica the budget refuses every voluntary eviction: Karpenter reports `DisruptionBlocked … pdb`, a node drain waits for its drain timeout (the fleet's Karpenter NodePools force-terminate after `terminationGracePeriod: 30m`; a MachineDeployment after its `nodeDrainTimeout`). `unhealthyPodEvictionPolicy: AlwaysAllow` where the chart supports it keeps a pod that is not Ready evictable, so a crash-looping component never wedges a drain. `enabled: false` on a knob removes that budget. The data plane's budget is `gateway.parameters.podDisruptionBudget` (with two replicas, so a drain can still proceed one pod at a time).
+- **`PodDisruptionBudget minAvailable: 1`** on muster (`muster.podDisruptionBudget`, the muster chart's knob), the kagent controller (`kagent.controller.pdb`, the kagent chart's knob), klaus-gateway (`klausGateway.podDisruptionBudget`, the klaus-gateway chart's knob, 1.1.0+) and agent-manager (`agentManager.podDisruptionBudget`, rendered by the connectivity chart). With one replica the budget refuses every voluntary eviction: Karpenter reports `DisruptionBlocked … pdb`, a node drain waits for its drain timeout (the fleet's Karpenter NodePools force-terminate after `terminationGracePeriod: 30m`; a MachineDeployment after its `nodeDrainTimeout`). `unhealthyPodEvictionPolicy: AlwaysAllow` where the chart supports it keeps a pod that is not Ready evictable, so a crash-looping component never wedges a drain. `enabled: false` on a knob removes that budget. The data plane's budget is `gateway.parameters.podDisruptionBudget` (with two replicas, so a drain can still proceed one pod at a time). The agentgateway controller's is `agentgateway.controller.podDisruptionBudget` (`maxUnavailable: 1` while neither bound is set, `AlwaysAllow`, two replicas). It has the knobs of the other budgets: `enabled: false` removes it, and a `minAvailable` replaces the default `maxUnavailable`. The meta chart builds the spec the packaging chart renders, without `enabled`. The render refuses any other key, both bounds, a value Kubernetes rejects, a budget that allows no eviction against `agentgateway.controller.replicaCount`, and, while the budget is on, a `components.agentgateway.versionRange` floor below 2.8.25.
 
 Two replicas are the long-term answer for the stateless components; the budgets on one replica are the interim guard. Backstage's budget is the backstage chart's (`maxUnavailable: 1` today, which protects nothing with one replica) — a change there, not here.
 
@@ -494,10 +502,10 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | gitops.target.kubeConfig.secretRef.key | string | `""` |  |
 | gitops.hooks.image.registry | string | `"gsoci.azurecr.io"` |  |
 | gitops.hooks.image.repository | string | `"giantswarm/kubectl"` |  |
-| gitops.hooks.image.tag | string | `"v1.37.3"` |  |
+| gitops.hooks.image.tag | string | `"v1.37.4"` |  |
 | gitops.hooks.helmImage.registry | string | `"gsoci.azurecr.io"` |  |
 | gitops.hooks.helmImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| gitops.hooks.helmImage.tag | string | `"1.37.3"` |  |
+| gitops.hooks.helmImage.tag | string | `"1.37.4"` |  |
 | gitops.self.enabled | string | `"auto"` |  |
 | gitops.self.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
 | gitops.self.insecure | bool | `false` |  |
@@ -513,7 +521,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.flux.enabled | bool | `true` |  |
 | components.muster.chart | string | `"muster"` |  |
 | components.muster.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.muster.versionRange | string | `">=5.75.0 <6.0.0"` |  |
+| components.muster.versionRange | string | `">=5.78.0 <6.0.0"` |  |
 | components.muster.valuesFrom | string | `"muster"` |  |
 | components.muster.crds | string | `"CreateReplace"` |  |
 | components.muster.dependsOn[0] | string | `"valkey"` |  |
@@ -522,7 +530,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.muster.ownedCrds[0] | string | `"mcpservers.muster.giantswarm.io"` |  |
 | components.agentgateway.chart | string | `"agentgateway"` |  |
 | components.agentgateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agentgateway.versionRange | string | `">=2.8.0 <3.0.0"` |  |
+| components.agentgateway.versionRange | string | `">=2.8.25 <3.0.0"` |  |
 | components.agentgateway.valuesFrom | string | `"agentgateway"` |  |
 | components.agentgateway.enabled | bool | `true` |  |
 | components.agentgateway.ownedCrds[0] | string | `"agentgatewaypolicies.agentgateway.dev"` |  |
@@ -536,7 +544,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.valkey.omitKeys[0] | string | `"podDisruptionBudget"` |  |
 | components.agent-platform-mcps.chart | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-mcps.versionRange | string | `">=0.14.0 <0.15.0"` |  |
+| components.agent-platform-mcps.versionRange | string | `">=0.15.0 <0.16.0"` |  |
 | components.agent-platform-mcps.valuesFrom | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.injectGlobal | bool | `false` |  |
 | components.agent-platform-mcps.dependsOn[0] | string | `"muster"` |  |
@@ -625,7 +633,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.model-manager.dependsOn[2] | string | `"kserve-llmisvc-resources"` |  |
 | components.credential-api.chart | string | `"credential-api"` |  |
 | components.credential-api.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.credential-api.versionRange | string | `">=0.8.0 <0.9.0"` |  |
+| components.credential-api.versionRange | string | `">=0.9.0 <0.10.0"` |  |
 | components.credential-api.valuesFrom | string | `"credential-api"` |  |
 | components.credential-api.enabled | bool | `false` |  |
 | components.credential-api.injectGlobal | bool | `false` |  |
@@ -635,7 +643,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-manager.versionRange | string | `">=4.1.6 <5.0.0"` |  |
+| components.agent-manager.versionRange | string | `">=4.6.0 <5.0.0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
 | components.agent-manager.enabled | bool | `false` |  |
@@ -707,7 +715,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.toolchain-manager.gatedRoster | bool | `true` |  |
 | components.connector-manager.chart | string | `"connector-manager"` |  |
 | components.connector-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.connector-manager.versionRange | string | `">=0.1.0 <0.2.0"` |  |
+| components.connector-manager.versionRange | string | `">=0.4.0 <0.5.0"` |  |
 | components.connector-manager.valuesFrom | string | `"connector-manager"` |  |
 | components.connector-manager.enabled | bool | `false` |  |
 | components.connector-manager.dependsOn[0] | string | `"muster"` |  |
@@ -807,26 +815,24 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[0] | string | `"flux-engine"` |  |
 | components.agent-platform-connectivity.omitKeys[1] | string | `"governance"` |  |
 | components.agent-platform-connectivity.omitKeys[2] | string | `"governedServers"` |  |
-| components.agent-platform-connectivity.omitKeys[3] | string | `"governanceExempt"` |  |
-| components.agent-platform-connectivity.omitKeys[4] | string | `"credential-api"` |  |
-| components.agent-platform-connectivity.omitKeys[5] | string | `"scheduling"` |  |
-| components.agent-platform-connectivity.omitKeys[6] | string | `"gpu-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[7] | string | `"toolchain-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[8] | string | `"connector-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[9] | string | `"kserve-runtime-configs"` |  |
-| components.agent-platform-connectivity.omitKeys[10] | string | `"skills"` |  |
-| components.agent-platform-connectivity.omitKeys[11] | string | `"skillManager"` |  |
-| components.agent-platform-connectivity.omitKeys[12] | string | `"skill-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[13] | string | `"defaultAgent"` |  |
-| components.agent-platform-connectivity.omitKeys[14] | string | `"agent-platform-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[15] | string | `"platformPublicNamespace"` |  |
-| components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.operator"` |  |
-| components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.approvalReader"` |  |
-| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.credentialApiManager"` |  |
-| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
-| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
-| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
-| components.agent-platform-connectivity.omitKeys[22] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[3] | string | `"credential-api"` |  |
+| components.agent-platform-connectivity.omitKeys[4] | string | `"scheduling"` |  |
+| components.agent-platform-connectivity.omitKeys[5] | string | `"gpu-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[6] | string | `"toolchain-manager"` |  |
+| components.agent-platform-connectivity.omitKeys[7] | string | `"connector-manager"` |  |
+| components.agent-platform-connectivity.omitKeys[8] | string | `"kserve-runtime-configs"` |  |
+| components.agent-platform-connectivity.omitKeys[9] | string | `"skills"` |  |
+| components.agent-platform-connectivity.omitKeys[10] | string | `"skillManager"` |  |
+| components.agent-platform-connectivity.omitKeys[11] | string | `"skill-manager"` |  |
+| components.agent-platform-connectivity.omitKeys[12] | string | `"defaultAgent"` |  |
+| components.agent-platform-connectivity.omitKeys[13] | string | `"agent-platform-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[14] | string | `"platformPublicNamespace"` |  |
+| components.agent-platform-connectivity.omitKeys[15] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.approvalReader"` |  |
+| components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
+| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
+| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
+| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1040,7 +1046,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | valkey.valkey.podAnnotations."karpenter.sh/do-not-disrupt" | string | `"true"` |  |
 | valkey.valkey.image.registry | string | `"gsoci.azurecr.io"` |  |
 | valkey.valkey.image.repository | string | `"giantswarm/valkey"` |  |
-| valkey.valkey.image.tag | string | `"9.2.1"` |  |
+| valkey.valkey.image.tag | string | `"9.2.2"` |  |
 | valkey.valkey.auth.enabled | bool | `true` |  |
 | valkey.valkey.auth.usersExistingSecret | string | `""` |  |
 | valkey.valkey.auth.aclUsers.default.permissions | string | `"~* &* +@all"` |  |
@@ -1075,6 +1081,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agent-platform-mcps.mcpServers | list | `[]` |  |
 | kagent.fullnameOverride | string | `"kagent"` |  |
 | kagent.registry | string | `"gsoci.azurecr.io"` |  |
+| kagent.config.runtimeDefaults.memory | string | `"2Gi"` |  |
 | kagent.controller.image.repository | string | `"giantswarm/kagent/controller-extensions"` |  |
 | kagent.controller.agentImage.repository | string | `"giantswarm/kagent/golang-adk"` |  |
 | kagent.controller.substrate.enabled | bool | `true` |  |
@@ -1129,7 +1136,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.substrateWorkerPool.template.resources.requests.cpu | string | `"250m"` |  |
 | kagent.substrateWorkerPool.template.resources.requests.memory | string | `"512Mi"` |  |
 | kagent.substrateWorkerPool.template.resources.limits.cpu | string | `"2"` |  |
-| kagent.substrateWorkerPool.template.resources.limits.memory | string | `"2Gi"` |  |
+| kagent.substrateWorkerPool.template.resources.limits.memory | string | `"2112Mi"` |  |
 | kagent.database.postgres.vectorEnabled | bool | `true` |  |
 | kagent.database.postgres.vectorSchema | string | `"public"` |  |
 | kagent.namespaceOverride | string | `"kagent"` |  |
@@ -1457,6 +1464,13 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentgateway.controller.image.repository | string | `"giantswarm/agentgateway-upstream/controller"` |  |
 | agentgateway.controller.image.tag | string | `"2.6.10"` |  |
 | agentgateway.controller.replicaCount | int | `2` |  |
+| agentgateway.controller.podDisruptionBudget.enabled | bool | `true` |  |
+| agentgateway.controller.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
+| agentgateway.topologySpreadConstraints[0].maxSkew | int | `1` |  |
+| agentgateway.topologySpreadConstraints[0].topologyKey | string | `"kubernetes.io/hostname"` |  |
+| agentgateway.topologySpreadConstraints[0].whenUnsatisfiable | string | `"ScheduleAnyway"` |  |
+| agentgateway.topologySpreadConstraints[0].labelSelector.matchLabels.agentgateway | string | `"agentgateway"` |  |
+| agentgateway.topologySpreadConstraints[0].matchLabelKeys[0] | string | `"pod-template-hash"` |  |
 | agentgateway.inferenceExtension.enabled | bool | `true` |  |
 | agentgateway.proxy.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentgateway.proxy.image.repository | string | `"giantswarm/agentgateway-upstream/agentgateway"` |  |
@@ -1501,6 +1515,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | credential-api.gatewayAPI.enabled | bool | `true` |  |
 | credential-api.gatewayAPI.parentRefs | list | `[]` |  |
 | credentialApi.namespace | string | `""` |  |
+| credentialApi.managers | list | `[]` | Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers): agent-manager and connector-manager, each while it is on. Declared for the connectivity chart's schema only; an own value fails the render. Leave it unset. |
 | model-manager.fullnameOverride | string | `"model-manager"` |  |
 | model-manager.observability.metrics.serviceMonitor.enabled | string | `"auto"` |  |
 | model-manager.observability.metrics.serviceMonitor.interval | string | `"60s"` |  |
@@ -1651,8 +1666,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | governance | object | `{"mode":"trusted","roleFloors":{}}` | The platform's governance (mode and role floors). `trusted` (default) lets agents run what the connectors' settings allow; `governed` also asks a person before an agent runs any tool of a governed server (governedServers) that is not on its safe list, and any muster tool but its reads. In both modes muster's built-in floors ask before an agent adds or repoints a connector, changes approval settings, grants access, adds a model, egress origin, credential or backend, approves an action or toolchain source, or changes muster's configuration. Rendered as muster.governance from agent-platform.muster.governanceFloor; below it `governed` fails the render. Approval needs muster's OAuth server with Dex sign-in, Valkey storage and muster.muster.oauth.mcpClient.publicUrl (with mcpClient.enabled for the redirect allowlist); without them muster refuses asking calls with the reason. No agent tool changes the mode. A string here (the earlier scalar) fails the render. See https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md |
 | governance.mode | string | `"trusted"` | trusted (the default) or governed; anything else fails the render. |
 | governance.roleFloors | object | `{}` | Floors per governance role (muster.governance.roleFloors): role -> tool names that ask agents in both modes on the governed servers of that role, added to muster's built-in floors. A role named here is valid in governedServers. Example for a server the installation registers:   governance:     roleFloors:       exampleManager: [approve_change, merge_change]   governedServers:     example-manager:       role: exampleManager       safe: [get_info, list_changes] |
-| governedServers | object | `{"agent-manager":{"role":"agentManager","safe":["get_info","list_agents","get_agent","get_agent_status","validate_agent","list_model_configs","list_egress_policies","list_skills","list_sessions","get_session","get_session_turn","toolchain_users","list_organizations","get_organization","list_organization_members","list_organization_connectors"]},"cluster-manager":{"role":"clusterManager","safe":["get_info","list_clusters","list_releases","list_node_pools"]},"connector-manager":{"role":"connectorManager","safe":["get_info","list_connectors","get_connector"]},"kagent":{"role":"sessionManager","safe":["list_sessions","list_session_checkpoints","list_sandbox_templates","list_sandboxes","get_sandbox","get_sandbox_process","read_sandbox_outputs","read_sandbox_file"]},"mcp-kubernetes":{"role":"infrastructure","safe":["logs","list_port_forward_sessions","context_list","context_get_current","can_i","api_resources","cluster_health","capi_list_clusters","capi_get_cluster","capi_resolve_cluster","capi_cluster_health","get","list","describe"]},"model-manager":{"role":"modelManager","safe":["get_info","get_backend","list_backends","list_models","get_model","list_loaded_models","list_presets","search_models","check_fit","list_nodes","list_jobs","get_job"]},"skill-manager":{"role":"skillManager","safe":["list_skill_sources","list_skills","resolve_skills","get_skill","get_skill_file"]},"toolchain-manager":{"role":"toolchainManager","safe":["list_sources","list_toolchains","describe_toolchain","toolchain_build_status","search_packages"]},"vm-manager":{"role":"vmManager","safe":["get_info","get_host","list_images","get_image","list_networks","get_network","list_vms","get_vm","get_vm_metrics","get_vm_attestation"]},"workspace-manager":{"role":"workspaceManager","safe":["list_providers","list_owners","list_workspaces","get_workspace","list_repositories","preview_workspace"]}}` | The servers muster governs (muster.governance.governedServers), per source: `role` (agentManager, connectorManager, sessionManager, modelManager, clusterManager, vmManager, workspaceManager, toolchainManager, skillManager, infrastructure, or a role governance.roleFloors declares) and `safe`, the server's own read tools that agents call unasked on governed (never a floor). Every other tool asks agents on governed. A source renders one entry per MCPServer it ships: a manager component's <component>.muster.mcpServer.name; kagent; mcp-kubernetes (the connectivity chart's and every agent-platform-mcps kubernetes entry); any other key is a muster server key itself. null drops a source (list it in governanceExempt). make verify-tool-approval fails on a shipped MCPServer in neither place, and on a safe entry that names a floor, no tool of its server, or starts with a write verb unless a `# safe-write: <tool>: <reason>` comment above `safe:` says why. |
-| governanceExempt | object | `{"capi":"agent-platform-mcps' capi family (mcp-kubernetes' CAPI tools): every tool reads","prometheus":"agent-platform-mcps' prometheus family (mcp-prometheus): every tool reads"}` | Shipped MCPServer sources muster deliberately does not govern, each with its reason. Read by the meta chart's tests only. |
+| governedServers | object | `{"agent-manager":{"role":"agentManager","safe":["get_info","list_agents","get_agent","get_agent_status","validate_agent","list_model_configs","list_egress_policies","list_skills","list_sessions","get_session","get_session_turn","toolchain_users","list_organizations","get_organization","list_organization_members","list_organization_connectors"]},"cluster-manager":{"role":"clusterManager","safe":["get_info","list_clusters","list_releases","list_node_pools"]},"connector-manager":{"role":"connectorManager","safe":["list_connectors","get_connector"]},"kagent":{"role":"sessionManager","safe":["list_sessions","list_session_checkpoints","list_sandbox_templates","list_sandboxes","get_sandbox","get_sandbox_process","read_sandbox_outputs","read_sandbox_file"]},"mcp-kubernetes":{"family":"kubernetes","role":"infrastructure","safe":["logs","list_port_forward_sessions","context_list","context_get_current","can_i","api_resources","cluster_health","capi_list_clusters","capi_get_cluster","capi_resolve_cluster","capi_cluster_health","get","list","describe"]},"model-manager":{"role":"modelManager","safe":["get_info","get_backend","list_backends","list_models","get_model","list_loaded_models","list_presets","search_models","check_fit","list_nodes","list_jobs","get_job"]},"skill-manager":{"role":"skillManager","safe":["list_skill_sources","list_skills","resolve_skills","get_skill","get_skill_file"]},"toolchain-manager":{"role":"toolchainManager","safe":["list_sources","list_toolchains","describe_toolchain","toolchain_build_status","search_packages"]},"vm-manager":{"role":"vmManager","safe":["get_info","get_host","list_images","get_image","list_networks","get_network","list_vms","get_vm","get_vm_metrics","get_vm_attestation"]},"workspace-manager":{"role":"workspaceManager","safe":["list_providers","list_owners","list_workspaces","get_workspace","list_repositories","preview_workspace"]}}` | The servers muster governs (muster.governance.governedServers), per source: `role` (agentManager, connectorManager, sessionManager, modelManager, clusterManager, vmManager, workspaceManager, toolchainManager, skillManager, infrastructure, or a role governance.roleFloors declares) and `safe`, the server's own read tools that agents call unasked on governed (never a floor). Every other tool asks agents on governed. A source renders one entry per MCPServer it ships: a manager component's <component>.muster.mcpServer.name; kagent; or the connectivity chart's mcp-kubernetes. Set `family` to include agent-platform-mcps registrations whose `group` selects that family. Other source keys without a family identify a Muster server directly. null drops a source. make verify-tool-approval checks coverage of shipped MCPServers and fails on a safe entry that names a floor, no tool of its server, or starts with a write verb unless a `# safe-write: <tool>: <reason>` comment above `safe:` says why. |
 | tenants.platform.users | list | `[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"system:authenticated"}]` | Every signed-in person: bound to agent-platform:platform-user in the platform namespace (the kagent namespace; public-agents after the change-over, platformPublicNamespace.changeOver), and, while musterMcpServerViewers is unset, to `list` (with get and watch) on muster's MCPServers in muster's namespace (the servers for everyone). RBAC subjects. The default, system:authenticated, gives this to every user. It also gives it to every ServiceAccount, so every pod in the cluster can read the platform tenant's Agents, RemoteMCPServer URLs and muster's MCPServer specs. To give it to people only, replace the default with an OIDC group that every user belongs to, written as the API server sees it (with the installation's OIDC groups prefix). With agentPlatformOrganizations.enabled, agent-platform-operator (0.7.0 or later) binds every subject of these to agent-platform:platform-user in each organization's public namespace by its RoleBinding agent-platform:everyone (the chart derives its publicNamespace.everyone), and a system: subject of these is bound in an organization namespace by that binding only; an OIDC group stays an ordinary group there. |
 | tenants.platform.editors | list | `[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"giantswarm-ad:giantswarm-admins"},{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"giantswarm-github:giantswarm:giantswarm-admins"}]` | The platform's operators: bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents. RBAC subjects. The default names two admin groups kept from before tool approval: replace them with the installation's own. |
 | tenants.platform.kagentRelease.name | string | `""` | The name of kagent's HelmRelease in the kagent namespace. Empty, the default, admits none. |
@@ -1660,7 +1674,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | tenants.platformTeam | list | `[]` | The customer's platform team, per installation: RBAC subjects bound to agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents beside `platform.editors`, and added to muster's mcpserver-editor and workflow-editor subjects beside muster.rbac.*.subjects (the meta chart appends them to the muster release's values). With agentPlatformOrganizations.enabled, muster's mcpserver-editor subjects, this team among them, are also bound to agent-platform:admin in public-agents (agentPlatformOrganizations.platformPublicAdmins). Once muster serves public-agents (a floor of components.muster.versionRange at 5.75.0-rc.1 or later) and platformPublicNamespace.changeOver is on, mcpserver-editor no longer gets the team: it writes connectors in public-agents, and the render fails while muster.rbac.mcpServerEditor.subjects names one of its subjects (giantswarm/giantswarm#39882). workflow-editor still gets it. Empty by default. A group is written as the API server sees it (with the OIDC groups prefix of the installation). |
 | musterMcpServerViewers | string | `nil` | muster's MCP-server viewers (giantswarm/agent-platform#1331): RBAC subjects bound to `list` (with get and watch) on muster's MCPServers in muster's namespace, the servers for everyone (the connectivity release's Role and RoleBinding agent-platform:mcpserver-viewer). muster lists them as the person once it lists as the caller, and always with agentPlatformOrganizations.enabled, so a person not bound here sees none of them. Unset (null), the default, the viewers are tenants.platform.users, so nothing changes until an installation sets this key. Set it before tenants.platform.users is emptied ([]; a null brings the default back): it does not bind anyone in the kagent namespace. An empty list binds nobody. A group is written as the API server sees it (with the installation's OIDC groups prefix). system:authenticated also binds every ServiceAccount. |
 | agentPlatformOrganizations.enabled | bool | `false` | Install agent-platform-operator and render the organizations' role, admission policies and access. Needs kagent (components.kagent.enabled), Agent Substrate, kagent.fluxServiceAccountName, llmRouting.enabled with a model whose provider the listener serves (Anthropic, Mistral or OpenAI) and llmRouting.modelConfigPolicy.enabled on an API server that serves admissionregistration.k8s.io/v1 MutatingAdmissionPolicy, and global.domain or apiHostnames: the render fails without them. The rollout gate: off by default for now (see above). |
-| agentPlatformOrganizations.fluxNamespace | string | `""` | The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get on every Kustomization here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not, and, while the migrate run reads the organization namespaces (the 3.x preflight or cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get on every Kustomization and GitRepository here for the run's ServiceAccount. While that Role agent-manager-kustomization-reader renders and the floor of components.agent-manager.versionRange (after gitops.prereleases widens it) is 4.2.0-rc.20 or later, agent-manager.tenants.fluxNamespace is this namespace (derived): agent-manager then takes an organization's own Kustomization only here. Below that floor, and for a branch build's floor (X.Y.Z-r<hash>t<time>h<sha>), nothing is derived and an own agent-manager.tenants.fluxNamespace is refused: agent-manager takes it in the namespace that the release's namespace label names. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces. |
+| agentPlatformOrganizations.fluxNamespace | string | `""` | The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get and list on every Kustomization and get on every GitRepository here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not, and, while the migrate run reads the organization namespaces (the 3.x preflight or cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get on every Kustomization and GitRepository here for the run's ServiceAccount. While that Role agent-manager-kustomization-reader renders and the floor of components.agent-manager.versionRange (after gitops.prereleases widens it) is 4.2.0-rc.20 or later, agent-manager.tenants.fluxNamespace is this namespace (derived): agent-manager then takes an organization's own Kustomization only here. Below that floor, and for a branch build's floor (X.Y.Z-r<hash>t<time>h<sha>), nothing is derived and an own agent-manager.tenants.fluxNamespace is refused: agent-manager takes it in the namespace that the release's namespace label names. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces. |
 | agentPlatformOrganizations.fluxSource | object | `{"kind":"GitRepository","name":""}` | The installation's Flux source in fluxNamespace, which an organization's Kustomization applies from (agent-platform-operator's commitMode.sourceRef). The admission policy holds the operator's Kustomizations to this source. The name is required with fluxNamespace: the render fails without it. |
 | agentPlatformOrganizations.fluxPathPrefix | string | `"./agent-platform/organizations/"` | The start of every organization's path in the installation's source (the fixed part of agent-platform-operator's commitMode.path, which must be <fluxPathPrefix>{name}): an operator Kustomization applies exactly this prefix and its organization's name, from the label the operator writes on it, for agents-<name>, and that path's public/ for public-agents-<name>. ./<segments>/ with no empty, . or .. segment; the render fails otherwise. |
 | agentPlatformOrganizations.fluxDecryptionSecret | string | `"sops-keys"` | The installation's SOPS key Secret in fluxNamespace (agent-platform-operator's commitMode.decryptionSecret): the only Secret an organization's Kustomization may decrypt with. Empty: none may set spec.decryption. |
@@ -1674,13 +1688,10 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentPlatformOrganizations.approvalReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.approvalReader, giantswarm/giantswarm#39706): the operator binds agent-manager's ServiceAccount in every organization namespace to a ClusterRole with get on HelmReleases only, so agent-manager reads an agent's tool approval settings for a starter who may not. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
 | agentPlatformOrganizations.approvalReader.clusterRole | string | `""` | Derived: the ClusterRole. |
 | agentPlatformOrganizations.approvalReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
-| agentPlatformOrganizations.credentialApiManager | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's credential-api entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.credentialApiManager): the operator binds agent-manager's ServiceAccount in every organization namespace to credential-api:manager, so agent-manager opens credential-api operations there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
-| agentPlatformOrganizations.credentialApiManager.clusterRole | string | `""` | Derived: the ClusterRole. |
-| agentPlatformOrganizations.credentialApiManager.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
 | agentPlatformOrganizations.musterSecretReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | muster's Secret reader entry of the operator's additionalRoleBindings, which this chart derives onto the connectivity release while it is on (agent-platform.operator.musterSecretReader): the operator binds muster's ServiceAccount in every organization namespace to muster-secret-reader (get on Secrets only), so muster reads the key a connector names there; the connectivity chart binds it in public-agents itself (giantswarm/giantswarm#39882). Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
 | agentPlatformOrganizations.musterSecretReader.clusterRole | string | `""` | Derived: the ClusterRole. |
 | agentPlatformOrganizations.musterSecretReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: muster's ServiceAccount. |
-| agentPlatformOrganizations.kustomizationReader | object | `{"serviceAccount":{"name":"","namespace":""}}` | agent-manager's ServiceAccount, which this chart derives onto the connectivity release while the organizations and agent-manager are on, fluxNamespace is set and no remote target is (agent-platform.agentManager.kustomizationReader, giantswarm/giantswarm#39600): the connectivity chart binds it in fluxNamespace to a Role with get on Kustomizations only, so agent-manager reads an organization's own Kustomization (agents-<name>, public-agents-<name>) for a member who may not; the migrate run reads the organizations' Kustomizations in fluxNamespace only while it is derived. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
+| agentPlatformOrganizations.kustomizationReader | object | `{"serviceAccount":{"name":"","namespace":""}}` | agent-manager's ServiceAccount, which this chart derives onto the connectivity release while the organizations and agent-manager are on, fluxNamespace is set and no remote target is (agent-platform.agentManager.kustomizationReader, giantswarm/giantswarm#39600): the connectivity chart binds it in fluxNamespace to a Role with get and list on Kustomizations and get on GitRepositories only, so agent-manager reads an organization's own Kustomization (agents-<name>, public-agents-<name>) for a member who may not, and finds the one that applies into an organization namespace; the migrate run reads the organizations' Kustomizations in fluxNamespace only while it is derived. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset. |
 | agentPlatformOrganizations.kustomizationReader.serviceAccount | object | `{"name":"","namespace":""}` | Derived: agent-manager's ServiceAccount. |
 | agentPlatformOrganizations.platformPublicAdmins | list | `[]` | The admins of the platform public namespace public-agents, which this chart derives onto the connectivity release while the organizations are on (agent-platform.organizations.platformPublicAdmins, giantswarm/giantswarm#39879): the subjects of muster's mcpserver-editor binding (muster.rbac.mcpServerEditor.subjects with tenants.platformTeam appended, each once; a ServiceAccount that names no namespace is of muster's own namespace, muster.muster.namespace, else muster's release namespace), which the connectivity chart binds to agent-platform:admin there. Declared for the connectivity chart's schema only: never forwarded as set here (components.agent-platform-connectivity.omitKeys), and an own value fails the render. Leave it unset: set muster.rbac.mcpServerEditor.subjects and tenants.platformTeam. |
 | agent-platform-operator | object | `{}` |  |
@@ -1712,6 +1723,15 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | workspaces.substrate.csiCompanion.image.tag | string | `""` |  |
 | workspaces.substrate.csiCompanion.controller.args | list | `[]` |  |
 | workspaces.substrate.csiCompanion.controller.extraArgs | list | `[]` |  |
+| workspaces.substrate.csiCompanion.controller.replicas | int | `2` |  |
+| workspaces.substrate.csiCompanion.controller.priorityClassName | string | `"system-cluster-critical"` |  |
+| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.enabled | bool | `true` |  |
+| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
+| workspaces.substrate.csiCompanion.controller.spread.enabled | bool | `true` |  |
+| workspaces.substrate.csiCompanion.controller.spread.topologyKeys[0] | string | `"kubernetes.io/hostname"` |  |
+| workspaces.substrate.csiCompanion.controller.spread.topologyKeys[1] | string | `"topology.kubernetes.io/zone"` |  |
+| workspaces.substrate.csiCompanion.controller.spread.maxSkew | int | `1` |  |
+| workspaces.substrate.csiCompanion.controller.spread.whenUnsatisfiable | string | `"ScheduleAnyway"` |  |
 | workspaces.substrate.csiCompanion.controller.nodeSelector | object | `{}` |  |
 | workspaces.substrate.csiCompanion.controller.tolerations | list | `[]` |  |
 | workspaces.substrate.csiCompanion.controller.resources.requests.cpu | string | `"10m"` |  |
@@ -1827,7 +1847,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | backstage.configReload.enabled | bool | `true` |  |
 | backstage.configReload.image.registry | string | `"gsoci.azurecr.io"` |  |
 | backstage.configReload.image.name | string | `"giantswarm/kubectl"` |  |
-| backstage.configReload.image.version | string | `"v1.37.3"` |  |
+| backstage.configReload.image.version | string | `"v1.37.4"` |  |
 | backstage.ingress.enabled | bool | `false` |  |
 | backstage.resources.verticalPodAutoscaler.enabled | bool | `false` |  |
 | backstage.backstage.args[0] | string | `"--config"` |  |
@@ -1918,7 +1938,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | google-access-token-credential-provider.namespacePolicies | list | `[]` |  |
 | hooks.kubectlImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.kubectlImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| hooks.kubectlImage.tag | string | `"1.37.3"` |  |
+| hooks.kubectlImage.tag | string | `"1.37.4"` |  |
 | hooks.opensslImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.opensslImage.repository | string | `"giantswarm/alpine-openssl"` |  |
 | hooks.opensslImage.tag | string | `"3.5.10"` |  |

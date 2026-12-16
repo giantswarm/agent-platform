@@ -38,10 +38,13 @@ run (the envtest binaries). HELM selects the binary.
 Usage: verify-shared-skills-credential.py META_CHART CONNECTIVITY_CHART
 """
 
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 import yaml
 
@@ -52,7 +55,9 @@ HELM = os.environ.get("HELM", "helm")
 REFS = "agent-platform-tenant-credential-refs"
 WRITES = "agent-platform-shared-skills-credential"
 CREATOR = "agent-platform-shared-skills-creator"
-POLICIES = (REFS, WRITES, CREATOR)
+CONSUMERS = "agent-platform-shared-skills-consumers"
+PODS = "agent-platform-shared-skills-pods"
+POLICIES = (REFS, WRITES, CREATOR, CONSUMERS, PODS)
 KAGENT = "kagent"
 ORG_NS = "agents-team"
 EDITOR = "alice"
@@ -61,7 +66,8 @@ SHARED = "agent-platform-shared-skills-token"
 INSTALLATION = "agent-manager-skills-token"
 AGENT_MANAGER = "system:serviceaccount:agent-platform:agent-manager"
 LISTED = "https://github.com/giantswarm/claude-code"
-CRDS = ("agents.api.kagent.dev", "agenttemplates.api.kagent.dev", "remotemcpservers.api.kagent.dev")
+CRDS = ("agents.api.kagent.dev", "agenttemplates.api.kagent.dev", "remotemcpservers.api.kagent.dev", "egresspolicies.api.kagent.dev",
+        "modelconfigs.api.kagent.dev", "modelproviderconfigs.api.kagent.dev")
 API = None
 results = []
 
@@ -87,7 +93,7 @@ def render(chart):
     objs = [d for d in docs if d["metadata"]["name"] in POLICIES
             or (d["kind"] == "ClusterRole" and d["metadata"]["name"] in ("agent-platform:user", "agent-platform:editor", "agent-platform:admin"))]
     kinds = sorted(d["kind"] for d in objs)
-    want = sorted(["ClusterRole"] * 3 + ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"] * 3)
+    want = sorted(["ClusterRole"] * 3 + ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"] * len(POLICIES))
     if kinds != want:
         fail(f"the policies, their bindings and the tenant roles do not render: {kinds}")
     return objs
@@ -106,11 +112,40 @@ def kagent_crds(meta):
     return crds
 
 
+def muster_crd(meta):
+    component = yaml.safe_load(open(os.path.join(meta, "values.yaml")))["components"]["muster"]
+    floor = re.match(r"^>=\s*(\S+)", component["versionRange"]).group(1)
+    r = subprocess.run([HELM, "show", "crds", f"{component['repository']}/muster", "--version", floor],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f"helm show crds muster {floor}:\n{r.stderr}")
+    return next(d for d in yaml.safe_load_all(r.stdout) if d and d["metadata"]["name"] == "mcpservers.muster.giantswarm.io")
+
+
+def chart_agent(meta):
+    """Use the existing agent chart and its escape hatch, without copying its schema."""
+    component = yaml.safe_load(open(os.path.join(meta, "values.yaml")))["components"]["default-agent"]
+    floor = re.match(r"^>=\s*(\S+)", component["versionRange"]).group(1)
+    private = {"name": "private", "source": {"path": "s", **source(LISTED, SHARED)}}
+    public = {"name": "public", "source": {"path": "s", "git": {
+        "url": "https://github.com/giantswarm/agent-skills", "commit": "0" * 40}}}
+    values = {"agent": {"description": "Shared private skill with a public source"},
+              "extraAgentSpec": {"skills": [private, public], "plugins": [{"source": source(LISTED, SHARED)}]}}
+    r = subprocess.run([HELM, "template", "shared-test", f"{component['repository']}/agent", "--version", floor,
+                        "--namespace", ORG_NS, "-f", "-"], input=yaml.safe_dump(values), capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f"helm template agent {floor}:\n{r.stderr}")
+    obj = next(d for d in yaml.safe_load_all(r.stdout) if d and d.get("kind") == "Agent")
+    skills = obj["spec"]["template"]["skills"]
+    results.append(("credentialRef" not in skills[1]["source"]["git"], "the rendered public source has no shared credential"))
+    return obj
+
+
 MAP_API = ["--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
 SOURCES = ["--set", "skillManager.sources[0]=https://github.com/giantswarm/agent-skills",
            "--set", f"skillManager.sources[1].url={LISTED}"]
 ON = ["--set", "agentPlatformOrganizations.enabled=true", "--set", "skillManager.sharedCredential.enabled=true",
-      "--set", "components.agent-manager.versionRange=>=4.9.0 <5.0.0", *SOURCES]
+      "--set", "components.agent-manager.versionRange=>=999.0.0 <1000.0.0", *SOURCES]
 
 
 def meta_render(meta, *extra):
@@ -130,6 +165,26 @@ def derived(r):
 
 
 def meta_checks(meta):
+    # No production release is claimed before the implementation is merged.
+    r = meta_render(meta, *ON)
+    results.append((r.returncode != 0 and "no verified agent-manager release yet" in r.stderr,
+                    "activation stays closed until an implementation artifact is verified"))
+    # Exercise the derivation and floor comparison with an explicitly synthetic
+    # version in a temporary chart. This cannot enable the committed chart.
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture = os.path.join(tmp, "agent-platform")
+        shutil.copytree(meta, fixture)
+        helper = os.path.join(fixture, "templates", "_helpers.tpl")
+        text = open(helper).read()
+        marker = '{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}{{- end -}}'
+        if marker not in text:
+            fail("update this gate test when the verified implementation release is known")
+        with open(helper, "w") as out:
+            out.write(text.replace(marker, '{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}999.0.0{{- end -}}'))
+        meta_fixture_checks(fixture)
+
+
+def meta_fixture_checks(meta):
     want = {"secretName": SHARED, "repositories": ["https://github.com/giantswarm/agent-skills", LISTED]}
     am, conn = derived(meta_render(meta, *ON))
     results.append((am == want and conn == want, "the meta chart hands both releases the shared credential"))
@@ -139,8 +194,8 @@ def meta_checks(meta):
     print(("ok:  " if results[-1][0] else "FAIL:"), results[-1][1], "|", am, conn)
     for what, extra, message in (
             ("the organizations off", ["--set", "agentPlatformOrganizations.enabled=false"], "needs agentPlatformOrganizations.enabled"),
-            ("an agent-manager floor below 4.9.0", ["--set", "components.agent-manager.versionRange=>=4.8.0 <5.0.0"], "floor of 4.9.0"),
-            ("a source off github.com", ["--set", "skillManager.sources[2]=https://gitlab.example.com/a/b"], "is not on github.com")):
+            ("an agent-manager floor below the verified implementation", ["--set", "components.agent-manager.versionRange=>=4.8.0 <5.0.0"], "floor of 999.0.0"),
+            ("a source off github.com", ["--set", "skillManager.sources[2]=https://gitlab.example.com/a/b"], "canonical HTTPS github.com repository URL")):
         r = meta_render(meta, *ON, *extra)
         ok = r.returncode != 0 and message in r.stderr
         results.append((ok, f"it fails the render with {what}"))
@@ -224,7 +279,18 @@ def install(objs):
     API.settle([d for d in objs if d["kind"].endswith(("AdmissionPolicy", "AdmissionPolicyBinding"))])
 
 
-def prove():
+def other_consumer(kind, spec, namespace=ORG_NS):
+    return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": kind,
+            "metadata": {"name": "consumer", "namespace": namespace}, "spec": spec}
+
+
+def pod_with(spec):
+    return {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "consumer", "namespace": ORG_NS},
+            "spec": {"containers": [{"name": "main", "image": "example.invalid/test:1"}], **spec}}
+
+
+def prove(rendered_agent):
+    case("the published agent chart admits selective skill and plugin references", create(rendered_agent))
     for url in (LISTED, LISTED + ".git", LISTED + "/", "https://GitHub.com/GiantSwarm/Claude-Code.git/",
                 "https://github.com/giantswarm/agent-skills-internal"):
         case(f"an Agent naming the shared credential on {url} is admitted", create(agent(url)))
@@ -249,6 +315,65 @@ def prove():
     case("a tenant credential on any repository is still admitted",
          create(agent("https://gitlab.example.com/x", credential="tenant-credential-own")))
 
+    for kind, spec in (
+        ("EgressPolicy", {"destinations": [{"origin": "https://example.invalid", "authentication": {
+            "header": "Authorization", "secretKeyRef": {"name": SHARED, "key": "token"}}}]}),
+        ("ModelConfig", {"provider": "OpenAI", "model": "test-model", "apiKeySecret": SHARED, "apiKeySecretKey": "token"}),
+        ("ModelProviderConfig", {"type": "OpenAI", "secretRef": {"name": SHARED}}),
+    ):
+        for ns in (ORG_NS, KAGENT):
+            case(kind + " cannot use the shared credential in " + ns,
+                 create(other_consumer(kind, spec, ns), as_="root", groups=("system:masters",)), refused_by=CONSUMERS)
+    for spec in (
+        {"headersFrom": [{"name": "Authorization", "valueFrom": {"type": "Secret", "name": SHARED, "key": "token"}}]},
+        {"auth": {"type": "oauth", "authorizationServer": {
+            "issuer": "https://identity.example.invalid", "clientCredentialsSecretRef": {"name": SHARED}}}},
+        {"auth": {"type": "oauth", "tokenExchange": {"enabled": True,
+            "clientCredentialsSecretRef": {"name": SHARED, "namespace": ORG_NS}}}},
+    ):
+        obj = {"apiVersion": "muster.giantswarm.io/v1alpha1", "kind": "MCPServer",
+               "metadata": {"name": "consumer", "namespace": KAGENT},
+               "spec": {"type": "streamable-http", "url": "https://mcp.example.invalid/mcp", **spec}}
+        case("muster cannot use the shared credential for " + next(iter(spec)),
+             create(obj, as_="root", groups=("system:masters",)), refused_by=CONSUMERS)
+    wrong_key = agent(LISTED)
+    wrong_key["spec"]["template"]["skills"][0]["source"]["git"]["credentialRef"]["key"] = "history.json"
+    case("the protected retirement history cannot be an artifact credential", create(wrong_key), refused_by=REFS)
+    case("the shared credential is refused outside Organization namespaces",
+         create(agent(LISTED, ns=KAGENT), as_="root", groups=("system:masters",)), refused_by=CONSUMERS)
+    for url in (LISTED + "?redirect=https://example.invalid", LISTED + "#fragment",
+                LISTED.replace("github.com", "github.com:443"),
+                LISTED.replace("github.com", "user@github.com"),
+                LISTED.replace("/claude-code", "/%63laude-code"), LISTED + "//"):
+        case("noncanonical artifact URL is refused: " + url, create(agent(url)), refused_by=REFS)
+    for field in ("containers", "initContainers", "ephemeralContainers"):
+        container = {"name": "reader", "image": "example.invalid/test:1",
+                     "env": [{"name": "TOKEN", "valueFrom": {"secretKeyRef": {"name": SHARED, "key": "token"}}}]}
+        if field == "ephemeralContainers":
+            # Ephemeral containers use their own UPDATE subresource below.
+            continue
+        case("the shared credential is refused in " + field,
+             create(pod_with({field: [container]}), as_="root", groups=("system:masters",)), refused_by=PODS)
+    case("envFrom cannot expose the retirement history", create(pod_with({"containers": [{"name": "reader", "image": "example.invalid/test:1",
+         "envFrom": [{"secretRef": {"name": SHARED}}]}]}), as_="root", groups=("system:masters",)), refused_by=PODS)
+    for volume in ({"secret": {"secretName": SHARED}},
+                   {"projected": {"sources": [{"secret": {"name": SHARED}}]}},
+                   {"csi": {"driver": "example.invalid", "nodePublishSecretRef": {"name": SHARED}}}):
+        case("the shared credential cannot be consumed through " + next(iter(volume)),
+             create(pod_with({"volumes": [{"name": "secret", **volume}]}), as_="root", groups=("system:masters",)), refused_by=PODS)
+    case("an unrelated workload is unchanged", create(pod_with({}), as_="root", groups=("system:masters",)))
+    deployment = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "consumer", "namespace": ORG_NS},
+                  "spec": {"selector": {"matchLabels": {"app": "test"}}, "template": {"metadata": {"labels": {"app": "test"}},
+                           "spec": pod_with({"volumes": [{"name": "secret", "secret": {"secretName": SHARED}}]})["spec"]}}}
+    case("a controller cannot mount the shared credential", create(deployment, as_="root", groups=("system:masters",)), refused_by=PODS)
+    # The ephemeralcontainers subresource is UPDATE, and must not bypass the guard.
+    must(kubectl(["create", "-f", "-"], yaml.safe_dump(pod_with({}))), "create harmless test Pod")
+    ephemeral = pod_with({"ephemeralContainers": [{"name": "debug", "image": "example.invalid/test:1",
+                         "envFrom": [{"secretRef": {"name": SHARED}}]}]})
+    case("ephemeral containers cannot expose history", kubectl(["replace", "--raw", "/api/v1/namespaces/" + ORG_NS +
+         "/pods/consumer/ephemeralcontainers", "-f", "-"], json.dumps(ephemeral), as_="root"), refused_by=PODS)
+
+
     case("an admin's create of the shared credential is refused", create(secret(SHARED), as_=ADMIN), refused_by=WRITES)
     case("a cluster-admin's create of the shared credential is refused",
          create(secret(SHARED), as_="jose", groups=("system:masters",)), refused_by=WRITES)
@@ -259,6 +384,18 @@ def prove():
     case("agent-manager's create of the shared credential in the kagent namespace is refused",
          create(secret(SHARED, ns=KAGENT), as_=AGENT_MANAGER, groups=("system:masters",)), refused_by=CREATOR)
     case("an admin's tenant credential is still admitted", create(secret("tenant-credential-mine"), as_=ADMIN))
+    # Store only a test value. Exercise actual DELETE admission, whose body
+    # can otherwise reveal Secret data to a delete-only tenant administrator.
+    must(kubectl(["create", "-f", "-"], yaml.safe_dump(secret(SHARED)), AGENT_MANAGER), "create protected test Secret")
+    for args in (["delete", "secret", SHARED, "-n", ORG_NS, "--dry-run=server"],
+                 ["delete", "secret", SHARED, "-n", ORG_NS, "--cascade=orphan", "--dry-run=server"]):
+        case("a tenant cannot delete protected token history", kubectl(args, as_=ADMIN, groups=()), refused_by=WRITES)
+    case("even an elevated deletecollection cannot erase protected history",
+         kubectl(["delete", "--raw", "/api/v1/namespaces/" + ORG_NS + "/secrets?dryRun=All"], as_="root"), refused_by=WRITES)
+    for verb in ("get", "list", "watch", "patch"):
+        rc, out = kubectl(["auth", "can-i", verb, "secrets/" + SHARED, "-n", ORG_NS], as_=ADMIN, groups=())
+        results.append((rc != 0 and out.strip() == "no", "tenant admin has no " + verb + " on the shared credential"))
+
 
 
 def main():
@@ -266,7 +403,8 @@ def main():
     meta, chart = sys.argv[1:3]
     meta_checks(meta)
     objs = render(chart)
-    crds = kagent_crds(meta)
+    crds = [*kagent_crds(meta), muster_crd(meta)]
+    rendered_agent = chart_agent(meta)
     API = APIServer()
     try:
         for d in crds:
@@ -274,7 +412,7 @@ def main():
         must(kubectl(["wait", "--for=condition=Established", "crd", "--all", "--timeout=60s"]), "wait for the CRDs")
         fixtures()
         install(objs)
-        prove()
+        prove(rendered_agent)
     finally:
         API.stop()
     failed = [n for ok, n in results if not ok]

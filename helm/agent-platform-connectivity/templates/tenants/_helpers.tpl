@@ -113,6 +113,9 @@ Usage: include "agent-platform.tenants.sharedSkillsCredential" . | fromJson
 {{- $shared := dig "skills" "sharedCredential" dict (.Values.agentManager | default dict) -}}
 {{- $name := dig "secretName" "" $shared -}}
 {{- if $name -}}
+{{- if ne $name "agent-platform-shared-skills-token" -}}
+{{- fail "agentManager.skills.sharedCredential.secretName must be agent-platform-shared-skills-token: one reserved name protects its token history and consumers" -}}
+{{- end -}}
 {{- if hasPrefix (include "agent-platform.tenants.credentialPrefix" .) $name -}}
 {{- fail (printf "agentManager.skills.sharedCredential.secretName %q carries the tenant credential prefix: the shared skills credential is the platform's, never a tenant's" $name) -}}
 {{- end -}}
@@ -120,13 +123,16 @@ Usage: include "agent-platform.tenants.sharedSkillsCredential" . | fromJson
 {{- range (dig "repositories" list $shared) -}}
 {{- $u := lower (trimSuffix "/" (toString .)) -}}
 {{- $u = trimSuffix ".git" $u -}}
-{{- if not (regexMatch "^https://github\\.com/[a-z0-9_.-]+/[a-z0-9_.-]+$" $u) -}}
+{{- if or (not (regexMatch "^https://github\\.com/[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9_.-]+$" $u)) (has (last (splitList "/" $u)) (list "." "..")) -}}
 {{- fail (printf "agentManager.skills.sharedCredential.repositories: %q is not https://github.com/<owner>/<repository>" .) -}}
 {{- end -}}
 {{- $urls = append $urls $u -}}
 {{- end -}}
 {{- if not $urls -}}
 {{- fail "agentManager.skills.sharedCredential.secretName is set without repositories: the shared skills credential reads only listed repositories" -}}
+{{- end -}}
+{{- if gt (len (uniq $urls)) 500 -}}
+{{- fail "agentManager.skills.sharedCredential.repositories accepts at most 500 repositories" -}}
 {{- end -}}
 {{- dict "name" $name "urls" (uniq $urls) | toJson -}}
 {{- else -}}

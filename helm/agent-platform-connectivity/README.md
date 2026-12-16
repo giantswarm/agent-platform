@@ -787,7 +787,17 @@ workspace-manager's volumes — unchanged (`templates/workspaces/csi-companion.y
   Service that selects the pod, a client certificate from Substrate's
   pod-identity CA required and exactly one SPIFFE ID admitted,
   `proxy.clientIdentity` (ate-api-server's) — and the Service the registration
-  names as the controller endpoint (`service.port`). The driver is given no
+  names as the controller endpoint (`service.port`). Every Session resume
+  that mounts a workspace calls this controller, so it runs
+  `controller.replicas` pods (2), rolled one at a time (`RollingUpdate`,
+  `maxUnavailable: 0`) and Ready once the driver answers the CSI Probe,
+  spread over nodes and zones (`controller.spread`), at
+  `controller.priorityClassName` (`system-cluster-critical`, the upstream
+  driver charts' controller class) and under a PodDisruptionBudget
+  (`controller.podDisruptionBudget`): `maxUnavailable: 1` unless
+  `minAvailable` is set, so a drain evicts one replica at a time. The replicas are
+  interchangeable: no provisioner, no leader election, a serving certificate
+  each. The driver is given no
   cloud identity by default: Substrate mounts existing volumes only, so the
   controller answers capability and publish calls alone. An installation whose
   driver needs one sets `cloudIdentity.aws.roleARN` (the IRSA annotation) or
@@ -880,7 +890,7 @@ value only, and opens an operation where a manager's ServiceAccount is bound to
 `credential-api:manager` (`templates/agent-manager/credential-api-manager.yaml`
 binds agent-manager's in `public-agents` with the organizations on, in the
 kagent namespace without them; agent-platform-operator binds it in every
-organization namespace, `agentPlatformOrganizations.credentialApiManager`).
+organization namespace, with connector-manager's, `credentialApi.managers`).
 muster reads the key a connector names with its own ServiceAccount:
 agent-platform-operator binds it in every organization namespace to
 `muster-secret-reader` (get on Secrets only, rendered in
@@ -1167,6 +1177,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | credentialApi.namespace | string | `"agent-platform-credential-api"` |  |
+| credentialApi.managers | list | `[]` | The managers agent-platform-operator binds to credential-api:manager in every organization namespace, as ServiceAccounts {namespace, name}: the meta chart derives them (agent-platform.operator.credentialApiManagers there), agent-manager and connector-manager while each is on. With the organizations on, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Empty: no binding is admitted. Never set it yourself. |
 | global.registry | string | `"gsoci.azurecr.io"` |  |
 | global.imagePullSecrets | list | `[]` |  |
 | global.domain | string | `""` |  |
@@ -1343,7 +1354,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | kyvernoPolicyExceptions.cel.enabled | string | `"auto"` | `auto` (default) follows kyvernoPolicies.enabled; left at `auto` there, renders the policies.kyverno.io/v1 PolicyExceptions when policies.kyverno.io/v1/PolicyException is served on the cluster, with or without kyverno.io/v1; `true` / `false` force them on or off. |
 | hooks.kubectlImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.kubectlImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| hooks.kubectlImage.tag | string | `"1.37.3"` |  |
+| hooks.kubectlImage.tag | string | `"1.37.4"` |  |
 | hooks.opensslImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.opensslImage.repository | string | `"giantswarm/alpine-openssl"` |  |
 | hooks.opensslImage.tag | string | `"3.5.10"` |  |
@@ -1855,12 +1866,13 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentManager.migration.enabled | bool | `true` |  |
 | agentManager.migration.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentManager.migration.image.repository | string | `"giantswarm/agent-manager"` |  |
-| agentManager.migration.image.tag | string | `"4.1.6"` |  |
+| agentManager.migration.image.tag | string | `"4.6.0"` |  |
 | agentManager.migration.dryRun | bool | `false` | dry-run: the report and the diffs, nothing written — a rehearsal of one installation's cut-over before the real run. |
 | agentManager.migration.preflightSemver | string | `""` |  |
 | agentManager.migration.cutover | bool | `false` |  |
 | agentManager.migration.connectorMove.movedConnectors | list | `[]` |  |
 | agentManager.migration.connectorMove.organizationNamespaces | list | `[]` |  |
+| agentManager.migration.connectorMove.platformNamespaces | list | `[]` |  |
 | agentManager.migration.gitopsNamespaces | list | `[]` |  |
 | cluster-manager.fullnameOverride | string | `"cluster-manager"` |  |
 | cluster-manager.installation.name | string | `""` |  |
@@ -1889,7 +1901,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | tenants.platformTeam | list | `[]` | The customer's platform team: agent-platform:editor in the platform namespace (the kagent namespace; public-agents after the change-over) and in public-agents beside platform.editors (the meta chart also adds it to muster's editor bindings, mcpserver-editor's not once muster serves public-agents after the change-over, and to agentPlatformOrganizations.platformPublicAdmins, agent-platform:admin in public-agents). |
 | musterMcpServerViewers | string | `nil` | muster's MCP-server viewers (giantswarm/agent-platform#1331): list (get, watch) on muster's MCPServers in muster's namespace (agent-platform:mcpserver-viewer). Unset (null), they are tenants.platform.users. An empty list binds nobody. |
 | agentPlatformOrganizations.enabled | bool | `false` | Install agent-platform-operator and render the organizations' role, admission policies and access. Needs kagent (components.kagent.enabled), Agent Substrate, kagent.fluxServiceAccountName, llmRouting.enabled with a model whose provider the listener serves (Anthropic, Mistral or OpenAI) and llmRouting.modelConfigPolicy.enabled on an API server that serves admissionregistration.k8s.io/v1 MutatingAdmissionPolicy, and global.domain or apiHostnames: the render fails without them. The rollout gate: off by default for now (see above). |
-| agentPlatformOrganizations.fluxNamespace | string | `""` | The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get on every Kustomization here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not, and, while the migrate run reads the organization namespaces (the 3.x preflight or cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get on every Kustomization and GitRepository here for the run's ServiceAccount. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces. |
+| agentPlatformOrganizations.fluxNamespace | string | `""` | The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get and list on every Kustomization and get on every GitRepository here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not, and, while the migrate run reads the organization namespaces (the 3.x preflight or cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get on every Kustomization and GitRepository here for the run's ServiceAccount. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces. |
 | agentPlatformOrganizations.fluxSource | object | `{"kind":"GitRepository","name":""}` | The installation's Flux source in fluxNamespace, which an organization's Kustomization applies from (agent-platform-operator's commitMode.sourceRef). The admission policy holds the operator's Kustomizations to this source. The name is required with fluxNamespace: the render fails without it. |
 | agentPlatformOrganizations.fluxPathPrefix | string | `"./agent-platform/organizations/"` | The start of every organization's path in the installation's source (the fixed part of agent-platform-operator's commitMode.path, which must be <fluxPathPrefix>{name}): an operator Kustomization applies exactly this prefix and its organization's name, from the label the operator writes on it, for agents-<name>, and that path's public/ for public-agents-<name>. ./<segments>/ with no empty, . or .. segment; the render fails otherwise. |
 | agentPlatformOrganizations.fluxDecryptionSecret | string | `"sops-keys"` | The installation's SOPS key Secret in fluxNamespace (agent-platform-operator's commitMode.decryptionSecret): the only Secret an organization's Kustomization may decrypt with. Empty: none may set spec.decryption. |
@@ -1902,9 +1914,6 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentPlatformOrganizations.approvalReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's entry of the operator's additionalRoleBindings, derived by the meta chart while the organizations, agent-manager and its tool approval are on (agent-platform.operator.approvalReader there, giantswarm/giantswarm#39706): agent-platform-operator binds the ServiceAccount to the ClusterRole in every organization namespace, so agent-manager reads an agent's tool approval settings in its release for a starter who may not. Set, this chart renders the ClusterRole (get on HelmReleases, nothing else) and its admission policies admit that binding by the operator alone. Unset: neither. Never set it yourself. |
 | agentPlatformOrganizations.approvalReader.clusterRole | string | `""` | The ClusterRole. |
 | agentPlatformOrganizations.approvalReader.serviceAccount | object | `{"name":"","namespace":""}` | agent-manager's ServiceAccount. |
-| agentPlatformOrganizations.credentialApiManager | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | agent-manager's credential-api entry of the operator's additionalRoleBindings, derived by the meta chart while the organizations, agent-manager and credential-api are on (agent-platform.operator.credentialApiManager there): agent-platform-operator binds the ServiceAccount to credential-api:manager in every organization namespace, so agent-manager opens credential-api operations there and in no namespace it is not bound in. Set, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Unset: no binding is admitted. Never set it yourself. |
-| agentPlatformOrganizations.credentialApiManager.clusterRole | string | `""` | The ClusterRole. |
-| agentPlatformOrganizations.credentialApiManager.serviceAccount | object | `{"name":"","namespace":""}` | agent-manager's ServiceAccount. |
 | agentPlatformOrganizations.musterSecretReader | object | `{"clusterRole":"","serviceAccount":{"name":"","namespace":""}}` | muster's Secret reader entry of the operator's additionalRoleBindings, derived by the meta chart while the organizations and muster are on (agent-platform.operator.musterSecretReader there): agent-platform-operator binds muster's ServiceAccount to the ClusterRole in every organization namespace, so muster reads the Secret a connector there names and sends it to the connector. Set, this chart renders the ClusterRole (get on Secrets, no list or watch), binds muster's ServiceAccount to it in public-agents itself (giantswarm/giantswarm#39882), and its admission policies admit the operator's binding by the operator alone. Unset: none of them. Never set it yourself. |
 | agentPlatformOrganizations.musterSecretReader.clusterRole | string | `""` | The ClusterRole. |
 | agentPlatformOrganizations.musterSecretReader.serviceAccount | object | `{"name":"","namespace":""}` | muster's ServiceAccount. |
@@ -1938,6 +1947,15 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | workspaces.substrate.csiCompanion.image.tag | string | `""` |  |
 | workspaces.substrate.csiCompanion.controller.args | list | `[]` |  |
 | workspaces.substrate.csiCompanion.controller.extraArgs | list | `[]` |  |
+| workspaces.substrate.csiCompanion.controller.replicas | int | `2` |  |
+| workspaces.substrate.csiCompanion.controller.priorityClassName | string | `"system-cluster-critical"` |  |
+| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.enabled | bool | `true` |  |
+| workspaces.substrate.csiCompanion.controller.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
+| workspaces.substrate.csiCompanion.controller.spread.enabled | bool | `true` |  |
+| workspaces.substrate.csiCompanion.controller.spread.topologyKeys[0] | string | `"kubernetes.io/hostname"` |  |
+| workspaces.substrate.csiCompanion.controller.spread.topologyKeys[1] | string | `"topology.kubernetes.io/zone"` |  |
+| workspaces.substrate.csiCompanion.controller.spread.maxSkew | int | `1` |  |
+| workspaces.substrate.csiCompanion.controller.spread.whenUnsatisfiable | string | `"ScheduleAnyway"` |  |
 | workspaces.substrate.csiCompanion.controller.nodeSelector | object | `{}` |  |
 | workspaces.substrate.csiCompanion.controller.tolerations | list | `[]` |  |
 | workspaces.substrate.csiCompanion.controller.resources.requests.cpu | string | `"10m"` |  |
@@ -2023,7 +2041,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | backstage.configReload.enabled | bool | `true` |  |
 | backstage.configReload.image.registry | string | `"gsoci.azurecr.io"` |  |
 | backstage.configReload.image.name | string | `"giantswarm/kubectl"` |  |
-| backstage.configReload.image.version | string | `"v1.37.3"` |  |
+| backstage.configReload.image.version | string | `"v1.37.4"` |  |
 | mcp-kubernetes.fullnameOverride | string | `"mcp-kubernetes"` |  |
 | mcp-kubernetes.mcpKubernetes.oauth.enabled | bool | `true` |  |
 | mcp-kubernetes.kubernetesAudience | string | `"dex-k8s-authenticator"` |  |

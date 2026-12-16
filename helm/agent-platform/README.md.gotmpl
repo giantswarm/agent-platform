@@ -124,10 +124,18 @@ or `tolerations`.
   `kagent.substrateWorkerPool.template.resources.limits` bound the worker, and with
   it the sum of the sandboxes it hosts (a sandbox's memory is RAM of the worker,
   its CPU counts against the worker's vCPUs). The defaults request
-  `250m` / `512Mi` and limit to `2` vCPU / `2Gi`. Measured in agentlab: an idle
+  `250m` / `512Mi` and limit to `2` vCPU / `2112Mi`. Measured in agentlab: an idle
   worker holds ~16Mi and a golden-booted actor ~20Mi; a Go ADK turn's working set
   (the model client, tool calls and gVisor overhead) stays well under `2Gi`.
   Raise the limits for heavier agents.
+- **Each actor's sandbox has a memory limit of its own, booked whole on its
+  worker.** `kagent.config.runtimeDefaults.memory` (default here `2Gi`, kagent's
+  own `1Gi`; a `Harness`'s `spec.resources.memory` overrides it) caps the
+  sandbox's cgroup — a coding agent's `go build` and `go test` need the `2Gi`.
+  Substrate places an actor only on a worker whose unbooked capacity — its
+  `limits.memory` less the `64Mi` it keeps — covers the whole limit, whatever
+  the actor uses, so a worker fits `(limits.memory − 64Mi) / memory` actors:
+  raise the two together, or no actor fits.
 - **One CPU feature set per pool — one vendor and generation, not just one
   architecture.** An actor's golden snapshot is a gVisor checkpoint, and gVisor
   restores it only on a host whose CPU offers every feature the checkpoint
@@ -371,7 +379,7 @@ included. Concepts and prompts: [Governing tool calls](https://github.com/giants
 | Value | What it does |
 |-------|--------------|
 | `governance.mode` | `trusted` (default) or `governed`; anything else fails the render. `governed` asks a person before an agent runs any tool of a governed server that is not on its safe list (new tools too) and any muster tool but its reads; it fails the render below `agent-platform.muster.governanceFloor`. |
-| `governedServers` | Per source `{role, safe}`: `safe` is the read tools agents call unasked. Sources: the manager components, `kagent`, `mcp-kubernetes`, or any other key as a muster server key (`namespace/name` outside muster's namespace). `null` drops a source; `governanceExempt` lists shipped sources left ungoverned. The earlier `muster.muster.governance.servers.<role>` shape fails the render. |
+| `governedServers` | Per source `{role, safe, family}`. The optional `family` includes registrations whose `group` selects that MCPServer family in agent-platform-mcps. The manager components, `kagent` and `mcp-kubernetes` also include their bundled servers. Other keys without `family` identify a Muster server (`namespace/name` outside Muster's namespace). `safe` skips the extra prompt in governed mode. `null` drops a source. |
 | `governance.roleFloors` | Role to tool names that ask agents in both modes, added to muster's built-in floors. A role declared here is valid in `governedServers`. |
 
 Persons get the connectors' settings only; no agent tool changes the mode. `governance` is a map
@@ -423,7 +431,7 @@ connectors' settings.
 The platform's core runs as single replicas — the agentgateway data plane, muster, the kagent controller, klaus-gateway, agent-manager — and each carries long-lived streams (MCP sessions, A2A and portal SSE turns, the LLM listener). A voluntary eviction (Karpenter consolidation, a node drain) cuts them mid-turn (giantswarm/agent-platform#431). Two guards, both on by default:
 
 - **`karpenter.sh/do-not-disrupt: "true"`** on the pods that carry live streams — the agentgateway data plane (`gateway.parameters.podAnnotations`, rendered by the connectivity chart through `AgentgatewayParameters`), muster (`muster.podAnnotations`), the kagent controller (`kagent.controller.podAnnotations`) and klaus-gateway (`klausGateway.podAnnotations`). Karpenter's consolidation, drift and expiry work around the node until the NodePool's `terminationGracePeriod`; an involuntary disruption (spot interruption, node failure) is not affected. Set the value to `"false"` (or drop the key) to opt out per component.
-- **`PodDisruptionBudget minAvailable: 1`** on muster (`muster.podDisruptionBudget`, the muster chart's knob), the kagent controller (`kagent.controller.pdb`, the kagent chart's knob), klaus-gateway (`klausGateway.podDisruptionBudget`, the klaus-gateway chart's knob, 1.1.0+) and agent-manager (`agentManager.podDisruptionBudget`, rendered by the connectivity chart). With one replica the budget refuses every voluntary eviction: Karpenter reports `DisruptionBlocked … pdb`, a node drain waits for its drain timeout (the fleet's Karpenter NodePools force-terminate after `terminationGracePeriod: 30m`; a MachineDeployment after its `nodeDrainTimeout`). `unhealthyPodEvictionPolicy: AlwaysAllow` where the chart supports it keeps a pod that is not Ready evictable, so a crash-looping component never wedges a drain. `enabled: false` on a knob removes that budget. The data plane's budget is `gateway.parameters.podDisruptionBudget` (with two replicas, so a drain can still proceed one pod at a time).
+- **`PodDisruptionBudget minAvailable: 1`** on muster (`muster.podDisruptionBudget`, the muster chart's knob), the kagent controller (`kagent.controller.pdb`, the kagent chart's knob), klaus-gateway (`klausGateway.podDisruptionBudget`, the klaus-gateway chart's knob, 1.1.0+) and agent-manager (`agentManager.podDisruptionBudget`, rendered by the connectivity chart). With one replica the budget refuses every voluntary eviction: Karpenter reports `DisruptionBlocked … pdb`, a node drain waits for its drain timeout (the fleet's Karpenter NodePools force-terminate after `terminationGracePeriod: 30m`; a MachineDeployment after its `nodeDrainTimeout`). `unhealthyPodEvictionPolicy: AlwaysAllow` where the chart supports it keeps a pod that is not Ready evictable, so a crash-looping component never wedges a drain. `enabled: false` on a knob removes that budget. The data plane's budget is `gateway.parameters.podDisruptionBudget` (with two replicas, so a drain can still proceed one pod at a time). The agentgateway controller's is `agentgateway.controller.podDisruptionBudget` (`maxUnavailable: 1` while neither bound is set, `AlwaysAllow`, two replicas). It has the knobs of the other budgets: `enabled: false` removes it, and a `minAvailable` replaces the default `maxUnavailable`. The meta chart builds the spec the packaging chart renders, without `enabled`. The render refuses any other key, both bounds, a value Kubernetes rejects, a budget that allows no eviction against `agentgateway.controller.replicaCount`, and, while the budget is on, a `components.agentgateway.versionRange` floor below 2.8.25.
 
 Two replicas are the long-term answer for the stateless components; the budgets on one replica are the interim guard. Backstage's budget is the backstage chart's (`maxUnavailable: 1` today, which protects nothing with one replica) — a change there, not here.
 

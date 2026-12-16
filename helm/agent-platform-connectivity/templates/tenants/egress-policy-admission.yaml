@@ -239,6 +239,7 @@ spec:
         variables.sources.filter(s, has(s.source) && has(s.source.git) && has(s.source.git.credentialRef))
         {{- if $shared.name }}
         .filter(s, !(has(s.source.git.credentialRef.name) && string(s.source.git.credentialRef.name) == {{ squote $shared.name }} &&
+        has(s.source.git.credentialRef.key) && string(s.source.git.credentialRef.key) == 'token' &&
         has(s.source.git.url) && string(s.source.git.url).lowerAscii() in [{{ join ", " $sharedURLs }}]))
         {{- end }}
         .map(s, has(s.source.git.credentialRef.name) ? string(s.source.git.credentialRef.name) : '') +

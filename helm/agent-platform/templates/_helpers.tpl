@@ -252,9 +252,10 @@ connectivity chart's admission policies admit these pairs and no other
   - agent-manager, with get on HelmReleases, while its tool approval is on
     (agent-platform.operator.approvalReader): it reads the agent's tool
     approval settings in the agent's release before it starts a Session;
-  - agent-manager, with credential-api:manager, while credential-api is on
-    (agent-platform.operator.credentialApiManager): it opens credential-api
-    operations for the organization's models and egress policies.
+  - agent-manager and connector-manager, with credential-api:manager, each
+    while it and credential-api are on (agent-platform.operator.credentialApiManagers):
+    they open credential-api operations for the organization's models,
+    egress policies and connectors.
 Empty while the operator keeps no bindings (agent-platform.operator.keepsBindings).
 Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray
 */}}
@@ -266,12 +267,16 @@ Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArra
 {{- with include "agent-platform.operator.approvalReader" . | fromJson -}}
 {{- $grants = append $grants . -}}
 {{- end -}}
-{{- with include "agent-platform.operator.credentialApiManager" . | fromJson -}}
-{{- $grants = append $grants . -}}
-{{- end -}}
 {{- $out := list -}}
 {{- range $grants -}}
 {{- $out = append $out (dict "clusterRoleName" .clusterRole "subjects" (list (dict "kind" "ServiceAccount" "namespace" .serviceAccount.namespace "name" .serviceAccount.name))) -}}
+{{- end -}}
+{{- with include "agent-platform.operator.credentialApiManagers" . | fromJsonArray -}}
+{{- $subjects := list -}}
+{{- range . -}}
+{{- $subjects = append $subjects (dict "kind" "ServiceAccount" "namespace" .namespace "name" .name) -}}
+{{- end -}}
+{{- $out = append $out (dict "clusterRoleName" "credential-api:manager" "subjects" $subjects) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -489,6 +494,124 @@ off: the key has one value. It reads the key only where the entry exists.
 {{- end -}}
 
 {{/*
+The first packaging release of the agentgateway chart whose values schema
+admits keys inside controller.podDisruptionBudget (giantswarm/agentgateway#139);
+through 2.8.24 it refuses every key and the release fails to render. -0 so a
+range widened to prereleases (gitops.prereleases) passes on the same floor; no
+release candidate of 2.8.25 predates #139.
+*/}}
+{{- define "agent-platform.agentgateway.controllerBudgetFloor" -}}2.8.25-0{{- end -}}
+
+{{/*
+Build the controller PodDisruptionBudget the agentgateway release receives,
+on the $shaped copy in components.yaml: agentgateway.controller
+.podDisruptionBudget has the interface of this chart's other budgets
+(`enabled`, minAvailable, maxUnavailable, unhealthyPodEvictionPolicy), and the
+packaging chart renders the block it receives as the PDB's spec as written,
+adding the controller's selector itself and checking nothing. So the block is
+rewritten to the spec here: without `enabled`, with maxUnavailable: 1 filled in
+while neither bound is set (the default is here and not in values.yaml, so a
+minAvailable replaces it with no null; a null in an installation's inline
+values does not survive the JSON merge patch of an existing HelmRelease,
+giantswarm/agent-platform#418), and removed while `enabled` is false, so the
+packaging chart renders no budget. The connectivity release, which receives
+the whole tree, reads the same copy and nothing in it. Guards, as the
+connectivity chart's for the data plane (gateway.parameters.podDisruptionBudget):
+a block that is not a map, a key that is not one of the four (whether the
+budget is on or off), a non-boolean `enabled`, both bounds, a string that is
+not a percentage from 0% to 100%, a fractional or negative number, a policy
+outside the API's enum (the empty string too), a budget that allows no
+eviction against agentgateway.controller.replicaCount (an integer minAvailable
+at or above it, a percentage minAvailable that rounds up to every replica, a
+zero maxUnavailable), and, while the budget is on and the agentgateway release
+renders, a components.agentgateway.versionRange whose floor is below
+agent-platform.agentgateway.controllerBudgetFloor.
+Usage: include "agent-platform.agentgateway.controllerBudget.apply" (dict "root" $ "values" $shaped)
+*/}}
+{{- define "agent-platform.agentgateway.controllerBudget.apply" -}}
+{{- $p := "agentgateway.controller.podDisruptionBudget" -}}
+{{- $controller := dig "controller" dict (.values.agentgateway | default dict) -}}
+{{- if and (kindIs "map" $controller) (hasKey $controller "podDisruptionBudget") -}}
+{{- $pdb := $controller.podDisruptionBudget -}}
+{{- if not (kindIs "map" $pdb) -}}
+{{- fail (printf "%s=%v is not a map; set %s.enabled: false for no budget, or minAvailable or maxUnavailable under it" $p $pdb $p) -}}
+{{- end -}}
+{{- $fields := list "enabled" "minAvailable" "maxUnavailable" "unhealthyPodEvictionPolicy" -}}
+{{- range $field, $value := $pdb -}}
+{{- if not (has $field $fields) -}}
+{{- fail (printf "%s.%s is not one of %s; the meta chart builds the budget's spec from these, and the packaging chart adds the controller's selector itself" $p $field (join ", " $fields)) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (kindIs "bool" $pdb.enabled) -}}
+{{- fail (printf "%s.enabled=%v is not true or false; set %s.enabled: false for no budget" $p $pdb.enabled $p) -}}
+{{- end -}}
+{{- $spec := dict -}}
+{{- if $pdb.enabled -}}
+{{- $replicas := $controller.replicaCount | default 1 -}}
+{{- if or (not (or (kindIs "float64" $replicas) (kindIs "int64" $replicas) (kindIs "int" $replicas))) (ne (toString $replicas) (toString ($replicas | int))) (lt ($replicas | int) 1) -}}
+{{- fail (printf "agentgateway.controller.replicaCount=%v is not a whole number of 1 or more; the controller budget is checked against it" $replicas) -}}
+{{- end -}}
+{{- $replicas = $replicas | int -}}
+{{- $min := $pdb.minAvailable -}}
+{{- $max := $pdb.maxUnavailable -}}
+{{- if and (not (kindIs "invalid" $min)) (not (kindIs "invalid" $max)) -}}
+{{- fail (printf "%s sets both minAvailable and maxUnavailable; a PodDisruptionBudget takes one of them. Remove maxUnavailable: with neither set the budget is maxUnavailable: 1" $p) -}}
+{{- end -}}
+{{- range $field, $value := dict "minAvailable" $min "maxUnavailable" $max -}}
+{{- if not (kindIs "invalid" $value) -}}
+{{- if kindIs "string" $value -}}
+{{- if not (regexMatch "^(100|[0-9]{1,2})%$" $value) -}}
+{{- fail (printf "%s.%s=%q is neither an integer nor a percentage from 0%% to 100%% (\"50%%\"); Kubernetes rejects the budget" $p $field $value) -}}
+{{- end -}}
+{{- else if not (or (kindIs "float64" $value) (kindIs "int64" $value) (kindIs "int" $value)) -}}
+{{- fail (printf "%s.%s=%v is neither an integer nor a percentage from 0%% to 100%% (\"50%%\"); Kubernetes rejects the budget" $p $field $value) -}}
+{{- else if ne (toString $value) (toString ($value | int)) -}}
+{{- fail (printf "%s.%s=%v is not a whole number; Kubernetes rejects the budget" $p $field $value) -}}
+{{- else if lt ($value | int) 0 -}}
+{{- fail (printf "%s.%s=%v is negative; Kubernetes rejects the budget" $p $field $value) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $pdb "unhealthyPodEvictionPolicy" -}}
+{{- if not (has $pdb.unhealthyPodEvictionPolicy (list "IfHealthyBudget" "AlwaysAllow")) -}}
+{{- fail (printf "%s.unhealthyPodEvictionPolicy=%q is not a PodDisruptionBudget eviction policy (IfHealthyBudget, AlwaysAllow); Kubernetes rejects the budget" $p (toString $pdb.unhealthyPodEvictionPolicy)) -}}
+{{- end -}}
+{{- $_ := set $spec "unhealthyPodEvictionPolicy" $pdb.unhealthyPodEvictionPolicy -}}
+{{- end -}}
+{{- if not (kindIs "invalid" $min) -}}
+{{- if kindIs "string" $min -}}
+{{- $pct := $min | trimSuffix "%" | int -}}
+{{- if gt (mul $pct $replicas) (mul (sub $replicas 1) 100) -}}
+{{- fail (printf "%s.minAvailable=%s of agentgateway.controller.replicaCount=%d rounds up to every replica; the budget would allow no eviction and every node drain would hang on the controller. Lower it, or remove it for maxUnavailable: 1" $p $min $replicas) -}}
+{{- end -}}
+{{- else if ge ($min | int) $replicas -}}
+{{- fail (printf "%s.minAvailable=%v is not below agentgateway.controller.replicaCount=%d; the budget would allow no eviction and every node drain would hang on the controller. Lower it, or remove it for maxUnavailable: 1" $p $min $replicas) -}}
+{{- end -}}
+{{- $_ := set $spec "minAvailable" $min -}}
+{{- else if not (kindIs "invalid" $max) -}}
+{{- if eq (toString $max | trimSuffix "%" | int) 0 -}}
+{{- fail (printf "%s.maxUnavailable=%v allows no eviction; every node drain would hang on the controller. Set 1, or %s.enabled: false for no budget" $p $max $p) -}}
+{{- end -}}
+{{- $_ := set $spec "maxUnavailable" $max -}}
+{{- else -}}
+{{- $_ := set $spec "maxUnavailable" 1 -}}
+{{- end -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "agentgateway") -}}
+{{- $range := dig "agentgateway" "versionRange" "" (.root.Values.components | default dict) -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $range | default "0.0.0" -}}
+{{- $want := include "agent-platform.agentgateway.controllerBudgetFloor" .root -}}
+{{- if lt ((semver $floor).Compare (semver $want)) 0 -}}
+{{- fail (printf "%s.enabled is true but the floor of components.agentgateway.versionRange (%q) is below %s, the first agentgateway chart whose values schema admits the budget (giantswarm/agentgateway#139): raise the range's floor to 2.8.25, or set %s.enabled: false" $p $range (trimSuffix "-0" $want) $p) -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $controller "podDisruptionBudget" $spec -}}
+{{- else -}}
+{{- $_ := unset $controller "podDisruptionBudget" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 agent-manager's entry of the operator's additionalRoleBindings
 (giantswarm/giantswarm#39706), as JSON {clusterRole, serviceAccount:
 {namespace, name}}, or {} while off. The reason: with tool approval on,
@@ -524,33 +647,37 @@ Usage: include "agent-platform.operator.approvalReader" . | fromJson
 {{- end -}}
 
 {{/*
-agent-manager's credential-api entry of the operator's additionalRoleBindings,
-as JSON {clusterRole, serviceAccount: {namespace, name}}, or {} while off. The
-reason: agent-manager opens a credential-api operation when a model or egress
-policy write needs a key, and credential-api opens it only where a
-SubjectAccessReview grants agent-manager's ServiceAccount create on
-operations.credential.giantswarm.io in the target namespace. The ClusterRole
-credential-api:manager, which credential-api's chart ships bound to no one,
-holds that rule and nothing else; the API server serves no such resource, so
-the binding grants no Kubernetes access. The operator binds it in every
-organization namespace, never cluster-wide, so agent-manager cannot open an
-operation for a Secret anywhere else (the platform namespace's binding is the
-connectivity chart's, agent-manager/credential-api-manager.yaml there).
-People get no new right: the person still writes the Secret with their own
-RBAC. The connectivity release gets the same pair
-(agentPlatformOrganizations.credentialApiManager) and admits the binding. On
-only while:
-  - the operator keeps additionalRoleBindings (agent-platform.operator.keepsBindings);
-  - agent-manager and credential-api are on;
-  - no remote target (agent-platform.targetSecretName), as the release reader
-    (agent-platform.operator.approvalReader): the organizations are not
-    proven on a target.
-Usage: include "agent-platform.operator.credentialApiManager" . | fromJson
+The managers bound to credential-api:manager in every organization namespace,
+as a JSON list of ServiceAccounts {namespace, name}, [] while none. The reason:
+a manager opens a credential-api operation when a write needs a key
+(agent-manager for models and egress policies, connector-manager for
+connectors), and credential-api opens it only where a SubjectAccessReview
+grants the manager's ServiceAccount create on operations.credential.giantswarm.io
+in the target namespace. The ClusterRole credential-api:manager, which
+credential-api's chart ships bound to no one, holds that rule and nothing else;
+the API server serves no such resource, so the binding grants no Kubernetes
+access. The operator binds the list by one RoleBinding named after the
+ClusterRole in every organization namespace, never cluster-wide (the platform
+namespace's binding of agent-manager is the connectivity chart's,
+agent-manager/credential-api-manager.yaml there). People get no new right: the
+person still writes the Secret with their own RBAC. The connectivity release
+gets the same list (credentialApi.managers) and
+admits the binding. Empty unless the operator keeps additionalRoleBindings
+(agent-platform.operator.keepsBindings), credential-api is on and there is no
+remote target (agent-platform.targetSecretName: the organizations are not
+proven on a target); then agent-manager while it is on, connector-manager
+while it is on.
+Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 */}}
-{{- define "agent-platform.operator.credentialApiManager" -}}
-{{- $out := dict -}}
-{{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (not (include "agent-platform.targetSecretName" .)) -}}
-{{- $out = dict "clusterRole" "credential-api:manager" "serviceAccount" (include "agent-platform.agentManager.serviceAccount" . | fromJson) -}}
+{{- define "agent-platform.operator.credentialApiManagers" -}}
+{{- $out := list -}}
+{{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (not (include "agent-platform.targetSecretName" .)) -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager") -}}
+{{- $out = append $out (include "agent-platform.agentManager.serviceAccount" . | fromJson) -}}
+{{- end -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
+{{- $out = append $out (include "agent-platform.connectorManager.serviceAccount" . | fromJson) -}}
+{{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -757,7 +884,9 @@ overwrite would hide a values file that still spells the old key.
     each from the floor of that component's line that takes the key; kagent's
     controller.sessionToolImageRepositories comes from
     agent-platform.kagent.sessionToolImages.
-  connector-manager: the login (oauth.idp), muster's namespace and the
+  connector-manager: the login (oauth.resourceServer.authorizationServers,
+    and oauth.authorizationServer.openIDProvider where global.identity
+    leaves it unset), muster's namespace and the
     namespaces muster serves, muster's public URL and callback path, the
     musterPeers and commit mode from muster's token broker
     (agent-platform.connectorManager.derived); the connectivity release its
@@ -1120,7 +1249,10 @@ agent-manager sets it, from the same release. */ -}}
 {{- $_ := set $derived "kagent" (dict "controller" (dict "auth" (dict "audiences" .audiences))) -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
+{{- /* And the managers the operator binds to credential-api:manager in
+every organization namespace (agent-platform.operator.credentialApiManagers):
+the connectivity chart's admission policies admit that binding from this list. */ -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" (include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray)) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -1192,6 +1324,15 @@ namespaces (agent-platform.skills.sharedCredential). */ -}}
 {{- $_ := set $amd "skills" (dict "sharedCredential" .) -}}
 {{- $_ := set $derived "agentManager" $amd -}}
 {{- end -}}
+{{- /* The runs of a connector move get muster's platformNamespaces
+(agent-platform.connectorMove.platformNamespaces). */ -}}
+{{- with include "agent-platform.connectorMove.platformNamespaces" .root | fromJsonArray -}}
+{{- $amd := get $derived "agentManager" | default dict -}}
+{{- $mig := get $amd "migration" | default dict -}}
+{{- $_ := set $mig "connectorMove" (dict "platformNamespaces" .) -}}
+{{- $_ := set $amd "migration" $mig -}}
+{{- $_ := set $derived "agentManager" $amd -}}
+{{- end -}}
 {{- /* The namespace the agent-manager release installs into, when it is
 not the connectivity release's own, as workspaceManager.namespace: the
 connectivity release names the manager's ServiceAccount from it
@@ -1228,12 +1369,6 @@ chart renders its ClusterRole and its admission policies admit the operator's
 binding of it, from this pair and no copy of agent-manager's names. */ -}}
 {{- with include "agent-platform.operator.approvalReader" .root | fromJson -}}
 {{- $_ := set $orgs "approvalReader" . -}}
-{{- end -}}
-{{- /* And agent-manager's credential-api entry of them, while it is on
-(agent-platform.operator.credentialApiManager): the connectivity chart's
-admission policies admit the operator's binding of it from this pair. */ -}}
-{{- with include "agent-platform.operator.credentialApiManager" .root | fromJson -}}
-{{- $_ := set $orgs "credentialApiManager" . -}}
 {{- end -}}
 {{- /* And muster's Secret reader entry of them, while it is on
 (agent-platform.operator.musterSecretReader): the connectivity chart renders
@@ -2570,7 +2705,8 @@ Usage: include "agent-platform.toolchainManager.mcpBackend" . | fromJson
 
 {{/*
 The issuer the connector-manager validates ID tokens of, while its OAuth is on
-(oauth.enabled, the chart's default): its own oauth.idp.issuer, else
+(oauth.enabled, the chart's default): its own
+oauth.authorizationServer.openIDProvider.issuer, else
 global.identity.issuerUrl, else muster's login
 (agent-platform.identity.musterLogin). Empty with its OAuth off or no issuer
 named.
@@ -2580,7 +2716,7 @@ Usage: include "agent-platform.connectorManager.issuer" .
 {{- $cm := index .Values "connector-manager" | default dict -}}
 {{- if dig "oauth" "enabled" true $cm -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
-{{- dig "oauth" "idp" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
+{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
 {{- end -}}
 {{- end -}}
 
@@ -2592,9 +2728,10 @@ writes in muster's namespace only). connector-manager takes one LabelSelector:
     (agent-platform.muster.organizationSelector), which muster serves as its
     single mcpServerNamespaceSelector below the muster floor
     agent-platform.muster.namespaceSelectorsFloor and as the first entry of
-    its derived mcpServerNamespaceSelectors from it. connector-manager writes
-    no connector in public-agents, the list's second entry
-    (giantswarm/giantswarm#39882);
+    its derived mcpServerNamespaceSelectors from it. public-agents, the
+    list's second entry (giantswarm/giantswarm#39882), is no organization
+    namespace: connector-manager reaches it as its namespaces.public after
+    the change-over (agent-platform.connectorManager.derived);
   - else an own muster.muster.mcpServerNamespaceSelector, which reaches muster
     unchanged. An own muster.muster.mcpServerNamespaceSelectors list gives
     none: connector-manager then writes in fewer namespaces than muster serves.
@@ -2616,23 +2753,48 @@ Usage: include "agent-platform.connectorManager.namespaceSelector" . | fromJson
 {{/*
 What the connector-manager release receives beyond its block, while
 components.connector-manager is on; each key the block sets stands, the
-namespaces excepted:
-- oauth.idp.issuer (agent-platform.connectorManager.issuer), with oauth on;
-  none fails the render, as toolchain-manager's does;
-- oauth.idp.audiences: [global.identity.clientId, else the login's
-  clientId], the portal's ID tokens; and oauth.idp.caSecret from
-  global.identity.ca (secretName, key default ca.crt), the issuer's private
-  CA. muster.mcpServer.auth.requiredAudiences comes from
-  agent-platform.identity.defaults;
+namespaces excepted. The oauth keys are helm-mcp-lib's layout, which
+connector-manager reads from 0.2.0; an own oauth.idp, the 0.1.x layout that
+0.2.x's schema refuses, fails the render. With oauth on (oauth.enabled, the
+chart's default):
+- the issuer (agent-platform.connectorManager.issuer) must be named: none
+  fails the render, as toolchain-manager's does;
+- oauth.resourceServer.authorizationServers: [that issuer, without a
+  trailing slash, as ID tokens name it], unless the block lists its own:
+  helm-mcp-lib requires it while oauth.authorizationServer.enabled is false,
+  connector-manager's default;
+- oauth.authorizationServer.openIDProvider.issuer and .client.id from muster's
+  login (agent-platform.identity.musterLogin), each only where the block and
+  global.identity leave it unset and for the dex provider (the block's
+  openIDProvider.type, else global.identity.type, else dex), as
+  agent-platform.identity.applyLayout fills model-manager's. connector-manager
+  is a resource server only: no client Secret, no authorization server
+  issuer. The chart reads global.identity itself, the issuer's CA
+  (global.identity.ca) included, and derives the trusted issuer's audiences
+  from the client and global.identity.kubernetes.audiences;
+  muster.mcpServer.auth.requiredAudiences comes from
+  agent-platform.identity.defaults. Nothing derives oauth.encryptionKey or
+  credentials.apiURL: connector-manager's chart generates its own key from
+  0.2.0-rc.10 (giantswarm/connector-manager#74); an own
+  oauth.encryptionKey.secretKeyRef stands, and an earlier release candidate
+  with credentials.apiURL needs one;
 - muster.mcpServer.enabled: false while muster is off (the MCPServer CRD
   ships with it), and nothing below;
 - namespaces.default, muster's namespace (muster.muster.namespace, else its
-  release's), where the MCPServer goes and a call that names no namespace
-  acts; namespaces.selector, the namespace selector of muster's it writes
+  release's), where the MCPServer goes and a place of the platform's Public
+  connectors (a call without organization, from connector-manager 0.3.0);
+  namespaces.selector, the namespace selector of muster's it writes
   connectors by (agent-platform.connectorManager.namespaceSelector): with the
   organizations the organization selector, never public-agents, absent
-  while there is none. An own value that differs fails the render: the
-  manager would write connectors muster does not serve;
+  while there is none; namespaces.public, the platform public namespace
+  public-agents (agent-platform.platformPublicNamespace) while the
+  change-over is on (agent-platform.changeOver) and muster serves it
+  (agent-platform.muster.servesPlatformPublic), absent otherwise: new
+  Public connectors then go there, except one that forwards the person's
+  identity, and without it they stay in muster's namespace. An own value
+  that differs fails the render (an own empty namespaces.default or
+  namespaces.public is unset): the manager would write connectors muster
+  does not serve, or the change-over's connectors in the wrong place;
 - muster.url and muster.oauthCallbackPath, muster's
   oauth.mcpClient.publicUrl and callbackPath, while mcpClient is on: the
   redirect URI a connector's OAuth client registers;
@@ -2660,28 +2822,31 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $identity := dig "identity" dict (.Values.global | default dict) -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
 {{- $oauthOn := dig "oauth" "enabled" true $cm -}}
+{{- $ownOauth := dig "oauth" dict $cm | default dict -}}
+{{- if hasKey $ownOauth "idp" -}}
+{{- fail "connector-manager.oauth.idp is the layout of connector-manager 0.1.x, which 0.2.x refuses: remove it, and name the issuer in connector-manager.oauth.authorizationServer.openIDProvider.issuer and its client in .client.id (both default to global.identity, else muster's login), its CA in .certificateAuthority.secretKeyRef (default global.identity.ca), and the issuers the protected-resource metadata advertises in connector-manager.oauth.resourceServer.authorizationServers (default: that issuer)" -}}
+{{- end -}}
 {{- if $oauthOn -}}
-{{- $ownIdp := dig "oauth" "idp" dict $cm | default dict -}}
 {{- $issuer := include "agent-platform.connectorManager.issuer" . -}}
 {{- if not $issuer -}}
-{{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.idp.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
+{{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.authorizationServer.openIDProvider.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
 {{- end -}}
-{{- $idp := dict -}}
-{{- if not $ownIdp.issuer -}}{{- $_ := set $idp "issuer" $issuer -}}{{- end -}}
-{{- if not $ownIdp.audiences -}}
-{{- with toString ($identity.clientId | default ($login.clientID | default "")) -}}
-{{- $_ := set $idp "audiences" (list .) -}}
+{{- $oauth := dict -}}
+{{- if not (dig "resourceServer" "authorizationServers" list $ownOauth) -}}
+{{- $_ := set $oauth "resourceServer" (dict "authorizationServers" (list (trimSuffix "/" $issuer))) -}}
+{{- end -}}
+{{- $ownProvider := dig "authorizationServer" "openIDProvider" dict $ownOauth | default dict -}}
+{{- $provider := dict -}}
+{{- if and $login (eq (toString ($ownProvider.type | default ($identity.type | default "dex"))) "dex") -}}
+{{- if and $login.issuerURL (not $ownProvider.issuer) (not $identity.issuerUrl) -}}
+{{- $_ := set $provider "issuer" $login.issuerURL -}}
+{{- end -}}
+{{- if and $login.clientID (not (get ($ownProvider.client | default dict) "id")) (not $identity.clientId) -}}
+{{- $_ := set $provider "client" (dict "id" $login.clientID) -}}
 {{- end -}}
 {{- end -}}
-{{- $ownCa := $ownIdp.caSecret | default dict -}}
-{{- with $identity.ca -}}
-{{- if and .secretName (not $ownCa.name) -}}
-{{- $ca := dict "name" .secretName -}}
-{{- if not $ownCa.key -}}{{- $_ := set $ca "key" (.key | default "ca.crt") -}}{{- end -}}
-{{- $_ := set $idp "caSecret" $ca -}}
-{{- end -}}
-{{- end -}}
-{{- with $idp -}}{{- $_ := set $out "oauth" (dict "idp" .) -}}{{- end -}}
+{{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
+{{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- $_ := set $out "muster" (dict "mcpServer" (dict "enabled" false)) -}}
@@ -2697,9 +2862,19 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $selector := include "agent-platform.connectorManager.namespaceSelector" . | fromJson -}}
 {{- $ownSelector := dig "selector" nil $ownNs -}}
 {{- if and (not (kindIs "invalid" $ownSelector)) (ne (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
-{{- fail (printf "connector-manager.namespaces.selector (%s) differs from the mcpServerNamespaceSelector the chart takes from muster's for it (%s; with the organizations the organization selector, also when muster serves public-agents beside it): connector-manager writes connectors in exactly those namespaces; leave connector-manager.namespaces.selector unset" (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
+{{- fail (printf "connector-manager.namespaces.selector (%s) differs from the mcpServerNamespaceSelector the chart takes from muster's for it (%s; with the organizations the organization selector, also when muster serves public-agents beside it): connector-manager writes organizations' connectors in exactly those namespaces; leave connector-manager.namespaces.selector unset" (toJson $ownSelector) (toJson (get $selector "selector"))) -}}
 {{- end -}}
 {{- if hasKey $selector "selector" -}}{{- $_ := set $namespaces "selector" $selector.selector -}}{{- end -}}
+{{- $public := "" -}}
+{{- if and (include "agent-platform.changeOver" .) (include "agent-platform.muster.servesPlatformPublic" .) -}}
+{{- $public = include "agent-platform.platformPublicNamespace" . -}}
+{{- $_ := set $namespaces "public" $public -}}
+{{- end -}}
+{{- $ownPublic := "" -}}
+{{- if not (kindIs "invalid" $ownNs.public) -}}{{- $ownPublic = toString $ownNs.public -}}{{- end -}}
+{{- if and $ownPublic (ne $ownPublic $public) -}}
+{{- fail (printf "connector-manager.namespaces.public (%s) differs from the place the chart derives for new Public connectors (%q: public-agents while platformPublicNamespace.changeOver is on and muster serves public-agents, else none, and they stay in muster's namespace): leave connector-manager.namespaces.public unset" $ownPublic $public) -}}
+{{- end -}}
 {{- $_ := set $out "namespaces" $namespaces -}}
 {{- $client := dig "oauth" "mcpClient" dict $m | default dict -}}
 {{- $ownMuster := dig "muster" dict $cm | default dict -}}
@@ -3367,6 +3542,49 @@ operator configured outside this chart, is not checked. Emits nothing.
 {{- fail "agent-platform-operator.agentChart.migrationReport is agent-manager-moved-connectors-report, the report of the runs of agentManager.migration.connectorMove: the operator would read their ready mark as the cut-over's and move an organization's chart source on it; leave agent-platform-operator.agentChart.migrationReport unset (agent-manager-migrate-report)" -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{/*
+The platform namespaces the runs of a connector move pass to agent-manager's
+migrate as --platform-namespaces (giantswarm/agent-platform#1696), as a JSON
+list: while agentManager.migration.connectorMove.movedConnectors is set and
+the muster component is on, the platformNamespaces of muster's release, by the
+same derivation (agent-platform.muster.organizations), so the two lists cannot
+differ; else empty, and the connectivity release's values stay as they were.
+muster exposes the servers of those namespaces without the namespace segment,
+so a move into one of them renames no tool: migrate then keeps the tool:
+selectors. An own agentManager.migration.connectorMove.platformNamespaces
+fails the render: only muster's list is right. With the list not empty and
+the migration on, a migrate release without --platform-namespaces
+(agent-platform.agentManager.migrationImageTag below 4.10.0-rc.1 on 4.x,
+5.0.0-rc.37 on 5.x) fails the render too.
+Usage: include "agent-platform.connectorMove.platformNamespaces" . | fromJsonArray
+*/}}
+{{- define "agent-platform.connectorMove.platformNamespaces" -}}
+{{- $move := dig "migration" "connectorMove" dict (.Values.agentManager | default dict) -}}
+{{- $out := list -}}
+{{- if kindIs "map" $move -}}
+{{- $own := dig "platformNamespaces" nil $move -}}
+{{- if not (kindIs "invalid" $own) -}}
+{{- fail (printf "agentManager.migration.connectorMove.platformNamespaces (%s) is set: the chart forwards muster's own platformNamespaces to the runs of the connector move, so the two lists never differ; leave agentManager.migration.connectorMove.platformNamespaces unset" (toJson $own)) -}}
+{{- end -}}
+{{- if and (dig "movedConnectors" list $move) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- $out = (include "agent-platform.muster.organizations" . | fromJson).platformNamespaces | default list -}}
+{{- end -}}
+{{- end -}}
+{{- /* The runs then pass --platform-namespaces: refuse here, at the meta
+render, a migrate release without it, by the rules of the connectivity
+chart's agent-platform.kagent.migration.connectorMoveImage (a tag that reads
+as no release, and a branch build, pass), rather than leave the connectivity
+release to fail later in the cluster. */ -}}
+{{- if and $out (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (ne (toString (dig "migration" "enabled" true (.Values.agentManager | default dict))) "false") -}}
+{{- $tag := include "agent-platform.agentManager.migrationImageTag" . -}}
+{{- $release := regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
+{{- if and $release (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $release).Prerelease))) (not (semverCompare ">=4.10.0-rc.1 <5.0.0-0 || >=5.0.0-rc.37" $release)) -}}
+{{- fail (printf "agentManager.migration.connectorMove.movedConnectors is set and muster's release gets platformNamespaces (%s), which the move runs pass as --platform-namespaces, but their agent-manager (agentManager.migration.image.tag, or the floor of components.agent-manager.versionRange: %q) has no --platform-namespaces: it needs 4.10.0-rc.1 or later on 4.x, 5.0.0-rc.37 or later on 5.x; raise the range's floor or set the tag in a change of its own first" (join ", " $out) $tag) -}}
+{{- end -}}
+{{- end -}}
+{{- $out | toJson -}}
 {{- end -}}
 
 {{/*
@@ -4476,7 +4694,11 @@ at the render, instead:
   - any other key WorkerPool.spec.template does not have (labels, annotations,
     nodeSelector, tolerations, priorityClassName, nodeAffinity, resources are
     the fields of the pinned line; a typo such as `nodeSelectors` would be
-    pruned in silence).
+    pruned in silence);
+  - a resources.limits.memory that holds no actor: a gVisor worker's capacity
+    is its memory limit less the 64Mi it keeps, and Substrate books an actor's
+    whole limit (kagent.config.runtimeDefaults.memory, or a Harness's
+    resources.memory), so a smaller worker places no actor at all.
 */}}
 {{- define "agent-platform.validateWorkerPool" -}}
 {{- $template := dig "substrateWorkerPool" "template" (dict) .Values.kagent -}}
@@ -4504,6 +4726,41 @@ at the render, instead:
 {{- fail (printf "kagent.substrateWorkerPool.template.nodeSelector.%s is %v (%s), not a string: a nodeSelector value is a string (WorkerPool.spec.template.nodeSelector is map[string]string), so quote it — the CPU generation pin is karpenter.k8s.aws/instance-generation: \"6\"" $key $value (kindOf $value)) -}}
 {{- end -}}
 {{- end -}}
+{{- with dig "resources" "limits" "memory" "" $template -}}
+{{- $limit := . -}}
+{{- $worker := include "agent-platform.memoryBytes" (dict "value" . "key" "kagent.substrateWorkerPool.template.resources.limits.memory") | int64 -}}
+{{- $actors := list (list "kagent.config.runtimeDefaults.memory" (dig "config" "runtimeDefaults" "memory" "1Gi" $.Values.kagent)) -}}
+{{- with dig "harness" "resources" "memory" "" $.Values.kagent -}}
+{{- $actors = append $actors (list "kagent.harness.resources.memory" .) -}}
+{{- end -}}
+{{- range $i, $h := (dig "harnesses" (list) $.Values.kagent) -}}
+{{- with dig "resources" "memory" "" $h -}}
+{{- $actors = append $actors (list (printf "kagent.harnesses[%d].resources.memory" $i) .) -}}
+{{- end -}}
+{{- end -}}
+{{- range $actors -}}
+{{- $actor := include "agent-platform.memoryBytes" (dict "value" (index . 1) "key" (index . 0)) | int64 -}}
+{{- if lt $worker (add $actor 67108864) -}}
+{{- fail (printf "kagent.substrateWorkerPool.template.resources.limits.memory %v holds no actor of %s %v: a worker's capacity is its memory limit less the 64Mi it keeps, and Substrate books an actor's whole limit, so no session would be placed (giantswarm/giantswarm#39980). Raise the worker's limit to at least %dMi, or lower the actor's" $limit (index . 0) (index . 1) (add (div (add $actor 1048575) 1048576) 64)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A Kubernetes memory quantity (dict "value" "key") in bytes: a plain or decimal
+number with no suffix, a binary (Ki, Mi, Gi, Ti) or a decimal (k, M, G, T)
+suffix. Anything else fails the render naming the key.
+*/}}
+{{- define "agent-platform.memoryBytes" -}}
+{{- $q := toString .value -}}
+{{- if not (regexMatch "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$" $q) -}}
+{{- fail (printf "%s %q is not a memory quantity this chart reads (a number with an optional Ki, Mi, Gi, Ti, k, M, G or T suffix)" .key $q) -}}
+{{- end -}}
+{{- $units := dict "" 1 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "k" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 -}}
+{{- $suffix := regexFind "[A-Za-z]+$" $q -}}
+{{- $number := trimSuffix $suffix $q -}}
+{{- mulf (float64 $number) (get $units $suffix) | floor | int64 -}}
 {{- end -}}
 
 {{/*
@@ -6040,9 +6297,9 @@ muster.mcpServer.auth.requiredAudiences from kubernetes.audiences, the
 audiences muster requests at login so the forwarded ID token passes the API
 server (AuthenticationConfiguration
 jwt[].issuer.audiences). A value in the block wins, an empty list included.
-The provider needs no fill: the managers on mcp-oauth's values layout fall back
-to global.identity.type themselves, and connector-manager's chart has no
-provider key (oauth.idp names an OpenID issuer). Emits nothing.
+The provider needs no fill: the managers on mcp-oauth's values layout,
+connector-manager's helm-mcp-lib layout included, fall back to
+global.identity.type themselves. Emits nothing.
 Usage: include "agent-platform.identity.defaults" (dict "values" $shaped)
 */}}
 {{- define "agent-platform.identity.defaults" -}}
@@ -6086,8 +6343,11 @@ provider, while muster's OAuth server is on (with it off, model-manager's oauth
 is off: componentDerivedValues).
 model-manager, agent-manager and cluster-manager are on mcp-oauth's values
 layout: agent-platform.identity.applyLayout fills their keys instead.
-connector-manager is not here: its chart reads oauth.idp, not oauth.dex, and
-agent-platform.connectorManager.derived fills it from the same login.
+connector-manager is not here: it is a resource server only, its block has no
+oauth key by default while its OAuth is on, and
+agent-platform.connectorManager.derived fills its
+oauth.authorizationServer.openIDProvider from the same login, by the rule of
+agent-platform.identity.applyLayout without the client Secret.
 agent-manager's oauth.authorizationServer.issuer is https://<host><pathPrefix>,
 the hostname and prefix of its route (agentManager.route.hostname, else
 agentgateway.<global.domain>); without a host it stays unset and the
@@ -6402,17 +6662,13 @@ Usage: include "agent-platform.agentManager.organizations" $root | fromJson
 {{- if not (and (dig "oauth" "enabled" false $am) (dig "oauth" "downstream" "enabled" false $am)) -}}
 {{- fail "agentPlatformOrganizations.enabled needs agent-manager.oauth.enabled and agent-manager.oauth.downstream.enabled: the organization tools run as the caller, whose RoleBindings in the organization namespace grant the writes" -}}
 {{- end -}}
-{{- /* The floor of the range as Flux reads it: gitops.prereleases widens it
-as components.yaml does, so >=4.2.0 is >=4.2.0-0 there and admits the release
-candidates before the floor. A branch build's floor
+{{- /* The floor of the range as Flux reads it (agent-platform.componentRef):
+gitops.prereleases widens it as components.yaml does, so >=4.2.0 is >=4.2.0-0
+there and admits the release candidates before the floor. A branch build's floor
 (X.Y.Z-r<branch-hash>t<time>h<sha>) says nothing about the values its chart
 takes, and its prerelease sorts by the hash: nothing is derived for it, as for
 a floor below the release. */ -}}
-{{- $amEntry := index .Values.components "agent-manager" | default dict -}}
-{{- $amRange := toString ($amEntry.versionRange | default "") -}}
-{{- if and $amRange (dig "prereleases" false (.Values.gitops | default dict)) (not $amEntry.semverFilter) (ne (toString $amEntry.prereleases) "false") -}}
-{{- $amRange = (include "agent-platform.admitPrereleases" (dict "range" $amRange "key" "components.agent-manager.versionRange") | fromJson).range -}}
-{{- end -}}
+{{- $amRange := (include "agent-platform.componentRef" (dict "root" . "key" "agent-manager") | fromJson).range -}}
 {{- $amFloor := include "agent-platform.semverRangeFloor" $amRange -}}
 {{- if and $amFloor (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $amFloor).Prerelease))) (ge ((semver $amFloor).Compare (semver (include "agent-platform.agentManager.fluxNamespaceFloor" .))) 0) (include "agent-platform.agentManager.kustomizationReader" . | fromJson) -}}
 {{- $_ := set $out.tenants "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict)) -}}
@@ -6438,11 +6694,23 @@ namespace's, each to a person whom Kubernetes RBAC lets list mcpservers there
     namespace public-agents as an organization's namespace too. The API server
     sets the name label, and nobody can change it. The list replaces the
     single key: muster refuses both.
+  * with it, from the muster floor of agent-platform.muster.takesPlatformNamespaces
+    (5.78.0-rc.1 on the 5.x line), and while public-agents is not muster's own
+    namespace, {"platformNamespaces":
+    ["public-agents"]} (giantswarm/giantswarm#39884): muster exposes the
+    tools, prompts and resources of public-agents' servers without the
+    namespace, x_slack_<tool> and not x_public-agents_slack_<tool>, as before
+    the connectors moved there; the server keys (public-agents/slack, in
+    server: selectors) keep it. A server of muster's namespace that exposes
+    the same names keeps them, and the one of public-agents reads Failed
+    while it exists (giantswarm/muster#2142). Below that floor the names keep
+    the namespace.
 The organizations' label is the same one the connectivity chart's policies
 select the organization namespaces by, and only the operator sets it
 (agent-platform-organization-labels). With the switch off an own
 muster.muster.mcpServerNamespaceSelector or mcpServerNamespaceSelectors
-travels unchanged. The render fails, naming what is missing, when the switch
+travels unchanged; an own muster.muster.platformNamespaces fails the render
+then: the chart derives none. The render fails, naming what is missing, when the switch
 is on and:
   * an own muster.muster.mcpServerNamespaceSelector differs from the derived
     one, or is set at all from the floor: mergeOverwrite cannot remove it, so
@@ -6450,6 +6718,9 @@ is on and:
   * an own muster.muster.mcpServerNamespaceSelectors (an empty list is none)
     differs from the derived list, or is set at all below the floor, where
     the chart derives the single selector;
+  * an own muster.muster.platformNamespaces (an empty list too) differs from
+    the derived one, or is set at all where the chart derives none: below the
+    floor muster's chart refuses the key;
   * the floor of components.muster.versionRange is below
     agent-platform.muster.organizationsFloor, whose chart takes the selector
     (an earlier chart refuses the key);
@@ -6472,6 +6743,11 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 */}}
 {{- define "agent-platform.muster.organizations" -}}
 {{- if not (include "agent-platform.organizations.on" .) -}}
+{{- /* With the switch off muster serves no namespace but its own, and the chart derives no platformNamespaces: an own value (an empty list too) fails, as it does where the chart derives none with the switch on. */ -}}
+{{- $ownPlatform := dig "muster" "platformNamespaces" nil (.Values.muster | default dict) -}}
+{{- if not (kindIs "invalid" $ownPlatform) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but agentPlatformOrganizations.enabled is off: muster serves no namespace but its own, and the chart derives muster.platformNamespaces itself once the organizations are on: leave muster.muster.platformNamespaces unset" (toJson $ownPlatform)) -}}
+{{- end -}}
 {{- dict | toJson -}}
 {{- else -}}
 {{- $m := dig "muster" dict (.Values.muster | default dict) | default dict -}}
@@ -6498,7 +6774,7 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- end -}}
 {{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
 {{- if not (kindIs "invalid" (dig "mcpServerNamespaceSelectors" nil $m)) -}}
-{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s or later (the chart's default range >=5.75.0 <6.0.0 is at it: remove an own components.muster.versionRange), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor) -}}
+{{- fail (printf "muster.muster.mcpServerNamespaceSelectors (%s) is set, but below muster %s (components.muster.versionRange %q) agentPlatformOrganizations.enabled derives the single muster.mcpServerNamespaceSelector, and muster refuses both: leave muster.muster.mcpServerNamespaceSelectors unset, or raise the range's floor to %s or later (the chart's default range is at it: remove an own components.muster.versionRange), from which the chart derives the list itself" (toJson $ownList) $listFloor (dig "muster" "versionRange" "" .Values.components) $listFloor) -}}
 {{- end -}}
 {{- end -}}
 {{- $floor := include "agent-platform.muster.organizationsFloor" . -}}
@@ -6519,8 +6795,25 @@ Usage: include "agent-platform.muster.organizations" $root | fromJson
 {{- if not $viewers -}}
 {{- fail "agentPlatformOrganizations.enabled needs muster's MCP-server viewers, musterMcpServerViewers (or tenants.platform.users while musterMcpServerViewers is unset): muster lists the MCP servers of its own namespace as the person, and with no subject there the connectivity release binds nobody to list them (agent-platform:mcpserver-viewer)" -}}
 {{- end -}}
+{{- $platformFloor := include "agent-platform.muster.platformNamespacesFloor" . -}}
+{{- $platform := list -}}
+{{- $public := include "agent-platform.platformPublicNamespace" . -}}
+{{- /* muster refuses its own namespace as a platform namespace: its servers' names carry none already. */ -}}
+{{- if and $list (include "agent-platform.muster.takesPlatformNamespaces" .) (ne $public (include "agent-platform.muster.ownNamespace" .)) -}}
+{{- $platform = list $public -}}
+{{- end -}}
+{{- $ownPlatform := dig "platformNamespaces" nil $m -}}
+{{- if and $platform (not (kindIs "invalid" $ownPlatform)) (ne (toJson $ownPlatform) (toJson $platform)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) differs from the one agentPlatformOrganizations.enabled derives (%s): muster exposes the servers of public-agents without the namespace, and of no other namespace — leave muster.muster.platformNamespaces unset" (toJson $ownPlatform) (toJson $platform)) -}}
+{{- end -}}
+{{- /* Any value, an empty list too: muster's chart below the floor has a closed schema without the key. */ -}}
+{{- if and (not $platform) (not (kindIs "invalid" $ownPlatform)) -}}
+{{- fail (printf "muster.muster.platformNamespaces (%s) is set, but below muster %s on the 5.x line or %s on the 6.x line (components.muster.versionRange %q, which muster's OCIRepository selects as %q), or while muster does not serve public-agents, the chart derives none, and muster's chart refuses the key: leave muster.muster.platformNamespaces unset, or raise the selected range's floor to that release or later, from which the chart derives it itself (where gitops.prereleases widens a floor such as >=6.0.0 to 6.0.0-0, which admits earlier release candidates, keep it as written with components.muster.prereleases: false or an exact version)" (toJson $ownPlatform) $platformFloor (include "agent-platform.muster.platformNamespacesFloor6" .) (dig "muster" "versionRange" "" .Values.components) (include "agent-platform.componentRef" (dict "root" . "key" "muster") | fromJson).range) -}}
+{{- end -}}
 {{- if $list -}}
-{{- dict "mcpServerNamespaceSelectors" $list | toJson -}}
+{{- $out := dict "mcpServerNamespaceSelectors" $list -}}
+{{- with $platform -}}{{- $_ := set $out "platformNamespaces" . -}}{{- end -}}
+{{- $out | toJson -}}
 {{- else -}}
 {{- dict "mcpServerNamespaceSelector" $selector | toJson -}}
 {{- end -}}
@@ -6555,6 +6848,64 @@ release scopes an entry of outbound.privateHosts to some namespaces
 {{- define "agent-platform.muster.namespaceSelectorsFloor" -}}5.75.0-rc.1{{- end -}}
 
 {{/*
+The first muster release that takes muster.platformNamespaces, the namespaces
+whose servers it exposes without the namespace segment (giantswarm/muster#2142;
+on the 5.68 line by the backport giantswarm/muster#2143, first in 5.78.0-rc.1).
+One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.muster.platformNamespacesFloor" -}}5.78.0-rc.1{{- end -}}
+
+{{/*
+The first muster release of the 6.x line that takes muster.platformNamespaces
+(giantswarm/muster#2142). One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.muster.platformNamespacesFloor6" -}}6.0.0-rc.76{{- end -}}
+
+{{/*
+"true" when the floor of each alternative (split on "||") of the range muster's
+OCIRepository selects is at or above the release that takes
+muster.platformNamespaces on its line, else empty. The range is the one
+templates/components.yaml renders (agent-platform.componentRef): with
+gitops.prereleases widened where it widens it, and as written where it does not
+(an exact version, a semverFilter, components.muster.prereleases: false). An
+alternative without a floor (agent-platform.semverRangeFloor) never holds. The
+floor of its line:
+  - 5.x and below: agent-platform.muster.platformNamespacesFloor, its
+    pre-release ignored as agent-platform.componentFloorAtLeast does, so a
+    floor of 5.78.0 widened to 5.78.0-0 by gitops.prereleases holds (5.78.0's
+    first release candidate takes the key);
+  - 6.x and later: agent-platform.muster.platformNamespacesFloor6, compared with
+    its release candidate number, because the 6.0.0 release candidates before
+    it refuse the key; a floor of 6.0.0 widened to 6.0.0-0 does not hold, the
+    exact version 6.0.0 or an unwidened >=6.0.0 does.
+The limit: it reads the floors only, as every muster floor of this chart does.
+An alternative with a pre-release floor and a plain <6.0.0 bound (Flux then
+admits 6.0.0 release candidates), or a bound above 6.0.0-0, also admits the
+6.0.0 release candidates before agent-platform.muster.platformNamespacesFloor6,
+which refuse the key. Flux takes the newest admitted tag, which takes it; only
+a registry whose newest such tag is older fails, loudly, at the muster
+release. Hold a 5.x release candidate floor with <6.0.0-0.
+Usage: include "agent-platform.muster.takesPlatformNamespaces" .
+*/}}
+{{- define "agent-platform.muster.takesPlatformNamespaces" -}}
+{{- $range := (include "agent-platform.componentRef" (dict "root" . "key" "muster") | fromJson).range -}}
+{{- $floor5 := semver (regexReplaceAll "-.*$" (include "agent-platform.muster.platformNamespacesFloor" .) "") -}}
+{{- $floor6 := semver (include "agent-platform.muster.platformNamespacesFloor6" .) -}}
+{{- $ok := and (trim $range) true -}}
+{{- range $alt := splitList "||" $range -}}
+{{- $raw := include "agent-platform.semverRangeFloor" $alt -}}
+{{- if not $raw -}}
+{{- $ok = false -}}
+{{- else if lt ((semver $raw).Major | int) 6 -}}
+{{- if lt ((semver (regexReplaceAll "-.*$" $raw "")).Compare $floor5) 0 -}}{{- $ok = false -}}{{- end -}}
+{{- else -}}
+{{- if lt ((semver $raw).Compare $floor6) 0 -}}{{- $ok = false -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $ok -}}true{{- end -}}
+{{- end -}}
+
+{{/*
 "true" while muster serves the platform public namespace public-agents
 (giantswarm/giantswarm#39882), else empty: the organizations on (the
 namespace exists, agent-platform.platformPublicNamespace), muster on, and the
@@ -6562,7 +6913,7 @@ floor of components.muster.versionRange at
 agent-platform.muster.namespaceSelectorsFloor or later, a release candidate of
 its version included (agent-platform.componentFloorAtLeast: with
 gitops.prereleases a floor of 5.75.0 widens to 5.75.0-0 and still holds). The
-chart's default range, >=5.75.0, is at it; an installation that holds a range
+chart's default range is at it; an installation that holds a range
 below it does not get it.
 It is the one condition of three things that go together, so that nobody
 loses mcpserver-editor in muster's namespace while muster does not serve
@@ -6755,14 +7106,14 @@ for it while they render.
     sandbox tools), while the kagent component is on;
   - mcp-kubernetes: the connectivity chart's [<managementCluster>-]mcp-kubernetes
     while the mcp-kubernetes component and mcp-kubernetes.mcpServer.enabled are
-    on, and every agent-platform-mcps.mcpServers entry of group kubernetes
-    (its name, else <cluster>-mcp-kubernetes, in its namespace, else the
-    component's);
+    on;
   - connector-manager: connector-manager.muster.mcpServer.name (default
     connector-manager) in muster's namespace, where its chart puts its
     MCPServer, while the component and muster are on;
-  - any other source is a server key itself (an installation's own server).
-Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $source) | fromJsonArray
+  - any other source without a family is a server key itself.
+The optional family adds matching agent-platform-mcps registrations, whose
+group selects the family. A list entry takes precedence by namespace/name.
+Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $source "family" $family) | fromJsonArray
 */}}
 {{- define "agent-platform.muster.governedKeys" -}}
 {{- $root := .root -}}
@@ -6789,18 +7140,25 @@ Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $sou
 {{- $cluster := dig "mcpServer" "managementCluster" "" $mcpk -}}
 {{- $keys = append $keys (include "agent-platform.muster.serverKey" (dict "root" $root "namespace" $connNs "name" (printf "%smcp-kubernetes" (ternary (printf "%s-" $cluster) "" (ne $cluster ""))))) -}}
 {{- end -}}
-{{- if include "agent-platform.componentEnabled" (dict "root" $root "name" "agent-platform-mcps") -}}
+{{- else if not .family -}}
+{{- $keys = append $keys .source -}}
+{{- end -}}
+{{- if and .family (include "agent-platform.componentEnabled" (dict "root" $root "name" "agent-platform-mcps")) -}}
 {{- $mcpsNs := include "agent-platform.componentNamespace" (dict "root" $root "name" "agent-platform-mcps") -}}
-{{- range (dig "mcpServers" list (index $root.Values "agent-platform-mcps" | default dict)) -}}
-{{- if eq (toString .group) "kubernetes" -}}
+{{- $config := index $root.Values "agent-platform-mcps" | default dict -}}
+{{- $servers := $config.mcpServers | default list -}}
+{{- range $name, $entry := $config.mcpServersByName -}}
+{{- $servers = append $servers (merge (dict "name" $name) $entry) -}}
+{{- end -}}
+{{- $seen := dict -}}
+{{- range $servers -}}
 {{- $name := .name | default (printf "%s-mcp-%s" .cluster .group) -}}
 {{- $key := include "agent-platform.muster.serverKey" (dict "root" $root "namespace" (.namespace | default $mcpsNs) "name" $name) -}}
-{{- if not (has $key $keys) -}}{{- $keys = append $keys $key -}}{{- end -}}
+{{- if and (not (hasKey $seen $key)) (eq .group $.family) (not (has $key $keys)) -}}
+{{- $keys = append $keys $key -}}
 {{- end -}}
+{{- $_ := set $seen $key true -}}
 {{- end -}}
-{{- end -}}
-{{- else -}}
-{{- $keys = append $keys .source -}}
 {{- end -}}
 {{- $keys | toJson -}}
 {{- end -}}
@@ -6814,8 +7172,7 @@ MCPServer the platform ships for each source of the top-level governedServers
 (agent-platform.muster.governedKeys): its role names the floors muster asks
 agents for in both modes, its safe list the tools agents call unasked on
 governed (every other tool of a governed server asks agents there, new and
-renamed ones too). A source set to null governs nothing (the coverage test,
-tests/verify-tool-approval.py, then wants it in governanceExempt). An own
+renamed ones too). A source set to null governs nothing. An own
 muster.muster.governance.governedServers entry stands for its server key,
 first; an own mode that differs from `governance` fails (single source), and
 so does an own muster.muster.governance.servers (the earlier shape, which
@@ -6848,14 +7205,17 @@ Usage: include "agent-platform.muster.governance" $root | fromJson
 {{- range $source, $entry := (.Values.governedServers | default dict) -}}
 {{- if $entry -}}
 {{- if not (kindIs "map" $entry) -}}
-{{- fail (printf "governedServers.%s: want {role, safe} or null, got %v" $source $entry) -}}
+{{- fail (printf "governedServers.%s: want {role, safe, family} or null, got %v" $source $entry) -}}
 {{- end -}}
 {{- range $k, $_ := $entry -}}
-{{- if not (has $k (list "role" "safe")) -}}
-{{- fail (printf "governedServers.%s.%s: unknown key (want role and safe)" $source $k) -}}
+{{- if not (has $k (list "role" "safe" "family")) -}}
+{{- fail (printf "governedServers.%s.%s: unknown key (want role, safe or family)" $source $k) -}}
 {{- end -}}
 {{- end -}}
-{{- range (include "agent-platform.muster.governedKeys" (dict "root" $root "source" $source) | fromJsonArray) -}}
+{{- if and (hasKey $entry "family") (not (kindIs "string" $entry.family)) -}}
+{{- fail (printf "governedServers.%s.family: want a family name" $source) -}}
+{{- end -}}
+{{- range (include "agent-platform.muster.governedKeys" (dict "root" $root "source" $source "family" $entry.family) | fromJsonArray) -}}
 {{- if not (has . $seen) -}}
 {{- $server := dict "server" . "safe" ($entry.safe | default list) -}}
 {{- with $entry.role -}}{{- $_ := set $server "role" . -}}{{- end -}}
@@ -6954,6 +7314,24 @@ Usage: include "agent-platform.muster.serviceAccount" . | fromJson
 {{- $name = $name | default (include "agent-platform.musterFullname" .) -}}
 {{- end -}}
 {{- dict "name" $name "namespace" (include "agent-platform.muster.namespace" .) | toJson -}}
+{{- end -}}
+
+{{/*
+connector-manager's ServiceAccount, as JSON {name, namespace}:
+connector-manager.serviceAccount.name, else the release name connector-manager
+(its chart's full name, as the release name contains the chart name), in
+connector-manager's namespace. Fails the render while
+connector-manager.serviceAccount.create is false without a name: a grant to
+connector-manager would bind the namespace's default ServiceAccount.
+Usage: include "agent-platform.connectorManager.serviceAccount" . | fromJson
+*/}}
+{{- define "agent-platform.connectorManager.serviceAccount" -}}
+{{- $cm := index .Values "connector-manager" | default dict -}}
+{{- $name := dig "serviceAccount" "name" "" $cm -}}
+{{- if and (not (dig "serviceAccount" "create" true $cm)) (not $name) -}}
+{{- fail "connector-manager.serviceAccount.create is false without connector-manager.serviceAccount.name: the organizations' credential-api:manager binding (agent-platform.operator.credentialApiManagers) would bind the namespace's default ServiceAccount, which every pod there may run as; name connector-manager's ServiceAccount" -}}
+{{- end -}}
+{{- dict "name" ($name | default "connector-manager") "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" "connector-manager")) | toJson -}}
 {{- end -}}
 
 {{/*
@@ -7396,18 +7774,21 @@ comment inside the define.
 {{- define "agent-platform.agentManager.skillManagerFloor" -}}2.24.0{{- end -}}
 
 {{/*
-The first agent-manager release that keeps the shared skills credential
-(skills.sharedCredential, giantswarm/giantswarm#39247).
+The first VERIFIED agent-manager release with scoped issuance, durable
+retirement and release-revision fencing (agent-manager#664 / #690).
+Empty until that PR is merged and its published artifact is verified. 4.9.0
+does not contain it. Do not guess the next release number. Keep activation
+closed until the implementation release is known; admission can ship off.
 */}}
-{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}4.9.0{{- end -}}
+{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}{{- end -}}
 
 {{/*
 The shared skills credential (skillManager.sharedCredential.enabled): a Secret
 agent-manager keeps in every organization namespace with a token of the
 skills GitHub App that reads only the GitHub repositories of
-skillManager.sources, read-only. agent-manager composes it for an
-organization's agent whose git skills and plugins all come from them, and the
-connectivity chart's admission admits it only there. Turning it on shares
+skillManager.sources, read-only. agent-manager attaches it only to the
+configured git skills and plugins; unlisted public sources fetch anonymously.
+The connectivity chart's admission admits it only there. Turning it on shares
 those repositories with everyone who may write or run an agent in any
 organization. JSON {secretName, repositories}; {} while off.
 Usage: include "agent-platform.skills.sharedCredential" $ | fromJson
@@ -7420,20 +7801,37 @@ Usage: include "agent-platform.skills.sharedCredential" $ | fromJson
 {{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) -}}
 {{- fail "skillManager.sharedCredential.enabled needs components.agent-manager: agent-manager keeps the shared skills credential" -}}
 {{- end -}}
-{{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.sharedSkillsFloor" .))) -}}
-{{- fail (printf "skillManager.sharedCredential.enabled needs components.agent-manager.versionRange with a floor of %s or later: earlier releases do not keep the shared skills credential" (include "agent-platform.agentManager.sharedSkillsFloor" .)) -}}
-{{- end -}}
 {{- $repos := list -}}
+{{- $owner := "" -}}
 {{- range (dig "sources" list (.Values.skillManager | default dict)) -}}
 {{- $url := "" -}}
 {{- if kindIs "map" . }}{{ $url = dig "url" "" . }}{{ else }}{{ $url = toString . }}{{ end -}}
-{{- if not (hasPrefix "https://github.com/" $url) -}}
-{{- fail (printf "skillManager.sharedCredential.enabled: the skill source %s is not on github.com; the shared skills credential is a token of the skills GitHub App" $url) -}}
+{{- $url = trimSuffix ".git" (trimSuffix "/" (lower (trim $url))) -}}
+{{- if or (not (regexMatch "^https://github\\.com/[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9_.-]+$" $url)) (has (last (splitList "/" $url)) (list "." "..")) -}}
+{{- fail "skillManager.sharedCredential.enabled: each skill source must be a canonical HTTPS github.com repository URL" -}}
 {{- end -}}
+{{- $nextOwner := index (splitList "/" $url) 3 -}}
+{{- if and $owner (ne $owner $nextOwner) -}}
+{{- fail "skillManager.sharedCredential.enabled: all shared repositories must belong to one GitHub account" -}}
+{{- end -}}
+{{- $owner = $nextOwner -}}
 {{- if not (has $url $repos) }}{{ $repos = append $repos $url }}{{ end -}}
 {{- end -}}
 {{- if not $repos -}}
 {{- fail "skillManager.sharedCredential.enabled needs skillManager.sources: the shared skills credential reads only those repositories" -}}
+{{- end -}}
+{{- if gt (len $repos) 500 -}}
+{{- fail "skillManager.sharedCredential.enabled accepts at most 500 repositories" -}}
+{{- end -}}
+{{- if ne (dig "sharedCredential" "secretName" "agent-platform-shared-skills-token" .Values.skillManager) "agent-platform-shared-skills-token" -}}
+{{- fail "skillManager.sharedCredential.secretName must be agent-platform-shared-skills-token" -}}
+{{- end -}}
+{{- $floor := include "agent-platform.agentManager.sharedSkillsFloor" . -}}
+{{- if not $floor -}}
+{{- fail "skillManager.sharedCredential.enabled has no verified agent-manager release yet; verify the artifact containing agent-manager#664 and set agent-platform.agentManager.sharedSkillsFloor before activation" -}}
+{{- end -}}
+{{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $floor)) -}}
+{{- fail (printf "skillManager.sharedCredential.enabled needs an agent-manager versionRange floor of %s or later" $floor) -}}
 {{- end -}}
 {{- dict "secretName" (dig "sharedCredential" "secretName" "agent-platform-shared-skills-token" .Values.skillManager) "repositories" $repos | toJson -}}
 {{- else -}}
@@ -8524,6 +8922,45 @@ than silently staying stable-only.
 {{- end -}}
 
 {{/*
+The version constraint the OCIRepository of components.<key> selects with, as
+JSON {"range": ..., "filter": ...} — the one templates/components.yaml renders,
+and the one a check reads where the widening matters (muster's platformNamespaces
+floor, agent-manager's fluxNamespace floor), rather than an estimate of its own
+that could differ from it: the entry's range, or — for a chart released
+off this chart's tag (releasedWithChart) — this chart's exact version.
+gitops.prereleases widens a range (agent-platform.admitPrereleases; never the
+exact version, a dev channel's filtered one, nor a component with prereleases:
+false) and filters the tags to releases and release candidates
+(agent-platform.releaseTagFilter). A range whose own bound carries a pre-release
+gets the same filter whatever gitops.prereleases says. Empty strings where
+there is none.
+Usage: include "agent-platform.componentRef" (dict "root" $root "key" "<component>") | fromJson
+*/}}
+{{- define "agent-platform.componentRef" -}}
+{{- $root := .root -}}
+{{- $key := .key -}}
+{{- $g := $root.Values.gitops | default dict -}}
+{{- $c := index ($root.Values.components | default dict) $key | default dict -}}
+{{- $semver := toString ($c.versionRange | default "") -}}
+{{- $filter := toString ($c.semverFilter | default "") -}}
+{{- if $c.releasedWithChart -}}
+{{- $ownVersion := include "agent-platform.chartVersion" $root -}}
+{{- $selfRepo := trimSuffix "/" (($g.self | default dict).repository | default "") -}}
+{{- if and $semver (not $c.semverFilter) (eq (trimSuffix "/" ($c.repository | default "")) $selfRepo) -}}
+{{- fail (printf "components.%s.versionRange=%q pins a chart that is released with this chart: its version is this chart's own (%s), and a pin behind or ahead of it fails the release on every installation (giantswarm/agent-platform#431, #441, #339). Remove the pin. A development build keeps its knobs: a semverFilter selects a dev channel, another repository a chart pushed by hand" $key $semver $ownVersion) -}}
+{{- end -}}
+{{- if not $semver }}{{ $semver = $ownVersion }}{{ end -}}
+{{- else if and $semver $g.prereleases (not $c.semverFilter) (ne (toString $c.prereleases) "false") -}}
+{{- $widened := include "agent-platform.admitPrereleases" (dict "range" $semver "key" (printf "components.%s.versionRange" $key)) | fromJson -}}
+{{- $semver = $widened.range -}}
+{{- if $widened.admits }}{{ $filter = include "agent-platform.releaseTagFilter" $root }}{{ end -}}
+{{- else if and $semver (not $filter) (regexMatch "(^|[ ,])[<>=~^]+v?[0-9]+(\\.[0-9]+){0,2}-" $semver) -}}
+{{- $filter = include "agent-platform.releaseTagFilter" $root -}}
+{{- end -}}
+{{- dict "range" $semver "filter" $filter | toJson -}}
+{{- end -}}
+
+{{/*
 This chart's own version as its releases are published: <major>.<minor>.<patch>
 with a pre-release kept (a dev build is X.Y.Z-r<branch-hash>t<time>h<sha>, one
 version for the two charts of a commit) and build metadata dropped
@@ -8738,9 +9175,8 @@ Fail the render for an organizations setup that cannot work
     release's (the policies there name the operator's ServiceAccount in it);
   - an own agentPlatformOrganizations.operator,
     agentPlatformOrganizations.approvalReader,
-    agentPlatformOrganizations.credentialApiManager,
     agentPlatformOrganizations.musterSecretReader,
-    agentPlatformOrganizations.kustomizationReader or
+    agentPlatformOrganizations.kustomizationReader, credentialApi.managers or
     agentPlatformOrganizations.platformPublicAdmins value: the chart derives
     them, and the connectivity chart's admission policies admit and its
     bindings grant what they name;
@@ -8770,9 +9206,8 @@ Fail the render for an organizations setup that cannot work
 {{- if or $ownReader.clusterRole (dig "serviceAccount" "namespace" "" $ownReader) (dig "serviceAccount" "name" "" $ownReader) -}}
 {{- fail "agentPlatformOrganizations.approvalReader is set: the chart derives agent-manager's entry of the operator's additionalRoleBindings (agent-platform.operator.approvalReader), and the connectivity chart's admission policies admit the pair it names in every organization namespace — leave agentPlatformOrganizations.approvalReader unset" -}}
 {{- end -}}
-{{- $ownManager := dig "credentialApiManager" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
-{{- if or $ownManager.clusterRole (dig "serviceAccount" "namespace" "" $ownManager) (dig "serviceAccount" "name" "" $ownManager) -}}
-{{- fail "agentPlatformOrganizations.credentialApiManager is set: the chart derives agent-manager's credential-api entry of the operator's additionalRoleBindings (agent-platform.operator.credentialApiManager), and the connectivity chart's admission policies admit the pair it names in every organization namespace; leave agentPlatformOrganizations.credentialApiManager unset" -}}
+{{- if dig "managers" list (.Values.credentialApi | default dict) -}}
+{{- fail "credentialApi.managers is set: the chart derives the managers the operator binds to credential-api:manager (agent-platform.operator.credentialApiManagers), and the connectivity chart's admission policies admit the ServiceAccounts it names in every organization namespace; leave credentialApi.managers unset" -}}
 {{- end -}}
 {{- $ownMusterReader := dig "musterSecretReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownMusterReader.clusterRole (dig "serviceAccount" "namespace" "" $ownMusterReader) (dig "serviceAccount" "name" "" $ownMusterReader) -}}

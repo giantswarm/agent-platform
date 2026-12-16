@@ -14,7 +14,7 @@
   whose release values carry muster.mcpServer, the connectivity chart's
   MCPServers, agent-platform-mcps' families and, where the component checkouts
   sit beside this repository, every chart that renders an MCPServer) is in
-  governedServers or in governanceExempt; no safe entry is a floor; every safe
+  governedServers or covered by its connector approval; no safe entry is a floor; every safe
   entry names a tool of its server (the connectivity chart's approval maps
   here, the component charts' where their checkouts are beside this one); the
   connectivity and agent-platform-mcps kubernetes maps are equal.
@@ -80,6 +80,7 @@ looked for; the checks that need them say when they are skipped.
 from __future__ import annotations
 
 import atexit
+import json
 import os
 import re
 import shutil
@@ -222,6 +223,31 @@ FULL = [
 
 
 def check_governance() -> None:
+    kubernetes_server = {"cluster": "lab", "group": "kubernetes", "url": "https://k.example.test/mcp"}
+    named_servers = {
+        "cluster-tools": kubernetes_server,
+        "remote-tools": {**kubernetes_server, "namespace": "monitoring"},
+    }
+    named_args = ["--set", FLOOR_RANGE, "--set-json",
+                  "agent-platform-mcps.mcpServersByName=" + json.dumps(named_servers)]
+    named_entries = governed_entries(governance(named_args))
+    for key in ["cluster-tools", "monitoring/remote-tools"]:
+        if named_entries.get(key, {}).get("role") != "infrastructure":
+            fail(f"a named Kubernetes server must inherit infrastructure governance at {key}")
+    legacy_servers = [{**kubernetes_server, "name": "cluster-tools", "group": "prometheus"},
+                      {**kubernetes_server, "name": "remote-tools", "namespace": "separate"}]
+    mixed = governed_entries(governance(named_args + ["--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(legacy_servers)]))
+    if "cluster-tools" in mixed or any(mixed.get(key, {}).get("role") != "infrastructure"
+                                        for key in ["monitoring/remote-tools", "separate/remote-tools"]):
+        fail("governance must match the effective MCPServer group and namespace across both input formats")
+    family_entries = governed_entries(governance(named_args + [
+        "--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(legacy_servers),
+        "--set", "governedServers.mcp-kubernetes.family=",
+        "--set-json", 'governedServers.prometheus-family={"family":"prometheus","role":"infrastructure","safe":["execute_query"]}',
+    ]))
+    if (family_entries.get("cluster-tools", {}).get("safe") != ["execute_query"]
+            or any(key in family_entries for key in ["prometheus-family", "monitoring/remote-tools", "separate/remote-tools"])):
+        fail(f"governance must use the configured family and render only matching servers: {family_entries}")
     trusted = governance(["--set", FLOOR_RANGE])
     entries = governed_entries(trusted)
     if "        mode: trusted" not in trusted:
@@ -298,8 +324,8 @@ def check_governance() -> None:
     if "governedServers.model-manager.safe_list: unknown key" not in err:
         fail(f"an unknown key of a source must fail naming it:\n{err}")
     connectivity = doc(render_meta([]), "HelmRelease", "agent-platform-connectivity")
-    if connectivity and ("\n      governance:" in connectivity or "governedServers" in connectivity or "governanceExempt" in connectivity):
-        fail("governance, governedServers and governanceExempt must not reach the connectivity release (omitKeys)")
+    if connectivity and ("\n      governance:" in connectivity or "governedServers" in connectivity):
+        fail("governance and governedServers must not reach the connectivity release (omitKeys)")
     print("ok: governance renders muster's governance configuration (mode, governedServers per shipped server, keys, own entries, null sources), none below the floor, governed below the floor, the earlier shape, unknown keys and conflicting modes fail")
 
 
@@ -325,8 +351,8 @@ def values_block(text: str, key: str) -> list[str]:
     return out
 
 
-def sources(meta_dir: str) -> tuple[dict[str, str], dict[str, str]]:
-    """governedServers source -> role ('' for null) and governanceExempt source -> reason, from values.yaml."""
+def governed_sources(meta_dir: str) -> dict[str, str]:
+    """governedServers source -> role, with an empty role for a disabled source."""
     text = open(os.path.join(meta_dir, "values.yaml")).read()
     governed: dict[str, str] = {}
     cur = None
@@ -339,12 +365,7 @@ def sources(meta_dir: str) -> tuple[dict[str, str], dict[str, str]]:
         m = re.match(r"^    role: (\S+)", l)
         if m and cur:
             governed[cur] = m.group(1)
-    exempt = {}
-    for l in values_block(text, "governanceExempt"):
-        m = re.match(r'^  ([a-z0-9-]+): "(.+)"$', l)
-        if m:
-            exempt[m.group(1)] = m.group(2)
-    return governed, exempt
+    return governed
 
 
 def tools_map(text: str, header: re.Pattern[str]) -> dict[str, str]:
@@ -405,10 +426,12 @@ def check_write_like() -> None:
 
 
 def check_coverage() -> None:
-    governed, exempt = sources(META_DIR)
-    covered = {k for k, role in governed.items() if role} | set(exempt)
-    for k in set(governed) & set(exempt):
-        fail(f"{k} is both governed and exempt")
+    governed = {source: role for source, role in governed_sources(META_DIR).items() if role}
+    # These families expose reads and use connector approval.
+    approval_only_sources = {"capi", "prometheus"}
+    covered = set(governed) | approval_only_sources
+    for source in sorted(governed.keys() & approval_only_sources):
+        fail(f"{source} is declared both governed and approval-only")
     # 1. The meta chart's own picture, everything on.
     meta = render_meta(FULL + ["--set", FLOOR_RANGE, "--set", "components.mcp-kubernetes.enabled=true",
                                *[a for m in MANAGERS if m != "workspace-manager" for a in ("--set", f"components.{m}.enabled=true")],
@@ -443,7 +466,7 @@ def check_coverage() -> None:
                 shipped[repo] = "component chart renders an MCPServer"
     for src, why in sorted(shipped.items()):
         if src not in covered:
-            fail(f"{src} ({why}) ships an MCPServer that is neither in governedServers nor in governanceExempt: govern it with its reads safe, or exempt it with the reason")
+            fail(f"{src} ({why}) ships an MCPServer without coverage: add it to governedServers or verify its connector approval here")
     # 3. The rendered entries: every governed shipped source rendered, no floor is safe.
     rendered = governed_entries(block(doc(meta, "HelmRelease", "muster") or "", "      governance:"))
     for key, e in rendered.items():
@@ -462,6 +485,11 @@ def check_coverage() -> None:
     for repo in seen_siblings:
         text = open(os.path.join(siblings, repo, "helm", repo, "values.yaml")).read()
         if repo == "agent-platform-mcps":
+            families = block(text, "  families:")
+            for source in sorted(approval_only_sources):
+                approval = block(block(families, f"    {source}:"), "      approval:")
+                if not re.search(r"^        rule: Ask\b", approval, re.MULTILINE):
+                    fail(f"agent-platform-mcps family {source} must ask for tools without explicit approval")
             fam = tools_map(text, re.compile(r"^    kubernetes:\s*$"))
             if fam != maps["mcp-kubernetes"]:
                 fail(f"agent-platform-mcps' kubernetes family map differs from the connectivity chart's mcp-kubernetes map: {sorted(set(fam.items()) ^ set(maps['mcp-kubernetes'].items()))}")
@@ -482,7 +510,7 @@ def check_coverage() -> None:
             fail(f"governedServers.{src}.safe names no tool of its server: {unknown} (muster counts them in muster_governance_safe_list_unmatched)")
     missing = sorted(set(MANAGERS) - set(seen_siblings))
     note = f"; component checkouts not found for {missing}, their safe lists not checked against their tools" if missing else ""
-    print(f"ok: every shipped MCPServer source ({len(shipped)}) is governed or exempt, no floor is safe, safe entries name tools of their server ({len(maps)} maps), the two kubernetes maps agree" + note)
+    print(f"ok: every shipped MCPServer source ({len(shipped)}) is governed or covered by connector approval, no floor is safe, safe entries name tools of their server ({len(maps)} maps), the two kubernetes maps agree" + note)
 
 
 def check_approval_config() -> None:
@@ -614,7 +642,7 @@ def check_agent_manager_tool_approval() -> None:
             fail(f"no agent-manager HelmRelease with {args}")
         return block(hr, "      toolApproval:")
 
-    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
     if release(["--set", am]).split() != ["toolApproval:", "enabled:", "false"]:
         fail(f"below muster's agent approval floor agent-manager must bind no settings (toolApproval.enabled false):\n{release(['--set', am])}")
     on = release(["--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0"])
@@ -747,7 +775,7 @@ def check_approval() -> None:
 # components.muster.versionRange and components.agent-manager.versionRange,
 # so the default render is below every one of them.
 TEST_FLOORS = {"muster.governanceFloor": "5.90.0", "muster.agentApprovalFloor": "5.91.0",
-               "agentManager.toolApprovalFloor": "4.6.0", "muster.sessionBindingsPortFloor": "5.91.0",
+               "agentManager.toolApprovalFloor": "4.89.0", "muster.sessionBindingsPortFloor": "5.91.0",
                "muster.trustedClientsFloor": "5.94.0"}
 
 # A muster below the trusted-clients floor and above the others: one that
@@ -790,7 +818,7 @@ def check_floor_dependencies() -> None:
     governance floor is unset, whichever of them is set; governed mode and role
     floors fail with muster off."""
     dependent = ["agentManager.toolApprovalFloor", "muster.agentApprovalFloor", "muster.sessionBindingsPortFloor", "agentManager.agentChartV3Floor", "muster.trustedClientsFloor"]
-    values = {**TEST_FLOORS, "agentManager.agentChartV3Floor": "4.6.0"}
+    values = {**TEST_FLOORS, "agentManager.agentChartV3Floor": "4.89.0"}
     with tempfile.TemporaryDirectory(prefix="verify-floor-deps-") as tmp:
         for i, name in enumerate(dependent):
             os.makedirs(os.path.join(tmp, str(i)))
@@ -876,7 +904,7 @@ def check_default_agent_release_readable() -> None:
     the kagent namespace agent-manager manages: agent-manager gets get on it
     by name (muster.toolApproval.platformReleases), so a session of the
     default agent can read its tool approval settings for every person."""
-    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
     musters = "components.muster.versionRange=>=5.91.0 <6.0.0-0"
 
     def releases(args: list[str]) -> str:
@@ -912,7 +940,7 @@ def check_release_namespaces() -> None:
     renders, so agents an installation deploys through its own GitOps start
     sessions. An own list is kept and added to; without the default agent
     too; none below the floor."""
-    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
     below = "components.agent-manager.versionRange=>=4.1.0-rc.1 <5.0.0-0"
     musters = "components.muster.versionRange=>=5.91.0 <6.0.0-0"
 
@@ -946,7 +974,7 @@ def check_default_agent_on_remote_target() -> None:
     (muster.toolApproval.platformAgents), the Agent, the release its Flux
     labels name (<Flux namespace>/<target.name>-default-agent) and the
     release's own tools/toolset/default, and no platformReleases."""
-    am = "components.agent-manager.versionRange=>=4.6.0 <5.0.0-0"
+    am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
     musters = "components.muster.versionRange=>=5.91.0 <6.0.0-0"
     target = ["--set", "gitops.target.kubeConfig.secretRef.name=wc1-kubeconfig", "--set", "gitops.target.name=wc1",
               "--set", "gitops.namespace=flux-giantswarm"]

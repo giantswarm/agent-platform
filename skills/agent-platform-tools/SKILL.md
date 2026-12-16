@@ -126,7 +126,18 @@ grant Secret read access to bypass it. The refusal is Kubernetes authorization, 
 sign-in will not fix it.
 
 In an organization namespace a muster `MCPServer` names only `tenant-credential-*` Secrets of its
-own namespace ("may name only tenant credentials"): pick an existing one or add a new key.
+own namespace ("may name only tenant credentials"): pick an existing one or add a new key. In
+`public-agents` the same holds unless the writer may `get` the Secret it names.
+
+connector-manager's tools (from 0.3.0) take a connector's place as `organization` and `public`,
+never `namespace` (a call that sends it is refused). With `organization`: that organization's
+namespace, or its public namespace with `public: true`. Without it: the platform's Public connectors,
+in muster's namespace and, after the change-over, in `public-agents`, where a new one goes unless it
+forwards the person's identity. Platform servers (label `agent-platform.giantswarm.io/tool-group`)
+are not connectors: it neither lists, shows nor writes them. It has no `get_info`. From 0.4.0
+`get_connector` and `list_connectors` give each connector `permissions.updateConnector` and
+`permissions.deleteConnector`, and `list_connectors` gives `permissions.createConnectors` for the
+place the call names: what you may do, asked as you. A missing key means not known, not no.
 
 Where connector-manager is installed (`x_connector-manager_create_connector`, `update_connector`), a connector's
 key is a Secret reference in its spec: `headersFrom` (a header muster sends) or
@@ -198,7 +209,10 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
 - **Presets** fill in every tool once, on save, from the tools listed then: *Recommended* (rule Ask,
   read-only tools Allow, the rest Ask), *Allow all*, *Ask all*. `core_mcpserver_create` requires
   `preset` or explicit `approval`; `core_mcpserver_set_approval` changes them (pass `generation` from
-  `core_mcpserver_get` as `expectedGeneration`; a conflict means read again). Only a connector admin
+  `core_mcpserver_get` as `expectedGeneration`; a conflict means read again). connector-manager (0.2
+  and later) does the same: `x_connector-manager_create_connector` requires `preset` or `approval`,
+  and `x_connector-manager_set_connector_approval` changes them (pass the `etag` of `get_connector`
+  as `ifMatch`; `precondition_failed` means read again). Only a connector admin
   (whoever may update `mcpservers` in its namespace, the `connector-admin` role) may write them, and
   an agent writing them always asks a person. The portal wizard pre-selects *Allow all* on a trusted
   platform, *Recommended* on a governed one. The platform's management servers arrive on *Allow all*,
@@ -207,8 +221,10 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
 - **When a call asks**, you get an approval link (or an `approval_required` text with the URL). Give
   the person the link as is, wait, then call the tool again with the same arguments **as the same
   client** (any MCP session of it): approved, it runs once; declined, accept it and never retry
-  another way. Another client of the person asks anew. A workflow asks once, up front, for all its
-  steps. At most 3 calls of one client (10 of one person) wait at a time. Never press *Approve*
+  another way. When that run asks the person for input instead of finishing (a key page,
+  `input_required` or `-32042`), call again with their answer: the same approval covers it, and
+  only a run that finishes uses it up. Another client of the person asks anew. A workflow asks
+  once, up front, for all its steps. At most 3 calls of one client (10 of one person) wait at a time. Never press *Approve*
   yourself or ask the person to approve something you did not show them; with no person to open the
   link the call expires and is refused.
 - `core_approval_get` and `core_approval_decide` are for a trusted human UI backend only. They

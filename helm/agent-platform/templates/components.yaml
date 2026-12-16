@@ -349,6 +349,10 @@ giantswarm/agent-platform#439) is merged into the four components' own
 nodeSelector / tolerations on the same copy, so the muster, valkey, kagent and
 klaus-gateway releases carry it as their charts' knobs. */ -}}
 {{- include "agent-platform.scheduling.apply" (dict "values" $shaped) -}}
+{{- /* The agentgateway controller's budget is rewritten to the PDB spec the
+packaging chart renders as written, or removed while it is off, on the same
+copy (agent-platform.agentgateway.controllerBudget.apply). */ -}}
+{{- include "agent-platform.agentgateway.controllerBudget.apply" (dict "root" $root "values" $shaped) -}}
 {{- /* The managers that call the Kubernetes API as the person take their
 provider and requested audiences from global.identity where their blocks leave
 them unset, on the same copy, before identity.apply reads the provider. */ -}}
@@ -494,23 +498,12 @@ filtered one, nor a component with prereleases: false) to admit pre-releases, an
 candidates (agent-platform.releaseTagFilter). A range whose own bound carries a
 pre-release (a release candidate's floor, `>=1.8.2-rc.2 <1.9.0`) gets the same
 filter whatever gitops.prereleases says: Flux evaluates every pre-release tag
-against such a range, the branch builds of the repository included. */ -}}
-{{- $semver := $c.versionRange }}
-{{- $filter := $c.semverFilter }}
-{{- if $c.releasedWithChart }}
-{{- $ownVersion := include "agent-platform.chartVersion" $root }}
-{{- $selfRepo := trimSuffix "/" (($g.self | default dict).repository | default "") }}
-{{- if and $semver (not $c.semverFilter) (eq (trimSuffix "/" ($c.repository | default "")) $selfRepo) }}
-{{- fail (printf "components.%s.versionRange=%q pins a chart that is released with this chart: its version is this chart's own (%s), and a pin behind or ahead of it fails the release on every installation (giantswarm/agent-platform#431, #441, #339). Remove the pin. A development build keeps its knobs: a semverFilter selects a dev channel, another repository a chart pushed by hand" $key $semver $ownVersion) }}
-{{- end }}
-{{- if not $semver }}{{ $semver = $ownVersion }}{{ end }}
-{{- else if and $semver $g.prereleases (not $c.semverFilter) (ne (toString $c.prereleases) "false") }}
-{{- $widened := include "agent-platform.admitPrereleases" (dict "range" $semver "key" (printf "components.%s.versionRange" $key)) | fromJson }}
-{{- $semver = $widened.range }}
-{{- if $widened.admits }}{{ $filter = include "agent-platform.releaseTagFilter" $root }}{{ end }}
-{{- else if and $semver (not $filter) (regexMatch "(^|[ ,])[<>=~^]+v?[0-9]+(\\.[0-9]+){0,2}-" $semver) }}
-{{- $filter = include "agent-platform.releaseTagFilter" $root }}
-{{- end }}
+against such a range, the branch builds of the repository included. One helper
+(agent-platform.componentRef) computes it, here and for every check that reads
+the range a component really selects. */ -}}
+{{- $ref := include "agent-platform.componentRef" (dict "root" $root "key" $key) | fromJson }}
+{{- $semver := $ref.range }}
+{{- $filter := $ref.filter }}
 {{- $source := include "agent-platform.sourceName" (dict "child" $child "entry" $c "semver" $semver) }}
 {{- /* The owning team's annotation (see teamAnnotation above). */ -}}
 {{- $teamAnnotation := ne (toString $c.teamAnnotation) "false" }}

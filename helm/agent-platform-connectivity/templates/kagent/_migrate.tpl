@@ -277,13 +277,18 @@ afterwards, the identity keeps its reads on the 3.x line and no write there.
 The input of the run by hand of a connector move
 (agentManager.migration.connectorMove, giantswarm/giantswarm#39880;
 migrate-cronjob.yaml): while the migration renders and movedConnectors names a
-connector, a JSON object {movedConnectors, organizationNamespaces}, each a list
-of non-empty strings (organizationNamespaces without duplicates); empty
-otherwise, so nothing of the move renders. The entries reach agent-manager as
+connector, a JSON object {movedConnectors, organizationNamespaces,
+platformNamespaces}, each a list of non-empty strings without duplicates;
+empty otherwise, so nothing of the move renders. platformNamespaces is the
+list muster exposes without the namespace segment (its
+muster.platformNamespaces), which the meta chart forwards from muster's
+release (giantswarm/agent-platform#1696): the runs pass it as
+--platform-namespaces, so a move into one of them renames the server:
+selectors and keeps every tool: selector. The entries reach agent-manager as
 they are: its migrate refuses a malformed one before it reads anything. Fails
-on another kind, an empty entry, an organization namespace that is no
-namespace name (a DNS label; agent-platform-organization-migrate-scope names
-each in its rule), organization namespaces while agentPlatformOrganizations is
+on another kind, an empty entry, an organization or platform namespace that
+is no namespace name (a DNS label; agent-platform-organization-migrate-scope
+names each organization namespace in its rule), organization namespaces while agentPlatformOrganizations is
 off (there are none), and organization namespaces while
 agent-manager.agentChart.semver is no 3.x line: on the 2.x line migrate's
 1.x -> 2.x hop lists the AgentTemplates of every namespace it reads, which the
@@ -294,10 +299,10 @@ fail there before any write.
 {{- if include "agent-platform.kagent.migration" . -}}
 {{- $cm := dig "connectorMove" dict (.Values.agentManager.migration | default dict) | default dict -}}
 {{- if not (kindIs "map" $cm) -}}
-{{- fail (printf "agentManager.migration.connectorMove must be a map with movedConnectors and organizationNamespaces, got the %s %q" (kindOf $cm) (toString $cm)) -}}
+{{- fail (printf "agentManager.migration.connectorMove must be a map with movedConnectors, organizationNamespaces and platformNamespaces, got the %s %q" (kindOf $cm) (toString $cm)) -}}
 {{- end -}}
 {{- $out := dict -}}
-{{- range $key := list "movedConnectors" "organizationNamespaces" -}}
+{{- range $key := list "movedConnectors" "organizationNamespaces" "platformNamespaces" -}}
 {{- $v := dig $key list $cm | default list -}}
 {{- if not (kindIs "slice" $v) -}}
 {{- fail (printf "agentManager.migration.connectorMove.%s must be a list of non-empty strings, got the %s %q" $key (kindOf $v) (toString $v)) -}}
@@ -310,9 +315,11 @@ fail there before any write.
 {{- $_ := set $out $key ($v | uniq) -}}
 {{- end -}}
 {{- if $out.movedConnectors -}}
-{{- range $out.organizationNamespaces -}}
+{{- range $key := list "organizationNamespaces" "platformNamespaces" -}}
+{{- range get $out $key -}}
 {{- if or (gt (len .) 63) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" .)) -}}
-{{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces: %q is no namespace name (a DNS label: lower-case letters, digits and '-', at most 63 characters)" .) -}}
+{{- fail (printf "agentManager.migration.connectorMove.%s: %q is no namespace name (a DNS label: lower-case letters, digits and '-', at most 63 characters)" $key .) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if and $out.organizationNamespaces (not (include "agent-platform.organizations.enabled" .)) -}}
@@ -377,13 +384,24 @@ release version, one below those fails the render here. A tag that does not
 read as one (a digest-like or branch name) passes, and so does a branch build
 (X.Y.Z-r<branch-hash>t<time>h<sha>): it carries the last release's version
 and its prerelease sorts by the hash, so it says nothing about the flag, as
-the meta chart reads such a floor. Emits nothing.
+the meta chart reads such a floor. While the runs pass --platform-namespaces
+(connectorMove.platformNamespaces not empty), a release below 4.10.0-rc.1 on
+4.x (giantswarm/agent-manager#687) or 5.0.0-rc.37 on 5.x
+(giantswarm/agent-manager#675) fails the render the same way: its migrate
+would fail the run on the unknown flag. Emits nothing.
 */}}
 {{- define "agent-platform.kagent.migration.connectorMoveImage" -}}
 {{- $tag := toString .Values.agentManager.migration.image.tag -}}
 {{- $release := regexFind "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$" $tag -}}
-{{- if and $release (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $release).Prerelease))) (not (semverCompare ">=4.4.0-rc.1 <5.0.0-0 || >=5.0.0-rc.16" $release)) -}}
+{{- if and $release (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $release).Prerelease))) -}}
+{{- if not (semverCompare ">=4.4.0-rc.1 <5.0.0-0 || >=5.0.0-rc.16" $release) -}}
 {{- fail (printf "agentManager.migration.connectorMove.movedConnectors is set, but the migrate run's agent-manager (agentManager.migration.image.tag %q) has no --moved-connectors: it needs 4.4.0-rc.1 or later on 4.x, 5.0.0-rc.16 or later on 5.x; raise the floor of components.agent-manager.versionRange or set the tag (that starts the main run once, without the moved connectors)" $tag) -}}
+{{- end -}}
+{{- with (include "agent-platform.kagent.migration.connectorMove" . | default "{}" | fromJson).platformNamespaces -}}
+{{- if not (semverCompare ">=4.10.0-rc.1 <5.0.0-0 || >=5.0.0-rc.37" $release) -}}
+{{- fail (printf "agentManager.migration.connectorMove.platformNamespaces (%s, muster's platformNamespaces) is set, but the migrate run's agent-manager (agentManager.migration.image.tag %q) has no --platform-namespaces: the runs need 4.10.0-rc.1 or later on 4.x, 5.0.0-rc.37 or later on 5.x; raise the floor of components.agent-manager.versionRange or set the tag (that starts the main run once)" (join ", " .) $tag) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

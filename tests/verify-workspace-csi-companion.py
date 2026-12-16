@@ -19,7 +19,7 @@ Substrate worker nodes. Each case below pins one property:
   storage preset (then no CSIDriverConfig either: nothing to derive it from);
 - each preset (tests/fixtures/workspaces-csi-companion-{efs,azure-files}-values.yaml):
   exactly the companion's objects — two ServiceAccounts, the proxy ConfigMap,
-  ONE Service, ONE Deployment, ONE DaemonSet, the two Cilium policies, ONE
+  ONE Service, ONE Deployment and its PodDisruptionBudget, ONE DaemonSet, the two Cilium policies, ONE
   CSIDriverConfig named after the preset's driver and,
   for efs, a ClusterRole and binding on nodes get — the Service ahead of the
   Deployment (Substrate's service-DNS signer certifies a pod for the Services
@@ -59,6 +59,14 @@ Substrate worker nodes. Each case below pins one property:
 - cloud identity by values: the IRSA role annotates both ServiceAccounts, the
   workload-identity client id annotates them and labels both pod templates;
   nothing by default;
+- the controller survives a drained or replaced node: two replicas,
+  RollingUpdate with maxUnavailable 0, system-cluster-critical, a
+  topologySpreadConstraint per node and zone selecting the controller pods
+  and the revision, a PodDisruptionBudget of maxUnavailable 1 (AlwaysAllow)
+  that minAvailable replaces, through the meta chart too, readiness on the
+  driver's CSI Probe (the proxy listens before the driver serves); each knob
+  switches off; both bounds, a misspelt budget key and an unset replica count
+  fail naming the knob;
 - the overrides: the image, the controller's arguments appended and the node's
   replaced, the node selector and tolerations set on the node block win over
   the pool's, another socket directory moves the hostPath and the registration,
@@ -261,7 +269,7 @@ def preset(name: str) -> None:
     docs = documents(render)
     found = companion(docs)
     want = {("ServiceAccount", CONTROLLER), ("ServiceAccount", NODE), ("ConfigMap", PROXY_CONFIG), ("Service", CONTROLLER), ("Deployment", CONTROLLER),
-            ("DaemonSet", NODE), ("CiliumNetworkPolicy", f"{POLICY}-ingress"), ("CiliumNetworkPolicy", f"{POLICY}-egress"),
+            ("PodDisruptionBudget", CONTROLLER), ("DaemonSet", NODE), ("CiliumNetworkPolicy", f"{POLICY}-ingress"), ("CiliumNetworkPolicy", f"{POLICY}-egress"),
             ("CSIDriverConfig", p["driver"])}
     if efs:
         want |= {("ClusterRole", "t-csi-companion"), ("ClusterRoleBinding", "t-csi-companion")}
@@ -533,6 +541,54 @@ def overrides() -> None:
        "selector, another socket directory, other ports and another client identity move the render where they belong")
 
 
+CONTROLLER_SELECTOR = "app.kubernetes.io/component: controller\n{i}app.kubernetes.io/name: csi-companion\n"
+
+
+def disruption() -> None:
+    """The controller survives a drained or replaced node: two replicas rolled one at a time, spread over nodes and zones, at the driver charts' controller
+    priority, with a drainable budget; each knob off renders the single pod's spec without it."""
+    docs = companion(documents(conn(["-f", FIXTURES["efs"]])))
+    deploy = docs[("Deployment", CONTROLLER)]
+    if "\n  replicas: 2\n  strategy:\n    type: RollingUpdate\n    rollingUpdate:\n      maxUnavailable: 0\n      maxSurge: 1\n" not in deploy:
+        fail(f"the controller is not two replicas rolled one at a time (RollingUpdate, maxUnavailable 0):\n{deploy}")
+    if "      priorityClassName: system-cluster-critical\n" not in deploy:
+        fail(f"the controller does not run at system-cluster-critical:\n{deploy}")
+    for key in ("kubernetes.io/hostname", "topology.kubernetes.io/zone"):
+        constraint = (f"        - maxSkew: 1\n          topologyKey: {key}\n          whenUnsatisfiable: ScheduleAnyway\n          labelSelector:\n            matchLabels:\n"
+                      f"              {CONTROLLER_SELECTOR.format(i='              ')}          matchLabelKeys:\n            - pod-template-hash\n")
+        if constraint not in deploy:
+            fail(f"the controller does not spread over {key} by its selector and revision:\n{deploy}")
+    pdb = docs[("PodDisruptionBudget", CONTROLLER)]
+    if not pdb.endswith(f"spec:\n  maxUnavailable: 1\n  unhealthyPodEvictionPolicy: AlwaysAllow\n  selector:\n    matchLabels:\n      {CONTROLLER_SELECTOR.format(i='      ')}") \
+            or f"namespace: {NS}\n" not in pdb:
+        fail(f"the controller's budget is not maxUnavailable 1, AlwaysAllow, on the controller's selector in the release namespace:\n{pdb}")
+    knob = f"{COMPANION}.controller"
+    docs = companion(documents(conn(["-f", FIXTURES["efs"], "--set", f"{knob}.replicas=1", "--set", f"{knob}.priorityClassName=",
+                                     "--set", f"{knob}.spread.enabled=false", "--set", f"{knob}.podDisruptionBudget.enabled=false"])))
+    deploy = docs[("Deployment", CONTROLLER)]
+    if ("PodDisruptionBudget", CONTROLLER) in docs or "\n  replicas: 1\n" not in deploy or "priorityClassName" in deploy or "topologySpreadConstraints" in deploy:
+        fail(f"the knobs switched off still render a budget, a priority class or a spread, or replicas does not move:\n{deploy}")
+    driver = container(docs[("Deployment", CONTROLLER)], "driver")
+    if not re.search(r"readinessProbe:\n\s+httpGet:\n\s+path: /healthz\n\s+port: 9808\n", driver):
+        fail(f"the controller's readiness does not wait for the driver's CSI Probe (the sidecar's /healthz on 9808); the proxy listens before the driver serves:\n{driver}")
+    swapped = companion(documents(conn(["-f", FIXTURES["efs"], "--set", f"{knob}.podDisruptionBudget.minAvailable=1"])))[("PodDisruptionBudget", CONTROLLER)]
+    if "\n  minAvailable: 1\n" not in swapped or "maxUnavailable" in swapped:
+        fail(f"minAvailable does not replace the default maxUnavailable:\n{swapped}")
+    wiring = documents(helm(META, ["-f", FIXTURES["efs"], "--set", f"{knob}.podDisruptionBudget.minAvailable=1"]))[("HelmRelease", "agent-platform-connectivity")]
+    forwarded = re.search(r"^        csiCompanion:\n(?:          .*\n)*?            podDisruptionBudget:\n((?:              .*\n)+)", wiring, re.M)
+    if not forwarded or "              minAvailable: 1\n" not in forwarded.group(1) or "maxUnavailable" in forwarded.group(1):
+        fail(f"the meta chart does not forward minAvailable alone, so the connectivity release would see both bounds:\n{forwarded.group(0) if forwarded else wiring}")
+    must_fail(CONNECTIVITY, [*CONN, "-f", FIXTURES["efs"], "--set", f"{knob}.podDisruptionBudget.minAvailable=1", "--set", f"{knob}.podDisruptionBudget.maxUnavailable=1"],
+              "sets both minAvailable and maxUnavailable", "a budget with both minAvailable and maxUnavailable", ci_values=False)
+    must_fail(CONNECTIVITY, [*CONN, "-f", FIXTURES["efs"], "--set", f"{knob}.podDisruptionBudget.maxUnavailble=1"],
+              "podDisruptionBudget.maxUnavailble is not one of", "a misspelt budget key", ci_values=False)
+    must_fail(CONNECTIVITY, [*CONN, "-f", FIXTURES["efs"], "--set", f"{knob}.replicas=null"],
+              "controller.replicas is unset", "an unset replica count", ci_values=False)
+    ok("the controller runs two replicas rolled one at a time, Ready once its driver answers the CSI Probe, at system-cluster-critical, spread over nodes and "
+       "zones by its selector and revision, under a budget of maxUnavailable 1 (AlwaysAllow) that minAvailable replaces, through the meta chart too; replicas, "
+       "the priority class, the spread and the budget each switch off; both bounds, a misspelt budget key and an unset replica count fail")
+
+
 def own_driver() -> None:
     own = ["--set", f"{CSI}.name=efs.csi.aws.com", "--set", f"{CSI}.controllerEndpoint=tcp://own.storage.svc:4444",
            "--set", f"{CSI}.nodeSocketOverride=unix:///var/lib/kubelet/plugins/own/csi.sock", "--set", f"{CSI}.tls.serverName=own.storage.svc"]
@@ -592,6 +648,7 @@ def main() -> int:
         pod_labels_stable(name)
     identity()
     overrides()
+    disruption()
     own_driver()
     guards()
     return 0

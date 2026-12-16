@@ -12,9 +12,11 @@ case below pins one property of that:
 - on: ONE OCIRepository (the catalog's connector-manager chart on its range: stable
   releases only with a stable range, release tags and release candidates only with a
   release-candidate floor) and ONE
-  HelmRelease after muster, the block forwarded with the sign-in derived (oauth.idp issuer
-  and audience from global.identity, else muster's login; the issuer's CA from
-  global.identity.ca; muster.mcpServer.auth.requiredAudiences from
+  HelmRelease after muster, the block forwarded with the sign-in derived in
+  helm-mcp-lib's oauth layout (oauth.resourceServer.authorizationServers the issuer;
+  oauth.authorizationServer.openIDProvider's issuer and client ID from muster's login only
+  where global.identity leaves them unset, no client Secret, no CA: the chart reads
+  global.identity itself; muster.mcpServer.auth.requiredAudiences from
   global.identity.kubernetes.audiences), namespaces.default muster's namespace, the
   musterPeers muster's pods in muster's namespace, no commit mode, no credential-api;
   connectivity receives the roster entry and exactly the MCP backend entry: the MCP port,
@@ -22,15 +24,21 @@ case below pins one property of that:
 - namespaces.selector is the mcpServerNamespaceSelector muster's release gets, with the
   organizations off and on, after the change-over, and with an own selector of muster's;
   with muster serving public-agents (its mcpServerNamespaceSelectors from muster
-  5.75.0-rc.1), the organization selector, the list's first entry: no connector in
-  public-agents;
+  5.75.0-rc.1), the organization selector, the list's first entry;
+  namespaces.public, where new Public connectors go (connector-manager 0.3.0 and later), is public-agents
+  only while the change-over is on and muster serves public-agents (an own empty value
+  takes it), and absent otherwise: the organizations off or on, and the change-over with
+  muster below 5.75.0-rc.1;
   namespaces.default follows muster.muster.namespace and inKagentNamespace;
+- the governance entry muster gets for connector-manager: the reads list_connectors and
+  get_connector are safe, and get_info, which 0.3.0 removed, is not;
 - muster.url and muster.oauthCallbackPath from muster's mcpClient while it is on;
 - commit mode (github.tokenExchange) from muster's token broker client connector-manager: the
   client ID is the brokerClients key muster registers, whatever the Secret's client-id, and
   the Secret is in the reference's namespace, else muster's;
-- own values stand: the sign-in, muster.url and its callback path, musterPeers,
-  requiredAudiences, the exchange;
+- own values stand: the sign-in (the OpenID Provider, the advertised authorization
+  servers, the key and credential-api, the login egress following the own issuer),
+  muster.url and its callback path, musterPeers, requiredAudiences, the exchange;
 - muster off: the registration off, no dependsOn, no namespaces;
 - the entry without the chart's NetworkPolicy or its OAuth;
 - the connectivity chart's Cilium policy for the connector-manager's pods, rendered from the
@@ -39,7 +47,9 @@ case below pins one property of that:
   allowances add up, so muster is admitted only by the chart's own policy), and with that
   policy off muster's pods in muster's namespace on the MCP port too (the release
   namespace, or kagent with inKagentNamespace);
-- the guards: no issuer, a differing namespace or selector, the exchange's broker without
+- the guards: no issuer, an own oauth.idp (the 0.1.x layout connector-manager refuses
+  from 0.2.0), a differing namespace, selector or public namespace (another one after the
+  change-over, public-agents before it, one that is no string), the exchange's broker without
   a baseUrl, with two audiences, another secret key, or a Secret in another namespace than
   the manager's (the reference's, or muster.muster.namespace).
 
@@ -190,7 +200,7 @@ def main(meta: str) -> int:
         fail("the release values carry no global")
     vals.pop("global")
     expect(vals, {
-        "oauth": {"idp": {"issuer": "https://dex.ci.example.com", "audiences": ["platform"], "caSecret": {"name": "dex-ca", "key": "ca.crt"}}},
+        "oauth": {"resourceServer": {"authorizationServers": ["https://dex.ci.example.com"]}},
         "muster": {"mcpServer": {"auth": {"requiredAudiences": ["dex-k8s-authenticator"]}}},
         "namespaces": {"default": NS},
         "networkPolicy": {"musterPeers": MUSTER_PEERS},
@@ -205,11 +215,33 @@ def main(meta: str) -> int:
     }, "networkPolicy.mcpBackends.connector-manager")
     ok(f"on: one OCIRepository ({REPOSITORY}/{NAME}, {rng}) and one HelmRelease after muster, the sign-in derived from global.identity, "
        "muster's namespace and pods, no commit mode; connectivity gets the roster entry and the MCP backend entry (MCP port, no ingress policy, API and login egress)")
+    # connector-manager has no get_info from 0.3.0: a safe entry that names it matches no tool.
+    governed = d[("HelmRelease", "muster")]["spec"]["values"]["muster"]["governance"]["governedServers"]
+    expect([e.get("safe") for e in governed if e.get("role") == "connectorManager"], [["list_connectors", "get_connector"]],
+           "muster's governance entry for connector-manager: its safe reads")
+    ok("muster governs connector-manager with the safe reads list_connectors and get_connector, without get_info")
 
-    vals = values(meta, [*NO_ISSUER, "--set", "global.identity.clientId=", "--set", "muster.muster.oauth.server.dex.issuerUrl=https://login.ci.example.com",
-                         "--set", "muster.muster.oauth.server.dex.clientId=muster-client"])
-    expect(vals["oauth"], {"idp": {"issuer": "https://login.ci.example.com", "audiences": ["muster-client"]}}, "the sign-in from muster's login")
-    ok("the sign-in from muster's OAuth server without global.identity")
+    # muster's login names a Secret too: a resource server takes none.
+    login = [*NO_ISSUER, "--set", "global.identity.clientId=",
+             "--set", "muster.muster.oauth.server.dex.issuerUrl=https://login.ci.example.com/",
+             "--set", "muster.muster.oauth.server.dex.clientId=muster-client", "--set", "muster.muster.oauth.server.existingSecret=muster-login"]
+    vals = values(meta, login)
+    expect(vals["oauth"], {"resourceServer": {"authorizationServers": ["https://login.ci.example.com"]},
+                           "authorizationServer": {"openIDProvider": {"issuer": "https://login.ci.example.com/", "client": {"id": "muster-client"}}}},
+           "the sign-in from muster's login")
+    vals = values(meta, [*login, "--set", "global.identity.clientId=platform"])
+    expect(vals["oauth"], {"resourceServer": {"authorizationServers": ["https://login.ci.example.com"]},
+                           "authorizationServer": {"openIDProvider": {"issuer": "https://login.ci.example.com/"}}},
+           "the sign-in from muster's login, global.identity naming the client")
+    ok("the sign-in from muster's OAuth server where global.identity leaves it unset (the issuer advertised without its trailing slash), "
+       "no client Secret")
+    # credential-api without an own key (the chart generates it from 0.2.0-rc.10),
+    # and an own empty list of authorization servers, which helm-mcp-lib refuses.
+    api = "http://credential-api.agent-platform-credential-api.svc:8080"
+    vals = values(meta, [*IDENTITY, "--set", f"{NAME}.credentials.apiURL={api}", "--set-json", f"{NAME}.oauth.resourceServer.authorizationServers=[]"])
+    expect((vals["oauth"], vals["credentials"]), ({"resourceServer": {"authorizationServers": ["https://dex.ci.example.com"]}}, {"apiURL": api}),
+           "credential-api without an own key, and an own empty authorizationServers")
+    ok("credential-api without an own key renders and derives no key; an own empty authorizationServers list takes the issuer")
 
     # --- the namespaces muster serves -------------------------------------------
     # Below muster 5.75.0-rc.1 muster takes one selector.
@@ -229,17 +261,29 @@ def main(meta: str) -> int:
         expect(muster, selector, f"{what}: muster's mcpServerNamespaceSelector")
         expect(ns.get("selector"), muster, f"{what}: connector-manager's namespaces.selector against muster's")
         expect(ns["default"], rel["muster"]["targetNamespace"], f"{what}: namespaces.default against muster's namespace")
+        # muster serves no public-agents here, so new Public connectors stay in
+        # muster's namespace, also after the change-over.
+        expect(ns.get("public"), None, f"{what}: namespaces.public")
     # From muster 5.75.0-rc.1, the chart's default range, muster serves
     # public-agents too, by a list (giantswarm/giantswarm#39882);
     # connector-manager takes one selector and keeps the organizations', the
-    # list's first entry.
+    # list's first entry. It reaches public-agents as its namespaces.public,
+    # from the change-over only.
     org = {"matchExpressions": [{"key": "agent-platform.giantswarm.io/organization", "operator": "Exists"}]}
-    rel = releases(meta, [*IDENTITY, *ORGANIZATIONS])
-    muster = rel["muster"]["values"]["muster"]
-    expect((muster.get("mcpServerNamespaceSelector"), muster.get("mcpServerNamespaceSelectors")),
-           (None, [org, {"matchLabels": {"kubernetes.io/metadata.name": "public-agents"}}]), "muster serving public-agents: muster's selectors")
-    expect(rel[NAME]["values"]["namespaces"].get("selector"), org,
-           "muster serving public-agents: connector-manager's namespaces.selector, the organization selector without public-agents")
+    public = {"matchLabels": {"kubernetes.io/metadata.name": "public-agents"}}
+    change_over = ["--set", "platformPublicNamespace.changeOver=true"]
+    for what, extra, want_public in (
+        ("muster serving public-agents", [], None),
+        ("muster serving public-agents, after the change-over", change_over, "public-agents"),
+        ("muster serving public-agents, after the change-over, an own empty namespaces.public", [*change_over, "--set", f"{NAME}.namespaces.public="],
+         "public-agents"),
+    ):
+        rel = releases(meta, [*IDENTITY, *ORGANIZATIONS, *extra])
+        muster = rel["muster"]["values"]["muster"]
+        expect((muster.get("mcpServerNamespaceSelector"), muster.get("mcpServerNamespaceSelectors")), (None, [org, public]), f"{what}: muster's selectors")
+        ns = rel[NAME]["values"]["namespaces"]
+        expect((ns.get("selector"), ns.get("public")), (org, want_public),
+               f"{what}: connector-manager's namespaces.selector (the organization selector) and namespaces.public")
     rel = releases(meta, [*IDENTITY, "--set", "components.muster.inKagentNamespace=true", "--set", "components.kagent.enabled=true", "--set", "kagent.namespaceOverride=kagent"])
     expect(rel[NAME]["values"]["namespaces"], {"default": "kagent"}, "with muster in the kagent namespace, namespaces")
     expect(rel[NAME]["values"]["networkPolicy"]["musterPeers"][0]["namespaceSelector"], {"matchLabels": {"kubernetes.io/metadata.name": "kagent"}},
@@ -247,7 +291,8 @@ def main(meta: str) -> int:
     expect(values(meta, [*IDENTITY, "--set", "muster.muster.namespace=muster-servers"])["namespaces"], {"default": "muster-servers"},
            "with muster.muster.namespace, namespaces")
     ok("namespaces.selector is muster's own (none, the organizations', after the change-over, an installation's), the organizations' while muster "
-       "serves public-agents beside them, namespaces.default muster's namespace")
+       "serves public-agents beside them, namespaces.public public-agents only after the change-over with muster serving it, "
+       "namespaces.default muster's namespace")
 
     # --- muster's public URL and callback ----------------------------------------
     vals = values(meta, [*IDENTITY, "--set", "muster.muster.oauth.mcpClient.enabled=true", "--set", "muster.muster.oauth.mcpClient.publicUrl=https://muster.ci.example.com",
@@ -270,20 +315,36 @@ def main(meta: str) -> int:
     # --- own values stand ---------------------------------------------------------------
     vals = values(meta, [*IDENTITY, *COMMIT, "--set", "global.identity.ca.secretName=dex-ca",
                          "--set", "muster.muster.oauth.mcpClient.enabled=true", "--set", "muster.muster.oauth.mcpClient.publicUrl=https://muster.ci.example.com",
-                         "--set", f"{NAME}.oauth.idp.issuer=https://own.example.com", "--set", f"{NAME}.oauth.idp.audiences[0]=own",
-                         "--set", f"{NAME}.oauth.idp.caSecret.name=own-ca", "--set", f"{NAME}.muster.url=https://own-muster.example.com",
+                         "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.issuer=https://own.example.com",
+                         "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.client.id=own",
+                         "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.name=own-ca",
+                         "--set-json", f'{NAME}.oauth.resourceServer.authorizationServers=["https://own-as.example.com"]',
+                         "--set", f"{NAME}.oauth.encryptionKey.secretKeyRef.name=own-key",
+                         "--set", f"{NAME}.credentials.apiURL=http://credential-api.agent-platform-credential-api.svc:8080",
+                         "--set", f"{NAME}.muster.url=https://own-muster.example.com",
                          "--set", f"{NAME}.muster.oauthCallbackPath=/own", "--set-json", f"{NAME}.muster.mcpServer.auth.requiredAudiences=[]",
                          "--set-json", f"{NAME}.networkPolicy.musterPeers=[]",
                          "--set", f"{NAME}.github.tokenExchange.tokenEndpoint=https://broker.example.com/token",
                          "--set", f"{NAME}.github.tokenExchange.audience=own-app", "--set", f"{NAME}.github.tokenExchange.existingSecret=own-broker",
                          "--set", f"{NAME}.github.tokenExchange.clientID=own-client"])
-    expect(vals["oauth"], {"idp": {"issuer": "https://own.example.com", "audiences": ["own"], "caSecret": {"name": "own-ca"}}}, "the own sign-in")
+    expect(vals["oauth"], {"authorizationServer": {"openIDProvider": {"issuer": "https://own.example.com", "client": {"id": "own"},
+                                                                       "certificateAuthority": {"secretKeyRef": {"name": "own-ca"}}}},
+                           "resourceServer": {"authorizationServers": ["https://own-as.example.com"]},
+                           "encryptionKey": {"secretKeyRef": {"name": "own-key"}}}, "the own sign-in")
+    expect(vals["credentials"], {"apiURL": "http://credential-api.agent-platform-credential-api.svc:8080"}, "the own credential-api")
     expect(vals["muster"], {"url": "https://own-muster.example.com", "oauthCallbackPath": "/own", "mcpServer": {"auth": {"requiredAudiences": []}}}, "the own muster keys")
     expect(vals["networkPolicy"], {"musterPeers": []}, "the own musterPeers")
     expect(vals["github"], {"tokenExchange": {"tokenEndpoint": "https://broker.example.com/token", "audience": "own-app", "existingSecret": "own-broker",
                                               "clientID": "own-client"}},
            "the own exchange")
-    ok("own values stand: the sign-in, muster.url and its callback, requiredAudiences, musterPeers, the exchange")
+    issuer = ["--set", f"{NAME}.oauth.authorizationServer.openIDProvider.issuer=https://own.example.com"]
+    rel = releases(meta, [*IDENTITY, *issuer])
+    expect(rel[NAME]["values"]["oauth"]["resourceServer"], {"authorizationServers": ["https://own.example.com"]},
+           "the authorization servers advertised for the own issuer")
+    expect(rel["agent-platform-connectivity"]["values"]["networkPolicy"]["mcpBackends"][NAME]["identityProvider"],
+           {"provider": "dex", "issuerUrl": "https://own.example.com"}, "the login egress for the own issuer")
+    ok("own values stand: the sign-in (the OpenID Provider, the authorization servers, the key, credential-api; the advertised "
+       "issuer and the login egress follow the own issuer), muster.url and its callback, requiredAudiences, musterPeers, the exchange")
 
     # --- muster off ---------------------------------------------------------------------------
     hr = releases(meta, [*IDENTITY, "--set", "components.muster.enabled=false"])[NAME]
@@ -325,8 +386,16 @@ def main(meta: str) -> int:
     # --- guards -----------------------------------------------------------------------------------
     for flags, needle, what in (
         (NO_ISSUER, "needs the platform's login", "no issuer"),
+        ([*IDENTITY, "--set", f"{NAME}.oauth.idp.issuer=https://dex.ci.example.com"],
+         "oauth.idp is the layout of connector-manager 0.1.x", "an own oauth.idp"),
         ([*IDENTITY, "--set", f"{NAME}.namespaces.default=elsewhere"], "differs from muster's namespace", "a differing namespaces.default"),
         ([*IDENTITY, *ORGANIZATIONS, "--set-json", f"{NAME}.namespaces.selector={{}}"], "differs from the mcpServerNamespaceSelector", "a differing namespaces.selector"),
+        ([*IDENTITY, *ORGANIZATIONS, "--set", "platformPublicNamespace.changeOver=true", "--set", f"{NAME}.namespaces.public=elsewhere"],
+         "namespaces.public (elsewhere) differs", "a namespaces.public other than public-agents after the change-over"),
+        ([*IDENTITY, *ORGANIZATIONS, "--set", f"{NAME}.namespaces.public=public-agents"],
+         "namespaces.public (public-agents) differs", "namespaces.public public-agents before the change-over"),
+        ([*IDENTITY, "--set-json", f"{NAME}.namespaces.public=false"], "namespaces.public (false) differs",
+         "a namespaces.public that is no string (the connector-manager chart takes a string only)"),
         ([*IDENTITY, "--set-json", f"muster.muster.oauth.server.tokenExchangeBroker={BROKER}", "--set", "muster.muster.oauth.server.baseUrl="],
          "baseUrl is empty", "a broker without muster's baseUrl"),
         ([*IDENTITY, *COMMIT, "--set-json", 'muster.muster.oauth.server.tokenExchangeBroker.clientAudiences.connector-manager=["a","b"]'],

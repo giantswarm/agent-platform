@@ -185,30 +185,6 @@
                         }
                     }
                 },
-                "credentialApiManager": {
-                    "type": "object",
-                    "description": "agent-manager's credential-api entry of the operator's additionalRoleBindings, derived by the meta chart while the organizations, agent-manager and credential-api are on (agent-platform.operator.credentialApiManager there): agent-platform-operator binds the ServiceAccount to credential-api:manager in every organization namespace, so agent-manager opens credential-api operations there and in no namespace it is not bound in. Set, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Unset: no binding is admitted. Never set it yourself.",
-                    "additionalProperties": false,
-                    "properties": {
-                        "clusterRole": {
-                            "type": "string",
-                            "description": "The ClusterRole."
-                        },
-                        "serviceAccount": {
-                            "type": "object",
-                            "description": "agent-manager's ServiceAccount.",
-                            "additionalProperties": false,
-                            "properties": {
-                                "name": {
-                                    "type": "string"
-                                },
-                                "namespace": {
-                                    "type": "string"
-                                }
-                            }
-                        }
-                    }
-                },
                 "enabled": {
                     "type": "boolean",
                     "description": "Install agent-platform-operator and render the organizations' role, admission policies and access. Needs kagent (components.kagent.enabled), Agent Substrate, kagent.fluxServiceAccountName, llmRouting.enabled with a model whose provider the listener serves (Anthropic, Mistral or OpenAI) and llmRouting.modelConfigPolicy.enabled on an API server that serves admissionregistration.k8s.io/v1 MutatingAdmissionPolicy, and global.domain or apiHostnames: the render fails without them. The rollout gate: off by default for now (see above)."
@@ -219,7 +195,7 @@
                 },
                 "fluxNamespace": {
                     "type": "string",
-                    "description": "The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get on every Kustomization here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not, and, while the migrate run reads the organization namespaces (the 3.x preflight or cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get on every Kustomization and GitRepository here for the run's ServiceAccount. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces."
+                    "description": "The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get and list on every Kustomization and get on every GitRepository here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not, and, while the migrate run reads the organization namespaces (the 3.x preflight or cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get on every Kustomization and GitRepository here for the run's ServiceAccount. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces."
                 },
                 "fluxPathPrefix": {
                     "type": "string",
@@ -572,6 +548,24 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "managers": {
+                    "type": "array",
+                    "description": "The managers agent-platform-operator binds to credential-api:manager in every organization namespace, as ServiceAccounts {namespace, name}: the meta chart derives them (agent-platform.operator.credentialApiManagers there), agent-manager and connector-manager while each is on. With the organizations on, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Empty: no binding is admitted. Never set it yourself.",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "namespace": {
+                                "type": "string",
+                                "minLength": 1
+                            }
+                        }
+                    }
+                },
                 "namespace": {
                     "type": "string"
                 }
@@ -2774,6 +2768,25 @@
                                             "type": "object",
                                             "additionalProperties": true
                                         },
+                                        "podDisruptionBudget": {
+                                            "type": "object",
+                                            "additionalProperties": true,
+                                            "properties": {
+                                                "enabled": {
+                                                    "type": "boolean"
+                                                },
+                                                "unhealthyPodEvictionPolicy": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        },
+                                        "priorityClassName": {
+                                            "type": "string"
+                                        },
+                                        "replicas": {
+                                            "type": "integer",
+                                            "minimum": 1
+                                        },
                                         "resources": {
                                             "type": "object",
                                             "additionalProperties": true,
@@ -2804,6 +2817,33 @@
                                                             "type": "string"
                                                         }
                                                     }
+                                                }
+                                            }
+                                        },
+                                        "spread": {
+                                            "type": "object",
+                                            "additionalProperties": false,
+                                            "properties": {
+                                                "enabled": {
+                                                    "type": "boolean"
+                                                },
+                                                "maxSkew": {
+                                                    "type": "integer",
+                                                    "minimum": 1
+                                                },
+                                                "topologyKeys": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    },
+                                                    "minItems": 1
+                                                },
+                                                "whenUnsatisfiable": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "ScheduleAnyway",
+                                                        "DoNotSchedule"
+                                                    ]
                                                 }
                                             }
                                         },

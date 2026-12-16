@@ -1,8 +1,8 @@
 ---
 name: agent-platform-agent-management
-description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read or evaluate one of its sessions.
+description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read, continue or evaluate one of its sessions.
 metadata:
-  version: "3.12.0"
+  version: "3.13.0"
 ---
 
 # Managing agents and their building blocks
@@ -210,6 +210,19 @@ initial A2A turn. An approval or URL interaction may leave that task waiting for
 the person; the portal resumes the same task after their answer. A started
 session or an accepted URL interaction does not authorize the pending operation.
 
+`start_session` and `x_agent-manager_send_session_message` answer once the agent accepted the turn;
+poll `x_agent-manager_get_session` with `lastTurns: 1` until the turn is final.
+
+- **A follow-up**: `send_session_message` with `sessionId`, `message` and a `requestId` you reuse on
+  a retry (it sends once). Refused with `conflict` while the last turn runs: poll, then send.
+- **A paused turn** (`INPUT_REQUIRED` or `AUTH_REQUIRED`, its `input` in `get_session`): call
+  `send_session_message` with `sessionId` and no `message`. agent-manager asks the person in a form
+  of your MCP client (the agent's questions, or a yes or no per tool call, rejected unless they say
+  yes) and sends their answer. Never answer for them; the tool takes no answer from you. Declined
+  or cancelled, nothing is sent and the turn keeps waiting: do not call again unless they ask.
+  A client without form elicitation, and a sign-in pause, are refused: the person answers in the
+  portal.
+
 If an unchanged retry fails with invalid request state after reaching another
 Muster replica, ask the platform owner to check that all replicas read the same
 `oauth-encryption-key` from the existing OAuth Secret. This key also encrypts
@@ -312,7 +325,9 @@ stored credentials; do not replace it to repair a retry. See
   needs, and only where the installation offers them (both are opt-in: `x_toolchain-manager_*`,
   `x_workspace-manager_*` in `filter_tools`); otherwise leave them out.
 - **Skills**: always pinned (the tools pin at write time); pins and private repositories:
-  `agent-platform-skill-authoring`.
+  `agent-platform-skill-authoring`. With shared private skills enabled, an unsupported private
+  source is refused before a create or update writes anything. Check `get_info.sharedSkills`
+  for the configured sources and credential health; do not create a hand-made Secret.
 - **Egress**: none unless the job needs an origin; a named `EgressPolicy` where one fits, raw origins otherwise.
   Tenant admins write policies; a change to one reaches its agents from their next session.
 - **Credentials**: an existing model key or egress credential is named in the lists —

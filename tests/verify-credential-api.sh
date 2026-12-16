@@ -24,7 +24,7 @@ grep -Eq 'credentialOrigin: https://credentials.platform.example.test' "$test_di
 grep -Eq 'issuer: https://dex.example.test' "$test_directory/enabled.yaml"
 grep -Eq 'clientId: credential-api' "$test_directory/enabled.yaml"
 grep -Eq 'kubernetesAudience: dex-k8s-authenticator' "$test_directory/enabled.yaml"
-grep -Eq 'semver: ">=0.8.0 <0.9.0"' "$test_directory/enabled.yaml"
+grep -Eq 'semver: ">=0.9.0 <0.10.0"' "$test_directory/enabled.yaml"
 # The platform Valkey's full Service name: credential-api runs in its own namespace.
 grep -Eq 'address: valkey\.[a-z0-9-]+\.svc:6379' "$test_directory/enabled.yaml"
 "$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
@@ -170,22 +170,23 @@ if [ -n "$(manager_bindings "$test_directory/connectivity-off.yaml")" ]; then
   exit 1
 fi
 
-# With the organizations on, the meta chart adds agent-manager's credential-api:manager pair to the
-# operator's additionalRoleBindings and hands the same pair to the connectivity release, whose admission
-# admits that binding (verify-organization-admission proves the admission on an API server).
-meta_pair() {
+# With the organizations on, the meta chart binds the managers that run beside credential-api
+# (agent-manager, connector-manager) to credential-api:manager in the operator's additionalRoleBindings,
+# one entry with every manager, and hands the same list to the connectivity release as
+# credentialApi.managers, whose admission admits that binding (verify-organization-admission proves the
+# admission on an API server).
+meta_managers() {
   python3 -I - "$1" <<'PY'
 import json, sys, yaml
-pair = {"clusterRole": "credential-api:manager", "serviceAccount": {"namespace": "agent-platform", "name": "agent-manager"}}
-bound = forwarded = False
+bound = forwarded = None
 for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
     if doc and doc.get("kind") == "HelmRelease":
         values = doc["spec"].get("values") or {}
         if doc["metadata"]["name"] == "agent-platform-operator":
-            bound = pair in [{"clusterRole": b["clusterRoleName"], "serviceAccount": {"namespace": sub["namespace"], "name": sub["name"]}} for b in values.get("additionalRoleBindings") or [] for sub in b["subjects"]]
+            bound = [[s["name"] for s in b["subjects"]] for b in values.get("additionalRoleBindings") or [] if b["clusterRoleName"] == "credential-api:manager"]
         if doc["metadata"]["name"] == "agent-platform-connectivity":
-            forwarded = (values.get("agentPlatformOrganizations") or {}).get("credentialApiManager") == pair
-print(f"{bound} {forwarded}")
+            forwarded = [m["namespace"] + "/" + m["name"] for m in (values.get("credentialApi") or {}).get("managers") or []]
+print(json.dumps({"bound": bound, "forwarded": forwarded}, sort_keys=True))
 PY
 }
 meta_orgs() {
@@ -196,21 +197,33 @@ meta_orgs() {
     --set llmRouting.enabled=true --set kagent.fluxServiceAccountName=kagent-flux \
     --api-versions admissionregistration.k8s.io/v1/MutatingAdmissionPolicy "$@"
 }
+expect_managers() {
+  local file=$1 want=$2 why=$3
+  if [ "$(meta_managers "$file")" != "$want" ]; then
+    echo "$why, got $(meta_managers "$file")" >&2
+    exit 1
+  fi
+}
 meta_orgs --set components.credential-api.enabled=true > "$test_directory/meta-orgs.yaml"
-if [ "$(meta_pair "$test_directory/meta-orgs.yaml")" != "True True" ]; then
-  echo "with the organizations, agent-manager and credential-api on, the operator must bind agent-manager to credential-api:manager and the connectivity release must get the pair, got $(meta_pair "$test_directory/meta-orgs.yaml")" >&2
+expect_managers "$test_directory/meta-orgs.yaml" '{"bound": [["agent-manager"]], "forwarded": ["agent-platform/agent-manager"]}' \
+  'with the organizations, agent-manager and credential-api on, the operator must bind agent-manager to credential-api:manager and the connectivity release must get it'
+meta_orgs --set components.credential-api.enabled=true --set components.connector-manager.enabled=true > "$test_directory/meta-orgs-connectors.yaml"
+expect_managers "$test_directory/meta-orgs-connectors.yaml" '{"bound": [["agent-manager", "connector-manager"]], "forwarded": ["agent-platform/agent-manager", "agent-platform/connector-manager"]}' \
+  'with connector-manager on too, the operator must bind both managers to credential-api:manager in one entry and the connectivity release must get both'
+meta_orgs --set components.credential-api.enabled=false --set components.connector-manager.enabled=true > "$test_directory/meta-orgs-off.yaml"
+expect_managers "$test_directory/meta-orgs-off.yaml" '{"bound": [], "forwarded": []}' \
+  'without credential-api the operator must not bind credential-api:manager'
+if out=$(meta_orgs --set components.credential-api.enabled=true --set-json 'credentialApi.managers=[{"namespace":"x","name":"y"}]' 2>&1); then
+  echo 'an own credentialApi.managers must fail the render' >&2
   exit 1
 fi
-meta_orgs --set components.credential-api.enabled=false > "$test_directory/meta-orgs-off.yaml"
-if [ "$(meta_pair "$test_directory/meta-orgs-off.yaml")" != "False False" ]; then
-  echo "without credential-api the operator must not bind credential-api:manager, got $(meta_pair "$test_directory/meta-orgs-off.yaml")" >&2
+grep -q 'credentialApi.managers is set' <<<"$out"
+if out=$(meta_orgs --set components.credential-api.enabled=true --set components.connector-manager.enabled=true \
+  --set connector-manager.serviceAccount.create=false 2>&1); then
+  echo 'connector-manager.serviceAccount.create false without a name must fail the render' >&2
   exit 1
 fi
-if out=$(meta_orgs --set components.credential-api.enabled=true --set agentPlatformOrganizations.credentialApiManager.clusterRole=x 2>&1); then
-  echo 'an own agentPlatformOrganizations.credentialApiManager must fail the render' >&2
-  exit 1
-fi
-grep -q 'agentPlatformOrganizations.credentialApiManager is set' <<<"$out"
+grep -q 'connector-manager.serviceAccount.create is false without connector-manager.serviceAccount.name' <<<"$out"
 
 # muster reads the key a connector names with its own ServiceAccount: with the organizations and muster
 # on, the operator binds muster's ServiceAccount to muster-secret-reader (get on Secrets only) in every

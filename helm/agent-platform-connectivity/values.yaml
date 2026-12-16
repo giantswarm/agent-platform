@@ -1,5 +1,13 @@
 credentialApi:
   namespace: agent-platform-credential-api
+  # -- The managers agent-platform-operator binds to credential-api:manager in
+  # every organization namespace, as ServiceAccounts {namespace, name}: the
+  # meta chart derives them (agent-platform.operator.credentialApiManagers
+  # there), agent-manager and connector-manager while each is on. With the
+  # organizations on, this chart's admission policies admit that binding by
+  # the operator alone; credential-api's chart renders the ClusterRole. Empty:
+  # no binding is admitted. Never set it yourself.
+  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}}
 
 global:
   registry: gsoci.azurecr.io
@@ -1017,7 +1025,7 @@ hooks:
   kubectlImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-k8s
-    tag: 1.37.3
+    tag: 1.37.4
   opensslImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-openssl
@@ -3096,7 +3104,7 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agent-manager
-      tag: 4.1.6
+      tag: 4.6.0
     # --dry-run: the report and the diffs, nothing written — a rehearsal of
     # one installation's cut-over before the real run.
     dryRun: false
@@ -3133,9 +3141,16 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     # namespaces; a run starts only once the API server enforces that policy.
     # A name that is no namespace, or no organization's, fails no upgrade: the
     # writing run fails on its writes there. Unset both after the move.
+    # platformNamespaces: the namespaces muster exposes without the namespace
+    # segment (muster.platformNamespaces); the meta chart sets it to muster's
+    # own list. Not empty, the runs pass it as --platform-namespaces, so a move
+    # into public-agents keeps every tool: selector, and the run's
+    # agent-manager must be 4.10.0-rc.1 or later on 4.x, 5.0.0-rc.37 or later
+    # on 5.x, else the render fails.
     connectorMove:
       movedConnectors: []
       organizationNamespaces: []
+      platformNamespaces: []
     # Namespaces the GitOps-owned agents' HelmReleases and OCIRepositories live
     # in (a HelmRelease with targetNamespace: kagent applied from elsewhere —
     # the fleet's flux-giantswarm): the Job reads them there (get and list on
@@ -3418,8 +3433,9 @@ agentPlatformOrganizations:
   # erasure.fluxNamespace (derived); set, the ClusterRole
   # agent-platform:organization-flux renders for the ServiceAccounts and,
   # with agent-manager on and no remote target, the Role
-  # agent-manager-kustomization-reader in this namespace: get on every
-  # Kustomization here for agent-manager's ServiceAccount
+  # agent-manager-kustomization-reader in this namespace: get and list on
+  # every Kustomization and get on every GitRepository here for
+  # agent-manager's ServiceAccount
   # (agentPlatformOrganizations.kustomizationReader), which reads an
   # organization's own Kustomization for a member who may not, and, while
   # the migrate run reads the organization namespaces (the 3.x preflight or
@@ -3481,22 +3497,6 @@ agentPlatformOrganizations:
   # HelmReleases, nothing else) and its admission policies admit that binding
   # by the operator alone. Unset: neither. Never set it yourself.
   approvalReader:
-    # -- The ClusterRole.
-    clusterRole: ""
-    # -- agent-manager's ServiceAccount.
-    serviceAccount:
-      namespace: ""
-      name: ""
-  # -- agent-manager's credential-api entry of the operator's
-  # additionalRoleBindings, derived by the meta chart while the organizations,
-  # agent-manager and credential-api are on
-  # (agent-platform.operator.credentialApiManager there): agent-platform-operator
-  # binds the ServiceAccount to credential-api:manager in every organization
-  # namespace, so agent-manager opens credential-api operations there and in
-  # no namespace it is not bound in. Set, this chart's admission policies
-  # admit that binding by the operator alone; credential-api's chart renders
-  # the ClusterRole. Unset: no binding is admitted. Never set it yourself.
-  credentialApiManager:
     # -- The ClusterRole.
     clusterRole: ""
     # -- agent-manager's ServiceAccount.
@@ -3630,6 +3630,18 @@ workspaces:
       controller:
         args: []  # @schema item: string
         extraArgs: []  # @schema item: string
+        replicas: 2  # @schema minimum: 1
+        priorityClassName: system-cluster-critical
+        podDisruptionBudget:  # @schema additionalProperties: true
+          enabled: true
+          unhealthyPodEvictionPolicy: AlwaysAllow
+        spread:
+          enabled: true
+          topologyKeys:  # @schema minItems: 1; item: string
+            - kubernetes.io/hostname
+            - topology.kubernetes.io/zone
+          maxSkew: 1  # @schema minimum: 1
+          whenUnsatisfiable: ScheduleAnyway  # @schema enum: [ScheduleAnyway, DoNotSchedule]
         nodeSelector: {}  # @schema additionalProperties: true
         tolerations: []
         resources:  # @schema additionalProperties: true
@@ -3934,7 +3946,7 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
       # The registry tags this image `v1.33.5`, `v1.37.0`, ...: the `v` is part
       # of the tag, Renovate bumps the digits after it.
       # registry: gsoci.azurecr.io/giantswarm/kubectl
-      version: "v1.37.3"
+      version: "v1.37.4"
 
 # === Kubernetes MCP server (mcp-kubernetes) ===
 # The mcp-kubernetes chart's own values are forwarded verbatim by the meta

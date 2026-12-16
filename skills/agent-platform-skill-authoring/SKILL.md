@@ -81,9 +81,13 @@ pinning or reading it answers with the App's sign-in link over MCP, and `403` wi
 `grant_required` over skill-manager's REST API), and a credential Secret in the
 agent's namespace to boot: the agent's `gitAuthSecretName`, else the installation's (`get_info`).
 Without the Secret the skill fetch fails and the agent never boots.
-Where the installation turns on the shared skills credential, an organization's agent whose git
-skills all come from the installation's skill sources (`get_info`: `sharedSkills.sources`) needs no
-Secret of its own; mixing in another private source drops it, and the agent then needs its own.
+Where the installation enables shared private skills, `get_info.sharedSkills.sources` names
+repositories available to all Organizations. No Secret is entered for these sources. Public
+sources can be mixed in and fetch anonymously. An unsupported private source is refused by
+create or update before writes; do not suggest a personal-token fallback. The person's GitHub
+read grant is still needed for pinning. Report a `sharedSkills.error` to the operator; it can
+mean that a token withdrawal is pending. A removed source does not recall prepared files.
+
 
 ## Writing rules
 

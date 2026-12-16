@@ -89,7 +89,8 @@ connectivity chart the platform Harness. What the smoke sets
 | Value | Smoke | Chart default | Why |
 |---|---|---|---|
 | `kagent.substrateWorkerPool.replicas` | 1 | 4 | a worker hosts up to 1000 actors (`--max-actors`); one worker is enough for the smoke |
-| `kagent.substrateWorkerPool.template.resources` | 100m / 256Mi, limits 1 CPU / 1Gi | 250m / 512Mi, 2 / 2Gi | a golden boot, not a turn |
+| `kagent.substrateWorkerPool.template.resources` | 100m / 256Mi, limits 1 CPU / 1Gi | 250m / 512Mi, 2 / 2112Mi | a golden boot, not a turn |
+| `kagent.config.runtimeDefaults.memory` | 512Mi | 2Gi | the actor's limit fits the 1Gi worker (less the 64Mi it keeps) |
 | `kagent.harness.snapshotLocation` | `s3://ate-snapshots/kagent` | required, unset | the bundled RustFS bucket below |
 | `substrate.rustfs.enabled` | `true` | `false` | the in-cluster S3 store with the chart's static lab credentials (an installation names its own bucket) |
 | `postgres.enabled`, `components.cloudnative-pg.enabled` | `true`, `true` | `false`, `false` | kagent's and Substrate's database on a CloudNativePG Cluster, the supported shape (the kagent chart deploys no PostgreSQL); the kind cluster gets the operator from the component |

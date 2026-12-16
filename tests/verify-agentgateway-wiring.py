@@ -12,7 +12,19 @@ both fail only at reconcile time, in the child HelmRelease:
 
 It also holds the controller at two or more replicas (controller.replicaCount):
 the data plane fetches its config over xDS, and a data-plane pod rescheduled
-onto a rebooted node waits for a controller to answer.
+onto a rebooted node waits for a controller to answer. And it holds the two
+pods apart: the chart root's topologySpreadConstraints spread them across
+kubernetes.io/hostname, selected by the controller's own
+`agentgateway: agentgateway` label (the data-plane pods share its name and
+instance labels) and the pod-template-hash. More constraints (a zone one) may
+sit beside it; each is held to the same selector. And it holds the controller's
+budget (controller.podDisruptionBudget, the PDB's spec as the packaging chart
+renders it, with the controller's own selector added there): maxUnavailable 1
+and no minAvailable, so a drain evicts one pod at a time and the budget never
+refuses every eviction, unhealthyPodEvictionPolicy AlwaysAllow, so a pod that
+is not Ready never holds its node, no selector of its own, which would
+replace the chart's, and no `enabled`: the meta chart builds the spec from its
+switch and forwards no block while it is off.
 
 And it holds the images: the block names the agentgateway line's release IN
 FULL — controller.image and proxy.image at the line's nested repositories
@@ -47,7 +59,9 @@ def forwarded_values(lines: list[str]) -> dict[str, list[str]]:
     for line in lines[lines.index("  values:") + 1 :]:
         if line and not line.startswith(VALUES_INDENT):
             break
-        if line.startswith(VALUES_INDENT) and not line[len(VALUES_INDENT)].isspace():
+        # A sequence under a top-level key is not indented further (toYaml
+        # writes `- ` at the key's own column): it belongs to that key.
+        if line.startswith(VALUES_INDENT) and not line[len(VALUES_INDENT)].isspace() and not line.startswith(VALUES_INDENT + "- "):
             key = line.strip().rstrip(":").split(":")[0]
             values[key] = []
         elif key:
@@ -68,6 +82,29 @@ def direct_child(block: list[str], name: str) -> str | None:
         if line.startswith(prefix):
             return line[len(prefix) :].strip().strip("\"'")
     return None
+
+
+def nested_children(block: list[str], name: str) -> dict[str, str] | None:
+    """The scalar children of a DIRECT child map of one forwarded top-level key
+    (`controller.podDisruptionBudget`, say), or None when the map is absent.
+    A child that is itself a map (a `selector`) maps to an empty string."""
+    head = VALUES_INDENT + NEST + name + ":"
+    child = VALUES_INDENT + NEST + NEST
+    out: dict[str, str] | None = None
+    for line in block:
+        if out is None:
+            if line.rstrip() == head:
+                out = {}
+            elif line.startswith(head):
+                # An inline value: `{}` or a scalar, not a map of keys.
+                return {} if line[len(head) :].strip() == "{}" else None
+            continue
+        if not line.startswith(child):
+            break
+        if not line[len(child)].isspace():
+            key, _, value = line[len(child) :].partition(":")
+            out[key] = value.strip().strip("\"'")
+    return out
 
 
 def main(path: str) -> int:
@@ -99,6 +136,43 @@ def main(path: str) -> int:
             f"{replicas if replicas is not None else 'nothing'}); a lone controller pod leaves a data-plane pod that "
             "starts on a rebooted node without an xDS server until the controller is rescheduled"
         )
+    pdb = nested_children(controller, "podDisruptionBudget")
+    if not pdb:
+        sys.exit("FAIL: no controller.podDisruptionBudget forwarded to the agentgateway chart; a drain may evict both controller pods at once")
+    if "enabled" in pdb:
+        sys.exit("FAIL: controller.podDisruptionBudget forwards `enabled`; the packaging chart renders the block as the PodDisruptionBudget's spec, which has no such field, and the apply is refused")
+    if "selector" in pdb:
+        sys.exit("FAIL: controller.podDisruptionBudget sets a selector; the packaging chart adds the controller's own selector labels, and a second one replaces them")
+    if "minAvailable" in pdb or pdb.get("maxUnavailable") != "1":
+        sys.exit(
+            f"FAIL: controller.podDisruptionBudget is {pdb}, not maxUnavailable: 1 without minAvailable; a drain evicts "
+            "one controller pod at a time, and the budget must not refuse every eviction"
+        )
+    if pdb.get("unhealthyPodEvictionPolicy") != "AlwaysAllow":
+        sys.exit(
+            f"FAIL: controller.podDisruptionBudget.unhealthyPodEvictionPolicy is {pdb.get('unhealthyPodEvictionPolicy')!r}, "
+            "not AlwaysAllow; a controller pod that is not Ready would hold its node's drain"
+        )
+    spread = values.get("topologySpreadConstraints", [])
+    # One entry per list item at the block's own level; a nested list
+    # (matchLabelKeys) stays inside its item.
+    item_prefix = VALUES_INDENT + "- "
+    constraints: list[list[str]] = []
+    for line in spread:
+        if line.startswith(item_prefix):
+            constraints.append([line[len(item_prefix) :].strip()])
+        elif constraints and line.strip():
+            constraints[-1].append(line.strip())
+    keys = set()
+    for c in constraints:
+        key = next((l.split(": ", 1)[1] for l in c if l.startswith("topologyKey: ")), None)
+        if "agentgateway: agentgateway" not in c:
+            sys.exit(f"FAIL: the controller spread on {key} does not select the controller's own label agentgateway: agentgateway; name and instance labels also match the data-plane pods")
+        if "- pod-template-hash" not in c:
+            sys.exit(f"FAIL: the controller spread on {key} has no matchLabelKeys pod-template-hash; a rollout would be spread against the pods it replaces")
+        keys.add(key)
+    if "kubernetes.io/hostname" not in keys:
+        sys.exit("FAIL: no topologySpreadConstraints entry on kubernetes.io/hostname forwarded to the agentgateway chart; both controller pods can land on one node")
     return 0
 
 
