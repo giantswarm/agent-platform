@@ -1,0 +1,164 @@
+{{- /* The reserved Secret is never a general credential, in any namespace.
+The artifact exception is enforced by tenant-credential-refs. These guards
+also cover controllers acting for an editor, which may have Secret reads. */ -}}
+{{- $shared := include "agent-platform.tenants.sharedSkillsCredential" . | fromJson }}
+{{- if and $shared.name (include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent")) }}
+{{- $urls := list }}
+{{- range $shared.urls }}
+{{- $urls = concat $urls (list (squote .) (squote (printf "%s/" .)) (squote (printf "%s.git" .)) (squote (printf "%s.git/" .))) }}
+{{- end }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-shared-skills-consumers
+  annotations:
+    # Token history outlives the switch: disabling must not expose it.
+    helm.sh/resource-policy: keep
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["api.kagent.dev"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["agents", "agenttemplates", "remotemcpservers", "egresspolicies", "modelconfigs", "modelproviderconfigs"]
+      - apiGroups: ["muster.giantswarm.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["mcpservers"]
+  variables:
+    - name: spec
+      expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+    # A removed source must not prevent finalizer cleanup. As in the tenant
+    # credential policy, only a terminating object's unchanged spec passes.
+    - name: releasing
+      expression: >-
+        has(object.metadata.deletionTimestamp) && request.operation == 'UPDATE' &&
+        variables.spec == (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
+    - name: template
+      expression: >-
+        request.resource.resource == 'agents' ?
+        ('template' in variables.spec ? dyn(variables.spec.template) : dyn({})) : variables.spec
+    - name: sources
+      expression: >-
+        request.resource.resource in ['agents', 'agenttemplates'] ?
+        ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +
+        ('plugins' in variables.template ? dyn(variables.template.plugins) : dyn([])) : dyn([])
+    {{- include "agent-platform.tenants.musterRefsVariable" . | nindent 4 }}
+    - name: refs
+      expression: >-
+        (request.resource.resource == 'remotemcpservers' && 'headersFrom' in variables.spec ?
+        dyn(variables.spec.headersFrom).filter(h, has(h.valueFrom) && has(h.valueFrom.name) &&
+        (!has(h.valueFrom.type) || h.valueFrom.type == 'Secret')).map(h, string(h.valueFrom.name)) : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.spec ?
+        dyn(variables.spec.destinations).filter(d, has(d.authentication) && has(d.authentication.secretKeyRef) && has(d.authentication.secretKeyRef.name))
+        .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.spec ? [string(variables.spec.apiKeySecret)] : dyn([])) +
+        (request.resource.resource == 'modelproviderconfigs' && 'secretRef' in variables.spec && has(variables.spec.secretRef.name) ?
+        [string(variables.spec.secretRef.name)] : dyn([])) +
+        (request.resource.resource == 'mcpservers' ? variables.musterRefs : dyn([]))
+  validations:
+    - expression: >-
+        variables.releasing ||
+        variables.sources.all(s, !has(s.source) || !has(s.source.git) || !has(s.source.git.credentialRef) ||
+        !has(s.source.git.credentialRef.name) || s.source.git.credentialRef.name != {{ squote $shared.name }} ||
+        (namespaceObject != null && has(namespaceObject.metadata.labels) &&
+        {{ squote (include "agent-platform.orgNamespaces.label" .) }} in namespaceObject.metadata.labels &&
+        has(s.source.git.credentialRef.key) && s.source.git.credentialRef.key == 'token' &&
+        has(s.source.git.url) && string(s.source.git.url).lowerAscii() in [{{ join ", " $urls }}]))
+      reason: Forbidden
+      message: "the shared skills credential's token key is only for approved git sources in an Organization namespace"
+    - expression: >-
+        variables.releasing ||
+        variables.refs.all(n, n != {{ squote $shared.name }} && !n.endsWith({{ squote (printf "/%s" $shared.name) }}))
+      reason: Forbidden
+      message: "the shared skills credential is only for approved git skill and plugin sources"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-shared-skills-consumers
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  policyName: agent-platform-shared-skills-consumers
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-shared-skills-pods
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "pods/ephemeralcontainers", "replicationcontrollers"]
+      - apiGroups: ["apps"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "replicasets", "daemonsets", "statefulsets"]
+      - apiGroups: ["batch"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["jobs", "cronjobs"]
+  variables:
+    # Compare the entire workload spec, not only its embedded Pod template.
+    # This permits finalizer cleanup for references saved before activation.
+    - name: releasing
+      expression: >-
+        has(object.metadata.deletionTimestamp) && request.operation == 'UPDATE' &&
+        dyn(object.spec) == dyn(oldObject.spec)
+    - name: spec
+      expression: >-
+        request.resource.resource == 'pods' ? dyn(object.spec) :
+        request.resource.resource == 'cronjobs' ? dyn(object.spec.jobTemplate.spec.template.spec) :
+        has(object.spec.template) ? dyn(object.spec.template.spec) : dyn({})
+    - name: containers
+      expression: >-
+        ('containers' in variables.spec ? variables.spec.containers : dyn([])) +
+        ('initContainers' in variables.spec ? variables.spec.initContainers : dyn([])) +
+        ('ephemeralContainers' in variables.spec ? variables.spec.ephemeralContainers : dyn([]))
+    - name: volumes
+      expression: "'volumes' in variables.spec ? variables.spec.volumes : dyn([])"
+  validations:
+    - expression: >-
+        variables.releasing ||
+        variables.containers.all(c,
+        (!has(c.env) || c.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef) || e.valueFrom.secretKeyRef.name != {{ squote $shared.name }})) &&
+        (!has(c.envFrom) || c.envFrom.all(e, !has(e.secretRef) || e.secretRef.name != {{ squote $shared.name }})))
+      reason: Forbidden
+      message: "a workload cannot read the shared skills credential through its environment"
+    - expression: >-
+        variables.releasing ||
+        variables.volumes.all(v,
+        (!has(v.secret) || v.secret.secretName != {{ squote $shared.name }}) &&
+        (!has(v.csi) || !has(v.csi.nodePublishSecretRef) || v.csi.nodePublishSecretRef.name != {{ squote $shared.name }}) &&
+        (!has(v.projected) || v.projected.sources.all(p, !has(p.secret) || p.secret.name != {{ squote $shared.name }}))) &&
+        (!('imagePullSecrets' in variables.spec) || variables.spec.imagePullSecrets.all(s, s.name != {{ squote $shared.name }}))
+      reason: Forbidden
+      message: "a workload cannot mount or otherwise consume the shared skills credential"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-shared-skills-pods
+  annotations:
+    helm.sh/resource-policy: keep
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+spec:
+  policyName: agent-platform-shared-skills-pods
+  validationActions: [Deny]
+{{- end }}

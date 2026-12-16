@@ -419,6 +419,7 @@ A workspace is an Organization's set of repositories, mirrored on one shared rea
 - Any other namespace than `kagent` also needs an entry in `substrate.credentialProvider.namespacePolicies`. With `agentPlatformOrganizations.enabled`, the chart adds the organizations' namespaces itself.
 - To rotate, replace the Secret's contents and keep its name.
 - agent-manager can keep a Secret named `agent-manager-skills-token` filled with its GitHub App's token (`agent-manager.skills.mintGitAuthSecret`). It belongs to the installation, so a tenant's Organization namespace refuses it.
+- **Shared skills credential** (`skillManager.sharedCredential.enabled`, off by default): explicitly shared private repositories for all Organization namespaces. See [shared private skills](shared-private-skills.md) for admission, token retirement, the release gate and live proof requirements.
 - A missing or wrong credential fails only the templates that name it: `Ready=False`, `ActorTemplateRetrying`, then `ActorTemplateFailed`.
 
 **Prerequisites.** Those of [Agent Substrate](#agent-substrate). Upgrading: [UPGRADE.md](../UPGRADE.md).

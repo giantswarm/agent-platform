@@ -5980,6 +5980,18 @@ skills:
 skillManager:
   sources:  # @schema type: array; item: [string, object]; itemRef: files/skill-repository.schema.json
     - https://github.com/giantswarm/agent-skills
+  # Opt-in private repositories shared with editors and consuming-agent users
+  # across all Organizations. Minting and admission use this same sources set.
+  # Needs agentPlatformOrganizations.enabled and agent-manager >=5.0.0-rc.50.
+  # Earlier candidates and the v4 line lack the verified implementation.
+  # Only approved artifact URLs may use the reserved token key. Renewal and
+  # additions preserve overlap tokens; removal retires all unexpired tokens
+  # with removed access. Prepared files and Sessions are not recalled.
+  # See docs/shared-private-skills.md for the activation and proof gates.
+  sharedCredential:
+    enabled: false
+    # The Secret's name in every organization namespace.
+    secretName: agent-platform-shared-skills-token
 
 # Values forwarded verbatim to the skill-manager component release
 # (giantswarm/skill-manager). Derived, not set here: sources (from

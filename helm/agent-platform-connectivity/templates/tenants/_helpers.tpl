@@ -97,6 +97,50 @@ Usage: include "agent-platform.tenants.installationCredentials" . | fromJsonArra
 {{- end -}}
 
 {{/*
+The shared skills credential (agentManager.skills.sharedCredential, which the
+meta chart derives from skillManager.sharedCredential): a
+Secret agent-manager keeps in every organization namespace, filled with a
+token of the skills GitHub App that reads only the installation's skill
+sources (skillManager.sources), read-only. A tenant may name it only as the
+git credentialRef of a skill or plugin whose source is one of those
+repositories (agent-platform-tenant-credential-refs), and only agent-manager
+writes it (agent-platform-shared-skills-credential). JSON: {name, urls}, the
+URLs lower-cased without a trailing "/" or ".git", as the policy compares
+them; {} while off.
+Usage: include "agent-platform.tenants.sharedSkillsCredential" . | fromJson
+*/}}
+{{- define "agent-platform.tenants.sharedSkillsCredential" -}}
+{{- $shared := dig "skills" "sharedCredential" dict (.Values.agentManager | default dict) -}}
+{{- $name := dig "secretName" "" $shared -}}
+{{- if $name -}}
+{{- if ne $name "agent-platform-shared-skills-token" -}}
+{{- fail "agentManager.skills.sharedCredential.secretName must be agent-platform-shared-skills-token: one reserved name protects its token history and consumers" -}}
+{{- end -}}
+{{- if hasPrefix (include "agent-platform.tenants.credentialPrefix" .) $name -}}
+{{- fail (printf "agentManager.skills.sharedCredential.secretName %q carries the tenant credential prefix: the shared skills credential is the platform's, never a tenant's" $name) -}}
+{{- end -}}
+{{- $urls := list -}}
+{{- range (dig "repositories" list $shared) -}}
+{{- $u := lower (trimSuffix "/" (toString .)) -}}
+{{- $u = trimSuffix ".git" $u -}}
+{{- if or (not (regexMatch "^https://github\\.com/[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9_.-]+$" $u)) (has (last (splitList "/" $u)) (list "." "..")) -}}
+{{- fail (printf "agentManager.skills.sharedCredential.repositories: %q is not https://github.com/<owner>/<repository>" .) -}}
+{{- end -}}
+{{- $urls = append $urls $u -}}
+{{- end -}}
+{{- if not $urls -}}
+{{- fail "agentManager.skills.sharedCredential.secretName is set without repositories: the shared skills credential reads only listed repositories" -}}
+{{- end -}}
+{{- if gt (len (uniq $urls)) 500 -}}
+{{- fail "agentManager.skills.sharedCredential.repositories accepts at most 500 repositories" -}}
+{{- end -}}
+{{- dict "name" $name "urls" (uniq $urls) | toJson -}}
+{{- else -}}
+{{- dict | toJson -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The Secrets a muster MCPServer names, as the CEL variable musterRefs in YAML
 (it reads variables.spec): its headersFrom Secrets (valueFrom.type Secret, or
 none) and the clientCredentialsSecretRef of its authorization server and of
