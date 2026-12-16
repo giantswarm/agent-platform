@@ -6519,7 +6519,14 @@ agentPlatformOrganizations:
   # Kustomization only here. Below that floor, and for a branch build's
   # floor (X.Y.Z-r<hash>t<time>h<sha>), nothing is derived and an own
   # agent-manager.tenants.fluxNamespace is refused: agent-manager takes it
-  # in the namespace that the release's namespace label names. Empty: the
+  # in the namespace that the release's namespace label names. With
+  # connector-manager and muster on, no remote target and the floor of
+  # components.connector-manager.versionRange at 0.5.0 or later,
+  # connector-manager.namespaces.flux is this namespace (derived):
+  # connector-manager follows the organizations' Kustomizations here into
+  # an organization namespace to commit its connectors, and its own release
+  # renders a Role here that lists Kustomizations, bound to its
+  # ServiceAccount; an own value that differs fails the render. Empty: the
   # operator writes no Kustomization and no ServiceAccount outside the
   # organization namespaces.
   fluxNamespace: ""
@@ -7496,8 +7503,11 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 # muster.muster.mcpServerNamespaceSelector, else none) and namespaces.public
 # (public-agents while platformPublicNamespace.changeOver is on and muster
 # serves public-agents, where new Public connectors then go; else none, and
-# they stay in muster's namespace) are derived too, and an own value that
-# differs fails the render. credentials.apiURL stays empty: this chart derives none of its
+# they stay in muster's namespace) and namespaces.flux
+# (agentPlatformOrganizations.fluxNamespace, where connector-manager follows
+# the organizations' Kustomizations, with the organizations on, no remote
+# target and connector-manager 0.5.0 or later; else none) are derived too, and
+# an own value that differs fails the render. credentials.apiURL stays empty: this chart derives none of its
 # credential-api settings and no oauth.encryptionKey (docs/credential-api.md).
 # The connector-manager chart generates its own key from 0.2.0-rc.10
 # (giantswarm/connector-manager#74); an own oauth.encryptionKey.secretKeyRef
