@@ -99,18 +99,48 @@ if [ "$(parents "$test_directory/global-parent.yaml")" != '[{"name": "edge", "na
   exit 1
 fi
 
-for flavor in cilium kubernetes; do
+manager_credential_api_egress() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if not doc or not doc.get("metadata", {}).get("name", "").endswith("-agent-manager-egress"):
+        continue
+    rules = [rule for rule in doc["spec"]["egress"] if "credential-api" in json.dumps(rule)]
+    print(json.dumps(rules, sort_keys=True))
+PY
+}
+credential_api_network() {
+  local flavor=$1
+  shift
   "$helm_binary" template credential-test helm/agent-platform-connectivity --kube-context credential-api-validation \
-    -f helm/agent-platform-connectivity/ci/ci-values.yaml --set components.credential-api.enabled=true \
+    -f helm/agent-platform-connectivity/ci/test-full-stack-values.yaml \
+    --set components.agent-manager.enabled=true --set components.kagent.enabled=true \
+    --set global.domain=ci.example.com --set global.identity.issuerUrl=https://dex.ci.example.com \
+    --set global.identity.clientId=muster --set agent-manager.oauth.enabled=false \
     --set credentialApi.namespace=credential-isolated --set networkPolicy.flavor="$flavor" \
-    --set networkPolicy.kubernetes.apiServerCIDR=10.0.0.1/32 > "$test_directory/network-$flavor.yaml"
+    --set networkPolicy.kubernetes.apiServerCIDR=10.0.0.1/32 "$@"
+}
+for flavor in cilium kubernetes; do
+  credential_api_network "$flavor" --set components.credential-api.enabled=true > "$test_directory/network-$flavor.yaml"
   grep -Eq 'app.kubernetes.io/name: credential-api' "$test_directory/network-$flavor.yaml"
   grep -Eq 'credential-isolated' "$test_directory/network-$flavor.yaml"
-  "$helm_binary" template credential-test helm/agent-platform-connectivity --kube-context credential-api-validation \
-    -f helm/agent-platform-connectivity/ci/ci-values.yaml --set components.credential-api.enabled=false \
-    --set networkPolicy.flavor="$flavor" --set networkPolicy.kubernetes.apiServerCIDR=10.0.0.1/32 > "$test_directory/network-off-$flavor.yaml"
+  credential_api_network "$flavor" --set components.credential-api.enabled=false > "$test_directory/network-off-$flavor.yaml"
   if grep -Eq 'app.kubernetes.io/name: credential-api' "$test_directory/network-off-$flavor.yaml"; then
     echo 'credential-api network permissions must be absent while disabled' >&2
+    exit 1
+  fi
+  if [ "$flavor" = cilium ]; then
+    want='[{"toEndpoints": [{"matchLabels": {"app.kubernetes.io/name": "credential-api", "io.kubernetes.pod.namespace": "credential-isolated"}}], "toPorts": [{"ports": [{"port": "8080", "protocol": "TCP"}]}]}]'
+  else
+    want='[{"ports": [{"port": 8080, "protocol": "TCP"}], "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "credential-isolated"}}, "podSelector": {"matchLabels": {"app.kubernetes.io/name": "credential-api"}}}]}]'
+  fi
+  actual=$(manager_credential_api_egress "$test_directory/network-$flavor.yaml")
+  if [ "$actual" != "$want" ]; then
+    echo "agent-manager $flavor egress must reach only credential-api pods on TCP 8080, got $actual" >&2
+    exit 1
+  fi
+  if [ "$(manager_credential_api_egress "$test_directory/network-off-$flavor.yaml")" != '[]' ]; then
+    echo "agent-manager $flavor credential-api egress must be absent while credential-api is disabled" >&2
     exit 1
   fi
 done

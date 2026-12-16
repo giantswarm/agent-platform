@@ -65,7 +65,7 @@ connector-manager opens credential-api operations for a connector's new key. It 
 
 ## Network permissions
 
-While the component is on, the agentgateway data-plane policy admits credential-api's pods in the selected namespace on port 8080, in both policy flavors, and the Valkey policy admits them as a client. Both are absent while it is off.
+While the component is on, the agent-manager and agentgateway data-plane egress policies allow traffic to credential-api's pods in the selected namespace on TCP 8080, in both policy flavors. The Valkey policy admits credential-api as a client.
 
 ## Sign-in rate limit
 
