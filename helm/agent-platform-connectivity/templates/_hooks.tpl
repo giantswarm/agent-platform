@@ -266,7 +266,7 @@ name, so the SSA-only databases hook holds create on its names alone.
       (dict "resource" "secrets" "names" (list "actor-id-jwt-pool" "actor-id-ca-pool" "egress-mitm-ca-pool") "verbs" (list "get"))
       (dict "resource" "secrets" "names" (list "actor-id-ca-certs") "verbs" (list "get" "patch"))
       $create
-      (dict "resource" "configmaps" "names" (list "ate-api-authentication") "verbs" (list "get"))
+      (dict "resource" "configmaps" "names" (list "ate-api-authentication") "verbs" (list "get" "patch"))
       (dict "resource" "configmaps" "names" list "verbs" (list "create")))) -}}
 {{- end -}}
 {{- $databases := include "agent-platform.postgres.databases" . | fromJsonArray -}}
