@@ -1548,7 +1548,7 @@ components:  # @schema additionalProperties: true
     # or in a pull request, as the signed-in person, through muster only
     # (x_connector-manager_<tool>). Off by default.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.4.0 is the floor (giantswarm/giantswarm#39961). From 0.3.0
+    # 0.4.0 was the previous floor (giantswarm/giantswarm#39961). From 0.3.0
     # (giantswarm/connector-manager#81) its tools take organization and
     # public in place of namespace, as agent-manager's do, and refuse a call
     # that still sends namespace; without organization they act on the
@@ -1559,8 +1559,10 @@ components:  # @schema additionalProperties: true
     # connector's permissions to get_connector and list_connectors
     # (giantswarm/connector-manager#83). The chart takes helm-mcp-lib's
     # oauth layout as from 0.2.0 (oauth.idp, the 0.1.x layout, fails the
-    # render; giantswarm/giantswarm#39899). The ceiling is the next minor.
-    versionRange: ">=0.4.0 <0.5.0"
+    # render; giantswarm/giantswarm#39899). From 0.5.0 connectors carry the
+    # mcp-toolkit etag, and update_connector and set_connector_approval take it
+    # as etag (giantswarm/connector-manager#88). The ceiling is the next minor.
+    versionRange: ">=0.5.0 <0.6.0"
     valuesFrom: connector-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
