@@ -78,7 +78,7 @@ def fail(msg):
     sys.exit(f"FAIL: {msg}")
 
 
-def render(chart, enabled=True):
+def render(chart, enabled=True, repository=LISTED):
     cmd = [HELM, "template", "t", chart, "--namespace", "agent-platform",
                         "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
                         "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
@@ -88,7 +88,7 @@ def render(chart, enabled=True):
     if enabled:
         cmd += [
                         "--set", f"agentManager.skills.sharedCredential.secretName={SHARED}",
-                        "--set", f"agentManager.skills.sharedCredential.repositories[0]={LISTED}",
+                        "--set", f"agentManager.skills.sharedCredential.repositories[0]={repository}",
                         "--set", "agentManager.skills.sharedCredential.repositories[1]=https://github.com/giantswarm/Agent-Skills-Internal.git"]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
@@ -147,8 +147,8 @@ def chart_agent(meta):
 
 
 MAP_API = ["--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
-SOURCES = ["--set", "skillManager.sources[0]=https://github.com/giantswarm/agent-skills",
-           "--set", f"skillManager.sources[1].url={LISTED}"]
+SOURCES = ["--set-json", "skillManager.sources=" + json.dumps([
+    "https://github.com/giantswarm/agent-skills", {"url": LISTED}])]
 ON = ["--set", "agentPlatformOrganizations.enabled=true", "--set", "skillManager.sharedCredential.enabled=true",
       "--set", "components.agent-manager.versionRange=>=5.0.0-rc.50 <6.0.0", *SOURCES]
 
@@ -193,11 +193,20 @@ def meta_checks(meta):
     manager_chart(meta)
     for what, extra, message in (
             ("the organizations off", ["--set", "agentPlatformOrganizations.enabled=false"], "needs agentPlatformOrganizations.enabled"),
+            ("the manager off", ["--set", "components.agent-manager.enabled=false"], "needs components.agent-manager"),
+            ("no sources", ["--set-json", "skillManager.sources=[]"], "needs skillManager.sources"),
+            ("a different reserved name", ["--set", "skillManager.sharedCredential.secretName=custom"], "must be agent-platform-shared-skills-token"),
+            ("mixed GitHub accounts", ["--set", "skillManager.sources[2]=https://github.com/another/skills"], "one GitHub account"),
+            ("501 sources", ["--set-json", "skillManager.sources=" + json.dumps([
+                f"https://github.com/giantswarm/skills-{i}" for i in range(501)])], "at most 500 repositories"),
             ("a source off github.com", ["--set", "skillManager.sources[2]=https://gitlab.example.com/a/b"], "canonical HTTPS github.com repository URL")):
         r = meta_render(meta, *ON, *extra)
         ok = r.returncode != 0 and message in r.stderr
         results.append((ok, f"it fails the render with {what}"))
         print(("ok:  " if ok else "FAIL:"), results[-1][1], "|", (r.stderr.strip().splitlines() or [""])[-1][:200])
+    limit_sources = [f"https://github.com/giantswarm/skills-{i}" for i in range(500)]
+    am, conn = derived(meta_render(meta, *ON, "--set-json", "skillManager.sources=" + json.dumps(limit_sources)))
+    results.append((am == conn and am["repositories"] == limit_sources, "exactly 500 sources reach both releases"))
 
 
 def manager_chart(meta):
@@ -414,6 +423,16 @@ def prove(rendered_agent):
     # Store only a test value. Exercise actual DELETE admission, whose body
     # can otherwise reveal Secret data to a delete-only tenant administrator.
     must(kubectl(["create", "-f", "-"], yaml.safe_dump(secret(SHARED)), AGENT_MANAGER), "create protected test Secret")
+    stored = json.loads(must(kubectl(["get", "secret", SHARED, "-n", ORG_NS, "-o", "json"]), "read test Secret"))
+    replacement = secret(SHARED)
+    replacement["metadata"]["resourceVersion"] = stored["metadata"]["resourceVersion"]
+    replacement["stringData"]["token"] = "test-update"
+    case("a tenant admin cannot replace the shared credential",
+         kubectl(["replace", "-f", "-"], yaml.safe_dump(replacement), as_=ADMIN, groups=()), refused_by=WRITES)
+    current = json.loads(must(kubectl(["get", "secret", SHARED, "-n", ORG_NS, "-o", "json"]), "read test Secret after refusal"))
+    results.append((current["data"] == stored["data"], "the refused tenant update leaves the token unchanged"))
+    case("the manager can replace the shared credential",
+         kubectl(["replace", "-f", "-"], yaml.safe_dump(replacement), as_=AGENT_MANAGER))
     for args in (["delete", "secret", SHARED, "-n", ORG_NS, "--dry-run=server"],
                  ["delete", "secret", SHARED, "-n", ORG_NS, "--cascade=orphan", "--dry-run=server"]):
         case("a tenant cannot delete protected token history", kubectl(args, as_=ADMIN, groups=()), refused_by=WRITES)
@@ -422,6 +441,58 @@ def prove(rendered_agent):
     for verb in ("get", "list", "watch", "patch"):
         rc, out = kubectl(["auth", "can-i", verb, "secrets/" + SHARED, "-n", ORG_NS], as_=ADMIN, groups=())
         results.append((rc != 0 and out.strip() == "no", "tenant admin has no " + verb + " on the shared credential"))
+
+
+def legacy_workload_fixtures():
+    pod = pod_with({"volumes": [{"name": "secret", "secret": {"secretName": SHARED}}]})
+    pod["metadata"].update({"name": "legacy", "finalizers": ["test.giantswarm.io/cleanup"]})
+    deployment = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": dict(pod["metadata"]),
+                  "spec": {"replicas": 1, "selector": {"matchLabels": {"test": "legacy"}},
+                           "template": {"metadata": {"labels": {"test": "legacy"}}, "spec": pod["spec"]}}}
+    for obj in (pod, deployment):
+        must(kubectl(["create", "-f", "-"], yaml.safe_dump(obj)), "create pre-admission " + obj["kind"])
+
+
+def prove_legacy_workload_cleanup():
+    for kind in ("Pod", "Deployment"):
+        args = [kind, "legacy", "-n", ORG_NS]
+        case(kind + " with a legacy credential reference cannot be updated before deletion",
+             kubectl(["patch", *args, "--type=merge", "-p", '{"metadata":{"annotations":{"test":"before"}}}']),
+             refused_by=PODS)
+        must(kubectl(["delete", *args, "--wait=false"]), "start legacy " + kind + " deletion")
+        changed = {"containers": [{"name": "main", "image": "example.invalid/test:2"}]}
+        changed = {"spec": changed} if kind == "Pod" else {"spec": {"template": {"spec": changed}}}
+        case(kind + " cannot change spec while terminating with a legacy credential reference",
+             kubectl(["patch", *args, "--type=merge", "-p", json.dumps(changed)]), refused_by=PODS)
+        case(kind + " can clear its finalizer without changing its spec",
+             kubectl(["patch", *args, "--type=merge", "-p", '{"metadata":{"finalizers":[]}}']))
+        rc, out = kubectl(["get", *args])
+        results.append((rc != 0 and "NotFound" in out, "legacy " + kind + " finishes deletion"))
+
+
+def prove_removed_source_cleanup(chart, objs):
+    resources = []
+    for obj in (agent(LISTED), agent_template(LISTED)):
+        obj["metadata"].update({"name": "removed-source", "finalizers": ["test.giantswarm.io/cleanup"]})
+        must(kubectl(["create", "-f", "-"], yaml.safe_dump(obj), as_=EDITOR, groups=()),
+             "create existing " + obj["kind"])
+        resources.append(obj["kind"])
+    install(render(chart, repository="https://github.com/giantswarm/replacement"))
+    for kind in resources:
+        args = [kind, "removed-source", "-n", ORG_NS]
+        case(kind + " with a removed source cannot be updated before deletion",
+             kubectl(["patch", *args, "--type=merge", "-p", '{"metadata":{"annotations":{"test":"before"}}}'],
+                     as_=EDITOR, groups=()), refused_by=SHARED_REFUSAL)
+        must(kubectl(["delete", *args, "--wait=false"], as_=EDITOR, groups=()), "start " + kind + " deletion")
+        changed = {"spec": {"template": {"description": "changed"}}} if kind == "Agent" else {"spec": {"description": "changed"}}
+        case(kind + " cannot change spec while terminating with a removed source",
+             kubectl(["patch", *args, "--type=merge", "-p", json.dumps(changed)], as_=EDITOR, groups=()),
+             refused_by=SHARED_REFUSAL)
+        case(kind + " can clear its finalizer after source removal",
+             kubectl(["patch", *args, "--type=merge", "-p", '{"metadata":{"finalizers":[]}}'], as_=EDITOR, groups=()))
+        rc, out = kubectl(["get", *args])
+        results.append((rc != 0 and "NotFound" in out, kind + " with a removed source finishes deletion"))
+    install(objs)
 
 
 def prove_disablement(chart, objs):
@@ -499,8 +570,11 @@ def main():
             apply(d)
         must(kubectl(["wait", "--for=condition=Established", "crd", "--all", "--timeout=60s"]), "wait for the CRDs")
         fixtures()
+        legacy_workload_fixtures()
         install(objs)
         prove(rendered_agent)
+        prove_legacy_workload_cleanup()
+        prove_removed_source_cleanup(chart, objs)
         prove_disablement(chart, objs)
     finally:
         API.stop()

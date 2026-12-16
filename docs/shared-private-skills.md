@@ -24,6 +24,9 @@ Basic-auth contract; its protected `history.json` is only for the issuer.
 | Old installation-wide credential names | Still refused by the existing Organization credential rules |
 
 Chart-generated objects pass through the same admission as direct writes.
+Deleting an existing Agent or workload may clear its finalizers only when its
+entire spec stays unchanged. Source removal or guard activation therefore does
+not trap old objects in deletion; it still refuses changes to their spec.
 The gateway keeps its existing Secret-read path. Artifact credentials remain
 scoped to preparation by the existing kagent/egress mechanism. Admission fixes
 URL authority at the source; the live lab proof must also verify renewal,

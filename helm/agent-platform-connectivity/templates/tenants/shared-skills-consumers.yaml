@@ -32,6 +32,12 @@ spec:
   variables:
     - name: spec
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+    # A removed source must not prevent finalizer cleanup. As in the tenant
+    # credential policy, only a terminating object's unchanged spec passes.
+    - name: releasing
+      expression: >-
+        has(object.metadata.deletionTimestamp) && request.operation == 'UPDATE' &&
+        variables.spec == (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
     - name: template
       expression: >-
         request.resource.resource == 'agents' ?
@@ -56,6 +62,7 @@ spec:
         (request.resource.resource == 'mcpservers' ? variables.musterRefs : dyn([]))
   validations:
     - expression: >-
+        variables.releasing ||
         variables.sources.all(s, !has(s.source) || !has(s.source.git) || !has(s.source.git.credentialRef) ||
         !has(s.source.git.credentialRef.name) || s.source.git.credentialRef.name != {{ squote $shared.name }} ||
         (namespaceObject != null && has(namespaceObject.metadata.labels) &&
@@ -65,6 +72,7 @@ spec:
       reason: Forbidden
       message: "the shared skills credential's token key is only for approved git sources in an Organization namespace"
     - expression: >-
+        variables.releasing ||
         variables.refs.all(n, n != {{ squote $shared.name }} && !n.endsWith({{ squote (printf "/%s" $shared.name) }}))
       reason: Forbidden
       message: "the shared skills credential is only for approved git skill and plugin sources"
@@ -106,6 +114,12 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["jobs", "cronjobs"]
   variables:
+    # Compare the entire workload spec, not only its embedded Pod template.
+    # This permits finalizer cleanup for references saved before activation.
+    - name: releasing
+      expression: >-
+        has(object.metadata.deletionTimestamp) && request.operation == 'UPDATE' &&
+        dyn(object.spec) == dyn(oldObject.spec)
     - name: spec
       expression: >-
         request.resource.resource == 'pods' ? dyn(object.spec) :
@@ -120,12 +134,14 @@ spec:
       expression: "'volumes' in variables.spec ? variables.spec.volumes : dyn([])"
   validations:
     - expression: >-
+        variables.releasing ||
         variables.containers.all(c,
         (!has(c.env) || c.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef) || e.valueFrom.secretKeyRef.name != {{ squote $shared.name }})) &&
         (!has(c.envFrom) || c.envFrom.all(e, !has(e.secretRef) || e.secretRef.name != {{ squote $shared.name }})))
       reason: Forbidden
       message: "a workload cannot read the shared skills credential through its environment"
     - expression: >-
+        variables.releasing ||
         variables.volumes.all(v,
         (!has(v.secret) || v.secret.secretName != {{ squote $shared.name }}) &&
         (!has(v.csi) || !has(v.csi.nodePublishSecretRef) || v.csi.nodePublishSecretRef.name != {{ squote $shared.name }}) &&
