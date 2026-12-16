@@ -3,7 +3,8 @@
 `skillManager.sharedCredential.enabled` is off by default. Enabling it explicitly
 shares the configured repositories with editors and users of consuming agents
 in every Organization namespace. This is an interim installation-wide audience,
-not per-Organization repository isolation. Source discovery grants no access.
+not per-Organization repository isolation. While enabled, changing
+`skillManager.sources` changes the shared access policy.
 
 The meta chart derives the manager's repository set and connectivity admission
 URLs from `skillManager.sources`. It accepts canonical HTTPS GitHub repository
@@ -35,6 +36,13 @@ history. Renewal and additions keep overlap tokens valid. Removal, including a
 mixed addition/removal, records retirement before network calls and retries
 failures after restart. `get_info.sharedSkills.error` reports an incomplete
 withdrawal. Prepared files and existing Sessions are not recalled.
+
+Disabling the mode stops minting and removes the artifact exception. It does
+not revoke tokens already issued: they expire at GitHub. The Secret and consumer
+guards use `helm.sh/resource-policy: keep`, including their bindings, so a Helm
+upgrade or removal cannot expose the remaining token history. These cluster-wide
+guards stay in place; namespace cleanup can still delete a terminating
+Organization's Secret. Re-enabling the same release updates the retained guards.
 
 ## Release and activation gate
 

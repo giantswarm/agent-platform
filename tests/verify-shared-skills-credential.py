@@ -76,24 +76,27 @@ def fail(msg):
     sys.exit(f"FAIL: {msg}")
 
 
-def render(chart):
-    r = subprocess.run([HELM, "template", "t", chart, "--namespace", "agent-platform",
+def render(chart, enabled=True):
+    cmd = [HELM, "template", "t", chart, "--namespace", "agent-platform",
                         "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
                         "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
                         "--set", "components.kagent.enabled=true", "--set", f"kagent.namespaceOverride={KAGENT}",
                         "--set", "agent-manager.fullnameOverride=agent-manager",
-                        "--set", "agent-manager.skills.mintGitAuthSecret=true",
+                        "--set", "agent-manager.skills.mintGitAuthSecret=true"]
+    if enabled:
+        cmd += [
                         "--set", f"agentManager.skills.sharedCredential.secretName={SHARED}",
                         "--set", f"agentManager.skills.sharedCredential.repositories[0]={LISTED}",
-                        "--set", "agentManager.skills.sharedCredential.repositories[1]=https://github.com/giantswarm/Agent-Skills-Internal.git"],
-                       capture_output=True, text=True)
+                        "--set", "agentManager.skills.sharedCredential.repositories[1]=https://github.com/giantswarm/Agent-Skills-Internal.git"]
+    r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         fail(f"the render failed:\n{r.stderr}")
     docs = [d for d in yaml.safe_load_all(r.stdout) if d]
     objs = [d for d in docs if d["metadata"]["name"] in POLICIES
             or (d["kind"] == "ClusterRole" and d["metadata"]["name"] in ("agent-platform:user", "agent-platform:editor", "agent-platform:admin"))]
     kinds = sorted(d["kind"] for d in objs)
-    want = sorted(["ClusterRole"] * 3 + ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"] * len(POLICIES))
+    count = len(POLICIES) if enabled else 1
+    want = sorted(["ClusterRole"] * 3 + ["ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"] * count)
     if kinds != want:
         fail(f"the policies, their bindings and the tenant roles do not render: {kinds}")
     return objs
@@ -397,6 +400,67 @@ def prove(rendered_agent):
         results.append((rc != 0 and out.strip() == "no", "tenant admin has no " + verb + " on the shared credential"))
 
 
+def prove_disablement(chart, objs):
+    # Exercise Helm's actual removal behavior against the same disposable API
+    # server, using the rendered policies, not copies of their admission rules.
+    guards = [d for d in objs if d["metadata"]["name"] in (WRITES, CONSUMERS, PODS)]
+    if len(guards) != 6 or any(d["metadata"].get("annotations", {}).get("helm.sh/resource-policy") != "keep" for d in guards):
+        fail("the Secret and consumer guards and bindings must survive disablement")
+    for d in guards:
+        d["metadata"]["labels"]["app.kubernetes.io/managed-by"] = "Helm"
+        d["metadata"]["annotations"].update({"meta.helm.sh/release-name": "shared-guards", "meta.helm.sh/release-namespace": KAGENT})
+        # Replace these local test fixtures under Helm ownership. The earlier
+        # kubectl field manager would otherwise conflict with Helm 4's SSA.
+        must(kubectl(["delete", d["kind"], d["metadata"]["name"]]), "replace local guard fixture")
+    with tempfile.TemporaryDirectory() as tmp:
+        os.mkdir(os.path.join(tmp, "templates"))
+        with open(os.path.join(tmp, "Chart.yaml"), "w") as f:
+            yaml.safe_dump({"apiVersion": "v2", "name": "shared-guards", "version": "0.1.0"}, f)
+        with open(os.path.join(tmp, "templates", "guards.yaml"), "w") as f:
+            f.write("{{ if .Values.enabled }}\n" + yaml.safe_dump_all(guards) + "\n{{ end }}\n")
+        for enabled in (True, False):
+            r = subprocess.run([HELM, "upgrade", "--install", "shared-guards", tmp, "--namespace", KAGENT,
+                                "--kubeconfig", API.kubeconfig, "--kube-context", "verify",
+                                "--set", f"enabled={str(enabled).lower()}"], capture_output=True, text=True)
+            if r.returncode != 0:
+                fail(f"local Helm upgrade with enabled={enabled}:\n{r.stderr}")
+        for d in guards:
+            rc, _ = kubectl(["get", d["kind"], d["metadata"]["name"]])
+            results.append((rc == 0, "Helm retains " + d["kind"] + "/" + d["metadata"]["name"]))
+        # The ordinary tenant policy changes to the chart's real disabled
+        # render; the retained consumer/Secret guards still protect history.
+        disabled = render(chart, enabled=False)
+        install(disabled)
+        API.settle(guards)
+        case("disabled mode refuses the artifact reference", create(agent(LISTED)), refused_by=REFS)
+        case("disabled mode still protects Secret deletion",
+             kubectl(["delete", "secret", SHARED, "-n", ORG_NS, "--dry-run=server"], as_=ADMIN, groups=()), refused_by=WRITES)
+        after_disable = pod_with({"volumes": [{"name": "secret", "secret": {"secretName": SHARED}}]})
+        after_disable["metadata"]["name"] = "after-disable"
+        case("disabled mode still protects the token history from Pods",
+             create(after_disable, as_="root", groups=("system:masters",)), refused_by=PODS)
+        # Re-enable, then remove the release while its manifest still contains
+        # the guards. The private Secret data must remain protected here too.
+        for args in (["upgrade", "shared-guards", tmp, "--set", "enabled=true"], ["uninstall", "shared-guards"]):
+            r = subprocess.run([HELM, *args, "--namespace", KAGENT,
+                                "--kubeconfig", API.kubeconfig, "--kube-context", "verify"], capture_output=True, text=True)
+            if r.returncode != 0:
+                fail(f"local Helm {args[0]}:\n{r.stderr}")
+        for d in guards:
+            rc, _ = kubectl(["get", d["kind"], d["metadata"]["name"]])
+            results.append((rc == 0, "Helm uninstall retains " + d["kind"] + "/" + d["metadata"]["name"]))
+        API.settle(guards)
+        case("removing the release still protects Secret deletion",
+             kubectl(["delete", "secret", SHARED, "-n", ORG_NS, "--dry-run=server"], as_=ADMIN, groups=()), refused_by=WRITES)
+        controller = "system:serviceaccount:kube-system:namespace-controller"
+        case("namespace cleanup cannot delete history before termination",
+             kubectl(["delete", "secret", SHARED, "-n", ORG_NS, "--dry-run=server"], as_=controller), refused_by=WRITES)
+        must(kubectl(["delete", "namespace", ORG_NS, "--wait=false"]), "terminate the local test namespace")
+        API.settle(guards)
+        case("namespace cleanup can delete history during termination",
+             kubectl(["delete", "secret", SHARED, "-n", ORG_NS, "--dry-run=server"], as_=controller))
+
+
 
 def main():
     global API
@@ -413,6 +477,7 @@ def main():
         fixtures()
         install(objs)
         prove(rendered_agent)
+        prove_disablement(chart, objs)
     finally:
         API.stop()
     failed = [n for ok, n in results if not ok]
