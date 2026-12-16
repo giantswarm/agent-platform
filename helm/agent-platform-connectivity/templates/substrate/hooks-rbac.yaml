@@ -10,7 +10,8 @@ signers, which the apiserver demands of whoever writes a bundle naming them,
 persistentvolumeclaims (and get on storageclasses) while this chart applies
 model serving's cache claim (templates/model-serving/cache-pvc.yaml), delete on
 the pre-pull DaemonSet by name while it renders (templates/model-serving/prepull.yaml),
-and the ModelConfigs llmRouting reconciles. It reads no Secret and no
+and the ModelConfigs llmRouting reconciles, with list on namespaces to find
+the organizations' while they are on. It reads no Secret and no
 ConfigMap: on a management cluster every workload cluster's kubeconfig is a
 Secret.
 
@@ -97,6 +98,12 @@ rules:
   - apiGroups: ["api.kagent.dev"]
     resources: ["modelconfigs"]
     verbs: ["get", "list", "patch"]
+  {{- if include "agent-platform.tenants.modelConfigs" . }}
+  # It finds the organization namespaces by their label.
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["list"]
+  {{- end }}
   {{- end }}
   - apiGroups: ["certificates.k8s.io"]
     resources: ["clustertrustbundles"]

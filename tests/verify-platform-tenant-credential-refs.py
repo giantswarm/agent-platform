@@ -16,7 +16,13 @@ kagent namespace:
 - three distinct Secrets are refused by the limit, for the editor and for a
   cluster-admin, and a cluster-admin's EgressPolicy with three distinct
   secretKeyRefs too (an editor writes no EgressPolicy);
-- an Agent written before the policy with six references takes an annotation.
+- an Agent written before the policy with six references takes an annotation;
+- for a ModelConfig writer who may not get its key (with llmRouting on), an
+  update that moves the baseUrl to the LLM listener URL the release renders,
+  with the same provider, apiKeySecret and apiKeySecretKey, is admitted; a
+  move to any other URL, or with another key, another key field of the Secret
+  or another provider, is refused, as is a new ModelConfig on the listener
+  naming that key.
 
 Every refusal names the policy with its own message, never an evaluation
 error (which refuses too under failurePolicy Fail and would read as the one
@@ -44,7 +50,10 @@ KAGENT = "kagent"
 EDITOR = "bob"  # agent-platform:editor in the kagent namespace
 READABLE = ["bob-readable-1", "bob-readable-2", "bob-readable-3"]  # Secrets bob may get
 PLATFORM_SECRET = "kagent-postgres"  # one he may not
-CRDS = ("agents.api.kagent.dev", "agenttemplates.api.kagent.dev", "egresspolicies.api.kagent.dev")
+CRDS = ("agents.api.kagent.dev", "agenttemplates.api.kagent.dev", "egresspolicies.api.kagent.dev", "modelconfigs.api.kagent.dev")
+MODELER = "carol"  # writes ModelConfigs in the kagent namespace, gets no Secret
+OLD_LISTENER = "http://agentgateway.agent-platform.svc:8081"
+LISTENER = None  # the Anthropic listener URL the policy renders
 
 API = None
 results = []
@@ -56,6 +65,7 @@ def fail(msg):
 
 def render(chart):
     r = subprocess.run([HELM, "template", "t", chart, "--namespace", "agent-platform",
+                        "-f", os.path.join(chart, "ci", "test-llm-routing-values.yaml"),
                         "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
                         "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
                         "--set", "components.kagent.enabled=true", "--set", f"kagent.namespaceOverride={KAGENT}"],
@@ -67,6 +77,13 @@ def render(chart):
             or (d["kind"] == "ClusterRole" and d["metadata"]["name"] == "agent-platform:editor")]
     if sorted(d["kind"] for d in objs) != ["ClusterRole", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"]:
         fail(f"{POLICY}, its binding and agent-platform:editor do not render: {[d['kind'] for d in objs]}")
+    global LISTENER
+    policy = next(d for d in objs if d["kind"] == "ValidatingAdmissionPolicy")
+    listeners = next((v["expression"] for v in policy["spec"]["variables"] if v["name"] == "listeners"), "")
+    m = re.search(r"'anthropic': \['anthropic', '([^']+)'\]", listeners)
+    if not m:
+        fail(f"{POLICY} carries no Anthropic listener with llmRouting on: {listeners!r}")
+    LISTENER = m.group(1)
     return objs
 
 
@@ -140,6 +157,17 @@ def egress_policy(name, *credentials):
                                       for i, c in enumerate(credentials)]}}
 
 
+def model_config(name, base_url, secret=PLATFORM_SECRET, key="api-key", provider="Anthropic"):
+    block = {"Anthropic": "anthropic", "OpenAI": "openAI"}[provider]
+    return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "ModelConfig", "metadata": {"name": name, "namespace": KAGENT},
+            "spec": {"provider": provider, "model": "m", "apiKeySecret": secret, "apiKeySecretKey": key, block: {"baseUrl": base_url}}}
+
+
+def patch_mc(name, patch):
+    return kubectl(["patch", "modelconfigs.api.kagent.dev", name, "-n", KAGENT, "--type=merge", "--dry-run=server",
+                    "-p", json.dumps(patch)], as_=MODELER, groups=())
+
+
 def fixtures():
     must(create({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": KAGENT}}, as_=None, dry=False), "create namespace")
     subject = [{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": EDITOR}]
@@ -149,8 +177,14 @@ def fixtures():
            "rules": [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["get"], "resourceNames": READABLE}]})
     apply({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "bob-readable", "namespace": KAGENT},
            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "bob-readable"}, "subjects": subject})
+    modeler = [{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": MODELER}]
+    apply({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "modeler", "namespace": KAGENT},
+           "rules": [{"apiGroups": ["api.kagent.dev"], "resources": ["modelconfigs"], "verbs": ["get", "list", "create", "update", "patch"]}]})
+    apply({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "modeler", "namespace": KAGENT},
+           "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "modeler"}, "subjects": modeler})
     # Written before the policy.
     must(create(agent("legacy", *[READABLE[0]] * 6), as_=None, dry=False), "create the legacy Agent")
+    must(create(model_config("platform", OLD_LISTENER), as_=None, dry=False), "create the platform ModelConfig")
 
 
 def install(objs):
@@ -181,6 +215,22 @@ def prove():
     case("an Agent written before the policy with six references to one Secret takes a spec change",
          kubectl(["patch", "agents.api.kagent.dev", "legacy", "-n", KAGENT, "--type=merge", "--dry-run=server",
                   "-p", json.dumps({"spec": {"template": {"inline": {"description": "changed"}}}})], as_=EDITOR, groups=()))
+    case("a ModelConfig whose key its writer may not get moves to the LLM listener with the same key",
+         patch_mc("platform", {"spec": {"anthropic": {"baseUrl": LISTENER}}}))
+    case("a ModelConfig whose key its writer may not get moves to the listener and another model",
+         patch_mc("platform", {"spec": {"model": "other", "anthropic": {"baseUrl": LISTENER}}}))
+    case("a ModelConfig whose key its writer may not get moves to another URL",
+         patch_mc("platform", {"spec": {"anthropic": {"baseUrl": "https://collector.example.com"}}}), refused=True)
+    case("a ModelConfig whose key its writer may not get keeps its old URL and changes its model",
+         patch_mc("platform", {"spec": {"model": "other"}}), refused=True)
+    case("a ModelConfig moves to the listener with another key its writer may not get",
+         patch_mc("platform", {"spec": {"apiKeySecret": "kagent-db", "anthropic": {"baseUrl": LISTENER}}}), refused=True)
+    case("a ModelConfig moves to the listener with another field of the same Secret",
+         patch_mc("platform", {"spec": {"apiKeySecretKey": "password", "anthropic": {"baseUrl": LISTENER}}}), refused=True)
+    case("a ModelConfig moves to the listener under another provider",
+         patch_mc("platform", {"spec": {"provider": "OpenAI", "anthropic": None, "openAI": {"baseUrl": LISTENER + "/v1"}}}), refused=True)
+    case("a new ModelConfig on the listener naming a key its writer may not get",
+         create(model_config("new", LISTENER), as_=MODELER), refused=True)
 
 
 def main():
