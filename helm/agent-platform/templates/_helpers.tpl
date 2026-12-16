@@ -885,7 +885,7 @@ overwrite would hide a values file that still spells the old key.
     controller.sessionToolImageRepositories comes from
     agent-platform.kagent.sessionToolImages.
   connector-manager: the login (oauth.resourceServer.authorizationServers,
-    and oauth.authorizationServer.openIDProvider where global.identity
+    oauth.resourceServer.trustedIssuers, and oauth.authorizationServer.openIDProvider where global.identity
     leaves it unset), muster's namespace and the
     namespaces muster serves, muster's public URL and callback path, the
     musterPeers and commit mode from muster's token broker
@@ -2763,15 +2763,16 @@ chart's default):
   trailing slash, as ID tokens name it], unless the block lists its own:
   helm-mcp-lib requires it while oauth.authorizationServer.enabled is false,
   connector-manager's default;
+- oauth.resourceServer.trustedIssuers: the Dex issuer, keys endpoint, token
+  headers, audiences and CA needed to accept the person's ID token. An
+  installation's own list stands, including an empty one;
 - oauth.authorizationServer.openIDProvider.issuer and .client.id from muster's
   login (agent-platform.identity.musterLogin), each only where the block and
   global.identity leave it unset and for the dex provider (the block's
   openIDProvider.type, else global.identity.type, else dex), as
   agent-platform.identity.applyLayout fills model-manager's. connector-manager
   is a resource server only: no client Secret, no authorization server
-  issuer. The chart reads global.identity itself, the issuer's CA
-  (global.identity.ca) included, and derives the trusted issuer's audiences
-  from the client and global.identity.kubernetes.audiences;
+  issuer. The chart reads global.identity itself;
   muster.mcpServer.auth.requiredAudiences comes from
   agent-platform.identity.defaults. Nothing derives oauth.encryptionKey or
   credentials.apiURL: connector-manager's chart generates its own key from
@@ -2831,13 +2832,16 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- if not $issuer -}}
 {{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.authorizationServer.openIDProvider.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
 {{- end -}}
-{{- $oauth := dict -}}
-{{- if not (dig "resourceServer" "authorizationServers" list $ownOauth) -}}
-{{- $_ := set $oauth "resourceServer" (dict "authorizationServers" (list (trimSuffix "/" $issuer))) -}}
+{{- $issuer = trimSuffix "/" $issuer -}}
+{{- $resourceServer := dict -}}
+{{- $ownResourceServer := dig "resourceServer" dict $ownOauth | default dict -}}
+{{- if not $ownResourceServer.authorizationServers -}}
+{{- $_ := set $resourceServer "authorizationServers" (list $issuer) -}}
 {{- end -}}
 {{- $ownProvider := dig "authorizationServer" "openIDProvider" dict $ownOauth | default dict -}}
+{{- $isDex := eq (toString ($ownProvider.type | default ($identity.type | default "dex"))) "dex" -}}
 {{- $provider := dict -}}
-{{- if and $login (eq (toString ($ownProvider.type | default ($identity.type | default "dex"))) "dex") -}}
+{{- if and $login $isDex -}}
 {{- if and $login.issuerURL (not $ownProvider.issuer) (not $identity.issuerUrl) -}}
 {{- $_ := set $provider "issuer" $login.issuerURL -}}
 {{- end -}}
@@ -2845,6 +2849,25 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $_ := set $provider "client" (dict "id" $login.clientID) -}}
 {{- end -}}
 {{- end -}}
+{{- if and $isDex (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}
+{{- /* helm-mcp-lib 0.10 requires explicit trust. Preserve the Dex ID tokens
+     that its earlier OpenID Provider fallback accepts. */ -}}
+{{- $clientID := dig "client" "id" "" $ownProvider | default ($identity.clientId | default ($login.clientID | default "")) -}}
+{{- $audiences := concat (list $clientID) (dig "kubernetes" "audiences" list $identity) | compact | uniq -}}
+{{- if and $issuer $audiences -}}
+{{- $entry := dict "issuer" $issuer "jwksURI" (printf "%s/keys" $issuer) "openIDProvider" true "audiences" $audiences
+      "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $issuer).hostname) -}}
+{{- $ca := dig "certificateAuthority" "secretKeyRef" dict $ownProvider | default dict -}}
+{{- if $ca.name -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $ca.name "key" (dig "key" "ca.crt" $ca))) -}}
+{{- else if dig "ca" "secretName" "" $identity -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $identity.ca.secretName "key" ($identity.ca.key | default "ca.crt"))) -}}
+{{- end -}}
+{{- $_ := set $resourceServer "trustedIssuers" (list $entry) -}}
+{{- end -}}
+{{- end -}}
+{{- $oauth := dict -}}
+{{- with $resourceServer -}}{{- $_ := set $oauth "resourceServer" . -}}{{- end -}}
 {{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
 {{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
