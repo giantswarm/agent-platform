@@ -235,14 +235,18 @@ def pull_chart(url: str, version: str, directory: Path) -> Path:
     return directory / NAME
 
 
-def pod_trusted_issuer(chart: Path, release: dict, vals: dict, *values_files: Path) -> dict:
+def connector_manager_pod(chart: Path, release: dict, vals: dict, *values_files: Path) -> dict:
     files = [arg for path in values_files for arg in ("-f", str(path))]
     result = subprocess.run([HELM, "template", release["releaseName"], str(chart),
                              "-n", release.get("targetNamespace") or NS, *files, "-f", "-"],
                             input=yaml.safe_dump(vals), capture_output=True, text=True, timeout=300)
     if result.returncode:
         fail(f"the {NAME} chart refuses the forwarded values:\n{result.stderr}")
-    pod = documents(result.stdout)[("Deployment", release["releaseName"])]["spec"]["template"]["spec"]
+    return documents(result.stdout)[("Deployment", release["releaseName"])]["spec"]["template"]["spec"]
+
+
+def pod_trusted_issuer(chart: Path, release: dict, vals: dict, *values_files: Path) -> dict:
+    pod = connector_manager_pod(chart, release, vals, *values_files)
     container = pod["containers"][0]
     env = {item["name"]: item.get("value") for item in container["env"]}
     issuers = json.loads(env["OAUTH_TRUSTED_ISSUERS"])
@@ -261,7 +265,7 @@ def pod_trusted_issuer(chart: Path, release: dict, vals: dict, *values_files: Pa
     fail(f"the pod's CA file {ca_file} has no mounted Secret key")
 
 
-def test_referenced_trusted_issuers(meta: str, chart: Path, tmp: Path) -> None:
+def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: Path) -> None:
     own = {
         "issuer": "https://id.ci.example.com", "jwksURI": "https://id.ci.example.com/keys",
         "audiences": ["custom"], "openIDProvider": True,
@@ -270,34 +274,35 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, tmp: Path) -> None:
     ref = {"kind": "ConfigMap", "name": "installation-oauth", "valuesKey": "oauth.yaml", "optional": True}
     flags = [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca", "--set", "gitops.namespace=flux-system",
              "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ref])}"]
-    docs = documents(helm(meta, [*ON, *flags]))
-    hr = docs[("HelmRelease", NAME)]
-    release = hr["spec"]
-    expect(trusted_issuers(release["values"]), None, "inline values must leave trust to the ordered values references")
-    default_ref, installation_ref = release["valuesFrom"]
-    expect(installation_ref, ref, "the installation's values reference after the default")
-    expect(default_ref["kind"], "ConfigMap", "the generated values reference kind")
-    config = docs[("ConfigMap", default_ref["name"])]
-    expect(config["metadata"]["namespace"], hr["metadata"]["namespace"], "the default's values reference namespace")
-    defaults = tmp / "defaults.yaml"
-    defaults.write_text(config["data"][default_ref.get("valuesKey", "values.yaml")])
+    release = releases(meta, flags)[NAME]
+    vals = release["values"]
+    expect(trusted_issuers(vals), None, "inline values must leave trust to the referenced settings")
+    expect(release["valuesFrom"], [ref], "the installation's values reference")
     override = tmp / "oauth.yaml"
     override.write_text(yaml.safe_dump({"oauth": {"resourceServer": {"trustedIssuers": [own]}}}))
-
-    # Apply ordinary values references in their rendered order, then inline values, as Flux does.
-    implicit = pod_trusted_issuer(chart, release, release["values"], defaults)
-    expect(implicit["issuer"], "https://dex.ci.example.com", "the pod's Dex issuer when the optional reference is absent")
-    actual = pod_trusted_issuer(chart, release, release["values"], defaults, override)
+    provider = tmp / "provider.yaml"
+    provider_ca = {"name": "referenced-provider-ca", "key": "provider.pem"}
+    provider.write_text(yaml.safe_dump({"oauth": {"authorizationServer": {"openIDProvider": {
+        "certificateAuthority": {"secretKeyRef": provider_ca},
+    }}}}))
+    # Apply the ordinary values reference before inline values, as Flux does.
+    expect(pod_trusted_issuer(legacy, release, vals, provider)["caSecretKeyRef"],
+           provider_ca, "the pod's provider CA from a values reference")
+    disabled = tmp / "disabled.yaml"
+    disabled.write_text(yaml.safe_dump({"oauth": {"enabled": False}}))
+    pod = connector_manager_pod(chart, release, vals, disabled)
+    if "OAUTH_TRUSTED_ISSUERS" in {item["name"] for item in pod["containers"][0].get("env", [])}:
+        fail("the pod has trusted issuers with OAuth disabled by a values reference")
+    actual = pod_trusted_issuer(chart, release, vals, override)
     expect(actual, {**{k: v for k, v in own.items() if k != "certificateAuthority"},
                     "caSecretKeyRef": {"name": "own-ca", "key": "roots.pem"}},
            "the pod's trusted issuer from the installation's values reference")
 
     # A reference can also satisfy an audience the chart's default trust cannot cover.
     custom = releases(meta, [*flags, "--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["custom"]'])[NAME]
-    expect(custom["valuesFrom"], [ref], "the installation's reference when a custom audience needs explicit trust")
     expect(pod_trusted_issuer(chart, custom, custom["values"], override), actual,
            "the pod's referenced trust covering the custom registration audience")
-    ok("ordinary values references can replace Dex trust in the connector-manager pod")
+    ok("referenced values can supply trust, change the provider CA or turn OAuth off in the connector-manager pod")
 
 
 def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: dict) -> None:
@@ -336,7 +341,7 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
                                  "--set-json", f"{NAME}.oauth.resourceServer.trustedIssuers={json.dumps([own])}"])[NAME]
         expect(pod_trusted_issuer(current, custom, custom["values"])["audiences"], ["other-audience"],
                "the pod's trusted audiences with a custom list")
-        test_referenced_trusted_issuers(meta, current, Path(tmp))
+        test_referenced_trusted_issuers(meta, current, legacy, Path(tmp))
     ok(f"{NAME} {version} gives the pod the same issuer, keys, audiences, header policy and CA as helm-mcp-lib 0.8.0")
 
 

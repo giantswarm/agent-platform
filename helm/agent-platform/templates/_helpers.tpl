@@ -2852,7 +2852,10 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- end -}}
 {{- $effectiveIdentity := dig "global" "identity" dict $cm -}}
 {{- $effectiveType := $ownProvider.type | default ($effectiveIdentity.type | default "dex") -}}
-{{- if and (eq $effectiveType "dex") (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}
+{{- $valuesFrom := dig "valuesFromRefs" list (index .Values.components "connector-manager") -}}
+{{- /* Flux resolves references after this render. They can supply the trust
+     list or change the OAuth settings that determine the default trust. */ -}}
+{{- if and (not $valuesFrom) (eq $effectiveType "dex") (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}
 {{- /* helm-mcp-lib 0.10 requires explicit trust. Preserve the Dex ID tokens
      that its earlier OpenID Provider fallback accepts. */ -}}
 {{- $effectiveProvider := mergeOverwrite (deepCopy $ownProvider) $provider -}}
@@ -2861,18 +2864,13 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- $kubeAudiences := dig "kubernetes" "audiences" list $effectiveIdentity -}}
 {{- $audiences := concat (list $clientID) $kubeAudiences | compact | uniq -}}
 {{- /* connector-manager checks this only for an implicit issuer. Keep the
-     registration's requested audiences within the trust derived here. A
-     values reference can supply an explicit list at reconciliation time. */ -}}
-{{- $canDerive := true -}}
+     registration's requested audiences within the trust derived here. */ -}}
 {{- range (dig "muster" "mcpServer" "auth" "requiredAudiences" list $cm | default $kubeAudiences) -}}
 {{- if not (has . $audiences) -}}
-{{- if not (dig "valuesFromRefs" list (index $.root.Values.components "connector-manager")) -}}
 {{- fail (printf "connector-manager.muster.mcpServer.auth.requiredAudiences names %s, which the derived Dex issuer does not accept (it accepts %s): set connector-manager.oauth.resourceServer.trustedIssuers with every required audience" . (toJson $audiences)) -}}
 {{- end -}}
-{{- $canDerive = false -}}
 {{- end -}}
-{{- end -}}
-{{- if and $canDerive $trustedIssuer $audiences -}}
+{{- if and $trustedIssuer $audiences -}}
 {{- $entry := dict "issuer" $trustedIssuer "jwksURI" (printf "%s/keys" $trustedIssuer) "openIDProvider" true "audiences" $audiences
       "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $trustedIssuer).hostname) -}}
 {{- $ca := dig "certificateAuthority" "secretKeyRef" dict $ownProvider | default dict -}}
