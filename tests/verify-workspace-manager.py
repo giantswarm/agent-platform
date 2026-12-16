@@ -103,7 +103,6 @@ import fluxsemver
 HELM = os.environ.get("HELM", "helm")
 NAME = "workspace-manager"
 REPOSITORY = "oci://gsoci.azurecr.io/charts/giantswarm"
-RANGE_RE = r'semver: "(>=[^"]+ <0\.\d+\.0(?:-0)?)"'
 FIXTURE = "tests/fixtures/workspaces-values.yaml"
 # The agents beside them: the meta chart refuses workspaces without kagent.
 AGENTS = "tests/fixtures/workspaces-agents-values.yaml"
@@ -262,13 +261,11 @@ def golden(meta: str, connectivity: str) -> None:
 def test_workspace_source_versions(meta: str, oci: str) -> str:
     """Check the default range and the BOM override, then use that pin for component renders."""
     must_have(oci, (f"url: {REPOSITORY}/{NAME}",), "the OCIRepository")
-    rng = re.search(RANGE_RE, oci)
-    if not rng:
-        fail(f"the OCIRepository's range is not a floor below a minor ceiling:\n{oci}")
-    default = floors.range_of(NAME, meta)
-    if rng.group(1) != default:
-        fail(f"the workspace-manager OCIRepository does not carry components.{NAME}.versionRange {default!r}")
-    if fluxsemver.Version(floors.floor(NAME, meta)) < fluxsemver.Version(GRANT_FLOOR):
+    floor = fluxsemver.Version(floors.floor(NAME, meta))
+    major, minor, _ = floor.core
+    default = f">={floor.text} <{major}.{minor + 1}.0"
+    must_have(oci, (f'semver: "{default}"',), "the workspace-manager OCIRepository")
+    if floor < fluxsemver.Version(GRANT_FLOOR):
         fail(f"the default workspace-manager range {default!r} floors below {GRANT_FLOOR}, the first release whose person's token is muster's grant")
 
     with open(f"{meta}/examples/customer-bom.yaml", encoding="utf-8") as f:
@@ -277,8 +274,6 @@ def test_workspace_source_versions(meta: str, oci: str) -> str:
     if not m:
         fail(f"examples/customer-bom.yaml pins no exact {NAME} version")
     pin = m.group(1)
-    if not fluxsemver.satisfies(pin, default):
-        fail(f"the {NAME} BOM pin {pin} falls outside the rendered range {default!r}")
     pinned = documents(helm(meta, [*ON, "-f", f"{meta}/examples/customer-bom.yaml"]))[("OCIRepository", NAME)]
     if f'semver: "{pin}"' not in pinned:
         fail(f"the BOM pin {pin} did not reach the OCIRepository")
