@@ -71,6 +71,7 @@ cached in .bin/).
 
 Usage: verify-platform-public-admission.py META_CHART CONNECTIVITY_CHART
 """
+import importlib.util
 import json
 import os
 import subprocess
@@ -82,6 +83,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import floors  # noqa: E402
 from apiserver import APIServer  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("components_charts", os.path.join(HERE, "verify-components-charts.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
 
 HELM = os.environ.get("HELM", "helm")
 RBAC = "rbac.authorization.k8s.io"
@@ -211,7 +216,9 @@ def crds(meta):
     r = run([HELM, "template", "t", f"{c['repository']}/kagent-crds", "--version", floors.floor("kagent-crds", meta)])
     out = [d for d in docs(r, "kagent-crds") if d.get("metadata", {}).get("name") in KAGENT_CRDS]
     c = values["components"]["muster"]
-    r = run([HELM, "show", "crds", f"{c['repository']}/{c['chart']}", "--version", floors.floor("muster", meta)])
+    url = f"{c['repository']}/{c['chart']}"
+    version = cc.floor_chart("muster", url, c["versionRange"])
+    r = run([HELM, "show", "crds", url, "--version", version])
     out += [d for d in docs(r, "muster's CRDs") if d.get("metadata", {}).get("name") == "mcpservers.muster.giantswarm.io"]
     if len(out) != len(KAGENT_CRDS) + 1:
         fail(f"the CRDs found are {[d['metadata']['name'] for d in out]}, want {list(KAGENT_CRDS)} and mcpservers.muster.giantswarm.io")

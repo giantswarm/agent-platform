@@ -521,7 +521,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.flux.enabled | bool | `true` |  |
 | components.muster.chart | string | `"muster"` |  |
 | components.muster.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.muster.versionRange | string | `">=5.80.1 <6.0.0"` |  |
+| components.muster.versionRange | string | `">=5.81.0-0 <6.0.0-0"` |  |
 | components.muster.valuesFrom | string | `"muster"` |  |
 | components.muster.crds | string | `"CreateReplace"` |  |
 | components.muster.dependsOn[0] | string | `"valkey"` |  |
@@ -633,7 +633,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.google-access-token-credential-provider.dependsOn[0] | string | `"substrate"` |  |
 | components.klaus-gateway.chart | string | `"klaus-gateway"` |  |
 | components.klaus-gateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.klaus-gateway.versionRange | string | `">=4.23.0 <5.0.0"` |  |
+| components.klaus-gateway.versionRange | string | `">=5.0.0-0 <6.0.0-0"` |  |
 | components.klaus-gateway.valuesFrom | string | `"klausGateway"` |  |
 | components.klaus-gateway.omitKeys[0] | string | `"observability.enabled"` |  |
 | components.klaus-gateway.omitKeys[1] | string | `"refusals"` |  |
@@ -669,7 +669,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-manager.versionRange | string | `">=4.12.0 <5.0.0"` |  |
+| components.agent-manager.versionRange | string | `">=5.0.0-rc.52 <6.0.0-0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
 | components.agent-manager.enabled | bool | `false` |  |
@@ -750,13 +750,13 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.connector-manager.gatedRoster | bool | `true` |  |
 | components.agent-platform-operator.chart | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-operator.versionRange | string | `">=0.8.0 <0.10.0"` |  |
+| components.agent-platform-operator.versionRange | string | `">=0.10.0-0 <0.11.0-0"` |  |
 | components.agent-platform-operator.valuesFrom | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
 | components.agent-platform-operator.gatedRoster | bool | `true` |  |
 | components.backstage.chart | string | `"backstage"` |  |
 | components.backstage.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.backstage.versionRange | string | `">=2.68.0 <4.0.0"` |  |
+| components.backstage.versionRange | string | `">=3.68.0-0 <4.0.0-0"` |  |
 | components.backstage.valuesFrom | string | `"backstage"` |  |
 | components.backstage.omitKeys[0] | string | `"hostname"` |  |
 | components.backstage.omitKeys[1] | string | `"publicPort"` |  |

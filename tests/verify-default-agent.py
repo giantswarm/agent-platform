@@ -88,6 +88,8 @@ BELOW = ["--set", "components.agent-manager.versionRange=>=2.23.0 <3.0.0"]
 SM_OFF = ["--set", "components.skill-manager.enabled=false"]
 SM_URL = "http://skill-manager.agent-platform.svc.cluster.local:8080"
 PORTAL = ["--set", "components.backstage.enabled=true"]
+# A portal below agent-platform.backstage.skillSourcesFloor (the default range is above it).
+PORTAL_BELOW = ["--set", "components.backstage.versionRange=>=3.30.0 <3.31.0"]
 
 
 def fail(msg: str) -> None:
@@ -376,7 +378,7 @@ print("ok: skill-manager follows agent-manager, after muster, nothing waits for 
 # One skill source value: the skill-manager and the portal.
 # The working tree is no published release (appVersion is not its version): no ref, as on a pre-release.
 own = {"url": PLATFORM, "path": "skills", "readOnly": True}
-sm, conn = repos(render(META, *ON, *PORTAL))
+sm, conn = repos(render(META, *ON, *PORTAL, *PORTAL_BELOW))
 if sm != [own, *installation] or conn != installation:
     fail(f"below the portal's object-form floor: skill-manager {sm!r}, portal {conn!r}; want the platform source, then skillManager.sources, and the portal URLs only")
 sm, conn = repos(render(META, *ON, *PORTAL, *LIST_FLOORS))

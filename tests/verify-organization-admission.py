@@ -144,6 +144,7 @@ selects the binary.
 
 Usage: verify-organization-admission.py META_CHART CONNECTIVITY_CHART
 """
+import importlib.util
 import json
 import os
 import re
@@ -155,8 +156,13 @@ import urllib.request
 
 import yaml
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 from apiserver import APIServer  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("components_charts", os.path.join(HERE, "verify-components-charts.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
 
 HELM = os.environ.get("HELM", "helm")
 FLUX_INSTALL = "https://github.com/fluxcd/flux2/releases/download/{v}/install.yaml"
@@ -438,8 +444,9 @@ def crds(meta, tmp):
             fail(f"helm template {name} {floor}:\n{r.stderr}")
         out += [yaml.safe_dump(d) for d in yaml.safe_load_all(r.stdout) if d and d.get("metadata", {}).get("name") in keep]
     component = values["components"]["muster"]
-    floor = re.match(r"^>=\s*(\S+)", component["versionRange"]).group(1)
-    r = run([HELM, "show", "crds", f"{component['repository']}/{component['chart']}", "--version", floor])
+    url = f"{component['repository']}/{component['chart']}"
+    floor = cc.floor_chart("muster", url, component["versionRange"])
+    r = run([HELM, "show", "crds", url, "--version", floor])
     if r.returncode != 0:
         fail(f"helm show crds muster {floor}:\n{r.stderr}")
     out += [yaml.safe_dump(d) for d in yaml.safe_load_all(r.stdout) if d and d.get("metadata", {}).get("name") == "mcpservers.muster.giantswarm.io"]

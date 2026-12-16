@@ -183,6 +183,14 @@ kagent moves to its 2.0 line (kagent v1.0.x, upstream's GA line) and Agent Subst
 | substrate-crds | `>=1.18.0 <1.19.0` | `>=2.0.0 <2.1.0` |
 | substrate-podcert | none | `>=2.0.0 <2.1.0` |
 | substrate-atelet | none | `>=2.0.0 <2.1.0` |
+| agent-manager | `>=4.6.0 <5.0.0` | `>=5.0.0-rc.52 <6.0.0-0` |
+| muster | `>=5.78.0 <6.0.0` | `>=5.81.0-0 <6.0.0-0` |
+| klaus-gateway | `>=4.23.0 <5.0.0` | `>=5.0.0-0 <6.0.0-0` |
+| workspace-manager | `>=0.18.0 <0.19.0` | `>=0.19.0-0 <0.20.0-0` |
+| agent-platform-operator | `>=0.8.0 <0.10.0` | `>=0.10.0-0 <0.11.0-0` |
+| backstage | `>=2.68.0 <4.0.0` | `>=3.68.0-0 <4.0.0-0` |
+
+kagent 2.0 serves only `kagent.api.v1`, so every component that calls kagent moves to the line that speaks it in the same release (agent-manager, klaus-gateway, workspace-manager, agent-platform-operator, the Dev Portal), and muster to the line that admits agent-manager's session bindings without a provider list. An own `versionRange` of one of them below its new floor leaves it calling an API kagent no longer serves.
 
 The move is one way. The kagent chart's migration job converts the 1.x database in place (migration `giantswarm/000003`), and there is no way back to 1.x without restoring the database from a backup taken before the upgrade. The kagent-crds chart's conversion rewrites every `api.kagent.dev` object to the 2.0 shape and keeps the 1.x objects in Secrets.
 

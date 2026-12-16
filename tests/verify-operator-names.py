@@ -112,6 +112,7 @@ Usage: verify-operator-names.py META_CHART CONNECTIVITY_CHART
 """
 
 import copy
+import importlib.util
 import json
 import os
 import re
@@ -124,6 +125,10 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import floors  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("components_charts", os.path.join(HERE, "verify-components-charts.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
 
 HELM = os.environ.get("HELM", "helm")
 FIXTURE = os.path.join(HERE, "fixtures", "organizations-operator-values.yaml")
@@ -232,12 +237,16 @@ def connectivity_of(conn, objs, what):
         os.unlink(f.name)
 
 
+def operator_artifact(meta_chart):
+    component = cc.roster(meta_chart)["agent-platform-operator"]
+    url = f"{component['repository']}/{component['chart']}"
+    return url, cc.floor_chart("agent-platform-operator", url, component["versionRange"])
+
+
 def operator_chart(meta_chart):
-    """The operator chart at the floor of its range: its ServiceAccount's name and its pods' selector labels."""
-    values = yaml.safe_load(open(os.path.join(meta_chart, "values.yaml")))
-    c = values["components"]["agent-platform-operator"]
-    floor = floors.floor("agent-platform-operator", meta_chart)
-    objs = docs(run([HELM, "template", "operator", f"{c['repository']}/{c['chart']}", "--version", floor, "-n", RELEASE_NS]),
+    """The operator chart's ServiceAccount name and pod selector labels."""
+    url, floor = operator_artifact(meta_chart)
+    objs = docs(run([HELM, "template", "operator", url, "--version", floor, "-n", RELEASE_NS]),
                 f"the operator chart {floor}")
     dep = next(d for d in objs if d.get("kind") == "Deployment")
     sa = next(d for d in objs if d.get("kind") == "ServiceAccount")
@@ -245,13 +254,12 @@ def operator_chart(meta_chart):
 
 
 def operator_args(meta_chart, values):
-    """The operator chart at the floor of its range, rendered with the values the meta render forwards: its container's args."""
-    c = yaml.safe_load(open(os.path.join(meta_chart, "values.yaml")))["components"]["agent-platform-operator"]
-    floor = floors.floor("agent-platform-operator", meta_chart)
+    """The operator container's args with the values forwarded by the meta chart."""
+    url, floor = operator_artifact(meta_chart)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         yaml.safe_dump(values, f)
     try:
-        objs = docs(run([HELM, "template", "operator", f"{c['repository']}/{c['chart']}", "--version", floor, "-n", RELEASE_NS, "-f", f.name]),
+        objs = docs(run([HELM, "template", "operator", url, "--version", floor, "-n", RELEASE_NS, "-f", f.name]),
                     f"the operator chart {floor} with the forwarded values")
     finally:
         os.unlink(f.name)
