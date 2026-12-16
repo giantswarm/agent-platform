@@ -221,7 +221,7 @@ def check_meta(chart):
     expect(v["platformNamespace"] == "kagent", "the operator copies from the kagent namespace")
     expect(v["networkPolicy"] == {"flavor": "kubernetes", "names": ["substrate-workers-ingress", "substrate-workers-egress"]},
            f"the operator copies the workers' ingress and egress policies of the kubernetes flavor ({v['networkPolicy']})")
-    expect(v["curated"] == {"enabled": True, "workerPool": POOL}, "the curated copies are on, from the platform WorkerPool")
+    expect(v["curated"] == {"enabled": True, "workerPool": POOL, "workerPoolApiVersion": "ate.dev/v1"}, "the curated copies are on, from the platform WorkerPool at ate.dev/v1")
     expect(v["snapshots"]["bucket"] == "ci-agent-snapshots", "the organizations' snapshots sit in the Harness snapshot bucket")
     expect(v["helmReleaseServiceAccount"] == "kagent-flux", "an organization's HelmReleases run as kagent.fluxServiceAccountName")
     e = v["erasure"]
