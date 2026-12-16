@@ -10215,7 +10215,8 @@ widens it the same way). */ -}}
 {{- $agentChart := dict "ociUrl" ($chart.ociUrl | default "oci://gsoci.azurecr.io/charts/giantswarm/agent") "semver" (toString ($chart.semver | default "2.x")) -}}
 {{- with $chart.semverFilter }}{{- $_ := set $agentChart "semverFilter" . -}}{{- end -}}
 {{- $_ := set $derived "agentChart" $agentChart -}}
-{{- $_ := set $derived "curated" (dict "enabled" true "workerPool" (dig "substrateWorkerPool" "name" "" $kagent)) -}}
+{{- /* Substrate 2.x serves WorkerPool only at ate.dev/v1. */ -}}
+{{- $_ := set $derived "curated" (dict "enabled" true "workerPool" (dig "substrateWorkerPool" "name" "" $kagent) "workerPoolApiVersion" "ate.dev/v1") -}}
 {{- /* The organizations' snapshots sit beside the platform Harness's, in the
 same bucket (or the container behind the s3proxy façade): s3://<bucket>/<uid>. */ -}}
 {{- $location := include "agent-platform.kagent.snapshotLocation" . -}}
