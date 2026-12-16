@@ -1719,9 +1719,10 @@ spec:
       podLabels:
         observability.giantswarm.io/tenant: giantswarm
       postgres:
-        schema: public
+        schema: substrate
       preview:
       - PerTemplateSnapshotLocation
+      - GoldenEgressPolicy
       rustfs:
         enabled: false
     substrate-crds: {}

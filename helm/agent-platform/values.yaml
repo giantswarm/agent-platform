@@ -7965,9 +7965,12 @@ substrate:  # @schema skipProperties: true; additionalProperties: true
   # Preview gates of ate-api-server, ate-controller and atelet.
   # PerTemplateSnapshotLocation: each Harness names its own snapshot location
   # (kagent.harness.snapshotLocation, kagent.harnesses[].snapshotLocation), so
-  # ate-api-server needs no cluster-wide one.
+  # ate-api-server needs no cluster-wide one. GoldenEgressPolicy: kagent 2.x
+  # sets ActorTemplate.golden_egress_policy on every template, which ate-api
+  # refuses while the gate is off. kagent requires both (its helm/README.md).
   preview:
     - PerTemplateSnapshotLocation
+    - GoldenEgressPolicy
   createNamespace: false
   # The line's images: published as gsoci.azurecr.io/giantswarm/substrate/<component>
   # (the chart's stamp; multi-arch, signed with the Giant Swarm CircleCI
@@ -8054,8 +8057,11 @@ substrate:  # @schema skipProperties: true; additionalProperties: true
     # Secret logs in as (postgres.applicationDatabase.owner): ate-api-server
     # runs SET ROLE on every connection. An external database names its
     # Secrets and roles here instead.
-    # The PostgreSQL schema ate-api-server keeps its tables in.
-    schema: public
+    # The PostgreSQL schema ate-api-server keeps its tables in. Substrate 2.x
+    # runs on schema substrate: the 1.x to 2.0 step converts schema public
+    # into it with ate-convert and leaves public untouched as the way back
+    # (UPGRADE.md), so 2.x must never start on public.
+    schema: substrate
   rustfs:
     # The bundled in-cluster S3 store with static credentials — a lab's
     # snapshot store (s3://ate-snapshots). Off (the default),
