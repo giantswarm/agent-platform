@@ -236,10 +236,15 @@ The optional credential-api component provides person-bound browser submission o
   This also works with organizations disabled: organization and installation
   models share the one `agent-manager.credentials.uiURL` form.
 - **An organization**: its admins, on **Customize** → **Models** (a model's page) and
-  **Customize** → **Network policies** (Replace credential), or with
+  **Customize** → **Network policies** (Add network policy, Edit, Replace credential), or with
   `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`. A
-  model key or credential goes into the portal's credential form and is never shown back, nor passed
+  model key or credential goes into credential-api's page and is never shown back, nor passed
   through a tool or chat.
+  When editing a policy with the tool, send the entire new origin list and set
+  `expectedDestinations` to the original list from `list_egress_policies`. Keep the
+  header, prefix, Secret and key of each unchanged origin. If the tool reports
+  a conflict, read the policy again after Flux catches up and review the change
+  against the new list before retrying.
   When the key already exists, Add model completes at once: a live save closes its dialog, a save
   by pull request keeps it open with the pull request. Replace key is offered on every model, one
   from Git too, to a person who may change credentials. The **Status** column, in **Models** and

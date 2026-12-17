@@ -73,7 +73,7 @@ tools.
 | **Workflows** | Read and run workflows; they are created by agents and Git, not in the portal. |
 | **Workspaces** | Only where the installation runs workspaces: choose which of an organization's repositories sessions work on. |
 | **Toolchains** | Only where the installation runs toolchains: browse them and their sources, **New toolchain** (a pull request). |
-| **Network policies** | The network policies (egress policies) of the platform and of the person's organizations: the origins an agent that picks one may reach, and the header the egress gateway adds where a credential is sent. **Replace credential** for an organization's admins; the **Owner** filter narrows the list to one organization's. An installation whose agent-manager does not support them says so. |
+| **Network policies** | The network policies (egress policies) of the platform and of the person's organizations: the origins an agent that picks one may reach, and the header the egress gateway adds where a credential is sent. Organization admins can **Add network policy**, **Edit** on installations with guarded edits, or **Replace credential**. The **Owner** filter narrows the list to one organization. |
 
 An environment selector appears when the portal serves more than one installation.
 
