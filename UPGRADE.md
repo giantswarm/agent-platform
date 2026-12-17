@@ -10,6 +10,15 @@ The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` 
 - **For a custom trust list**, keep it set. The chart forwards it as written. If your installation qualifies for default Dex trust and sets `[]` to use helm-mcp-lib's old derivation, remove the empty list to use the meta chart's default. With other providers, configure an explicit trust list before moving to helm-mcp-lib 0.10.
 - **For `components.connector-manager.valuesFromRefs` that can change OAuth inputs**, add an explicit trust list before moving to helm-mcp-lib 0.10. The meta chart still supplies default trust when every reference uses `literal: true` and targets a dotted path, including list indexes and qualified keys, outside the settings that affect OAuth trust, such as the issuer, client ID, CA, or audiences. Examples include `image.name`, `registry.domain`, or `muster.mcpServer.description`. Connector-manager 0.5.0 accepts `image.name`. A literal `image.repository` reference also preserves Dex trust when the selected chart supports that key.
 
+## \<current\> → \<next\> (agent-platform-mcps 0.17)
+
+`components.agent-platform-mcps.versionRange` selects `>=0.17.0 <0.18.0`.
+Update installation BOM pins to `0.17.0` before using a map under
+`agent-platform-mcps.mcpServers`. Existing lists continue to work. When
+migrating layered values, convert the shared layer first while the installation
+overlay still supplies the complete list. Then switch the overlay to a map so
+Helm merges the entries by name.
+
 ## \<current\> → \<next\> (skill-manager 0.7)
 
 `components.skill-manager.versionRange` selects `>=0.7.0 <0.8.0`.
