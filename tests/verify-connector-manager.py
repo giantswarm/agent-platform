@@ -34,10 +34,12 @@ case below pins one property of that:
   to commit an organization's connector (giantswarm/connector-manager#86), is
   agentPlatformOrganizations.fluxNamespace with the organizations on, no remote target and a
   connector-manager floor of 0.5.0; absent with fluxNamespace empty, the organizations off, a
-  remote target, or a floor below 0.5.0 (the render passes); an own equal value renders, one
-  that differs fails naming the key; the connector-manager chart the default range selects
-  renders, from the forwarded values, a Role in that namespace that lists Kustomizations and
-  its RoleBinding to connector-manager's ServiceAccount (this pulls the chart);
+  remote target, or a floor below 0.5.0, a 0.5.0 prerelease and gitops.prereleases' widening
+  included (the render passes); an own equal value renders, an own empty one is dropped, one
+  that differs fails naming the key, with muster off too; the connector-manager chart the
+  default range selects renders, from the forwarded values, a Role in that namespace that lists
+  Kustomizations and its RoleBinding to the ServiceAccount its Deployment runs as (this pulls
+  the chart);
 - the governance entry muster gets for connector-manager: the reads list_connectors and
   get_connector are safe, and get_info, which 0.3.0 removed, is not;
 - muster.url and muster.oauthCallbackPath from muster's mcpClient while it is on;
@@ -257,30 +259,54 @@ def test_flux_namespace(meta: str) -> None:
         expect("flux" in ns, False, f"{what}: namespaces.flux is absent ({ns})")
     ok("no namespaces.flux with fluxNamespace empty, the organizations off, or a remote target")
 
-    for floor in (">=0.4.0 <0.6.0", ">=0.4.2 <0.5.0"):
-        ns = flux_values(meta, ["--set", f"components.{NAME}.versionRange={floor}"])["values"]["namespaces"]
-        expect("flux" in ns, False, f"connector-manager range {floor!r}, fluxNamespace set: namespaces.flux is absent ({ns})")
-    ok("below connector-manager 0.5.0 nothing is derived and the render passes")
+    # Floors below 0.5.0, prereleases of 0.5.0 included (they admit release candidates that may not
+    # take the key), and 0.5.0 widened by gitops.prereleases to 0.5.0-0.
+    for what, extra in (
+        (">=0.4.0 <0.6.0", ["--set", f"components.{NAME}.versionRange=>=0.4.0 <0.6.0"]),
+        (">=0.4.2 <0.5.0", ["--set", f"components.{NAME}.versionRange=>=0.4.2 <0.5.0"]),
+        (">=0.5.0-0 <0.6.0", ["--set", f"components.{NAME}.versionRange=>=0.5.0-0 <0.6.0"]),
+        (">=0.5.0-rc.1 <0.6.0", ["--set", f"components.{NAME}.versionRange=>=0.5.0-rc.1 <0.6.0"]),
+        (">=0.5.0 <0.6.0 widened by gitops.prereleases", [*at_floor, "--set", "gitops.prereleases=true"]),
+    ):
+        ns = flux_values(meta, extra)["values"]["namespaces"]
+        expect("flux" in ns, False, f"connector-manager range {what}, fluxNamespace set: namespaces.flux is absent ({ns})")
+    ok("below connector-manager 0.5.0, its release candidates included, nothing is derived and the render passes")
 
     own = flux_values(meta, [*at_floor, "--set", f"{NAME}.namespaces.flux={flux}"])
     expect(own["values"]["namespaces"].get("flux"), flux, "an own namespaces.flux equal to the derived one")
+    # An own empty value is unset: it renders, and nothing empty reaches the release.
+    for what, extra in (
+        ("fluxNamespace set", []),
+        ("fluxNamespace empty", ["--set", "agentPlatformOrganizations.fluxNamespace="]),
+        ("muster off", ["--set", "components.muster.enabled=false"]),
+    ):
+        vals = flux_values(meta, [*at_floor, "--set", f"{NAME}.namespaces.flux=", *extra])["values"]
+        want = flux if not extra else None
+        expect((vals.get("namespaces") or {}).get("flux"), want, f"an own empty namespaces.flux, {what}: namespaces.flux")
     for what, extra in (
         ("another namespace", ["--set", f"{NAME}.namespaces.flux=elsewhere"]),
         ("one without fluxNamespace", ["--set", f"{NAME}.namespaces.flux={flux}", "--set", "agentPlatformOrganizations.fluxNamespace="]),
         ("one below connector-manager 0.5.0", ["--set", f"{NAME}.namespaces.flux={flux}", "--set", f"components.{NAME}.versionRange=>=0.4.0 <0.6.0"]),
+        ("one at a 0.5.0 prerelease floor", ["--set", f"{NAME}.namespaces.flux={flux}", "--set", f"components.{NAME}.versionRange=>=0.5.0-0 <0.6.0"]),
+        ("one with muster off", ["--set", f"{NAME}.namespaces.flux={flux}", "--set", "components.muster.enabled=false"]),
     ):
         err = helm(meta, [*ON, *IDENTITY, *ORGANIZATIONS, *at_floor, *extra], expect_fail=True)
         if "connector-manager.namespaces.flux" not in err or "differs" not in err:
             fail(f"an own namespaces.flux, {what}, failed for the wrong reason:\n{err}")
-    ok("an own namespaces.flux equal to the derived one renders; one that differs fails naming connector-manager.namespaces.flux")
+    ok("an own namespaces.flux equal to the derived one renders, an empty one is dropped; one that differs fails naming "
+       "connector-manager.namespaces.flux, with muster off too")
 
     # The chart the default range selects, with the values the release forwards.
     default = flux_values(meta, [])
     rng = documents(helm(meta, [*ON, *IDENTITY, *ORGANIZATIONS]))[("OCIRepository", NAME)]["spec"]["ref"]["semver"]
     docs = component_render(default, rng)
-    sa = [d["metadata"]["name"] for d in docs if d["kind"] == "ServiceAccount"]
-    if len(sa) != 1:
-        fail(f"the {NAME} chart {rng!r} renders {len(sa)} ServiceAccounts, want one: {sa}")
+    # The account the workload runs as, not merely a ServiceAccount object of the chart.
+    pods = [d["spec"]["template"]["spec"] for d in docs if d["kind"] == "Deployment"]
+    if len(pods) != 1:
+        fail(f"the {NAME} chart {rng!r} renders {len(pods)} Deployments, want one")
+    sa = [pods[0].get("serviceAccountName") or "default"]
+    if sa[0] == "default" or not any(d["kind"] == "ServiceAccount" and d["metadata"]["name"] == sa[0] for d in docs):
+        fail(f"the {NAME} Deployment runs as {sa[0]!r}, not a ServiceAccount the chart renders")
     roles = [d for d in docs if d["kind"] == "Role" and d["metadata"].get("namespace") == flux
              and any("kustomize.toolkit.fluxcd.io" in r.get("apiGroups", []) and "kustomizations" in r.get("resources", [])
                      and "list" in r.get("verbs", []) for r in d.get("rules") or [])]
