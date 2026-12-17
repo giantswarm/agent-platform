@@ -6470,6 +6470,38 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- if not $as }}{{ $_ := unset $oauth "authorizationServer" }}{{ end -}}
 {{- end -}}
 
+{{- define "agent-platform.modelManager.forwardedDexIDTokens" -}}
+{{- if and (dig "modelManager" "forwardedDexIDTokens" false .) (not (dig "components" "model-manager" "valuesFromRefs" list .)) -}}
+{{- $manager := index . "model-manager" -}}
+{{- $oauth := $manager.oauth -}}
+{{- $resourceServer := $oauth.resourceServer | default dict -}}
+{{- $mcpServer := dig "muster" "mcpServer" dict $manager -}}
+{{- if and $oauth.enabled $mcpServer.enabled (dig "auth" "forwardToken" false $mcpServer) (not (hasKey $resourceServer "trustedIssuers")) (not $resourceServer.requireResourceAccessTokens) -}}
+{{- $global := merge (deepCopy ($manager.global | default dict)) .global -}}
+{{- $identity := dig "identity" dict $global -}}
+{{- $provider := dig "authorizationServer" "openIDProvider" dict $oauth -}}
+{{- $login := include "agent-platform.identity.musterLogin" . | fromJson -}}
+{{- if and $login (eq ($provider.type | default $identity.type | default "dex") "dex") -}}
+{{- $platformIdentity := dig "identity" dict .global -}}
+{{- $issuer := required "modelManager.forwardedDexIDTokens needs Muster's Dex issuer" ($login.issuerURL | default $platformIdentity.issuerUrl) -}}
+{{- $clientID := required "modelManager.forwardedDexIDTokens needs Muster's Dex client ID" ($login.clientID | default $platformIdentity.clientId) -}}
+{{- $audiences := concat (list $clientID) (dig "kubernetes" "audiences" list $identity) | compact | uniq -}}
+{{- $entry := dict "issuer" $issuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $issuer)) "openIDProvider" true
+    "audiences" $audiences "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $issuer).hostname) -}}
+{{- $ca := dig "certificateAuthority" "secretKeyRef" dict $provider -}}
+{{- if and $ca.name (eq ($provider.issuer | default $identity.issuerUrl | default $issuer) $issuer) -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $ca.name "key" ($ca.key | default "ca.crt"))) -}}
+{{- else if dig "ca" "secretName" "" $identity -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $identity.ca.secretName "key" ($identity.ca.key | default "ca.crt"))) -}}
+{{- end -}}
+{{- $_ := set $resourceServer "requireResourceAccessTokens" false -}}
+{{- $_ := set $resourceServer "trustedIssuers" (list $entry) -}}
+{{- $_ := set $oauth "resourceServer" $resourceServer -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/*
 agent-platform.identity.apply for the skill-manager, on helm-mcp-lib's oauth
 layout. It signs people in at the OpenID Provider as its own client,

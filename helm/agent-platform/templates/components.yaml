@@ -362,6 +362,9 @@ from muster's OAuth server block, the platform's one login
 (giantswarm/agent-platform#484), on the same copy, so the connectivity release
 guards and wires what the manager releases run with. */ -}}
 {{- include "agent-platform.identity.apply" (dict "values" $shaped) -}}
+{{- if and (index $roster "model-manager").enabled $roster.muster.enabled (dig "muster" "muster" "oauth" "server" "enabled" true $shaped) -}}
+{{- include "agent-platform.modelManager.forwardedDexIDTokens" $shaped -}}
+{{- end -}}
 {{- /* skill-manager's block reaches its own release only (omitKeys of the
 connectivity release), so its one-login and absence guards run here, on the
 filled block, while the component is on. */ -}}
