@@ -230,6 +230,8 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
   platform, *Recommended* on a governed one. The platform's management servers arrive on *Allow all*,
   its infrastructure servers (Kubernetes, Prometheus, Cluster API) on *Recommended*, with
   Kubernetes' `exec` and `port_forward` blocked.
+- The platform's managed connector floors still apply in both governance modes. Both Model Manager
+  backend registration tools, `add_backend` and `add_serving_backend`, ask agents for approval.
 - **When a call asks**, you get an approval link (or an `approval_required` text with the URL). Give
   the person the link as is, wait, then call the tool again with the same arguments **as the same
   client** (any MCP session of it): approved, it runs once; declined, accept it and never retry

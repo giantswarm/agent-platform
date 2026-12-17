@@ -7165,10 +7165,9 @@ Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $sou
 {{- end -}}
 
 {{/*
-muster's governance configuration (Governing tool calls), rendered from the
-platform's governance mode: `mode` (governance), `roleFloors`
-(governance.roleFloors, when it names a role: role -> tool names muster adds to
-its built-in floors) and `governedServers`, one entry {server, role, safe} per
+muster's governance configuration: `mode`, `roleFloors` (the packaged
+managed connector floors plus governance.roleFloors) and `governedServers`,
+one entry {server, role, safe} per
 MCPServer the platform ships for each source of the top-level governedServers
 (agent-platform.muster.governedKeys): its role names the floors muster asks
 agents for in both modes, its safe list the tools agents call unasked on
@@ -7198,10 +7197,10 @@ Usage: include "agent-platform.muster.governance" $root | fromJson
 {{- fail "muster.muster.governance.servers is the earlier governance shape, which muster does not read beside governedServers: name a server's role and safe list in the top-level governedServers (or muster.muster.governance.governedServers entries {server, role, safe})" -}}
 {{- end -}}
 {{- $servers := list -}}
-{{- $seen := list -}}
+{{- $serverRoles := dict -}}
 {{- range ($own.governedServers | default list) -}}
 {{- $servers = append $servers . -}}
-{{- $seen = append $seen (toString .server) -}}
+{{- $_ := set $serverRoles (toString .server) .role -}}
 {{- end -}}
 {{- range $source, $entry := (.Values.governedServers | default dict) -}}
 {{- if $entry -}}
@@ -7217,39 +7216,62 @@ Usage: include "agent-platform.muster.governance" $root | fromJson
 {{- fail (printf "governedServers.%s.family: want a family name" $source) -}}
 {{- end -}}
 {{- range (include "agent-platform.muster.governedKeys" (dict "root" $root "source" $source "family" $entry.family) | fromJsonArray) -}}
-{{- if not (has . $seen) -}}
+{{- if not (hasKey $serverRoles .) -}}
 {{- $server := dict "server" . "safe" ($entry.safe | default list) -}}
 {{- with $entry.role -}}{{- $_ := set $server "role" . -}}{{- end -}}
 {{- $servers = append $servers $server -}}
-{{- $seen = append $seen . -}}
+{{- $_ := set $serverRoles . $entry.role -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- $out = dict "mode" $mode "governedServers" $servers -}}
-{{- $floors := dig "roleFloors" dict (.Values.governance | default dict) | default dict -}}
-{{- if not (kindIs "map" $floors) -}}
-{{- fail "governance.roleFloors: want a map of role names to lists of tool names" -}}
+{{- $policyFile := "files/managed-connector-role-floors.yaml" -}}
+{{- $managedFloors := .Files.Get $policyFile | fromYaml -}}
+{{- if hasKey $managedFloors "Error" -}}
+{{- fail (printf "%s: %s" $policyFile $managedFloors.Error) -}}
 {{- end -}}
-{{- range $role, $tools := $floors -}}
-{{- if not (regexMatch "^[a-z][A-Za-z0-9]*$" $role) -}}
-{{- fail (printf "governance.roleFloors: role %q: want a camelCase name (e.g. exampleManager)" $role) -}}
+{{- range $source, $role := dict "agent-manager" "agentManager" "connector-manager" "connectorManager" "model-manager" "modelManager" "toolchain-manager" "toolchainManager" -}}
+{{- if not (get $managedFloors $role) -}}
+{{- fail (printf "%s: required role %s has no tools" $policyFile $role) -}}
 {{- end -}}
-{{- if not (kindIs "slice" $tools) -}}
-{{- fail (printf "governance.roleFloors.%s: want a list of the server's own tool names" $role) -}}
-{{- end -}}
-{{- range $tools -}}
-{{- if not (and (kindIs "string" .) (regexMatch "^[A-Za-z0-9_.-]+$" .)) -}}
-{{- fail (printf "governance.roleFloors.%s: %v is not a tool name" $role .) -}}
+{{- range (include "agent-platform.muster.governedKeys" (dict "root" $root "source" $source) | fromJsonArray) -}}
+{{- if ne (toString (get $serverRoles .)) $role -}}
+{{- fail (printf "governedServers.%s: managed connector %q requires governance role %s" $source . $role) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- if $floors -}}
-{{- with $own.roleFloors -}}
+{{- $configuredFloors := dig "roleFloors" (dict) (.Values.governance | default dict) -}}
+{{- $configuredPath := "governance.roleFloors" -}}
+{{- if hasKey $own "roleFloors" -}}
+{{- if and $configuredFloors $own.roleFloors -}}
 {{- fail "muster.muster.governance.roleFloors and governance.roleFloors are both set: name role floors in governance.roleFloors only" -}}
 {{- end -}}
-{{- $_ := set $out "roleFloors" $floors -}}
+{{- if not $configuredFloors -}}
+{{- $configuredFloors = $own.roleFloors -}}
+{{- $configuredPath = "muster.muster.governance.roleFloors" -}}
 {{- end -}}
+{{- end -}}
+{{- $floors := dict -}}
+{{- range $path, $roleFloors := dict $policyFile $managedFloors $configuredPath $configuredFloors -}}
+{{- if not (kindIs "map" $roleFloors) -}}
+{{- fail (printf "%s: want a map of role names to lists of tool names" $path) -}}
+{{- end -}}
+{{- range $role, $tools := $roleFloors -}}
+{{- if not (regexMatch "^[a-z][A-Za-z0-9]*$" $role) -}}
+{{- fail (printf "%s: role %q: want a camelCase name (e.g. exampleManager)" $path $role) -}}
+{{- end -}}
+{{- if not (kindIs "slice" $tools) -}}
+{{- fail (printf "%s.%s: want a list of the server's own tool names" $path $role) -}}
+{{- end -}}
+{{- range $tools -}}
+{{- if not (and (kindIs "string" .) (regexMatch "^[A-Za-z0-9_.-]+$" (toString .))) -}}
+{{- fail (printf "%s.%s: %v is not a tool name" $path $role .) -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $floors $role (concat (get $floors $role | default list) $tools | uniq) -}}
+{{- end -}}
+{{- end -}}
+{{- $out = dict "mode" $mode "governedServers" $servers "roleFloors" $floors -}}
 {{- else -}}
 {{- if dig "roleFloors" nil (.Values.governance | default dict) -}}
 {{- fail (printf "governance.roleFloors is set, but this chart renders muster's governance configuration only from the muster release that reads it (agent-platform.muster.governanceFloor%s), so the floors would be dropped and the servers of those roles would not ask: remove governance.roleFloors until then" (ternary ", unset in this chart" (printf " %s, above components.muster.versionRange" $floor) (not $floor))) -}}

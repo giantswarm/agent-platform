@@ -2247,6 +2247,23 @@ spec:
           - get_job
           server: model-manager
         mode: trusted
+        roleFloors:
+          agentManager:
+          - set_agent_approval
+          - set_organization_connector
+          - add_organization_member
+          - set_organization_model
+          - set_organization_egress_policy
+          - replace_organization_credential
+          connectorManager:
+          - create_connector
+          - update_connector
+          - set_connector_approval
+          modelManager:
+          - add_backend
+          - add_serving_backend
+          toolchainManager:
+          - approve_source
       oauth:
         server:
           baseUrl: ""

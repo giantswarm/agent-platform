@@ -51,11 +51,10 @@
   (kube-system/agent-platform-unset-connector-admins; never empty, so muster's
   upgrade guard passes, never everyone, never a group name), tenants.platformTeam
   appended, an installation's own list standing.
-- role floors: governance.roleFloors renders muster.governance.roleFloors (a
-  role an installation declares for its own server, usable in
-  governedServers); malformed values and a second definition in
-  muster.muster.governance.roleFloors fail; the default ships no server or
-  role outside the platform's own components.
+- role floors: both modes publish the packaged managed floors, including both
+  Model Manager backend registration tools. Custom floors extend the policy.
+  Missing or malformed policy and incorrect managed connector role bindings
+  fail the render.
 - muster-approval-binder: the muster release binds muster's Role
   muster-approval-binder (in muster's namespace, the muster chart's) to
   agent-manager's ServiceAccount and nothing else
@@ -189,7 +188,7 @@ def governed_entries(gov: str) -> dict[str, dict]:
     out: dict[str, dict] = {}
     cur: dict = {}
     field = ""
-    for line in gov.split("\n"):
+    for line in block(gov, "        governedServers:").splitlines():
         st = line.strip()
         if st.startswith("- role: ") or st.startswith("- safe:") or st.startswith("- server: "):
             cur = {"role": "", "safe": [], "server": ""}
@@ -204,6 +203,18 @@ def governed_entries(gov: str) -> dict[str, dict]:
         elif st.startswith("- ") and field == "safe" and cur is not None and line.startswith("          - "):
             cur["safe"].append(st[2:])
     return out
+
+
+def rendered_role_floors(gov: str) -> dict[str, set[str]]:
+    floors: dict[str, set[str]] = {}
+    role = ""
+    for line in block(gov, "        roleFloors:").splitlines()[1:]:
+        if match := re.fullmatch(r"          (\w+):", line):
+            role = match[1]
+            floors[role] = set()
+        elif line.startswith("          - "):
+            floors[role].add(line.strip()[2:])
+    return floors
 
 
 FULL = [
@@ -257,13 +268,13 @@ def check_governance() -> None:
     roles = {e.get("role") for e in entries.values()}
     if not roles <= {"agentManager", "sessionManager", "modelManager", "clusterManager", "vmManager", "toolchainManager", "workspaceManager", "skillManager", "infrastructure"}:
         fail(f"the default governs only the platform's own components: {sorted(roles)}")
-    if "roleFloors" in trusted:
-        fail(f"the default declares no role floors:\n{trusted}")
+    if rendered_role_floors(trusted) != FLOORS:
+        fail(f"trusted must publish all managed role floors:\n{trusted}")
     # An installation's own server and role.
     own_role = governance(["--set", FLOOR_RANGE, "--set-json", 'governance.roleFloors={"exampleManager":["approve_change","merge_change"]}',
                            "--set", "governedServers.example-manager.role=exampleManager", "--set", "governedServers.example-manager.safe[0]=get_info"])
-    if "roleFloors:\n          exampleManager:\n          - approve_change\n          - merge_change" not in own_role:
-        fail(f"governance.roleFloors must render as muster.governance.roleFloors:\n{own_role}")
+    if rendered_role_floors(own_role) != {**FLOORS, "exampleManager": {"approve_change", "merge_change"}}:
+        fail(f"governance.roleFloors must extend the managed role floors:\n{own_role}")
     if governed_entries(own_role).get("example-manager", {}).get("role") != "exampleManager":
         fail(f"an installation's own server key governs with its declared role:\n{own_role}")
     for args, want in ((["--set-json", 'governance.roleFloors={"Bad Role":["x"]}', "--skip-schema-validation"], 'role "Bad Role": want a camelCase name'),
@@ -279,8 +290,13 @@ def check_governance() -> None:
     am = governed.get("agents")
     if not am or am["role"] != "agentManager" or "list_agents" not in am["safe"] or "update_agent" in am["safe"]:
         fail(f"governed with a renamed agent-manager server: want agents as agentManager with its reads safe, got {governed}")
-    if "mode: governed" not in governance(["--set", FLOOR_RANGE, "--set", "governance.mode=governed"]):
-        fail("governance.mode=governed must render mode governed")
+    governed_policy = governance(["--set", FLOOR_RANGE, "--set", "governance.mode=governed"])
+    if "mode: governed" not in governed_policy or rendered_role_floors(governed_policy) != FLOORS:
+        fail(f"governed must publish all managed role floors:\n{governed_policy}")
+    own_model_policy = governance(["--set", FLOOR_RANGE, "--set",
+                                  "governance.roleFloors.modelManager[0]=remove_backend"])
+    if rendered_role_floors(own_model_policy).get("modelManager") != FLOORS["modelManager"] | {"remove_backend"}:
+        fail(f"a custom Model Manager floor must preserve both registration aliases:\n{own_model_policy}")
     apart = governed_entries(governance(["--set", FLOOR_RANGE, "--set", "components.muster.targetNamespace=muster", "--set", "components.vm-manager.enabled=true"]))
     if not any(k.endswith("/vm-manager") for k in apart):
         fail(f"a server outside muster's namespace is keyed namespace/name: {sorted(apart)}")
@@ -291,9 +307,19 @@ def check_governance() -> None:
     mm = governed_entries(own)["model-manager"]
     if mm["safe"] != ["list_models"] or own.count("server: model-manager") != 1:
         fail(f"an own governedServers entry must stand for its server, once:\n{own}")
-    dropped = governed_entries(governance(["--set", FLOOR_RANGE, "--set-json", "governedServers.model-manager=null"]))
+    for args in (
+        ["--set-json", "governedServers.model-manager=null"],
+        ["--set", "governedServers.model-manager.role=agentManager"],
+        ["--set", "muster.muster.governance.governedServers[0].server=model-manager",
+         "--set", "muster.muster.governance.governedServers[0].role=agentManager"],
+    ):
+        err = render(META_DIR, META + ["--set", FLOOR_RANGE, *args], expect_fail=True)
+        if 'managed connector "model-manager" requires governance role modelManager' not in err:
+            fail(f"{args}: expected the managed role to be required:\n{err}")
+    dropped = governed_entries(governance(["--set", FLOOR_RANGE, "--set-json", "governedServers.model-manager=null",
+                                          "--set", "model-manager.muster.mcpServer.enabled=false"]))
     if "model-manager" in dropped:
-        fail("a source set to null governs nothing")
+        fail("a disabled managed connector may omit its governance entry")
     if governance([]):
         fail("below the muster floor the muster release must carry no governance block")
     err = render(META_DIR, META + ["--set", "governance.mode=governed"], expect_fail=True)
@@ -326,15 +352,31 @@ def check_governance() -> None:
     connectivity = doc(render_meta([]), "HelmRelease", "agent-platform-connectivity")
     if connectivity and ("\n      governance:" in connectivity or "governedServers" in connectivity):
         fail("governance and governedServers must not reach the connectivity release (omitKeys)")
-    print("ok: governance renders muster's governance configuration (mode, governedServers per shipped server, keys, own entries, null sources), none below the floor, governed below the floor, the earlier shape, unknown keys and conflicting modes fail")
+    print("ok: both governance modes publish managed floors and preserve managed roles")
 
 
-# muster's floors (muster internal/api/governance.go roleFloors): never safe.
+def check_managed_policy_required() -> None:
+    with tempfile.TemporaryDirectory() as workdir:
+        chart = os.path.join(workdir, "chart")
+        shutil.copytree(META_DIR, chart)
+        path = os.path.join(chart, "files", "managed-connector-role-floors.yaml")
+        os.unlink(path)
+        err = render(chart, META + ["--set", FLOOR_RANGE], expect_fail=True)
+        if "managed-connector-role-floors.yaml: required role" not in err:
+            fail(f"missing managed policy must fail:\n{err}")
+        with open(path, "w") as policy:
+            policy.write("\n".join(f"{role}: [invalid tool]" for role in FLOORS))
+        err = render(chart, META + ["--set", FLOOR_RANGE], expect_fail=True)
+        if "invalid tool is not a tool name" not in err:
+            fail(f"malformed managed policy must fail:\n{err}")
+    print("ok: missing and malformed managed policy fail the render")
+
+
 FLOORS = {
     "agentManager": {"set_agent_approval", "set_organization_connector", "add_organization_member", "set_organization_model", "set_organization_egress_policy", "replace_organization_credential"},
     "connectorManager": {"create_connector", "update_connector", "set_connector_approval"},
     "toolchainManager": {"approve_source"},
-    "modelManager": {"add_backend"},
+    "modelManager": {"add_backend", "add_serving_backend"},
 }
 MANAGERS = ["agent-manager", "model-manager", "vm-manager", "cluster-manager", "workspace-manager", "toolchain-manager", "skill-manager", "connector-manager"]
 
@@ -1219,6 +1261,7 @@ if __name__ == "__main__":
     META_DIR = with_test_floors(META_DIR, _tmp)
     FLOOR_RANGE = f"components.muster.versionRange=>={governance_floor(META_DIR)} <6.0.0-0"
     check_governance()
+    check_managed_policy_required()
     check_write_like()
     check_coverage()
     check_approval_config()
