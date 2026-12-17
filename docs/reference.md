@@ -266,11 +266,11 @@ Each one is a component release. `components.model-manager` is on by default and
 - `networkPolicy.*`: network policies in both flavours.
 - Render guards that fail the install, with a message, when an input is missing.
 
-**[model-manager](https://github.com/giantswarm/model-manager)** manages models: inventory, pull, load/unload, delete, and the kagent `ModelConfig` wiring.
+**[model-manager](https://github.com/giantswarm/model-manager)** manages model inventory, downloads, serving, and deletion. It can also register a served model as an Agent Platform model.
 
 - `model-manager.backend` selects the driver: `ollama`, `lemonade`, `lmstudio` or `kserve`. Each driver except `kserve` needs its `model-manager.<backend>.endpoint`, as reached from pods.
 - `kserve` needs the `serving.kserve.io` API on the cluster. The render fails without it unless `modelManager.kserve.requireApi: false`.
-- Backends can also be registered at runtime (the `add_backend` tool, the portal, cluster-manager). List their destinations in `modelManager.networkPolicy.registeredBackends`, one `{cidr, port}` or (cilium only) `{fqdn, port}` per backend. Otherwise the egress policy blocks them.
+- Backends can also be registered at runtime (the `add_serving_backend` tool in model-manager 2.1, the portal, or cluster-manager). List their destinations in `modelManager.networkPolicy.registeredBackends`, one `{cidr, port}` or (cilium only) `{fqdn, port}` per backend. Otherwise the egress policy blocks them.
 - ModelConfigs land in `model-manager.kagent.namespace`, which must be the kagent component's namespace. Without kagent, the meta chart sets `model-manager.kagent.disableWiring: true` by itself.
 
 **[agent-manager](https://github.com/giantswarm/agent-manager)** is the agent write surface. It writes each agent as a Flux `HelmRelease` of the [agent chart](https://github.com/giantswarm/agent) and validates the values against the chart's schema first.

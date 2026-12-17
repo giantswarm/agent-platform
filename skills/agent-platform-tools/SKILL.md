@@ -269,12 +269,15 @@ description. A workflow whose steps are all read-only is itself read-only and pa
 
 ## model-manager
 
-model-manager is the platform's MCP server for the models an installation serves itself: serving
-backends and their inventory; pulling, loading, unloading and deleting models; wiring a served model
-into a kagent `ModelConfig` agents can run on. It is on by default with no backend; a backend is
-registered at runtime. Its tools: `filter_tools {"pattern": "x_model-manager_*"}`, then `describe_tool`.
-An empty result means it is not deployed here or you are not signed in to it. The model configs
-agents can use: `x_agent-manager_list_model_configs`. Bringing a model:
+model-manager manages the models an installation hosts. Find its tools with
+`filter_tools {"pattern": "x_model-manager_*"}`, then `describe_tool`. With the 2.1 hosting tools, use
+`list_serving_backends` to find a backend, `download_model` to download weights,
+`serve_model` to start serving, and `stop_serving_model` to stop. Use
+`list_downloaded_models` for the weights inventory and `list_served_models` for
+running models. `wire_model` registers a served model as an Agent Platform model. The server
+is on by default, and serving backends are registered at runtime.
+An empty result means it is not deployed here or you are not signed in to it. List Agent Platform
+models with `x_agent-manager_list_model_configs`. Bringing a model:
 https://docs.giantswarm.io/tutorials/agent-platform/bring-your-own-model/.
 
 ## Confidential OAuth clients

@@ -2245,6 +2245,15 @@ spec:
           - list_nodes
           - list_jobs
           - get_job
+          - get_serving_backend
+          - list_serving_backends
+          - list_downloaded_models
+          - get_downloaded_model
+          - list_served_models
+          - list_serving_presets
+          - search_model_catalog
+          - check_model_fit
+          - list_serving_nodes
           server: model-manager
         mode: trusted
         roleFloors:
