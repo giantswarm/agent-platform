@@ -432,6 +432,18 @@ nest the forwarded block under that key so Helm hands it to the subchart. */ -}}
 {{- /* Derived values win over the block's own copy (the helper fails the
 render when the two disagree). */ -}}
 {{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson) }}
+{{- if eq $key "workspace-manager" }}
+{{- $floor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" $c.versionRange | default "0.0.0") "" }}
+{{- if ge ((semver $floor).Compare (semver "0.19.0")) 0 }}
+{{- $auth := dig "muster" "mcpServer" "auth" dict $vals }}
+{{- if and $auth.provider (not $auth.providerApps) }}
+{{- fail "workspace-manager 0.19 requires provider Apps: name the App in workspace-manager.muster.mcpServer.auth.providerApps before upgrading from auth.provider" }}
+{{- end }}
+{{- /* The App issuer and Secret can come from the old values. Only muster consumes them. */}}
+{{- $_ := unset $auth "provider" }}
+{{- $_ := unset $auth "authorizationServer" }}
+{{- end }}
+{{- end }}
 {{- if eq $key "model-manager" }}
 {{- $release := deepCopy $root.Release }}
 {{- $_ := set $release "Namespace" (include "agent-platform.componentNamespace" (dict "root" $root "name" $key)) }}
