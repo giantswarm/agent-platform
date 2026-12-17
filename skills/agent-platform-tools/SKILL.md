@@ -219,10 +219,10 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
 - **Presets** fill in every tool once, on save, from the tools listed then: *Recommended* (rule Ask,
   read-only tools Allow, the rest Ask), *Allow all*, *Ask all*. `core_mcpserver_create` requires
   `preset` or explicit `approval`; `core_mcpserver_set_approval` changes them (pass `generation` from
-  `core_mcpserver_get` as `expectedGeneration`; a conflict means read again). connector-manager (0.2
+  `core_mcpserver_get` as `expectedGeneration`; a conflict means read again). connector-manager (0.5
   and later) does the same: `x_connector-manager_create_connector` requires `preset` or `approval`,
-  and `x_connector-manager_set_connector_approval` changes them (pass the `etag` of `get_connector`
-  as `ifMatch`; `precondition_failed` means read again). Only a connector admin
+  and `x_connector-manager_set_connector_approval` changes them. Pass the `etag` of `get_connector`
+  as `etag`. On `conflict`, read the connector again. Only a connector admin
   (whoever may update `mcpservers` in its namespace, the `connector-admin` role) may write them, and
   an agent writing them always asks a person. Whether you are one: connector-manager's
   `permissions.updateConnector` (above); otherwise the write, made as you, decides, and a refusal
@@ -230,6 +230,7 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
   platform, *Recommended* on a governed one. The platform's management servers arrive on *Allow all*,
   its infrastructure servers (Kubernetes, Prometheus, Cluster API) on *Recommended*, with
   Kubernetes' `exec` and `port_forward` blocked.
+- Model Manager's `add_backend` and `add_serving_backend` ask agents for approval in both governance modes.
 - **When a call asks**, you get an approval link (or an `approval_required` text with the URL). Give
   the person the link as is, wait, then call the tool again with the same arguments **as the same
   client** (any MCP session of it): approved, it runs once; declined, accept it and never retry
@@ -268,12 +269,15 @@ description. A workflow whose steps are all read-only is itself read-only and pa
 
 ## model-manager
 
-model-manager is the platform's MCP server for the models an installation serves itself: serving
-backends and their inventory; pulling, loading, unloading and deleting models; wiring a served model
-into a kagent `ModelConfig` agents can run on. It is on by default with no backend; a backend is
-registered at runtime. Its tools: `filter_tools {"pattern": "x_model-manager_*"}`, then `describe_tool`.
-An empty result means it is not deployed here or you are not signed in to it. The model configs
-agents can use: `x_agent-manager_list_model_configs`. Bringing a model:
+model-manager manages the models an installation hosts. Find its tools with
+`filter_tools {"pattern": "x_model-manager_*"}`, then `describe_tool`. With the 2.1 hosting tools, use
+`list_serving_backends` to find a backend, `download_model` to download weights,
+`serve_model` to start serving, and `stop_serving_model` to stop. Use
+`list_downloaded_models` for the weights inventory and `list_served_models` for
+running models. `wire_model` registers a served model as an Agent Platform model. The server
+is on by default, and serving backends are registered at runtime.
+An empty result means it is not deployed here or you are not signed in to it. List Agent Platform
+models with `x_agent-manager_list_model_configs`. Bringing a model:
 https://docs.giantswarm.io/tutorials/agent-platform/bring-your-own-model/.
 
 ## Confidential OAuth clients

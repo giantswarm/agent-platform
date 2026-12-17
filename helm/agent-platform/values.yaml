@@ -211,7 +211,7 @@ gitops:
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/kubectl
-      tag: v1.37.4
+      tag: v1.38.0
     helmImage:
       registry: gsoci.azurecr.io
       repository: giantswarm/alpine-k8s
@@ -1140,7 +1140,7 @@ components:  # @schema additionalProperties: true
     # inventory, pull, load/unload, delete and kagent ModelConfig wiring on
     # Ollama, LM Studio, Lemonade or KServe backends, as REST and MCP. On by
     # default with no backend (giantswarm/agent-platform#329): a backend is
-    # registered at runtime — by a person through the add_backend tool or the
+    # registered at runtime — by a person through the add_serving_backend tool or the
     # portal, by cluster-manager for a GPU node pool — as a labelled ConfigMap
     # in model-manager's namespace; nothing here names a serving endpoint. An
     # installation that does not want it sets enabled: false.
@@ -1306,9 +1306,14 @@ components:  # @schema additionalProperties: true
     # without it. The ceiling is the next minor: a skill-manager minor rolls
     # in with the chart release that renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    # 0.5.0 is the floor: the first stable release whose MCPServer carries its
-    # tool approval (spec.approval, giantswarm/giantswarm#38902), and whose NetworkPolicy takes networkPolicy.gatewayPeers.
-    versionRange: ">=0.5.0 <0.6.0"
+    # 0.6.0 is the floor: its chart renders through helm-mcp-lib (the values
+    # this chart derives: oauth on helm-mcp-lib's layout, networkPolicy.ingress
+    # and .egress, observability.metrics), muster signs in at its own
+    # authorization server, and it keeps people's GitHub grants in its OAuth
+    # storage, the platform Valkey as its own user
+    # (agent-platform.skillManager.valkey).
+    # 0.7.0 removes the standalone service-token flag and environment variable.
+    versionRange: ">=0.7.0 <0.8.0"
     valuesFrom: skill-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
     # app); the reference is dropped at render time when muster is off.
@@ -1548,7 +1553,7 @@ components:  # @schema additionalProperties: true
     # or in a pull request, as the signed-in person, through muster only
     # (x_connector-manager_<tool>). Off by default.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.4.0 is the floor (giantswarm/giantswarm#39961). From 0.3.0
+    # 0.4.0 was the previous floor (giantswarm/giantswarm#39961). From 0.3.0
     # (giantswarm/connector-manager#81) its tools take organization and
     # public in place of namespace, as agent-manager's do, and refuse a call
     # that still sends namespace; without organization they act on the
@@ -1559,8 +1564,10 @@ components:  # @schema additionalProperties: true
     # connector's permissions to get_connector and list_connectors
     # (giantswarm/connector-manager#83). The chart takes helm-mcp-lib's
     # oauth layout as from 0.2.0 (oauth.idp, the 0.1.x layout, fails the
-    # render; giantswarm/giantswarm#39899). The ceiling is the next minor.
-    versionRange: ">=0.4.0 <0.5.0"
+    # render; giantswarm/giantswarm#39899). From 0.5.0 connectors carry the
+    # mcp-toolkit etag, and update_connector and set_connector_approval take it
+    # as etag (giantswarm/connector-manager#88). The ceiling is the next minor.
+    versionRange: ">=0.5.0 <0.6.0"
     valuesFrom: connector-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -5413,7 +5420,7 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
       headers: auto
   # No backend is configured here: model-manager (>= 0.22.0) starts with none
   # and the backends — Ollama, LM Studio, Lemonade, KServe — are registered at
-  # runtime as labelled ConfigMaps in its namespace (the add_backend tool, the
+  # runtime as labelled ConfigMaps in its namespace (the add_serving_backend tool, the
   # portal's "Add model backend" page, cluster-manager for a GPU node pool;
   # model-manager docs/backends.md), each carrying its own endpoint. A static
   # backend still works as before: `backends: [ollama, lemonade]` runs one
@@ -5528,7 +5535,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       # without the port, as the one matchName.
     # The workload clusters' API servers the kserve backend calls as the caller:
     # a backend cluster-manager registers targets a workload cluster's apiserver
-    # (list_backends, loads and fits all go there). Same shape as
+    # (list_serving_backends, serve_model and check_model_fit use it). Same shape as
     # clusterManager.networkPolicy.workloadClusters (fqdns: Cilium FQDN
     # selectors; cidrs: IP blocks, in the kubernetes flavor these blocks or else
     # every public destination; ports: default 443 and 6443). Empty, the
@@ -5552,7 +5559,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       cidrs: []
     # Egress to backends registered at runtime. model-manager starts with no
     # backend; a backend — an in-cluster Ollama, an LM Studio on a node, a
-    # Lemonade Server — is registered while it runs (the add_backend tool, the
+    # Lemonade Server — is registered while it runs (the add_serving_backend tool, the
     # portal's Serving page, cluster-manager for a GPU node pool) as a
     # labelled ConfigMap the chart never sees, so nothing above opens its
     # endpoint: under an enforcing policy the registration succeeds and every
@@ -5997,19 +6004,25 @@ skillManager:
     secretName: agent-platform-shared-skills-token
 
 # Values forwarded verbatim to the skill-manager component release
-# (giantswarm/skill-manager). Derived, not set here: sources (from
-# skills.platformSource and skillManager.sources; a list set here fails the
-# render), networkPolicy.ingressNamespaces (its callers' namespaces: muster's,
-# the portal's, agent-manager's and the kagent namespace of agent-manager's
-# migrate run, after the block's own) and serviceToken.secretName (the
-# platform's bearer for that run, a Secret the connectivity release generates,
-# while agent-manager pins through the skill-manager). Identity as for
-# model-manager: an OAuth 2.1 resource server validating the session's token
-# muster forwards (its MCPServer CR, labelled for the agent-platform tool
-# group) and the one agent-manager forwards on its REST calls, acting as the
-# person; the issuer, client, secret and CA fall back to global.identity
-# inside the chart, and what both leave unset is filled from muster's login
-# (muster.muster.oauth.server, agent-platform.identity.apply). GitHub is read with the App (github.app.secretName) or
+# (giantswarm/skill-manager), on helm-mcp-lib's layout. Derived, not set here:
+# sources (from skills.platformSource and skillManager.sources; a list set
+# here fails the render); networkPolicy.ingress (muster, agentgateway and
+# agent-manager in its namespace and its callers' namespaces: muster's, the
+# portal's and agent-manager's) unless set here; and its OAuth
+# (agent-platform.skillManager.applyIdentity). muster signs in at its own
+# authorization server, https://<fullname>.<global.domain>, served on that host
+# by the connectivity release (skillManager.route); people sign in there at the
+# OpenID Provider as its own client, skill-manager, whose redirect URI
+# <issuer>/oauth/callback and Secret skill-manager-dex-client (key
+# dex-client-secret) the installation registers at Dex. agent-manager and the
+# portal forward the person's ID token of muster's client, which its
+# resource server trusts (oauth.resourceServer.trustedIssuers). With the
+# platform Valkey's user skill-manager declared
+# (valkey.valkey.auth.aclUsers.skill-manager.passwordKey, the key of its
+# password in the Valkey's users Secret), its tokens, clients and GitHub
+# grants are kept there under <its namespace>:skill-manager:, and its
+# NetworkPolicy reaches the Valkey (agent-platform.skillManager.valkey).
+# GitHub is read with the App (github.app.secretName) or
 # token Secret (github.tokenSecret.name) set here; empty: anonymous, public
 # repositories only. The connectivity chart registers it as muster's MCP
 # backend (networkPolicy.mcpBackends.skill-manager, derived) and opens
@@ -6023,24 +6036,21 @@ skill-manager:  # @schema skipProperties: true; additionalProperties: true
       endpoint: auto
       protocol: auto
       headers: auto
+    metrics:
+      # `auto` (the default) follows the resolved
+      # global.observability.metrics.serviceMonitor.enabled.
+      serviceMonitor:
+        enabled: auto  # auto | true | false
+        interval: 60s
+        # Routes the scrape to the right Mimir instance in the GS Observability
+        # Platform.
+        labels:
+          observability.giantswarm.io/tenant: giantswarm
   oauth:
     enabled: true
-    dex:
-      allowPrivateURLs: false
   muster:
     mcpServer:
       enabled: true
-      auth:
-        forwardToken: true
-        requiredAudiences:
-          - dex-k8s-authenticator
-  serviceMonitor:
-    enabled: auto  # auto | true | false
-    interval: 60s
-    # Routes the scrape to the right Mimir instance in the GS Observability
-    # Platform.
-    labels:
-      observability.giantswarm.io/tenant: giantswarm
 
 # === Default agent (components.default-agent) ===
 defaultAgent:
@@ -6302,7 +6312,7 @@ governedServers:  # @schema additionalProperties: true
     safe: [list_sessions, list_session_checkpoints, list_sandbox_templates, list_sandboxes, get_sandbox, get_sandbox_process, read_sandbox_outputs, read_sandbox_file]
   model-manager:
     role: modelManager
-    safe: [get_info, get_backend, list_backends, list_models, get_model, list_loaded_models, list_presets, search_models, check_fit, list_nodes, list_jobs, get_job]
+    safe: [get_info, get_backend, list_backends, list_models, get_model, list_loaded_models, list_presets, search_models, check_fit, list_nodes, list_jobs, get_job, get_serving_backend, list_serving_backends, list_downloaded_models, get_downloaded_model, list_served_models, list_serving_presets, search_model_catalog, check_model_fit, list_serving_nodes]
   cluster-manager:
     role: clusterManager
     safe: [get_info, list_clusters, list_releases, list_node_pools]
@@ -7650,7 +7660,7 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
       registry: gsoci.azurecr.io
       name: giantswarm/kubectl
       # registry: gsoci.azurecr.io/giantswarm/kubectl
-      version: "v1.37.4"
+      version: "v1.38.0"
   # --- The backstage chart's own values (forwarded verbatim) ---
   ingress:
     enabled: false

@@ -51,6 +51,8 @@ knowledge:
       side by side (substrate: the WorkerPool's worker image).
   valuesFrom    — name of the TOP-LEVEL values block passed straight through to
       this release's values. Omit for components that take no values.
+  dexIDTokenCompatibility — allow Dex ID tokens as MCP bearers during
+      migration to resource-bound access tokens. See docs/reference.md.
   valuesFile    — a values file of this chart (.Files) taken as the release's
       values instead of a block (agent-platform.componentValuesFile: a skills[]
       entry not pinned to a full commit is dropped, the unstamped release
@@ -362,6 +364,13 @@ from muster's OAuth server block, the platform's one login
 (giantswarm/agent-platform#484), on the same copy, so the connectivity release
 guards and wires what the manager releases run with. */ -}}
 {{- include "agent-platform.identity.apply" (dict "values" $shaped) -}}
+{{- if and $roster.muster.enabled (dig "muster" "muster" "oauth" "server" "enabled" true $shaped) -}}
+{{- range $name, $component := $root.Values.components -}}
+{{- if and (index $roster $name).enabled (dig "dexIDTokenCompatibility" "enabled" false $component) -}}
+{{- include "agent-platform.oauth.applyDexIDTokenCompatibility" (dict "values" $shaped "name" $name "component" $component) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- /* skill-manager's block reaches its own release only (omitKeys of the
 connectivity release), so its one-login and absence guards run here, on the
 filled block, while the component is on. */ -}}

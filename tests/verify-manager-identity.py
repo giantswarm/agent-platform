@@ -4,7 +4,7 @@
 The meta chart fills what a manager's oauth block and global.identity leave
 unset from muster.muster.oauth.server (agent-platform.identity.apply):
 oauth.dex.issuerURL, oauth.dex.clientID with oauth.trustedAudiences, and
-oauth.existingSecret for vm-manager and skill-manager; model-manager,
+oauth.existingSecret for vm-manager; model-manager,
 agent-manager and cluster-manager, on mcp-oauth's values layout, get
 oauth.authorizationServer.<key>.issuer, <key>.client.id and
 <key>.client.secretKeyRef instead (key openIDProvider for model-manager,
@@ -12,6 +12,9 @@ upstream for the other two), and no trustedAudiences (their charts
 derive them from the client); model-manager and agent-manager also get
 authorizationServer.issuer (agent-manager's from its route), while
 cluster-manager's chart derives its own from global.domain.
+skill-manager, also on that layout, signs people in as its own Dex client
+(skill-manager, Secret skill-manager-dex-client) at the same issuer and trusts
+the ID tokens of muster's client (agent-platform.skillManager.applyIdentity).
 The connectivity release receives the same filled blocks (not skill-manager's,
 which only its own release reads), so each case renders the meta chart, then
 the connectivity chart with the values its HelmRelease carries — where the
@@ -33,7 +36,7 @@ import yaml
 
 from render_model_manager_policy import run as render_with_component_policy
 
-MANAGERS = ("model-manager", "agent-manager", "vm-manager", "cluster-manager", "skill-manager")
+MANAGERS = ("model-manager", "agent-manager", "vm-manager", "cluster-manager")
 # Blocks the connectivity release does not receive (components.agent-platform-connectivity.omitKeys).
 NOT_IN_CONNECTIVITY = ("skill-manager",)
 # Blocks that leave the no-op Dex opt-in out: model-manager's, agent-manager's
@@ -42,7 +45,8 @@ NOT_IN_CONNECTIVITY = ("skill-manager",)
 DEX_OPT_IN_UNSET = ("model-manager", "agent-manager", "cluster-manager", "vm-manager")
 # Components with an oauth block that this script does not render, and where they are covered.
 EXEMPT = {"workspace-manager": "needs the workspaces fixture; verify-workspace-manager and verify-idp-egress cover it"}
-OWN_CLIENTS = {"credential-api": "its own PKCE browser client; verify-credential-api checks issuer and audience derivation"}
+OWN_CLIENTS = {"credential-api": "its own PKCE browser client; verify-credential-api checks issuer and audience derivation",
+               "skill-manager": "its own Dex client; main() below and verify-default-agent check its issuer, client and trusted issuer"}
 # The managers that call the Kubernetes API as the person (oauth.downstream).
 DOWNSTREAM = ("model-manager", "agent-manager", "cluster-manager")
 ROUTED = {"model-manager": "/model-manager", "agent-manager": "/agent-manager"}
@@ -241,6 +245,9 @@ def verify_private_issuer_defaults(meta: str, conn: str, base: list[str]) -> Non
             manager_oauth = values[name]["oauth"]
             expect_no_dex_opt_in(f"{chart}: {name}", name, manager_oauth)
             expect(f"{chart}: {name} JWKS blanket unset", "sso" in manager_oauth, False)
+        if chart == meta:
+            expect(f"{chart}: skill-manager obsolete Dex opt-in unset", "dex" in values["skill-manager"]["oauth"], False)
+            expect(f"{chart}: skill-manager JWKS blanket unset", "sso" in values["skill-manager"]["oauth"], False)
         expect(f"{chart}: workspace-manager obsolete Dex opt-in", values["workspace-manager"]["oauth"]["dex"].get("allowPrivateURLs"), False)
         expect(f"{chart}: workspace-manager JWKS blanket unset", "sso" in values["workspace-manager"]["oauth"], False)
     with open(f"{meta}/values.yaml") as source:
@@ -256,6 +263,8 @@ def verify_private_issuer_defaults(meta: str, conn: str, base: list[str]) -> Non
             expect_no_dex_opt_in(f"connectivity {name}", name, forwarded)
             expect(f"connectivity {name} JWKS blanket unset", "sso" in forwarded, False)
         expect(f"{name} HelmRelease JWKS blanket unset", "sso" in oauth(rels, name), False)
+    expect("skill-manager HelmRelease obsolete Dex opt-in unset", "dex" in oauth(rels, "skill-manager"), False)
+    expect("skill-manager HelmRelease JWKS blanket unset", "sso" in oauth(rels, "skill-manager"), False)
     print("ok: the five manager releases and workspace-manager disable or leave out the obsolete Dex opt-in and set no JWKS blanket; mcp-kubernetes sets neither")
 
 
@@ -292,6 +301,12 @@ def main() -> None:
         expect(f"{name} client secret key", filled(oauth(rels, name), name)["secretKey"], "dex-client-secret")
         for key in ("dex", "existingSecret", "baseURL", "trustedAudiences", "provider"):
             expect(f"{name} deprecated oauth.{key} left unset", key in oauth(rels, name), False)
+    sm = oauth(rels, "skill-manager")
+    expect("skill-manager OpenID Provider", sm["authorizationServer"]["openIDProvider"],
+           {"issuer": ISSUER, "client": {"id": "skill-manager", "secretKeyRef": {"name": "skill-manager-dex-client", "key": "dex-client-secret"}}})
+    expect("skill-manager trusted issuer audiences (muster's client)", [i["audiences"] for i in sm["resourceServer"]["trustedIssuers"]], [[CLIENT]])
+    for key in ("dex", "existingSecret", "baseURL", "trustedAudiences", "provider"):
+        expect(f"skill-manager deprecated oauth.{key} left unset", key in sm, False)
     cvals = rels["agent-platform-connectivity"]
     for name in MANAGERS:
         if name not in NOT_IN_CONNECTIVITY:
@@ -309,11 +324,57 @@ def main() -> None:
         sys.exit("FAIL: derived: model-manager's egress does not reach the derived issuer")
     print("ok: derived")
 
+    expect("model-manager has no explicit trust by default", "resourceServer" in oauth(rels, "model-manager"), False)
+    forwarded_dex = [*base, *ALL_ON, *LOGIN, *sets(
+        "components.model-manager.dexIDTokenCompatibility.enabled=true",
+        "components.model-manager.dexIDTokenCompatibility.acceptKubernetesAudiences=true",
+        "components.agent-manager.dexIDTokenCompatibility.enabled=true",
+        f"global.identity.issuerUrl={ISSUER}",
+        f"global.identity.clientId={CLIENT}",
+        "global.identity.kubernetes.audiences={installation-api}",
+        "global.identity.ca.secretName=installation-dex-ca",
+        "global.identity.ca.key=issuer.pem",
+    )]
+    compatibility_releases = releases(meta, forwarded_dex)
+    trust = oauth(compatibility_releases, "model-manager")["resourceServer"]
+    expect("model-manager trust follows the installation's Dex settings", trust, {
+        "requireResourceAccessTokens": False,
+        "trustedIssuers": [{
+            "issuer": ISSUER,
+            "jwksURI": f"{ISSUER}/keys",
+            "audiences": [CLIENT, "installation-api"],
+            "openIDProvider": True,
+            "acceptedTypHeaders": ["", "JWT"],
+            "allowPrivateIPJWKSHosts": ["dex.ci.example.com"],
+            "certificateAuthority": {"secretKeyRef": {"name": "installation-dex-ca", "key": "issuer.pem"}},
+        }],
+    })
+    expect("agent-manager accepts Muster's audience only by default",
+           oauth(compatibility_releases, "agent-manager")["resourceServer"]["trustedIssuers"][0]["audiences"],
+           [CLIENT])
+    own_login = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
+        "components.model-manager.dexIDTokenCompatibility.enabled=true",
+        "model-manager.oauth.authorizationServer.openIDProvider.client.id=model-manager-client",
+    )])
+    expect("model-manager trusts Muster's client when it has its own login",
+           oauth(own_login, "model-manager")["resourceServer"]["trustedIssuers"][0]["audiences"],
+           [CLIENT])
+    for override, expected in (
+        (["--set-json", "model-manager.oauth.resourceServer.trustedIssuers=[]"], {"trustedIssuers": []}),
+        (sets("model-manager.oauth.resourceServer.requireResourceAccessTokens=true"), {"requireResourceAccessTokens": True}),
+        (sets("model-manager.muster.mcpServer.auth.forwardToken=false"), {}),
+        (sets("model-manager.muster.mcpServer.enabled=false"), {}),
+        (sets("muster.muster.oauth.server.enabled=false"), {}),
+        (["--set-json", 'components.model-manager.valuesFromRefs=[{"kind":"ConfigMap","name":"model-manager-oauth"}]'], {}),
+    ):
+        model_oauth = oauth(releases(meta, [*forwarded_dex, *override]), "model-manager")
+        expect(f"model-manager respects {override[-1]}", model_oauth.get("resourceServer", {}), expected)
+
     print("--> global.identity: the managers that call the Kubernetes API as the person take its audiences where their blocks leave them unset; their values layout charts read global.identity.type themselves")
     for name in DOWNSTREAM:
         expect(f"{name} oauth.provider left unset", oauth(rels, name).get("provider"), None)
         expect(f"{name} requiredAudiences from global.identity.kubernetes.audiences", required_audiences(rels, name), ["dex-k8s-authenticator"])
-    expect("skill-manager requiredAudiences (its own)", required_audiences(rels, "skill-manager"), ["dex-k8s-authenticator"])
+    expect("skill-manager forwards no token: muster signs in at its authorization server", "auth" in rels["skill-manager"]["muster"]["mcpServer"], False)
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
         "global.identity.kubernetes.audiences={api-a,api-b}",
         "agent-manager.muster.mcpServer.auth.requiredAudiences={own}",
@@ -321,7 +382,6 @@ def main() -> None:
     expect("model-manager requiredAudiences from a set global", required_audiences(rels, "model-manager"), ["api-a", "api-b"])
     expect("agent-manager requiredAudiences (its own wins)", required_audiences(rels, "agent-manager"), ["own"])
     expect("cluster-manager requiredAudiences (its own empty list wins)", required_audiences(rels, "cluster-manager"), [])
-    expect("skill-manager requiredAudiences (not filled)", required_audiences(rels, "skill-manager"), ["dex-k8s-authenticator"])
     rels = releases(meta, [*base, *ALL_ON, *LOGIN, *sets("global.identity.type=google", "model-manager.oauth.authorizationServer.openIDProvider.issuer=https://own.ci.example.com")])
     expect("agent-manager oauth.provider left unset with global.identity.type google", oauth(rels, "agent-manager").get("provider"), None)
     expect("agent-manager no Dex fill with global.identity.type google", "upstream" in oauth(rels, "agent-manager").get("authorizationServer", {}), False)
@@ -436,7 +496,7 @@ def main() -> None:
         ("muster's login", (), ISSUER),
         ("global.identity wins over muster's", ("global.identity.issuerUrl=https://global.example.com",), "https://global.example.com"),
         # One that differs from global.identity fails the render (the one-login case below).
-        ("its own issuer wins over muster's", ("skill-manager.oauth.dex.issuerURL=https://own.example.com",), "https://own.example.com"),
+        ("its own issuer wins over muster's", ("skill-manager.oauth.authorizationServer.openIDProvider.issuer=https://own.example.com",), "https://own.example.com"),
     ):
         expect(f"skill-manager identityProvider, {what}", entry(*extra), {"provider": "dex", "issuerUrl": want})
     expect("skill-manager identityProvider with its OAuth off", entry("skill-manager.oauth.enabled=false"), None)
@@ -583,33 +643,25 @@ def main() -> None:
         print(f"ok: absent, {what}")
 
     # skill-manager's block reaches its own release only, so the meta render guards it.
-    print("--> one login, skill-manager: an own value that differs from global.identity fails the meta render naming both")
+    print("--> one login, skill-manager: an own issuer that differs from global.identity fails the meta render naming both")
     agreed = sets(f"global.identity.issuerUrl={ISSUER}", f"global.identity.clientId={CLIENT}", f"global.identity.existingSecret={SECRET}")
-    for key, global_key, value in (
-        ("dex.issuerURL", "issuerUrl", ISSUER),
-        ("dex.clientID", "clientId", CLIENT),
-        ("existingSecret", "existingSecret", SECRET),
-    ):
-        flags = [*base, *ALL_ON, *LOGIN, *agreed, *sets(f"skill-manager.oauth.{key}=other")]
-        result = helm(meta, flags)
-        want = f"skill-manager.oauth.{key} (other) differs from global.identity.{global_key} ({value})"
-        if result.returncode == 0 or want not in result.stderr:
-            sys.exit(f"FAIL: one login, skill-manager.oauth.{key}: the meta render did not fail with {want!r}\n{result.stderr}")
-        if helm(meta, [*flags, *sets("components.skill-manager.enabled=false")]).returncode != 0:
-            sys.exit(f"FAIL: one login, skill-manager.oauth.{key}: the guard fires with the skill-manager off")
-        releases(meta, [*base, *ALL_ON, *LOGIN, *agreed, *sets(f"skill-manager.oauth.{key}={value}")])
-        print(f"ok: one login, skill-manager.oauth.{key}")
+    key = "authorizationServer.openIDProvider.issuer"
+    flags = [*base, *ALL_ON, *LOGIN, *agreed, *sets(f"skill-manager.oauth.{key}=other")]
+    result = helm(meta, flags)
+    want = f"skill-manager.oauth.{key} (other) differs from global.identity.issuerUrl ({ISSUER})"
+    if result.returncode == 0 or want not in result.stderr:
+        sys.exit(f"FAIL: one login, skill-manager.oauth.{key}: the meta render did not fail with {want!r}\n{result.stderr}")
+    if helm(meta, [*flags, *sets("components.skill-manager.enabled=false")]).returncode != 0:
+        sys.exit(f"FAIL: one login, skill-manager.oauth.{key}: the guard fires with the skill-manager off")
+    releases(meta, [*base, *ALL_ON, *LOGIN, *agreed, *sets(f"skill-manager.oauth.{key}={ISSUER}")])
+    print(f"ok: one login, skill-manager.oauth.{key}")
 
-    print("--> absent, skill-manager: what cannot be derived fails the meta render naming the key")
-    for what, extra, fragments in (
-        ("no Secret", sets("muster.muster.oauth.server.existingSecret="), ("none of skill-manager.oauth.existingSecret", "set muster.muster.oauth.server.existingSecret")),
-        ("no client", sets("muster.muster.oauth.server.dex.clientId="), ("skill-manager.oauth.dex.clientID is empty", "set muster.muster.oauth.server.dex.clientId")),
-        ("no base URL (no domain)", sets("global.domain="), ("skill-manager.oauth.baseURL is empty", "set global.domain")),
-    ):
-        result = helm(meta, [*base, *ALL_ON, *LOGIN, *extra])
-        if result.returncode == 0 or not all(f in result.stderr for f in fragments):
-            sys.exit(f"FAIL: absent, skill-manager, {what}: the meta render did not fail naming {fragments}\n{result.stderr}")
-        print(f"ok: absent, skill-manager, {what}")
+    print("--> absent, skill-manager: its authorization server's issuer without global.domain fails the meta render naming the key")
+    fragments = ("skill-manager.oauth.authorizationServer.issuer is empty", "set global.domain")
+    result = helm(meta, [*base, *ALL_ON, *LOGIN, *sets("global.domain=")])
+    if result.returncode == 0 or not all(f in result.stderr for f in fragments):
+        sys.exit(f"FAIL: absent, skill-manager, no issuer (no domain): the meta render did not fail naming {fragments}\n{result.stderr}")
+    print("ok: absent, skill-manager, no issuer (no domain)")
 
     print("--> no login named (muster's issuer unset): nothing filled, the guard stays silent")
     rels = releases(meta, [*base, *sets("components.kagent.enabled=true", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",

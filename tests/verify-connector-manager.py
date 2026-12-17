@@ -9,9 +9,9 @@ case below pins one property of that:
 
 - off by default: no release, and nothing of the render names connector-manager (neither
   its roster entry, gatedRoster, nor its block, omitKeys, reaches connectivity);
-- on: ONE OCIRepository (the catalog's connector-manager chart on its range: stable
-  releases only with a stable range, release tags and release candidates only with a
-  release-candidate floor) and ONE
+- on with chart defaults: the catalog's connector-manager source has the 0.5 range,
+  the customer BOM pins it to 0.5.0, and the release has no namespaces.flux;
+- on with CI values: ONE OCIRepository and ONE
   HelmRelease after muster, the block forwarded with the sign-in derived in
   helm-mcp-lib's oauth layout (oauth.resourceServer.authorizationServers the issuer;
   oauth.authorizationServer.openIDProvider's issuer and client ID from muster's login only
@@ -68,13 +68,10 @@ import tempfile
 
 import yaml
 
-import floors
-
 HELM = os.environ.get("HELM", "helm")
 NAME = "connector-manager"
 NS = "agent-platform"
 REPOSITORY = "oci://gsoci.azurecr.io/charts/giantswarm"
-RELEASE_TAG_FILTER = "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ON = ["--set", f"components.{NAME}.enabled=true"]
 IDENTITY = [
     "--set", "global.domain=ci.example.com",
@@ -106,8 +103,11 @@ def ok(msg: str) -> None:
     print(f"ok: {msg}")
 
 
-def helm(meta: str, flags: list, expect_fail: bool = False):
-    cmd = [HELM, "template", "t", meta, "-n", NS, "-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false", *flags]
+def helm(meta: str, flags: list, expect_fail: bool = False, *, ci_values: bool = True):
+    cmd = [HELM, "template", "t", meta, "-n", NS]
+    if ci_values:
+        cmd += ["-f", f"{meta}/ci/ci-values.yaml", "--set", "components.flux.enabled=false"]
+    cmd += flags
     r = subprocess.run(cmd, capture_output=True, text=True)
     if expect_fail:
         if r.returncode == 0:
@@ -215,6 +215,34 @@ def test_explicit_trusted_issuers(meta: str) -> None:
         vals = values(meta, [*IDENTITY, "--set-json", f"{NAME}.oauth.resourceServer.trustedIssuers={json.dumps(entries)}"])
         expect(trusted_issuers(vals), entries, "an installation's explicit trustedIssuers list")
     ok("an installation's trustedIssuers list is forwarded as written, including an empty list")
+
+
+def test_approval_skill_uses_etag() -> None:
+    skill = Path(__file__).resolve().parents[1] / "skills" / "agent-platform-tools" / "SKILL.md"
+    text = skill.read_text(encoding="utf-8")
+    if any(key in text for key in ("ifMatch", "precondition_failed")):
+        fail("agent-platform-tools still documents the legacy connector concurrency API")
+    approval_tool = "`x_connector-manager_set_connector_approval`"
+    paragraph = next((p for p in text.split("\n\n") if approval_tool in p), "")
+    guidance = " ".join(paragraph.partition(approval_tool)[2].split())
+    if ("Pass the `etag` of `get_connector` as `etag`." not in guidance
+            or "On `conflict`, read the connector again." not in guidance):
+        fail("agent-platform-tools must tell agents to pass get_connector's etag as etag and read again on conflict")
+    ok("agent-platform-tools uses etag for connector approval and reads again on conflict")
+
+
+def test_connector_manager_default_and_bom(meta: str) -> None:
+    defaults = [*ON, *IDENTITY]
+    d = documents(helm(meta, defaults, ci_values=False))
+    source = d[("OCIRepository", NAME)]["spec"]
+    expect(source["url"], f"{REPOSITORY}/{NAME}", "the OCIRepository's chart URL")
+    expect(source["ref"], {"semver": ">=0.5.0 <0.6.0"}, "the OCIRepository's default range")
+    namespaces = d[("HelmRelease", NAME)]["spec"]["values"]["namespaces"]
+    expect("flux" in namespaces, False, "the default HelmRelease omits namespaces.flux")
+
+    pinned = documents(helm(meta, [*defaults, "-f", f"{meta}/examples/customer-bom.yaml"], ci_values=False))
+    expect(pinned[("OCIRepository", NAME)]["spec"]["ref"]["semver"], "0.5.0", "the customer BOM pin")
+    ok("the connector-manager source renders its 0.5 range and BOM pin, with namespaces.flux unset by default")
 
 
 def test_trusted_issuer_when_disabled(meta: str) -> None:
@@ -336,7 +364,7 @@ def assert_literal_reference_trust(meta: str, current: Path, legacy: Path, ref: 
         expect(release["valuesFrom"], [ref], "the unrelated Flux reference")
         vals = release["values"]
         expect(len(trusted_issuers(vals) or []), 1, f"derived trust alongside a literal {path} reference")
-        # 0.4.2 accepts image.name. Exercise image.repository at the HelmRelease
+        # The published 0.5 chart accepts image.name. Exercise image.repository at the HelmRelease
         # boundary and render its pod with the optional reference absent.
         image_override = () if path == "image.repository" else ("--set-literal", f"{path}={value}")
         actual = pod_trusted_issuer(current, release, vals, set_values=image_override)
@@ -366,9 +394,11 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
     )
     with tempfile.TemporaryDirectory() as tmp:
         current = pull_chart(source["url"], source["ref"]["semver"], Path(tmp) / "current")
-        version = yaml.safe_load((current / "Chart.yaml").read_text())["version"]
-        # 0.4.2 bundles helm-mcp-lib 0.8.0, which still derives trust from the OpenID Provider.
-        legacy = current if version == "0.4.2" else pull_chart(source["url"], "0.4.2", Path(tmp) / "legacy")
+        chart_metadata = yaml.safe_load((current / "Chart.yaml").read_text())
+        version = chart_metadata["version"]
+        library = next(dep["version"] for dep in chart_metadata["dependencies"] if dep["name"] == "helm-mcp-lib")
+        # 0.4.2 is a published reference for 0.8.0 once the selected chart moves on.
+        legacy = current if library == "0.8.0" else pull_chart(source["url"], "0.4.2", Path(tmp) / "legacy")
         for case, ca in cases:
             explicit = pod_trusted_issuer(current, case, case["values"])
             legacy_values = deepcopy(case["values"])
@@ -385,7 +415,7 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
                "the pod's trusted audiences with a custom list")
         test_referenced_trusted_issuers(meta, current, legacy, Path(tmp))
         test_unrelated_values_reference(meta, current, legacy)
-    ok(f"{source['url']} {source['ref']['semver']} selected {version}; pod trust matches helm-mcp-lib 0.8.0")
+    ok(f"{source['url']} {source['ref']['semver']} selected {version} (helm-mcp-lib {library}); pod trust matches helm-mcp-lib 0.8.0")
 
 
 def dex_resource_server(host: str, client: str, ca: dict | None = None) -> dict:
@@ -401,7 +431,8 @@ def dex_resource_server(host: str, client: str, ca: dict | None = None) -> dict:
 
 
 def main(meta: str) -> int:
-    rng = floors.range_of(NAME, meta)
+    test_approval_skill_uses_etag()
+    test_connector_manager_default_and_bom(meta)
     test_derived_trusted_issuer(meta)
     test_explicit_trusted_issuers(meta)
     test_trusted_issuer_when_disabled(meta)
@@ -414,11 +445,7 @@ def main(meta: str) -> int:
     oci, hr = d.get(("OCIRepository", NAME)), d.get(("HelmRelease", NAME))
     if not oci or not hr:
         fail(f"components.{NAME} on did not render one OCIRepository + one HelmRelease")
-    # A release-candidate floor renders the release tag filter (no branch build of the
-    # line); a stable range renders none.
-    want_filter = RELEASE_TAG_FILTER if "-" in rng else None
-    expect((oci["spec"]["url"], oci["spec"]["ref"]["semver"], oci["spec"]["ref"].get("semverFilter")),
-           (f"{REPOSITORY}/{NAME}", rng, want_filter), "the OCIRepository's source, range and tag filter")
+    rng = oci["spec"]["ref"]["semver"]
     expect((hr["spec"]["releaseName"], hr["spec"]["dependsOn"]), (NAME, [{"name": "muster"}]), "the HelmRelease's name and dependsOn")
     test_trusted_issuer_matches_legacy_chart(meta, oci["spec"], hr["spec"])
     vals = dict(hr["spec"]["values"])
@@ -439,13 +466,14 @@ def main(meta: str) -> int:
         "namespace": NS, "ports": [8081], "podSelector": {"app.kubernetes.io/name": NAME}, "ingressPolicy": False,
         "kubernetesAPI": True, "identityProvider": {"provider": "dex", "issuerUrl": "https://dex.ci.example.com"},
     }, "networkPolicy.mcpBackends.connector-manager")
-    ok(f"on: one OCIRepository ({REPOSITORY}/{NAME}, {rng}) and one HelmRelease after muster, the sign-in derived from global.identity, "
+    ok("on: one OCIRepository and one HelmRelease after muster, the sign-in derived from global.identity, "
        "muster's namespace and pods, no commit mode; connectivity gets the roster entry and the MCP backend entry (MCP port, no ingress policy, API and login egress)")
     # connector-manager has no get_info from 0.3.0: a safe entry that names it matches no tool.
     governed = d[("HelmRelease", "muster")]["spec"]["values"]["muster"]["governance"]["governedServers"]
     expect([e.get("safe") for e in governed if e.get("role") == "connectorManager"], [["list_connectors", "get_connector"]],
            "muster's governance entry for connector-manager: its safe reads")
     ok("muster governs connector-manager with the safe reads list_connectors and get_connector, without get_info")
+
 
     # muster's login names a Secret too: a resource server takes none.
     login = [*NO_ISSUER, "--set", "global.identity.clientId=",
@@ -510,6 +538,7 @@ def main(meta: str) -> int:
         ns = rel[NAME]["values"]["namespaces"]
         expect((ns.get("selector"), ns.get("public")), (org, want_public),
                f"{what}: connector-manager's namespaces.selector (the organization selector) and namespaces.public")
+        expect("flux" in ns, False, f"{what}: connector-manager must not derive namespaces.flux")
     rel = releases(meta, [*IDENTITY, "--set", "components.muster.inKagentNamespace=true", "--set", "components.kagent.enabled=true", "--set", "kagent.namespaceOverride=kagent"])
     expect(rel[NAME]["values"]["namespaces"], {"default": "kagent"}, "with muster in the kagent namespace, namespaces")
     expect(rel[NAME]["values"]["networkPolicy"]["musterPeers"][0]["namespaceSelector"], {"matchLabels": {"kubernetes.io/metadata.name": "kagent"}},

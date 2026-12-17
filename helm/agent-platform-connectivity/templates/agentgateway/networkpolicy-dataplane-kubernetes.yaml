@@ -122,6 +122,21 @@ spec:
         - port: 8080
           protocol: TCP
     {{- end }}
+    {{- with dig "route" dict (.Values.skillManager | default dict) }}
+    {{- if .hostname }}
+    # The skill-manager's authorization server on its host (templates/skill-manager/route.yaml).
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ .name }}
+      ports:
+        - port: {{ .port | int }}
+          protocol: TCP
+    {{- end }}
+    {{- end }}
     {{- if dig "credential-api" "enabled" false .Values.components }}
     - to:
         - namespaceSelector:

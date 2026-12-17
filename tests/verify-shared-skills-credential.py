@@ -124,7 +124,13 @@ def muster_crd(meta):
                        capture_output=True, text=True)
     if r.returncode != 0:
         fail(f"helm show crds muster {floor}:\n{r.stderr}")
-    return next(d for d in yaml.safe_load_all(r.stdout) if d and d["metadata"]["name"] == "mcpservers.muster.giantswarm.io")
+    name = "mcpservers.muster.giantswarm.io"
+    for doc in yaml.safe_load_all(r.stdout):
+        if isinstance(doc, dict) and doc.get("kind") == "CustomResourceDefinition":
+            metadata = doc.get("metadata")
+            if isinstance(metadata, dict) and metadata.get("name") == name:
+                return doc
+    fail(f"muster {floor} does not carry the {name} CRD")
 
 
 def chart_agent(meta):
