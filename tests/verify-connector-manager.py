@@ -442,6 +442,10 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
     cases = (
         (release, {"name": "dex-ca", "key": "ca.crt"}),
         (releases(meta, [*IDENTITY, *platform_ca,
+                         "--set-json", 'global.identity.kubernetes.audiences=["dex-k8s-authenticator",""]',
+                         "--set", f"{NAME}.muster.mcpServer.enabled=false"])[NAME],
+         {"name": "dex-ca", "key": "roots.pem"}),
+        (releases(meta, [*IDENTITY, *platform_ca,
                          "--set", f"{NAME}.global.identity.issuerUrl=https://component-dex.ci.example.com/dex//",
                          "--set", f"{NAME}.global.identity.clientId=component-client",
                          "--set-json", f'{NAME}.global.identity.kubernetes.audiences=["component-audience"]',
@@ -468,6 +472,10 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
             expect(explicit, pod_trusted_issuer(legacy, case, legacy_values),
                    f"the pod's trusted issuer in {NAME} {version} with CA {ca['name']} against helm-mcp-lib 0.8.0")
             expect(explicit["caSecretKeyRef"], ca, "the CA Secret and key mounted in the pod")
+            expect("" in explicit["audiences"], False, "empty audiences are excluded from pod trust")
+            pod = connector_manager_pod(current, case, case["values"])
+            env = {item["name"]: item.get("value") for item in pod["containers"][0]["env"]}
+            expect(env["OAUTH_AUTHORIZATION_SERVERS"], explicit["issuer"], "the pod advertises its trusted issuer by default")
 
         # A custom list can satisfy a registration outside the default Dex audiences.
         own = {**trusted_issuers(release["values"])[0], "audiences": ["other-audience"]}

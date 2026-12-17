@@ -2911,18 +2911,22 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- $trustedIssuer := $effectiveProvider.issuer | default ($effectiveIdentity.issuerUrl | default "") | trimSuffix "/" -}}
 {{- $clientID := dig "client" "id" "" $effectiveProvider | default ($effectiveIdentity.clientId | default "") -}}
 {{- $kubeAudiences := dig "kubernetes" "audiences" list $effectiveIdentity -}}
-{{- $audiences := concat (list $clientID) $kubeAudiences | compact | uniq -}}
+{{- $audienceCandidates := concat (list $clientID) $kubeAudiences -}}
+{{- $audiences := $audienceCandidates | compact | uniq -}}
 {{- if not $audiences -}}
 {{- fail "connector-manager's derived Dex trust needs a client ID or Kubernetes audiences: set global.identity.clientId or global.identity.kubernetes.audiences" -}}
 {{- end -}}
 {{- /* connector-manager checks this only for an implicit issuer. Keep the
      registration's requested audiences within the trust derived here. */ -}}
 {{- range (dig "muster" "mcpServer" "auth" "requiredAudiences" list $cm | default $kubeAudiences) -}}
-{{- if not (has . $audiences) -}}
+{{- if not (has . $audienceCandidates) -}}
 {{- fail (printf "connector-manager.muster.mcpServer.auth.requiredAudiences names %s, which the derived Dex issuer does not accept (it accepts %s): set connector-manager.oauth.resourceServer.trustedIssuers with every required audience" . (toJson $audiences)) -}}
 {{- end -}}
 {{- end -}}
 {{- if $trustedIssuer -}}
+{{- if not $ownResourceServer.authorizationServers -}}
+{{- $_ := set $resourceServer "authorizationServers" (list $trustedIssuer) -}}
+{{- end -}}
 {{- /* The old library trims a trailing slash for the keys URI after
      connector-manager has normalized the token issuer. */ -}}
 {{- $entry := dict "issuer" $trustedIssuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $trustedIssuer)) "openIDProvider" true "audiences" $audiences
