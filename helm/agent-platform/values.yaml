@@ -656,7 +656,7 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    versionRange: ">=0.15.0 <0.16.0"
+    versionRange: ">=0.17.0 <0.18.0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
@@ -3396,7 +3396,7 @@ valkey:  # @schema skipProperties: true; additionalProperties: true
             type: RuntimeDefault
 
 # Bundled agent-platform-mcps chart — renders the platform's MCP server CRs
-# from one abstract, vendor-neutral `mcpServers` list:
+# from one abstract, vendor-neutral `mcpServers` collection:
 #   .muster.enabled        — render muster.giantswarm.io MCPServer CRs (default true)
 #   .agentgateway.enabled  — render agentgateway.dev AgentgatewayBackend +
 #                            per-target AgentgatewayPolicy CRs (default false)
@@ -3426,14 +3426,14 @@ agent-platform-mcps:  # @schema skipProperties: true; additionalProperties: true
     # of the umbrella release name. Override only if the namespace differs.
     musterUrl: "http://muster.agent-platform.svc.cluster.local:8090/mcp"
 
-  # Flat list of MCP servers. Required per entry: cluster, group, url. See the
-  # sub-chart values for `defaults`, `identityProviders`, and per-entry `auth`.
+  # -- (map or list) MCP servers keyed by name on a compatible MCP chart, or supplied as a legacy list.
+  # Required per entry: cluster, group, url. See the child chart for per-entry auth.
   # Example:
   #   mcpServers:
   #     - cluster: <cluster>
   #       group: kubernetes
   #       url: https://example.com/mcp
-  mcpServers: []
+  mcpServers: null
 
 # kagent — Kubernetes-native AI agent runtime (controller + UI).
 # All keys pass through to the kagent subchart (no strict schema filtering).

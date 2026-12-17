@@ -345,6 +345,11 @@ copies derived from those answers (see agent-platform.shape.apply). Detected
 here, not in the child charts: the connectivity chart receives the resolved
 values and every component the same one flavor. */ -}}
 {{- $shaped := deepCopy (omit $root.Values "gitops" "components") -}}
+{{- /* An unset collection is a list for child charts that only accept lists. */ -}}
+{{- $mcpValues := index $shaped "agent-platform-mcps" -}}
+{{- if and $mcpValues (kindIs "invalid" $mcpValues.mcpServers) -}}
+{{- $_ := set $mcpValues "mcpServers" (list) -}}
+{{- end -}}
 {{- include "agent-platform.shape.apply" (dict "root" $root "values" $shaped) -}}
 {{- /* The placement of the stateful singletons (scheduling.singletons,
 giantswarm/agent-platform#439) is merged into the four components' own
