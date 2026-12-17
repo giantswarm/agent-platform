@@ -270,14 +270,14 @@ description. A workflow whose steps are all read-only is itself read-only and pa
 ## model-manager
 
 model-manager manages the models an installation hosts. Find its tools with
-`filter_tools {"pattern": "x_model-manager_*"}`, then `describe_tool`. Use
+`filter_tools {"pattern": "x_model-manager_*"}`, then `describe_tool`. With the 2.1 hosting tools, use
 `list_serving_backends` to find a backend, `download_model` to download weights,
 `serve_model` to start serving, and `stop_serving_model` to stop. Use
 `list_downloaded_models` for the weights inventory and `list_served_models` for
 running models. `wire_model` registers a served model as an Agent Platform model. The server
 is on by default, and serving backends are registered at runtime.
-An empty result means it is not deployed here or you are not signed in to it. List the Agent Platform
-models agents can use with `x_agent-manager_list_model_configs`. Bringing a model:
+An empty result means it is not deployed here or you are not signed in to it. List Agent Platform
+models with `x_agent-manager_list_model_configs`. Bringing a model:
 https://docs.giantswarm.io/tutorials/agent-platform/bring-your-own-model/.
 
 ## Confidential OAuth clients
