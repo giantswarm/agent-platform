@@ -2880,14 +2880,21 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- $effectiveIdentity := dig "global" "identity" dict $cm -}}
 {{- $effectiveType := $ownProvider.type | default ($effectiveIdentity.type | default "dex") -}}
 {{- $mayOverrideTrust := false -}}
+{{- $trustInputs := list "oauth.enabled" "oauth.authorizationServer.enabled" "oauth.authorizationServer.openIDProvider"
+      "oauth.resourceServer.trustedIssuers" "oauth.resourceServer.requireResourceAccessTokens"
+      "global.identity" "muster.mcpServer.auth.requiredAudiences" -}}
 {{- range (dig "valuesFromRefs" list (index .Values.components "connector-manager")) -}}
 {{- /* Flux resolves references later. Nonliteral data can assign additional
-     keys through Helm's parser. For literal references, only trust simple
-     dotted paths outside the OAuth, identity and registration settings. */ -}}
+     keys through Helm's parser. For simple literal paths, check both ancestor
+     replacements and writes within a trust input. */ -}}
 {{- $path := .targetPath | default "" -}}
-{{- $rootKey := first (splitList "." $path) -}}
-{{- if not (and (eq .literal true) (regexMatch "^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*$" $path) (not (has $rootKey (list "oauth" "global" "muster")))) -}}
+{{- if not (and (eq .literal true) (regexMatch "^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*$" $path)) -}}
 {{- $mayOverrideTrust = true -}}
+{{- end -}}
+{{- range $input := $trustInputs -}}
+{{- if or (hasPrefix (printf "%s." $input) (printf "%s." $path)) (hasPrefix (printf "%s." $path) (printf "%s." $input)) -}}
+{{- $mayOverrideTrust = true -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if and (not $mayOverrideTrust) (eq $effectiveType "dex") (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}

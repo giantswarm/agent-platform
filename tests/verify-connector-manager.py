@@ -349,7 +349,8 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
 def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> None:
     targets = {"image.name": "installation/connector-manager", "image.tag": "installation",
                "image.pullPolicy": "Always", "image.repository": "example.test/connectors",
-               "registry.domain": "example.test", "namespaces.flux": "flux-system", "replicaCount": "2"}
+               "registry.domain": "example.test", "namespaces.flux": "flux-system", "replicaCount": "2",
+               "muster.mcpServer.description": "Manage connectors"}
     for path, value in targets.items():
         ref = {"kind": "ConfigMap", "name": "installation-image", "targetPath": path, "literal": True, "optional": True}
         assert_literal_reference_trust(meta, current, legacy, ref, value)
