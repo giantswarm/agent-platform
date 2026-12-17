@@ -15,8 +15,9 @@ case below pins one property of that:
   HelmRelease after muster, the block forwarded with the sign-in derived in
   helm-mcp-lib's oauth layout (oauth.resourceServer.authorizationServers the issuer;
   oauth.authorizationServer.openIDProvider's issuer and client ID from muster's login only
-  where global.identity leaves them unset, no client Secret, no CA: the chart reads
-  global.identity itself; muster.mcpServer.auth.requiredAudiences from
+  where global.identity leaves them unset, no client Secret; explicit Dex trustedIssuers
+  with the same pod configuration as helm-mcp-lib 0.8.0's implicit trust;
+  muster.mcpServer.auth.requiredAudiences from
   global.identity.kubernetes.audiences), namespaces.default muster's namespace, the
   musterPeers muster's pods in muster's namespace, no commit mode, no credential-api;
   connectivity receives the roster entry and exactly the MCP backend entry: the MCP port,
@@ -57,11 +58,13 @@ The connectivity chart's handling of the entry's fields is make verify-mcp-backe
 and make verify-idp-egress's. HELM selects the binary.
 """
 
+from copy import deepcopy
+import json
 import os
+from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import tempfile
-from pathlib import Path
 
 import yaml
 
@@ -76,6 +79,7 @@ IDENTITY = [
     "--set", "global.identity.clientId=platform",
     "--set", "global.identity.existingSecret=platform-oauth",
 ]
+OWN_AUDIENCE = ["--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["other-audience"]']
 # Without global.identity's issuer: the kagent line's controller with the
 # extensions needs one, and the skill-manager the login's Secret.
 NO_ISSUER = ["--set", "global.identity.issuerUrl=", "--set", "kagent.controller.image.repository=giantswarm/kagent/controller",
@@ -176,6 +180,43 @@ def refused(meta: str, flags: list, needle: str, what: str) -> None:
     ok(f"guard: {what}")
 
 
+def trusted_issuers(vals: dict):
+    return vals.get("oauth", {}).get("resourceServer", {}).get("trustedIssuers")
+
+
+def test_derived_trusted_issuer(meta: str) -> None:
+    vals = values(meta, [*IDENTITY, "--set", f"{NAME}.oauth.enabled=true",
+                         "--set", "global.identity.issuerUrl=https://dex.ci.example.com:8443/dex/",
+                         "--set-json", 'global.identity.kubernetes.audiences=["platform","kube-one","kube-two"]'])
+    expect(trusted_issuers(vals), [{
+        "issuer": "https://dex.ci.example.com:8443/dex",
+        "jwksURI": "https://dex.ci.example.com:8443/dex/keys",
+        "openIDProvider": True,
+        "acceptedTypHeaders": ["", "JWT"],
+        "allowPrivateIPJWKSHosts": ["dex.ci.example.com"],
+        "audiences": ["platform", "kube-one", "kube-two"],
+    }], "the platform Dex trusted issuer")
+    ok("Dex trust uses the normalized issuer, keys endpoint and client and Kubernetes audiences")
+
+
+def test_trusted_issuer_ca(meta: str) -> None:
+    for flags, key in (([], "ca.crt"), (["--set", "global.identity.ca.key=roots.pem"], "roots.pem")):
+        vals = values(meta, [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca", *flags])
+        expect([entry.get("certificateAuthority") for entry in trusted_issuers(vals) or []],
+               [{"secretKeyRef": {"name": "dex-ca", "key": key}}],
+               f"the trusted issuer's CA from global.identity.ca with key {key}")
+    ok("Dex trust names the platform CA Secret with the default or configured key")
+
+
+def test_explicit_trusted_issuers(meta: str) -> None:
+    own = [{"issuer": "https://id.ci.example.com", "jwksURI": "https://keys.ci.example.com/jwks",
+            "audiences": ["custom"], "acceptedTypHeaders": ["JWT"]}]
+    for entries in (own, []):
+        vals = values(meta, [*IDENTITY, "--set-json", f"{NAME}.oauth.resourceServer.trustedIssuers={json.dumps(entries)}"])
+        expect(trusted_issuers(vals), entries, "an installation's explicit trustedIssuers list")
+    ok("an installation's trustedIssuers list is forwarded as written, including an empty list")
+
+
 def test_approval_skill_uses_etag() -> None:
     skill = Path(__file__).resolve().parents[1] / "skills" / "agent-platform-tools" / "SKILL.md"
     text = skill.read_text(encoding="utf-8")
@@ -204,29 +245,238 @@ def test_connector_manager_default_and_bom(meta: str) -> None:
     ok("the connector-manager source renders its 0.5 range and BOM pin, with namespaces.flux unset by default")
 
 
-def main(meta: str) -> int:
-    test_approval_skill_uses_etag()
-    test_connector_manager_default_and_bom(meta)
-
-    # --- off by default -------------------------------------------------------
+def test_trusted_issuer_when_disabled(meta: str) -> None:
     off = helm(meta, IDENTITY)
     if NAME in off:
         fail(f"the default render names {NAME}: nothing of it may reach an installation that leaves it off")
-    ok("off by default: no release, and neither the roster entry nor the block reach connectivity")
+    vals = values(meta, [*IDENTITY, "--set", f"{NAME}.oauth.enabled=false"])
+    if "trustedIssuers" in vals.get("oauth", {}).get("resourceServer", {}):
+        fail("with connector-manager OAuth off, a trusted issuer was written")
+    ok("no derived issuer with OAuth off and no connector-manager release with the component off")
+
+
+def pull_chart(url: str, version: str, directory: Path) -> Path:
+    result = subprocess.run([HELM, "pull", url, "--version", version, "--untar", "--untardir", str(directory)],
+                            capture_output=True, text=True, timeout=300)
+    if result.returncode:
+        fail(f"helm pull {NAME} {version}: {result.stderr}")
+    return directory / NAME
+
+
+def connector_manager_pod(chart: Path, release: dict, vals: dict, *values_files: Path,
+                          set_values: tuple[str, ...] = ()) -> dict:
+    files = [arg for path in values_files for arg in ("-f", str(path))]
+    result = subprocess.run([HELM, "template", release["releaseName"], str(chart),
+                             "-n", release.get("targetNamespace") or NS, *files, "-f", "-", *set_values],
+                            input=yaml.safe_dump(vals), capture_output=True, text=True, timeout=300)
+    if result.returncode:
+        fail(f"the {NAME} chart refuses the forwarded values:\n{result.stderr}")
+    return documents(result.stdout)[("Deployment", release["releaseName"])]["spec"]["template"]["spec"]
+
+
+def pod_trusted_issuer(chart: Path, release: dict, vals: dict, *values_files: Path,
+                       set_values: tuple[str, ...] = ()) -> dict:
+    pod = connector_manager_pod(chart, release, vals, *values_files, set_values=set_values)
+    container = pod["containers"][0]
+    env = {item["name"]: item.get("value") for item in container["env"]}
+    issuers = json.loads(env["OAUTH_TRUSTED_ISSUERS"])
+    expect(len(issuers), 1, "the number of issuers in the connector-manager pod")
+    issuer = issuers[0]
+    ca_path = issuer.pop("caFile", None)
+    if ca_path is None:
+        return issuer
+    ca_file = PurePosixPath(ca_path)
+    for mount in container["volumeMounts"]:
+        mount_path = PurePosixPath(mount["mountPath"])
+        if not ca_file.is_relative_to(mount_path):
+            continue
+        volume = next(vol for vol in pod["volumes"] if vol["name"] == mount["name"])
+        for source in volume["projected"]["sources"]:
+            for item in source.get("secret", {}).get("items", []):
+                if item["path"] == str(ca_file.relative_to(mount_path)):
+                    return {**issuer, "caSecretKeyRef": {"name": source["secret"]["name"], "key": item["key"]}}
+    fail(f"the pod's CA file {ca_file} has no mounted Secret key")
+
+
+def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: Path) -> None:
+    own = {
+        "issuer": "https://id.ci.example.com", "jwksURI": "https://id.ci.example.com/keys",
+        "audiences": ["custom"], "openIDProvider": True,
+        "certificateAuthority": {"secretKeyRef": {"name": "own-ca", "key": "roots.pem"}},
+    }
+    ref = {"kind": "ConfigMap", "name": "installation-oauth", "valuesKey": "oauth.yaml", "optional": True}
+    flags = [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca", "--set", "gitops.namespace=flux-system",
+             "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ref])}"]
+    release = releases(meta, flags)[NAME]
+    vals = release["values"]
+    expect(trusted_issuers(vals), None, "inline values must leave trust to the referenced settings")
+    expect(release["valuesFrom"], [ref], "the installation's values reference")
+    override = tmp / "oauth.yaml"
+    override.write_text(yaml.safe_dump({"oauth": {"resourceServer": {"trustedIssuers": [own]}}}))
+    provider = tmp / "provider.yaml"
+    provider_ca = {"name": "referenced-provider-ca", "key": "provider.pem"}
+    provider.write_text(yaml.safe_dump({"oauth": {"authorizationServer": {"openIDProvider": {
+        "certificateAuthority": {"secretKeyRef": provider_ca},
+    }}}}))
+    # Apply the ordinary values reference before inline values, as Flux does.
+    expect(pod_trusted_issuer(legacy, release, vals, provider)["caSecretKeyRef"],
+           provider_ca, "the pod's provider CA from a values reference")
+    issuer_path = "oauth.authorizationServer.openIDProvider.issuer"
+    issuer_ref = {**ref, "targetPath": issuer_path, "literal": True}
+    literal = releases(meta, [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca",
+                              "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([issuer_ref])}"])[NAME]
+    expect(trusted_issuers(literal["values"]), None, "inline trust leaves the referenced issuer effective")
+    issuer = "https://referenced-dex.ci.example.com"
+    expect(pod_trusted_issuer(legacy, literal, literal["values"], set_values=("--set-literal", f"{issuer_path}={issuer}"))["issuer"],
+           issuer, "the pod's issuer from a literal reference")
+    ca_path = "oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.name"
+    ca_ref = {**ref, "targetPath": ca_path, "literal": True}
+    literal_ca = releases(meta, [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca",
+                                 "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ca_ref])}"])[NAME]
+    expect(trusted_issuers(literal_ca["values"]), None, "inline trust leaves the referenced CA effective")
+    expect(pod_trusted_issuer(legacy, literal_ca, literal_ca["values"],
+                             set_values=("--set-literal", f"{ca_path}=referenced-provider-ca"))["caSecretKeyRef"],
+           {"name": "referenced-provider-ca", "key": "ca.crt"}, "the pod's CA from a literal reference")
+    disabled = tmp / "disabled.yaml"
+    disabled.write_text(yaml.safe_dump({"oauth": {"enabled": False}}))
+    pod = connector_manager_pod(chart, release, vals, disabled)
+    if "OAUTH_TRUSTED_ISSUERS" in {item["name"] for item in pod["containers"][0].get("env", [])}:
+        fail("the pod has trusted issuers with OAuth disabled by a values reference")
+    actual = pod_trusted_issuer(chart, release, vals, override)
+    expect(actual, {**{k: v for k, v in own.items() if k != "certificateAuthority"},
+                    "caSecretKeyRef": {"name": "own-ca", "key": "roots.pem"}},
+           "the pod's trusted issuer from the installation's values reference")
+
+    # A reference can also satisfy an audience the chart's default trust cannot cover.
+    custom = releases(meta, [*flags, "--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["custom"]'])[NAME]
+    expect(pod_trusted_issuer(chart, custom, custom["values"], override), actual,
+           "the pod's referenced trust covering the custom registration audience")
+    ok("referenced values can supply trust, change the provider CA or turn OAuth off in the connector-manager pod")
+
+
+def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> None:
+    targets = {"image.name": "installation/connector-manager", "image.tag": "installation",
+               "image.pullPolicy": "Always", "image.repository": "example.test/connectors",
+               "registry.domain": "example.test", "namespaces.flux": "flux-system", "replicaCount": "2",
+               "muster.mcpServer.description": "Manage connectors",
+               "muster.mcpServer.labels.team/owner": "platform",
+               r"muster.mcpServer.labels.example\.test/owner": "platform",
+               "networkPolicy.musterPeers[0].podSelector.matchLabels.app": "muster"}
+    for path, value in targets.items():
+        ref = {"kind": "ConfigMap", "name": "installation-image", "targetPath": path, "literal": True, "optional": True}
+        assert_literal_reference_trust(meta, current, legacy, ref, value)
+
+    ref = {"kind": "ConfigMap", "name": "installation-image", "targetPath": "image.tag", "literal": True}
+    scaling_ref = {"kind": "ConfigMap", "name": "installation-scaling", "targetPath": "replicaCount"}
+    scaling = releases(meta, [*IDENTITY, "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ref, scaling_ref])}"])[NAME]
+    expect(trusted_issuers(scaling["values"]), None, "a nonliteral reference may assign additional paths")
+    pod = connector_manager_pod(current, scaling, scaling["values"], set_values=("--set", "replicaCount=2,oauth.enabled=false"))
+    if "OAUTH_TRUSTED_ISSUERS" in {item["name"] for item in pod["containers"][0].get("env", [])}:
+        fail("the pod has trusted issuers with OAuth disabled by nonliteral reference data")
+    ok("unrelated literal references preserve pod trust with and without a CA Secret")
+
+
+def assert_literal_reference_trust(meta: str, current: Path, legacy: Path, ref: dict, value: str) -> None:
+    path = ref["targetPath"]
+    flags = [*IDENTITY, "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ref])}"]
+    for ca_flags, ca in (([], None), (["--set", "global.identity.ca.secretName=dex-ca"], {"name": "dex-ca", "key": "ca.crt"})):
+        release = releases(meta, [*flags, *ca_flags])[NAME]
+        expect(release["valuesFrom"], [ref], "the unrelated Flux reference")
+        vals = release["values"]
+        expect(len(trusted_issuers(vals) or []), 1, f"derived trust alongside a literal {path} reference")
+        # 0.5 accepts image.name and an integer replicaCount. Render the pod
+        # with these two optional string references absent.
+        override = () if path in ("image.repository", "replicaCount") else ("--set-literal", f"{path}={value}")
+        if "\\" in path:
+            # Flux handles escaped path separators with Helm's string parser.
+            override = ("--set-string", f"{path}={value}")
+        actual = pod_trusted_issuer(current, release, vals, set_values=override)
+        legacy_values = deepcopy(vals)
+        del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
+        expect(actual, pod_trusted_issuer(legacy, release, legacy_values, set_values=override),
+               f"pod trust parity with a literal {path} reference")
+        expect(actual.get("caSecretKeyRef"), ca, f"pod CA with a literal {path} reference")
+
+
+def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: dict) -> None:
+    platform_ca = ["--set", "global.identity.ca.secretName=dex-ca", "--set", "global.identity.ca.key=roots.pem"]
+    cases = (
+        (release, {"name": "dex-ca", "key": "ca.crt"}),
+        (releases(meta, [*IDENTITY, *platform_ca,
+                         "--set", f"{NAME}.global.identity.issuerUrl=https://component-dex.ci.example.com/dex//",
+                         "--set", f"{NAME}.global.identity.clientId=component-client",
+                         "--set-json", f'{NAME}.global.identity.kubernetes.audiences=["component-audience"]',
+                         "--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["component-audience"]',
+                         "--set", f"{NAME}.global.identity.ca.secretName=component-ca",
+                         "--set", f"{NAME}.global.identity.ca.key=component.pem"])[NAME],
+         {"name": "component-ca", "key": "component.pem"}),
+        (releases(meta, [*IDENTITY, *platform_ca,
+                         "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.name=provider-ca",
+                         "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.key=provider.pem"])[NAME],
+         {"name": "provider-ca", "key": "provider.pem"}),
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        current = pull_chart(source["url"], source["ref"]["semver"], Path(tmp) / "current")
+        chart_metadata = yaml.safe_load((current / "Chart.yaml").read_text())
+        version = chart_metadata["version"]
+        library = next(dep["version"] for dep in chart_metadata["dependencies"] if dep["name"] == "helm-mcp-lib")
+        # 0.4.2 is a published reference for 0.8.0 once the selected chart moves on.
+        legacy = current if library == "0.8.0" else pull_chart(source["url"], "0.4.2", Path(tmp) / "legacy")
+        for case, ca in cases:
+            explicit = pod_trusted_issuer(current, case, case["values"])
+            legacy_values = deepcopy(case["values"])
+            del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
+            expect(explicit, pod_trusted_issuer(legacy, case, legacy_values),
+                   f"the pod's trusted issuer in {NAME} {version} with CA {ca['name']} against helm-mcp-lib 0.8.0")
+            expect(explicit["caSecretKeyRef"], ca, "the CA Secret and key mounted in the pod")
+
+        # A custom list can satisfy a registration outside the default Dex audiences.
+        own = {**trusted_issuers(release["values"])[0], "audiences": ["other-audience"]}
+        custom = releases(meta, [*IDENTITY, *platform_ca, *OWN_AUDIENCE,
+                                 "--set-json", f"{NAME}.oauth.resourceServer.trustedIssuers={json.dumps([own])}"])[NAME]
+        expect(pod_trusted_issuer(current, custom, custom["values"])["audiences"], ["other-audience"],
+               "the pod's trusted audiences with a custom list")
+        test_referenced_trusted_issuers(meta, current, legacy, Path(tmp))
+        test_unrelated_values_reference(meta, current, legacy)
+    ok(f"{source['url']} {source['ref']['semver']} selected {version} (helm-mcp-lib {library}); pod trust matches helm-mcp-lib 0.8.0")
+
+
+def dex_resource_server(host: str, client: str, ca: dict | None = None) -> dict:
+    issuer = f"https://{host}"
+    entry = {
+        "issuer": issuer, "jwksURI": f"{issuer}/keys", "openIDProvider": True,
+        "acceptedTypHeaders": ["", "JWT"], "allowPrivateIPJWKSHosts": [host],
+        "audiences": [client, "dex-k8s-authenticator"],
+    }
+    if ca:
+        entry["certificateAuthority"] = {"secretKeyRef": ca}
+    return {"authorizationServers": [issuer], "trustedIssuers": [entry]}
+
+
+def main(meta: str) -> int:
+    test_approval_skill_uses_etag()
+    test_connector_manager_default_and_bom(meta)
+    test_derived_trusted_issuer(meta)
+    test_explicit_trusted_issuers(meta)
+    test_trusted_issuer_when_disabled(meta)
+    test_trusted_issuer_ca(meta)
 
     # --- on -------------------------------------------------------------------
-    flags = [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca", "--set-json", 'global.identity.kubernetes.audiences=["dex-k8s-authenticator"]']
+    flags = [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca",
+             "--set-json", 'global.identity.kubernetes.audiences=["dex-k8s-authenticator"]']
     d = documents(helm(meta, [*ON, *flags]))
     oci, hr = d.get(("OCIRepository", NAME)), d.get(("HelmRelease", NAME))
     if not oci or not hr:
         fail(f"components.{NAME} on did not render one OCIRepository + one HelmRelease")
+    rng = oci["spec"]["ref"]["semver"]
     expect((hr["spec"]["releaseName"], hr["spec"]["dependsOn"]), (NAME, [{"name": "muster"}]), "the HelmRelease's name and dependsOn")
+    test_trusted_issuer_matches_legacy_chart(meta, oci["spec"], hr["spec"])
     vals = dict(hr["spec"]["values"])
     if "global" not in vals:
         fail("the release values carry no global")
     vals.pop("global")
     expect(vals, {
-        "oauth": {"resourceServer": {"authorizationServers": ["https://dex.ci.example.com"]}},
+        "oauth": {"resourceServer": dex_resource_server("dex.ci.example.com", "platform", {"name": "dex-ca", "key": "ca.crt"})},
         "muster": {"mcpServer": {"auth": {"requiredAudiences": ["dex-k8s-authenticator"]}}},
         "namespaces": {"default": NS},
         "networkPolicy": {"musterPeers": MUSTER_PEERS},
@@ -253,11 +503,11 @@ def main(meta: str) -> int:
              "--set", "muster.muster.oauth.server.dex.issuerUrl=https://login.ci.example.com/",
              "--set", "muster.muster.oauth.server.dex.clientId=muster-client", "--set", "muster.muster.oauth.server.existingSecret=muster-login"]
     vals = values(meta, login)
-    expect(vals["oauth"], {"resourceServer": {"authorizationServers": ["https://login.ci.example.com"]},
+    expect(vals["oauth"], {"resourceServer": dex_resource_server("login.ci.example.com", "muster-client"),
                            "authorizationServer": {"openIDProvider": {"issuer": "https://login.ci.example.com/", "client": {"id": "muster-client"}}}},
            "the sign-in from muster's login")
     vals = values(meta, [*login, "--set", "global.identity.clientId=platform"])
-    expect(vals["oauth"], {"resourceServer": {"authorizationServers": ["https://login.ci.example.com"]},
+    expect(vals["oauth"], {"resourceServer": dex_resource_server("login.ci.example.com", "platform"),
                            "authorizationServer": {"openIDProvider": {"issuer": "https://login.ci.example.com/"}}},
            "the sign-in from muster's login, global.identity naming the client")
     ok("the sign-in from muster's OAuth server where global.identity leaves it unset (the issuer advertised without its trailing slash), "
@@ -266,7 +516,7 @@ def main(meta: str) -> int:
     # and an own empty list of authorization servers, which helm-mcp-lib refuses.
     api = "http://credential-api.agent-platform-credential-api.svc:8080"
     vals = values(meta, [*IDENTITY, "--set", f"{NAME}.credentials.apiURL={api}", "--set-json", f"{NAME}.oauth.resourceServer.authorizationServers=[]"])
-    expect((vals["oauth"], vals["credentials"]), ({"resourceServer": {"authorizationServers": ["https://dex.ci.example.com"]}}, {"apiURL": api}),
+    expect((vals["oauth"], vals["credentials"]), ({"resourceServer": dex_resource_server("dex.ci.example.com", "platform")}, {"apiURL": api}),
            "credential-api without an own key, and an own empty authorizationServers")
     ok("credential-api without an own key renders and derives no key; an own empty authorizationServers list takes the issuer")
 
@@ -357,7 +607,8 @@ def main(meta: str) -> int:
                          "--set", f"{NAME}.github.tokenExchange.clientID=own-client"])
     expect(vals["oauth"], {"authorizationServer": {"openIDProvider": {"issuer": "https://own.example.com", "client": {"id": "own"},
                                                                        "certificateAuthority": {"secretKeyRef": {"name": "own-ca"}}}},
-                           "resourceServer": {"authorizationServers": ["https://own-as.example.com"]},
+                           "resourceServer": {**dex_resource_server("own.example.com", "own", {"name": "own-ca", "key": "ca.crt"}),
+                                              "authorizationServers": ["https://own-as.example.com"]},
                            "encryptionKey": {"secretKeyRef": {"name": "own-key"}}}, "the own sign-in")
     expect(vals["credentials"], {"apiURL": "http://credential-api.agent-platform-credential-api.svc:8080"}, "the own credential-api")
     expect(vals["muster"], {"url": "https://own-muster.example.com", "oauthCallbackPath": "/own", "mcpServer": {"auth": {"requiredAudiences": []}}}, "the own muster keys")
@@ -367,7 +618,7 @@ def main(meta: str) -> int:
            "the own exchange")
     issuer = ["--set", f"{NAME}.oauth.authorizationServer.openIDProvider.issuer=https://own.example.com"]
     rel = releases(meta, [*IDENTITY, *issuer])
-    expect(rel[NAME]["values"]["oauth"]["resourceServer"], {"authorizationServers": ["https://own.example.com"]},
+    expect(rel[NAME]["values"]["oauth"]["resourceServer"], dex_resource_server("own.example.com", "platform"),
            "the authorization servers advertised for the own issuer")
     expect(rel["agent-platform-connectivity"]["values"]["networkPolicy"]["mcpBackends"][NAME]["identityProvider"],
            {"provider": "dex", "issuerUrl": "https://own.example.com"}, "the login egress for the own issuer")
@@ -414,6 +665,9 @@ def main(meta: str) -> int:
     # --- guards -----------------------------------------------------------------------------------
     for flags, needle, what in (
         (NO_ISSUER, "needs the platform's login", "no issuer"),
+        ([*IDENTITY, "--set", "global.identity.clientId=", "--set-json", "global.identity.kubernetes.audiences=[]"],
+         "needs a client ID or Kubernetes audiences", "no accepted audiences"),
+        ([*IDENTITY, *OWN_AUDIENCE], "requiredAudiences names other-audience", "a required audience outside derived Dex trust"),
         ([*IDENTITY, "--set", f"{NAME}.oauth.idp.issuer=https://dex.ci.example.com"],
          "oauth.idp is the layout of connector-manager 0.1.x", "an own oauth.idp"),
         ([*IDENTITY, "--set", f"{NAME}.namespaces.default=elsewhere"], "differs from muster's namespace", "a differing namespaces.default"),
