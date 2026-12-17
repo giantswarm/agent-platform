@@ -2740,7 +2740,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       ports: [443]
     # The workload clusters' API servers the kserve backend calls as the caller:
     # a backend cluster-manager registers targets a workload cluster's apiserver
-    # (list_backends, loads and fits all go there). Same shape as
+    # (list_serving_backends, serve_model and check_model_fit use it). Same shape as
     # clusterManager.networkPolicy.workloadClusters (fqdns: Cilium FQDN
     # selectors; cidrs: IP blocks, in the kubernetes flavor these blocks or else
     # every public destination; ports: default 443 and 6443). Empty, the
@@ -2764,7 +2764,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       cidrs: []
     # Egress to backends registered at runtime. model-manager starts with no
     # backend; a backend — an in-cluster Ollama, an LM Studio on a node, a
-    # Lemonade Server — is registered while it runs (the add_backend tool, the
+    # Lemonade Server — is registered while it runs (the add_serving_backend tool, the
     # portal's Serving page, cluster-manager for a GPU node pool) as a
     # labelled ConfigMap the chart never sees, so nothing above opens its
     # endpoint: under an enforcing policy the registration succeeds and every

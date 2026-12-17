@@ -1140,7 +1140,7 @@ components:  # @schema additionalProperties: true
     # inventory, pull, load/unload, delete and kagent ModelConfig wiring on
     # Ollama, LM Studio, Lemonade or KServe backends, as REST and MCP. On by
     # default with no backend (giantswarm/agent-platform#329): a backend is
-    # registered at runtime — by a person through the add_backend tool or the
+    # registered at runtime — by a person through the add_serving_backend tool or the
     # portal, by cluster-manager for a GPU node pool — as a labelled ConfigMap
     # in model-manager's namespace; nothing here names a serving endpoint. An
     # installation that does not want it sets enabled: false.
@@ -5420,7 +5420,7 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
       headers: auto
   # No backend is configured here: model-manager (>= 0.22.0) starts with none
   # and the backends — Ollama, LM Studio, Lemonade, KServe — are registered at
-  # runtime as labelled ConfigMaps in its namespace (the add_backend tool, the
+  # runtime as labelled ConfigMaps in its namespace (the add_serving_backend tool, the
   # portal's "Add model backend" page, cluster-manager for a GPU node pool;
   # model-manager docs/backends.md), each carrying its own endpoint. A static
   # backend still works as before: `backends: [ollama, lemonade]` runs one
@@ -5535,7 +5535,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       # without the port, as the one matchName.
     # The workload clusters' API servers the kserve backend calls as the caller:
     # a backend cluster-manager registers targets a workload cluster's apiserver
-    # (list_backends, loads and fits all go there). Same shape as
+    # (list_serving_backends, serve_model and check_model_fit use it). Same shape as
     # clusterManager.networkPolicy.workloadClusters (fqdns: Cilium FQDN
     # selectors; cidrs: IP blocks, in the kubernetes flavor these blocks or else
     # every public destination; ports: default 443 and 6443). Empty, the
@@ -5559,7 +5559,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       cidrs: []
     # Egress to backends registered at runtime. model-manager starts with no
     # backend; a backend — an in-cluster Ollama, an LM Studio on a node, a
-    # Lemonade Server — is registered while it runs (the add_backend tool, the
+    # Lemonade Server — is registered while it runs (the add_serving_backend tool, the
     # portal's Serving page, cluster-manager for a GPU node pool) as a
     # labelled ConfigMap the chart never sees, so nothing above opens its
     # endpoint: under an enforcing policy the registration succeeds and every
@@ -6312,7 +6312,7 @@ governedServers:  # @schema additionalProperties: true
     safe: [list_sessions, list_session_checkpoints, list_sandbox_templates, list_sandboxes, get_sandbox, get_sandbox_process, read_sandbox_outputs, read_sandbox_file]
   model-manager:
     role: modelManager
-    safe: [get_info, get_backend, list_backends, list_models, get_model, list_loaded_models, list_presets, search_models, check_fit, list_nodes, list_jobs, get_job]
+    safe: [get_info, get_backend, list_backends, list_models, get_model, list_loaded_models, list_presets, search_models, check_fit, list_nodes, list_jobs, get_job, get_serving_backend, list_serving_backends, list_downloaded_models, get_downloaded_model, list_served_models, list_serving_presets, search_model_catalog, check_model_fit, list_serving_nodes]
   cluster-manager:
     role: clusterManager
     safe: [get_info, list_clusters, list_releases, list_node_pools]
