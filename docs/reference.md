@@ -289,7 +289,7 @@ The OAuth issuer, client, secret and base URL come from the block, else from `gl
 
 model-manager renders its policy through helm-mcp-lib. The meta chart converts `modelManager.networkPolicy` inputs into native `model-manager.networkPolicy` or `model-manager.ciliumNetworkPolicy` rules. Connectivity retains its policies during the ownership transition so existing pods stay isolated if the component upgrade is delayed. Policies are additive: native overrides cannot revoke the retained grants, including cluster-wide metrics access, until cleanup after rollout proof (giantswarm/giantswarm#39788).
 
-For installations where Muster forwards Dex ID tokens, `modelManager.forwardedDexIDTokens: true` writes an explicit model-manager trust entry from the effective Dex issuer, client ID, Kubernetes audiences and CA. A list set in `model-manager.oauth.resourceServer.trustedIssuers` takes precedence. With `components.model-manager.valuesFromRefs`, configure the trust list and compatibility setting in the referenced values, which Flux resolves after the platform chart renders.
+For a manager that accepts Dex ID tokens forwarded by Muster, set `components.<name>.forwardedDexIDTokens.enabled: true`. The chart writes an explicit resource-server trust entry with the effective Dex issuer, login client ID and CA. Set `includeKubernetesAudiences: true` on that same block only for managers that already accept those audiences as MCP bearers. A manager's explicit `oauth.resourceServer.trustedIssuers` takes precedence. When a component uses `valuesFromRefs`, configure the trust list and compatibility setting in the referenced values, which Flux resolves after the platform chart renders.
 
 `make verify-managers` covers the wiring and the guards.
 

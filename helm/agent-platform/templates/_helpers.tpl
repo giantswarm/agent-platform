@@ -6470,22 +6470,29 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- if not $as }}{{ $_ := unset $oauth "authorizationServer" }}{{ end -}}
 {{- end -}}
 
-{{- define "agent-platform.modelManager.forwardedDexIDTokens" -}}
-{{- if and (dig "modelManager" "forwardedDexIDTokens" false .) (not (dig "components" "model-manager" "valuesFromRefs" list .)) -}}
-{{- $manager := index . "model-manager" -}}
-{{- $oauth := $manager.oauth -}}
+{{- define "agent-platform.oauth.applyForwardedDexIDTokenTrust" -}}
+{{- $component := .component -}}
+{{- if and $component.valuesFrom (not $component.valuesFromRefs) -}}
+{{- $values := .values -}}
+{{- $componentValues := index $values $component.valuesFrom | default dict -}}
+{{- $oauth := $componentValues.oauth | default dict -}}
 {{- $resourceServer := $oauth.resourceServer | default dict -}}
-{{- $mcpServer := dig "muster" "mcpServer" dict $manager -}}
-{{- if and $oauth.enabled $mcpServer.enabled (dig "auth" "forwardToken" false $mcpServer) (not (hasKey $resourceServer "trustedIssuers")) (not $resourceServer.requireResourceAccessTokens) -}}
-{{- $global := merge (deepCopy ($manager.global | default dict)) .global -}}
+{{- $mcpServer := dig "muster" "mcpServer" dict $componentValues -}}
+{{- if and (dig "enabled" true $oauth) (dig "enabled" true $mcpServer) (dig "auth" "forwardToken" true $mcpServer) (not (hasKey $resourceServer "trustedIssuers")) (not $resourceServer.requireResourceAccessTokens) -}}
+{{- $global := merge (deepCopy ($componentValues.global | default dict)) $values.global -}}
 {{- $identity := dig "identity" dict $global -}}
-{{- $provider := dig "authorizationServer" "openIDProvider" dict $oauth -}}
-{{- $login := include "agent-platform.identity.musterLogin" . | fromJson -}}
+{{- $authorizationServer := $oauth.authorizationServer | default dict -}}
+{{- $provider := $authorizationServer.openIDProvider | default $authorizationServer.upstream | default dict -}}
+{{- $login := include "agent-platform.identity.musterLogin" $values | fromJson -}}
 {{- if and $login (eq ($provider.type | default $identity.type | default "dex") "dex") -}}
-{{- $platformIdentity := dig "identity" dict .global -}}
-{{- $issuer := required "modelManager.forwardedDexIDTokens needs Muster's Dex issuer" ($login.issuerURL | default $platformIdentity.issuerUrl) -}}
-{{- $clientID := required "modelManager.forwardedDexIDTokens needs Muster's Dex client ID" ($login.clientID | default $platformIdentity.clientId) -}}
-{{- $audiences := concat (list $clientID) (dig "kubernetes" "audiences" list $identity) | compact | uniq -}}
+{{- $platformIdentity := dig "identity" dict $values.global -}}
+{{- $setting := printf "components.%s.forwardedDexIDTokens" .name -}}
+{{- $issuer := required (printf "%s needs Muster's Dex issuer" $setting) ($login.issuerURL | default $platformIdentity.issuerUrl) -}}
+{{- $clientID := required (printf "%s needs Muster's Dex client ID" $setting) ($login.clientID | default $platformIdentity.clientId) -}}
+{{- $audiences := list $clientID -}}
+{{- if $component.forwardedDexIDTokens.includeKubernetesAudiences -}}
+{{- $audiences = concat $audiences (dig "kubernetes" "audiences" list $identity) | compact | uniq -}}
+{{- end -}}
 {{- $entry := dict "issuer" $issuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $issuer)) "openIDProvider" true
     "audiences" $audiences "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $issuer).hostname) -}}
 {{- $ca := dig "certificateAuthority" "secretKeyRef" dict $provider -}}
@@ -6497,6 +6504,8 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- $_ := set $resourceServer "requireResourceAccessTokens" false -}}
 {{- $_ := set $resourceServer "trustedIssuers" (list $entry) -}}
 {{- $_ := set $oauth "resourceServer" $resourceServer -}}
+{{- $_ := set $componentValues "oauth" $oauth -}}
+{{- $_ := set $values $component.valuesFrom $componentValues -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

@@ -326,14 +326,17 @@ def main() -> None:
 
     expect("model-manager has no explicit trust by default", "resourceServer" in oauth(rels, "model-manager"), False)
     forwarded_dex = [*base, *ALL_ON, *LOGIN, *sets(
-        "modelManager.forwardedDexIDTokens=true",
+        "components.model-manager.forwardedDexIDTokens.enabled=true",
+        "components.model-manager.forwardedDexIDTokens.includeKubernetesAudiences=true",
+        "components.agent-manager.forwardedDexIDTokens.enabled=true",
         f"global.identity.issuerUrl={ISSUER}",
         f"global.identity.clientId={CLIENT}",
         "global.identity.kubernetes.audiences={installation-api}",
         "global.identity.ca.secretName=installation-dex-ca",
         "global.identity.ca.key=issuer.pem",
     )]
-    trust = oauth(releases(meta, forwarded_dex), "model-manager")["resourceServer"]
+    compatibility_releases = releases(meta, forwarded_dex)
+    trust = oauth(compatibility_releases, "model-manager")["resourceServer"]
     expect("model-manager trust follows the installation's Dex settings", trust, {
         "requireResourceAccessTokens": False,
         "trustedIssuers": [{
@@ -346,19 +349,23 @@ def main() -> None:
             "certificateAuthority": {"secretKeyRef": {"name": "installation-dex-ca", "key": "issuer.pem"}},
         }],
     })
+    expect("agent-manager accepts Muster's audience only by default",
+           oauth(compatibility_releases, "agent-manager")["resourceServer"]["trustedIssuers"][0]["audiences"],
+           [CLIENT])
     own_login = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
-        "modelManager.forwardedDexIDTokens=true",
+        "components.model-manager.forwardedDexIDTokens.enabled=true",
         "model-manager.oauth.authorizationServer.openIDProvider.client.id=model-manager-client",
     )])
     expect("model-manager trusts Muster's client when it has its own login",
            oauth(own_login, "model-manager")["resourceServer"]["trustedIssuers"][0]["audiences"],
-           [CLIENT, "dex-k8s-authenticator"])
+           [CLIENT])
     for override, expected in (
         (["--set-json", "model-manager.oauth.resourceServer.trustedIssuers=[]"], {"trustedIssuers": []}),
         (sets("model-manager.oauth.resourceServer.requireResourceAccessTokens=true"), {"requireResourceAccessTokens": True}),
         (sets("model-manager.muster.mcpServer.auth.forwardToken=false"), {}),
         (sets("model-manager.muster.mcpServer.enabled=false"), {}),
         (sets("muster.muster.oauth.server.enabled=false"), {}),
+        (["--set-json", 'components.model-manager.valuesFromRefs=[{"kind":"ConfigMap","name":"model-manager-oauth"}]'], {}),
     ):
         model_oauth = oauth(releases(meta, [*forwarded_dex, *override]), "model-manager")
         expect(f"model-manager respects {override[-1]}", model_oauth.get("resourceServer", {}), expected)
