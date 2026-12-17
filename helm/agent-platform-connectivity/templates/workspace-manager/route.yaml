@@ -1,15 +1,15 @@
-{{- /*
-The grants' key set, the workspace-manager's only public surface. The grants
-the manager signs name the base URL as their issuer, so the key set that
-verifies them, <baseURL>/.well-known/jwks.json, is served on its host: a key set
-is public by design. That path, and only it, is routed on the base URL's host;
-MCP and the manager's own OAuth server (its /.well-known/oauth-* metadata
-included) are not, and stay reachable in-cluster only. Without a host (no
-workspace-manager.oauth.baseURL and no global.domain) nothing renders: a route
-without hostnames would take the path on every host of the Gateway.
-*/ -}}
+{{- /* Route the public grant key set and the configured browser authorization endpoints. */ -}}
 {{- $host := include "agent-platform.workspaceManager.routeHost" . }}
 {{- if $host }}
+{{- $chart := include "agent-platform.workspaceManager.chartValues" . | fromJson }}
+{{- $github := dig "githubOAuth" dict $chart }}
+{{- $client := "" }}
+{{- if $github.provider }}
+{{- $client = required "workspace-manager.githubOAuth.clientID is required" $github.clientID }}
+{{- if not (regexMatch "^[A-Za-z0-9._-]+$" $client) }}
+{{- fail "workspace-manager.githubOAuth.clientID must be one URL path segment" }}
+{{- end }}
+{{- end }}
 # Proxies straight to the manager's Service: the key set carries no JWT for the
 # agentgateway policy and is public.
 apiVersion: gateway.networking.k8s.io/v1
@@ -29,6 +29,17 @@ spec:
         - path:
             type: Exact
             value: /.well-known/jwks.json
+        {{- if $client }}
+        - path:
+            type: Exact
+            value: {{ printf "/connect/github-%s" $client | quote }}
+        - path:
+            type: Exact
+            value: {{ printf "/connect/github-%s/callback" $client | quote }}
+        - path:
+            type: Exact
+            value: /oauth/callback
+        {{- end }}
       {{- with (include "agent-platform.routeTimeouts" .) }}
       {{- . | nindent 6 }}
       {{- end }}
