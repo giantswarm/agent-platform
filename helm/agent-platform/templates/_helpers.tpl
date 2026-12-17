@@ -1049,10 +1049,14 @@ schema refuses the key. An installation's own rbac.namespaces stays. */ -}}
 {{- $_ := set $derived "flux" (dict "helmReleaseServiceAccount" $sa) -}}
 {{- /* agent-manager opens credential-api operations at credential-api's
 in-cluster Service, with a projected token for credential-api's audience, while
-credential-api is on and the agent-manager floor takes the key
-(agent-platform.agentManager.credentialApiFloor). Own values stand. */ -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api")) (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.credentialApiFloor" .root))) -}}
-{{- $ownCredentials := dig "credentials" dict (index .root.Values "agent-manager" | default dict) -}}
+credential-api and the manager's downstream OAuth are on and the floor supports the operation
+schema from credential-api/client v0.8.0 (giantswarm/agent-manager#682 and
+#683). Own values stand. */ -}}
+{{- $managerFloor := include "agent-platform.semverRangeFloor" (dig "agent-manager" "versionRange" "" .root.Values.components) -}}
+{{- $manager := index .root.Values "agent-manager" | default dict -}}
+{{- $downstreamOAuth := and (dig "oauth" "enabled" false $manager) (dig "oauth" "downstream" "enabled" false $manager) -}}
+{{- if and $downstreamOAuth (include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api")) $managerFloor (semverCompare ">=4.9.0-rc.2 <5.0.0-0 || >=5.0.0-rc.41" $managerFloor) -}}
+{{- $ownCredentials := dig "credentials" dict $manager -}}
 {{- $credentials := dict -}}
 {{- if not $ownCredentials.apiURL -}}
 {{- $_ := set $credentials "apiURL" (printf "http://credential-api.%s.svc:8080" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
@@ -1215,6 +1219,13 @@ in-process list of URLs (agent-platform.skills.repositories). */ -}}
 {{- else -}}
 {{- $_ := set $derived "skills" (dict "repositories" (include "agent-platform.skills.repositories" (dict "root" .root "consumer" "agent-manager") | fromJson).list) -}}
 {{- end -}}
+{{- /* The shared skills credential of the organization namespaces
+(agent-platform.skills.sharedCredential). */ -}}
+{{- with include "agent-platform.skills.sharedCredential" .root | fromJson -}}
+{{- $skills := get $derived "skills" | default dict -}}
+{{- $_ := set $skills "sharedCredential" . -}}
+{{- $_ := set $derived "skills" $skills -}}
+{{- end -}}
 {{- /* The installation's name in the portal (agent ids are
 <installation>/<namespace>/<name>), which get_info reports: from the release
 that takes the key (agent-platform.agentManager.skillManagerFloor). */ -}}
@@ -1303,6 +1314,13 @@ chart's own admits its musterPeers alone
 {{- with include "agent-platform.agentManager.migrationImageTag" .root -}}
 {{- $amd := get $derived "agentManager" | default dict -}}
 {{- $_ := set $amd "migration" (dict "image" (dict "tag" .)) -}}
+{{- $_ := set $derived "agentManager" $amd -}}
+{{- end -}}
+{{- /* The admission of the shared skills credential in the organization
+namespaces (agent-platform.skills.sharedCredential). */ -}}
+{{- with include "agent-platform.skills.sharedCredential" .root | fromJson -}}
+{{- $amd := get $derived "agentManager" | default dict -}}
+{{- $_ := set $amd "skills" (dict "sharedCredential" .) -}}
 {{- $_ := set $derived "agentManager" $amd -}}
 {{- end -}}
 {{- /* The runs of a connector move get muster's platformNamespaces
@@ -3402,9 +3420,6 @@ no comment inside the define.
 {{- /* The first agent-manager taking muster.toolApproval.releaseNamespaces
 (trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
 {{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
-{{- /* The first agent-manager taking credentials.apiURL, which opens credential-api
-operations (giantswarm/agent-manager#594); empty until it is released. */ -}}
-{{- define "agent-platform.agentManager.credentialApiFloor" -}}{{- end -}}
 {{- /* The first agent-manager that reads the RemoteMCPServer of an agent
 whose release names a valuesFrom with the first reader that may
 (giantswarm/agent-manager#526): an earlier one reads it with the reader that
@@ -7814,6 +7829,72 @@ floor of components.agent-manager.versionRange is this release. One line, no
 comment inside the define.
 */}}
 {{- define "agent-platform.agentManager.skillManagerFloor" -}}2.24.0{{- end -}}
+
+{{/*
+The first verified agent-manager release with scoped issuance, durable
+retirement and release-revision fencing (agent-manager#664 / #690).
+The published chart and image carry 893bc88619d206a5ef15c075f28903b242d36813;
+see docs/shared-private-skills.md for artifact digests. Earlier candidates
+and the v4 line lack it. A stable v4 backport needs separate verification.
+*/}}
+{{- define "agent-platform.agentManager.sharedSkillsFloor" -}}5.0.0-rc.50{{- end -}}
+
+{{/*
+The shared skills credential (skillManager.sharedCredential.enabled): a Secret
+agent-manager keeps in every organization namespace with a token of the
+skills GitHub App that reads only the GitHub repositories of
+skillManager.sources, read-only. agent-manager attaches it only to the
+configured git skills and plugins; unlisted public sources fetch anonymously.
+The connectivity chart's admission admits it only there. Turning it on shares
+those repositories with everyone who may write or run an agent in any
+organization. JSON {secretName, repositories}; {} while off.
+Usage: include "agent-platform.skills.sharedCredential" $ | fromJson
+*/}}
+{{- define "agent-platform.skills.sharedCredential" -}}
+{{- if dig "sharedCredential" "enabled" false (.Values.skillManager | default dict) -}}
+{{- if not (include "agent-platform.organizations.on" .) -}}
+{{- fail "skillManager.sharedCredential.enabled needs agentPlatformOrganizations.enabled: the shared skills credential is the organization namespaces'" -}}
+{{- end -}}
+{{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) -}}
+{{- fail "skillManager.sharedCredential.enabled needs components.agent-manager: agent-manager keeps the shared skills credential" -}}
+{{- end -}}
+{{- $repos := list -}}
+{{- $owner := "" -}}
+{{- range (dig "sources" list (.Values.skillManager | default dict)) -}}
+{{- $url := "" -}}
+{{- if kindIs "map" . }}{{ $url = dig "url" "" . }}{{ else }}{{ $url = toString . }}{{ end -}}
+{{- $url = trimSuffix ".git" (trimSuffix "/" (lower (trim $url))) -}}
+{{- if or (not (regexMatch "^https://github\\.com/[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9_.-]+$" $url)) (has (last (splitList "/" $url)) (list "." "..")) -}}
+{{- fail "skillManager.sharedCredential.enabled: each skill source must be a canonical HTTPS github.com repository URL" -}}
+{{- end -}}
+{{- $nextOwner := index (splitList "/" $url) 3 -}}
+{{- if and $owner (ne $owner $nextOwner) -}}
+{{- fail "skillManager.sharedCredential.enabled: all shared repositories must belong to one GitHub account" -}}
+{{- end -}}
+{{- $owner = $nextOwner -}}
+{{- if not (has $url $repos) }}{{ $repos = append $repos $url }}{{ end -}}
+{{- end -}}
+{{- if not $repos -}}
+{{- fail "skillManager.sharedCredential.enabled needs skillManager.sources: the shared skills credential reads only those repositories" -}}
+{{- end -}}
+{{- if gt (len $repos) 500 -}}
+{{- fail "skillManager.sharedCredential.enabled accepts at most 500 repositories" -}}
+{{- end -}}
+{{- if ne (dig "sharedCredential" "secretName" "agent-platform-shared-skills-token" .Values.skillManager) "agent-platform-shared-skills-token" -}}
+{{- fail "skillManager.sharedCredential.secretName must be agent-platform-shared-skills-token" -}}
+{{- end -}}
+{{- $floor := include "agent-platform.agentManager.sharedSkillsFloor" . -}}
+{{/* Keep the prerelease, as installationModelsFloor does: componentFloorAtLeast
+would admit earlier 5.0.0 candidates whose charts refuse sharedCredential. */}}
+{{- $configuredFloor := include "agent-platform.semverRangeFloor" (dig "agent-manager" "versionRange" "" .Values.components) -}}
+{{- if not (and $configuredFloor (ge ((semver $configuredFloor).Compare (semver $floor)) 0)) -}}
+{{- fail (printf "skillManager.sharedCredential.enabled needs an agent-manager versionRange floor of %s or later" $floor) -}}
+{{- end -}}
+{{- dict "secretName" (dig "sharedCredential" "secretName" "agent-platform-shared-skills-token" .Values.skillManager) "repositories" $repos | toJson -}}
+{{- else -}}
+{{- dict | toJson -}}
+{{- end -}}
+{{- end -}}
 
 {{/*
 The first portal (backstage) release that reads skills from the skill-manager

@@ -686,7 +686,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.cluster-manager.gatedValues[1] | string | `"clusterManager"` |  |
 | components.workspace-manager.chart | string | `"workspace-manager"` |  |
 | components.workspace-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.workspace-manager.versionRange | string | `">=0.17.0 <0.18.0"` |  |
+| components.workspace-manager.versionRange | string | `">=0.18.0 <0.19.0"` |  |
 | components.workspace-manager.valuesFrom | string | `"workspace-manager"` |  |
 | components.workspace-manager.dependsOn[0] | string | `"muster"` |  |
 | components.workspace-manager.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
@@ -715,7 +715,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.toolchain-manager.gatedRoster | bool | `true` |  |
 | components.connector-manager.chart | string | `"connector-manager"` |  |
 | components.connector-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.connector-manager.versionRange | string | `">=0.4.0 <0.5.0"` |  |
+| components.connector-manager.versionRange | string | `">=0.5.0 <0.6.0"` |  |
 | components.connector-manager.valuesFrom | string | `"connector-manager"` |  |
 | components.connector-manager.enabled | bool | `false` |  |
 | components.connector-manager.dependsOn[0] | string | `"muster"` |  |
@@ -1621,6 +1621,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | skills.platformSource.enabled | bool | `true` |  |
 | skills.platformSource.ref | string | `""` |  |
 | skillManager.sources[0] | string | `"https://github.com/giantswarm/agent-skills"` |  |
+| skillManager.sharedCredential.enabled | bool | `false` |  |
+| skillManager.sharedCredential.secretName | string | `"agent-platform-shared-skills-token"` |  |
 | skill-manager.fullnameOverride | string | `"skill-manager"` |  |
 | skill-manager.observability.otel.endpoint | string | `"auto"` |  |
 | skill-manager.observability.otel.protocol | string | `"auto"` |  |

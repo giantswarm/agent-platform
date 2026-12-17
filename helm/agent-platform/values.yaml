@@ -1487,9 +1487,12 @@ components:  # @schema additionalProperties: true
     # minor: a workspace-manager minor rolls in with the chart release that
     # renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    # 0.17.0 is the floor: the first stable release whose MCPServer carries its
+    # 0.17.0 was the first stable release whose MCPServer carries its
     # tool approval (spec.approval, giantswarm/giantswarm#38902).
-    versionRange: ">=0.17.0 <0.18.0"
+    # From 0.18.0, workspaces carry an opaque etag that update_workspace
+    # accepts to detect conflicting edits without rejecting status-only
+    # changes (giantswarm/workspace-manager#278).
+    versionRange: ">=0.18.0 <0.19.0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With
@@ -1549,7 +1552,7 @@ components:  # @schema additionalProperties: true
     # or in a pull request, as the signed-in person, through muster only
     # (x_connector-manager_<tool>). Off by default.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.4.0 is the floor (giantswarm/giantswarm#39961). From 0.3.0
+    # 0.4.0 was the previous floor (giantswarm/giantswarm#39961). From 0.3.0
     # (giantswarm/connector-manager#81) its tools take organization and
     # public in place of namespace, as agent-manager's do, and refuse a call
     # that still sends namespace; without organization they act on the
@@ -1560,8 +1563,10 @@ components:  # @schema additionalProperties: true
     # connector's permissions to get_connector and list_connectors
     # (giantswarm/connector-manager#83). The chart takes helm-mcp-lib's
     # oauth layout as from 0.2.0 (oauth.idp, the 0.1.x layout, fails the
-    # render; giantswarm/giantswarm#39899). The ceiling is the next minor.
-    versionRange: ">=0.4.0 <0.5.0"
+    # render; giantswarm/giantswarm#39899). From 0.5.0 connectors carry the
+    # mcp-toolkit etag, and update_connector and set_connector_approval take it
+    # as etag (giantswarm/connector-manager#88). The ceiling is the next minor.
+    versionRange: ">=0.5.0 <0.6.0"
     valuesFrom: connector-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -5984,6 +5989,18 @@ skills:
 skillManager:
   sources:  # @schema type: array; item: [string, object]; itemRef: files/skill-repository.schema.json
     - https://github.com/giantswarm/agent-skills
+  # Opt-in private repositories shared with editors and consuming-agent users
+  # across all Organizations. Minting and admission use this same sources set.
+  # Needs agentPlatformOrganizations.enabled and agent-manager >=5.0.0-rc.50.
+  # Earlier candidates and the v4 line lack the verified implementation.
+  # Only approved artifact URLs may use the reserved token key. Renewal and
+  # additions preserve overlap tokens; removal retires all unexpired tokens
+  # with removed access. Prepared files and Sessions are not recalled.
+  # See docs/shared-private-skills.md for the activation and proof gates.
+  sharedCredential:
+    enabled: false
+    # The Secret's name in every organization namespace.
+    secretName: agent-platform-shared-skills-token
 
 # Values forwarded verbatim to the skill-manager component release
 # (giantswarm/skill-manager), on helm-mcp-lib's layout. Derived, not set here:

@@ -103,12 +103,10 @@ import fluxsemver
 HELM = os.environ.get("HELM", "helm")
 NAME = "workspace-manager"
 REPOSITORY = "oci://gsoci.azurecr.io/charts/giantswarm"
-RANGE_RE = r'semver: "(>=[^"]+ <0\.\d+\.0(?:-0)?)"'
 FIXTURE = "tests/fixtures/workspaces-values.yaml"
 # The agents beside them: the meta chart refuses workspaces without kagent.
 AGENTS = "tests/fixtures/workspaces-agents-values.yaml"
 ORGS = "tests/fixtures/workspaces-organizations-values.yaml"
-BOM = "helm/agent-platform/examples/customer-bom.yaml"
 CI = ["--set", "components.flux.enabled=false"]
 ON = ["-f", FIXTURE, "-f", AGENTS]
 KAGENT = ["--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "kagent.harness.snapshotLocation=s3://ci/agents", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri"]
@@ -207,13 +205,11 @@ def component_render(hr: str, version: str) -> subprocess.CompletedProcess:
         return subprocess.run([HELM, "template", NAME, f"{tmp}/{NAME}", "-n", "default", "-f", f"{tmp}/values.yaml"], capture_output=True, text=True)
 
 
-def component_rbac(hr: str) -> dict:
+def component_rbac(hr: str, pin: str) -> dict:
     """Render the workspace-manager chart, at the BOM's pin, with the values block the
     HelmRelease forwards, and return its RBAC: the Roles and RoleBindings as
     `namespace/name`, the cluster-wide ones with every ClusterRole's rules, and the kinds of
     every binding's subjects."""
-    with open(BOM, encoding="utf-8") as f:
-        pin = re.search(rf'^\s*{re.escape(NAME)}:\s*\{{\s*versionRange:\s*"([^"]+)"', f.read(), re.M).group(1)
     r = component_render(hr, pin)
     if r.returncode != 0:
         fail(f"the {NAME} chart {pin} refuses the forwarded values:\n{r.stderr}")
@@ -262,6 +258,29 @@ def golden(meta: str, connectivity: str) -> None:
     ok("switch off: the meta (default, CI, kagent) and connectivity (default, CI) renders are byte-identical to those without the component")
 
 
+def test_workspace_source_versions(meta: str, oci: str) -> str:
+    """Check the default range and the BOM override, then use that pin for component renders."""
+    must_have(oci, (f"url: {REPOSITORY}/{NAME}",), "the OCIRepository")
+    floor = fluxsemver.Version(floors.floor(NAME, meta))
+    major, minor, _ = floor.core
+    default = f">={floor.text} <{major}.{minor + 1}.0"
+    must_have(oci, (f'semver: "{default}"',), "the workspace-manager OCIRepository")
+    if floor < fluxsemver.Version(GRANT_FLOOR):
+        fail(f"the default workspace-manager range {default!r} floors below {GRANT_FLOOR}, the first release whose person's token is muster's grant")
+
+    with open(f"{meta}/examples/customer-bom.yaml", encoding="utf-8") as f:
+        bom = f.read()
+    m = re.search(rf'^\s*{re.escape(NAME)}:\s*\{{\s*versionRange:\s*"([0-9][0-9A-Za-z.-]*)"\s*\}}', bom, re.M)
+    if not m:
+        fail(f"examples/customer-bom.yaml pins no exact {NAME} version")
+    pin = m.group(1)
+    pinned = documents(helm(meta, [*ON, "-f", f"{meta}/examples/customer-bom.yaml"]))[("OCIRepository", NAME)]
+    if f'semver: "{pin}"' not in pinned:
+        fail(f"the BOM pin {pin} did not reach the OCIRepository")
+    ok(f"the {NAME} OCIRepository carries {default} by default and {pin} with the BOM")
+    return pin
+
+
 def main(meta: str, connectivity: str) -> int:
     # --- off by default -------------------------------------------------------
     off_docs = documents(helm(meta, []))
@@ -295,11 +314,7 @@ def main(meta: str, connectivity: str) -> int:
     for kind in ("OCIRepository", "HelmRelease"):
         if (kind, NAME) not in on_docs:
             fail(f"workspaces.enabled=true rendered no {kind} named {NAME}")
-    oci = on_docs[("OCIRepository", NAME)]
-    must_have(oci, (f"url: {REPOSITORY}/{NAME}",), "the OCIRepository")
-    rng = re.search(RANGE_RE, oci)
-    if not rng:
-        fail(f"the OCIRepository's range is not a floor below a minor ceiling:\n{oci}")
+    pin = test_workspace_source_versions(meta, on_docs[("OCIRepository", NAME)])
     hr = on_docs[("HelmRelease", NAME)]
     must_have(hr, (
         f"releaseName: {NAME}",
@@ -437,7 +452,7 @@ def main(meta: str, connectivity: str) -> int:
             fail(f"switching workspaces on changed {key} (muster.* included)")
     if any(kind == "MCPServer" for kind, _ in on_docs):
         fail("the meta chart renders an MCPServer: the registration is the component chart's own")
-    ok(f"on: one OCIRepository ({rng.group(1)}) + one HelmRelease dependsOn muster and connectivity with the block forwarded "
+    ok(f"on: one OCIRepository + one HelmRelease dependsOn muster and connectivity with the block forwarded "
        "(Service name, OAuth, the muster registration receiving the github instance's provider App, two provider instances, the grant's key, the class, cleanupAfter from kagent's TTL), "
        f"{refs} credentials all Secret references, the namespace kagent's, empty keys not forwarded; nothing else moved, muster.* included; no MCPServer")
 
@@ -470,7 +485,7 @@ def main(meta: str, connectivity: str) -> int:
             fail(f"workspaces.organizations changed {key}")
     if any(kind in ("Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding") for kind, _ in orgs):
         fail("the meta chart renders RBAC of its own: the manager's Role and RoleBinding are the component chart's")
-    rbac = component_rbac(org_hr)
+    rbac = component_rbac(org_hr, pin)
     # kagent's Role writes the workspace objects; the release namespace's (the
     # render's, default) reads the provider instances' Secrets and deletes the
     # sign-ins earlier releases kept there.
@@ -530,8 +545,6 @@ def main(meta: str, connectivity: str) -> int:
     must_have(muster_apps([*ON, "--set", f"{auth}.authorizationServer.issuer=", "--set", f"{NAME}.providers[0].values.url=https://ghe.example.com/"]),
               ("issuer: https://ghe.example.com/apps/123\n", "authorizationEndpoint: https://ghe.example.com/login/oauth/authorize\n"),
               "muster's provider App of a GitHub Enterprise instance without an own issuer")
-    with open(BOM, encoding="utf-8") as f:
-        pin = re.search(rf'^\s*{re.escape(NAME)}:\s*\{{\s*versionRange:\s*"([^"]+)"', f.read(), re.M).group(1)
     r = component_render(documents(helm(meta, [*ON, *IDENTITY]))[("HelmRelease", NAME)], pin)
     if r.returncode != 0:
         fail(f"the {NAME} chart {pin} refuses the forwarded provider Apps:\n{r.stderr}")
@@ -567,19 +580,12 @@ def main(meta: str, connectivity: str) -> int:
        f"no issuer for a gitlab instance and a floor below {GRANT_FLOOR} fail naming the key")
 
     # --- the gitlab kind's floor ----------------------------------------------------------
-    default = floors.range_of(NAME, meta)
-    if not (rng := re.search(RANGE_RE, on_docs[("OCIRepository", NAME)])) or rng.group(1) != default:
-        fail(f"the workspace-manager OCIRepository does not carry components.{NAME}.versionRange {default!r}")
-    if fluxsemver.Version(floors.floor(NAME, meta)) < fluxsemver.Version(GRANT_FLOOR):
-        fail(f"the default workspace-manager range {default!r} floors below {GRANT_FLOOR}, the first release whose person's token is muster's grant")
     for below in (">=0.4.0 <1.0.0", "0.4.1"):
         must_fail(meta, [*ON, "--set", f"components.{NAME}.versionRange={below}"],
                   f"{NAME}.providers[1] (gitlab) is of kind gitlab, which workspace-manager has from {GITLAB_FLOOR} on", f"a gitlab instance on the range {below}")
     for at in (f"{GITLAB_FLOOR}-rc.1", f">={GITLAB_FLOOR} <1.0.0"):
         helm(meta, [*ON, *PRE_GRANT, "--set", f"components.{NAME}.versionRange={at}"])
     helm(meta, [*ON, *NO_GITLAB, *PRE_GRANT, "--set", f"components.{NAME}.versionRange=>=0.4.0 <1.0.0"])
-    with open(BOM, encoding="utf-8") as f:
-        pin = re.search(rf'^\s*{re.escape(NAME)}:\s*\{{\s*versionRange:\s*"([^"]+)"', f.read(), re.M).group(1)
     r = component_render(documents(helm(meta, [*ON, *IDENTITY]))[("HelmRelease", NAME)], pin)
     if r.returncode != 0:
         fail(f"the {NAME} chart {pin} refuses the forwarded gitlab instance:\n{r.stderr}")
@@ -676,16 +682,6 @@ def main(meta: str, connectivity: str) -> int:
               "a bad CIDR", ci_values=False)
     ok("connectivity guards: muster off with the MCPServer on, a provider without url, a bad CIDR")
 
-    # --- the BOM ----------------------------------------------------------------------------
-    with open(f"{meta}/examples/customer-bom.yaml", encoding="utf-8") as f:
-        bom = f.read()
-    m = re.search(rf'^\s*{re.escape(NAME)}:\s*\{{\s*versionRange:\s*"([0-9][0-9A-Za-z.-]*)"\s*\}}', bom, re.M)
-    if not m:
-        fail(f"examples/customer-bom.yaml pins no exact {NAME} version")
-    pinned = documents(helm(meta, [*ON, "-f", f"{meta}/examples/customer-bom.yaml"]))[("OCIRepository", NAME)]
-    if f'semver: "{m.group(1)}"' not in pinned:
-        fail(f"the BOM pin {m.group(1)} did not reach the OCIRepository")
-    ok(f"the BOM pins {m.group(1)} and the pin reaches the OCIRepository")
     return 0
 
 

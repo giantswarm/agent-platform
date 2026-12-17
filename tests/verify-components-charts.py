@@ -743,10 +743,7 @@ def oci(manifest: dict[tuple[str, str], str], chart: str) -> str:
     return manifest[("OCIRepository", chart_ref(manifest, chart))]
 
 
-def main(meta: str) -> int:
-    components = roster(meta)
-    released = {n for n, c in components.items() if c.get("releasedWithChart")}
-    pins = bom_pins(meta)
+def test_bom_pins_in_range(components: dict, released: set[str], pins: dict[str, str]) -> None:
     # The BOM and the roster agree both ways; a component released with the chart
     # has no pin (its version is the chart's, the render refuses a pin).
     if unpinned := sorted(set(components) - released - set(pins)):
@@ -755,6 +752,17 @@ def main(meta: str) -> int:
         fail(f"examples/customer-bom.yaml pins components.{', components.'.join(stray)}, which values.yaml does not know — the BOM and the roster have drifted apart")
     if pinned_released := sorted(set(pins) & released):
         fail(f"examples/customer-bom.yaml pins components.{', components.'.join(pinned_released)}, a chart released with the meta chart: its version is the meta chart's own, a pin here lags the moment the meta chart moves")
+    for name, pin in pins.items():
+        rng = components[name]["versionRange"]
+        if not fluxsemver.satisfies(pin, rng):
+            fail(f"examples/customer-bom.yaml pins {name} at {pin}, outside its range {rng!r}")
+
+
+def main(meta: str) -> int:
+    components = roster(meta)
+    released = {n for n, c in components.items() if c.get("releasedWithChart")}
+    pins = bom_pins(meta)
+    test_bom_pins_in_range(components, released, pins)
     on = [f"--set={SWITCHED.get(n, f'components.{n}.enabled')}=true" for n in components]
     base = [*QUICKSTART, *ALL_ON_INPUTS, *on]
     bom = ["-f", f"{meta}/examples/customer-bom.yaml"]

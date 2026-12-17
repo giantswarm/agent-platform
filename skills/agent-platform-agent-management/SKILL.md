@@ -325,7 +325,9 @@ stored credentials; do not replace it to repair a retry. See
   needs, and only where the installation offers them (both are opt-in: `x_toolchain-manager_*`,
   `x_workspace-manager_*` in `filter_tools`); otherwise leave them out.
 - **Skills**: always pinned (the tools pin at write time); pins and private repositories:
-  `agent-platform-skill-authoring`.
+  `agent-platform-skill-authoring`. With shared private skills enabled, an unsupported private
+  source is refused before a create or update writes anything. Check `get_info.sharedSkills`
+  for the configured sources and credential health; do not create a hand-made Secret.
 - **Egress**: none unless the job needs an origin; a named `EgressPolicy` where one fits, raw origins otherwise.
   Tenant admins write policies; a change to one reaches its agents from their next session.
 - **Credentials**: an existing model key or egress credential is named in the lists —
