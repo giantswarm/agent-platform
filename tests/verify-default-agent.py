@@ -455,7 +455,7 @@ v = sm_values(render(META, *ON, *FLOORS, *LOGIN))
 want = {"enabled": True,
         "authorizationServer": {"openIDProvider": {"issuer": "https://dex.example.io:32000",
                                                    "client": {"id": "skill-manager", "secretKeyRef": {"name": "skill-manager-dex-client", "key": "dex-client-secret"}}}},
-        "resourceServer": {"trustedIssuers": [{"issuer": "https://dex.example.io:32000", "jwksURI": "https://dex.example.io:32000/keys", "audiences": ["muster-client"],
+        "resourceServer": {"requireResourceAccessTokens": False, "trustedIssuers": [{"issuer": "https://dex.example.io:32000", "jwksURI": "https://dex.example.io:32000/keys", "audiences": ["muster-client"],
                                                "openIDProvider": True, "acceptedTypHeaders": ["", "JWT"], "allowPrivateIPJWKSHosts": ["dex.example.io"]}]}}
 if v["oauth"] != want:
     fail(f"skill-manager's OAuth from muster's login is {v['oauth']!r}, want {want!r}")

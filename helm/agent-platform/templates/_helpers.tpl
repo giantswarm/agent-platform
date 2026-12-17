@@ -6511,6 +6511,7 @@ Usage: include "agent-platform.skillManager.applyIdentity" (dict "oauth" $oauth 
 {{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" . "key" (dig "ca" "key" "ca.crt" $identity))) -}}
 {{- end -}}
 {{- $_ := set $rs "trustedIssuers" (list $entry) -}}
+{{- if not (hasKey $rs "requireResourceAccessTokens") -}}{{- $_ := set $rs "requireResourceAccessTokens" false -}}{{- end -}}
 {{- $_ := set $oauth "resourceServer" $rs -}}
 {{- end -}}
 {{- end -}}
