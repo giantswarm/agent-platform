@@ -155,8 +155,15 @@ key is a Secret reference in its spec: `headersFrom` (a header muster sends) or
 A reference with a `name` uses that Secret. A reference without a `name` asks for a new key: the
 answer is a URL elicitation of credential-api's page, where the person enters the value; repeat the
 call after the save and the connector is written naming the new Secret. Never put a value in a call
-or a plain `headers` entry. connector-manager does not change a key's value (that is the keys page,
-for every model, egress and connector key), and deleting a connector leaves its key Secret.
+or a plain `headers` entry. Deleting a connector leaves its key Secret.
+
+Where `x_connector-manager_replace_connector_credential` is available, organization admins can
+replace a managed connector Secret from Customize › Credentials or from the tool. Use
+`list_connectors` to find the Secret in `credentialReferences` and name it in the tool's `name`
+argument, with the organization and `public: true` for its public namespace. Enter the replacement
+on credential-api's page. All connectors using the Secret keep their references. In commit mode,
+review the PR that updates the encrypted Secret. Flux applies the replacement after merge.
+Connected servers load the replacement on reconnect.
 
 An organization's connector with a credential (`x_agent-manager_set_organization_connector`,
 organization admin): create it with a credential field — `credentialHeader` (default
