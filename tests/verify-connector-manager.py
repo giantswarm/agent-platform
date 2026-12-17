@@ -311,29 +311,40 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
 
 
 def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> None:
-    ref = {"kind": "ConfigMap", "name": "installation-image", "valuesKey": "tag", "targetPath": "image.tag", "literal": True}
-    flags = [*IDENTITY, "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ref])}"]
-    for ca_flags, ca in (([], None), (["--set", "global.identity.ca.secretName=dex-ca"], {"name": "dex-ca", "key": "ca.crt"})):
-        release = releases(meta, [*flags, *ca_flags])[NAME]
-        expect(release["valuesFrom"], [ref], "the unrelated Flux reference")
-        vals = release["values"]
-        expect(len(trusted_issuers(vals) or []), 1, "derived trust alongside a literal image tag reference")
-        # Flux applies literal targetPath values after inline values.
-        image_override = ("--set-literal", "image.tag=installation")
-        actual = pod_trusted_issuer(current, release, vals, set_values=image_override)
-        legacy_values = deepcopy(vals)
-        del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
-        expect(actual, pod_trusted_issuer(legacy, release, legacy_values, set_values=image_override),
-               "pod trust parity with a literal image tag reference")
-        expect(actual.get("caSecretKeyRef"), ca, "pod CA with a literal image tag reference")
+    targets = {"image.name": "installation/connector-manager", "image.tag": "installation",
+               "image.pullPolicy": "Always", "image.repository": "example.test/connectors",
+               "registry.domain": "example.test"}
+    for path, value in targets.items():
+        ref = {"kind": "ConfigMap", "name": "installation-image", "targetPath": path, "literal": True, "optional": True}
+        assert_literal_reference_trust(meta, current, legacy, ref, value)
 
+    ref = {"kind": "ConfigMap", "name": "installation-image", "targetPath": "image.tag", "literal": True}
     scaling_ref = {"kind": "ConfigMap", "name": "installation-scaling", "targetPath": "replicaCount"}
     scaling = releases(meta, [*IDENTITY, "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ref, scaling_ref])}"])[NAME]
     expect(trusted_issuers(scaling["values"]), None, "a nonliteral reference may assign additional paths")
     pod = connector_manager_pod(current, scaling, scaling["values"], set_values=("--set", "replicaCount=2,oauth.enabled=false"))
     if "OAUTH_TRUSTED_ISSUERS" in {item["name"] for item in pod["containers"][0].get("env", [])}:
         fail("the pod has trusted issuers with OAuth disabled by nonliteral reference data")
-    ok("literal image tag references preserve pod trust with and without a CA Secret")
+    ok("literal image and registry references preserve pod trust with and without a CA Secret")
+
+
+def assert_literal_reference_trust(meta: str, current: Path, legacy: Path, ref: dict, value: str) -> None:
+    path = ref["targetPath"]
+    flags = [*IDENTITY, "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ref])}"]
+    for ca_flags, ca in (([], None), (["--set", "global.identity.ca.secretName=dex-ca"], {"name": "dex-ca", "key": "ca.crt"})):
+        release = releases(meta, [*flags, *ca_flags])[NAME]
+        expect(release["valuesFrom"], [ref], "the unrelated Flux reference")
+        vals = release["values"]
+        expect(len(trusted_issuers(vals) or []), 1, f"derived trust alongside a literal {path} reference")
+        # 0.4.2 accepts image.name. Exercise image.repository at the HelmRelease
+        # boundary and render its pod with the optional reference absent.
+        image_override = () if path == "image.repository" else ("--set-literal", f"{path}={value}")
+        actual = pod_trusted_issuer(current, release, vals, set_values=image_override)
+        legacy_values = deepcopy(vals)
+        del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
+        expect(actual, pod_trusted_issuer(legacy, release, legacy_values, set_values=image_override),
+               f"pod trust parity with a literal {path} reference")
+        expect(actual.get("caSecretKeyRef"), ca, f"pod CA with a literal {path} reference")
 
 
 def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: dict) -> None:

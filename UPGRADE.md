@@ -8,7 +8,7 @@ The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` 
 
 - **For the default Dex trust**, leave `trustedIssuers` unset. The chart fills the issuer, keys endpoint, client and Kubernetes audiences, and CA Secret reference.
 - **For a custom trust list**, keep it set. The chart forwards it as written. If your inline values set `[]` to rely on helm-mcp-lib's old derivation, remove it to use the meta chart's default.
-- **For `components.connector-manager.valuesFromRefs` that can change OAuth inputs**, add an explicit trust list before moving to helm-mcp-lib 0.10. The meta chart still supplies default trust when every reference uses `literal: true` and targets `image.tag` or `image.pullPolicy`.
+- **For `components.connector-manager.valuesFromRefs` that can change OAuth inputs**, add an explicit trust list before moving to helm-mcp-lib 0.10. The meta chart still supplies default trust when every reference uses `literal: true` and targets `image.name`, `image.repository`, `image.tag`, `image.pullPolicy`, or `registry.domain`.
 
 ## \<current\> → \<next\> (actors get 2Gi of memory)
 

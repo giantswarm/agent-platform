@@ -2860,7 +2860,7 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- range (dig "valuesFromRefs" list (index .Values.components "connector-manager")) -}}
 {{- /* Flux resolves references later. Nonliteral data can assign additional
      keys through Helm's parser. Allow only known unrelated literal paths. */ -}}
-{{- if not (and (eq .literal true) (has .targetPath (list "image.tag" "image.pullPolicy"))) -}}
+{{- if not (and (eq .literal true) (has .targetPath (list "image.name" "image.repository" "image.tag" "image.pullPolicy" "registry.domain"))) -}}
 {{- $mayOverrideTrust = true -}}
 {{- end -}}
 {{- end -}}
