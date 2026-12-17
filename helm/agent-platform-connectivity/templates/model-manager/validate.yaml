@@ -165,7 +165,15 @@ OpenID Provider beside global.identity.
     {{- $issuerKey := "authorizationServer.openIDProvider.issuer" }}
     {{- $clientKey := "authorizationServer.openIDProvider.client.id" }}
     {{- $secretKey := "authorizationServer.openIDProvider.client.secretKeyRef.name" }}
-    {{- range $pair := list (list $issuerKey $openIDProviderIssuer "issuerUrl" $identity.issuerUrl) (list $clientKey $clientID "clientId" $identity.clientId) (list $secretKey $clientSecretRef "existingSecret" $identity.existingSecret) }}
+    {{- $pairs := list (list $issuerKey $openIDProviderIssuer "issuerUrl" $identity.issuerUrl) }}
+    {{- if dig "connectRoute" "oauthSignIn" false $mm }}
+      {{- if or (ne $clientID "model-manager") (ne $clientSecretRef "model-manager-dex-client") }}
+        {{- fail "Model Manager OAuth sign-in requires the dedicated model-manager Dex client and model-manager-dex-client Secret" }}
+      {{- end }}
+    {{- else }}
+      {{- $pairs = concat $pairs (list (list $clientKey $clientID "clientId" $identity.clientId) (list $secretKey $clientSecretRef "existingSecret" $identity.existingSecret)) }}
+    {{- end }}
+    {{- range $pair := $pairs }}
       {{- $chartValue := index $pair 1 }}{{- $global := index $pair 3 }}
       {{- if and $chartValue $global (ne (toString $chartValue) (toString $global)) }}
         {{- fail (printf "model-manager.oauth.%s (%s) differs from global.identity.%s (%s); the platform has one OpenID Provider" (index $pair 0) $chartValue (index $pair 2) $global) }}

@@ -5457,8 +5457,10 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
 # The platform wiring and component policy inputs for model-manager. Inert while
 # components.model-manager.enabled is false.
 modelManager:  # @schema skipProperties: true; additionalProperties: true
-  # model-manager has no route on the edge: the portal, agents and every other
-  # caller reach it through muster (its MCPServer CR) as the signed-in person.
+  # Serve the OAuth issuer for Muster's per-person sign-in. Requires a
+  # model-manager Dex client and its Secret in the Model Manager namespace.
+  oauthSignIn:
+    enabled: false
   kserve:
     # Fail the render when model-manager.backend is kserve and the
     # serving.kserve.io/v1alpha2 API (LLMInferenceService) is not on the

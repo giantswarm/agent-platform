@@ -1535,6 +1535,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | model-manager.oauth.enabled | bool | `true` |  |
 | model-manager.muster.mcpServer.enabled | bool | `true` |  |
 | model-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
+| modelManager.oauthSignIn.enabled | bool | `false` |  |
 | modelManager.kserve.requireApi | bool | `true` |  |
 | modelManager.networkPolicy.ingress.additionalPeers | list | `[]` |  |
 | modelManager.networkPolicy.huggingFace.fqdns[0].matchName | string | `"huggingface.co"` |  |

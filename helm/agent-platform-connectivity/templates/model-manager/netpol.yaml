@@ -229,7 +229,7 @@ spec:
     # and the pull request opened as the person.
     - toFQDNs:
         - matchName: api.github.com
-        {{- if $connectOn }}
+        {{- if dig "github" "oauthClient" "existingSecret" "" $chart }}
         - matchName: github.com
         {{- end }}
       toPorts:

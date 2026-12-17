@@ -293,6 +293,8 @@ During the transition to resource-bound MCP access tokens, `components.<name>.de
 
 A manager's explicit `oauth.resourceServer.trustedIssuers` takes precedence. When a component uses `valuesFromRefs`, configure the trust list and compatibility setting in the referenced values, which Flux resolves after the platform chart renders.
 
+`modelManager.oauthSignIn.enabled` serves Model Manager's authorization server at `https://model-manager.<global.domain>`. Muster signs in there for a Model Manager access token. Register a confidential Dex client named `model-manager` with redirect URI `<issuer>/oauth/callback` and place its credential in `model-manager-dex-client` under `dex-client-secret`. Add the client to the trusted peers of the Dex clients in `global.identity.kubernetes.audiences` so Model Manager can authenticate to Kubernetes as the caller.
+
 `make verify-managers` covers the wiring and the guards.
 
 ### Default agent and skills

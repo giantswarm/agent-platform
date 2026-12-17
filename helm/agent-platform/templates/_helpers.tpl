@@ -6410,8 +6410,12 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
-{{- if and $domain (dig "github" "oauthClient" "existingSecret" "" $block) -}}
+{{- $signIn := and (dig "model-manager" "enabled" true ($v.components | default dict)) (dig "oauthSignIn" "enabled" false ($v.modelManager | default dict)) -}}
+{{- if and $domain (or $signIn (dig "github" "oauthClient" "existingSecret" "" $block)) -}}
 {{- $issuer = printf "https://%s.%s" ($block.fullnameOverride | default "model-manager") $domain -}}
+{{- end -}}
+{{- if $signIn -}}
+{{- include "agent-platform.modelManager.applySignIn" (dict "block" $block "identity" $identity "issuer" $issuer) -}}
 {{- end -}}
 {{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer "openIDProviderKey" "openIDProvider") -}}
 {{- else if eq $name "agent-manager" -}}
@@ -6439,6 +6443,40 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.modelManager.applySignIn" -}}
+{{- $block := .block -}}
+{{- $oauth := $block.oauth -}}
+{{- $identity := .identity -}}
+{{- $authorizationServer := $oauth.authorizationServer | default dict -}}
+{{- $provider := $authorizationServer.openIDProvider | default dict -}}
+{{- if ne (toString ($provider.type | default $identity.type | default "dex")) "dex" -}}
+{{- fail "modelManager.oauthSignIn requires Dex" -}}
+{{- end -}}
+{{- if not (dig "enabled" true $authorizationServer) -}}
+{{- fail "modelManager.oauthSignIn requires model-manager's OAuth authorization server" -}}
+{{- end -}}
+{{- if dig "github" "tokenExchange" "tokenEndpoint" "" $block -}}
+{{- fail "modelManager.oauthSignIn cannot be combined with model-manager.github.tokenExchange" -}}
+{{- end -}}
+{{- $issuer := urlParse (required "modelManager.oauthSignIn needs an HTTPS issuer or global.domain" ($authorizationServer.issuer | default .issuer)) -}}
+{{- if or (ne $issuer.scheme "https") (not $issuer.host) (not (has ($issuer.path | default "") (list "" "/"))) -}}
+{{- fail "modelManager.oauthSignIn requires an HTTPS issuer on a dedicated host" -}}
+{{- end -}}
+{{- $audiences := required "modelManager.oauthSignIn requires global.identity.kubernetes.audiences" (dig "kubernetes" "audiences" list $identity) -}}
+{{- $scopes := list "openid" "profile" "email" "groups" "offline_access" -}}
+{{- range $audience := $audiences -}}
+{{- $scopes = append $scopes (printf "audience:server:client_id:%s" $audience) -}}
+{{- end -}}
+{{- $_ := set $provider "scopes" (uniq (concat $scopes ($provider.scopes | default list))) -}}
+{{- $_ := set $provider "client" (dict "id" "model-manager" "secretKeyRef" (dict "name" "model-manager-dex-client" "key" "dex-client-secret")) -}}
+{{- $_ := set $authorizationServer "openIDProvider" $provider -}}
+{{- $_ := set $oauth "authorizationServer" $authorizationServer -}}
+{{- $resourceServer := $oauth.resourceServer | default dict -}}
+{{- $_ := set $resourceServer "requireResourceAccessTokens" true -}}
+{{- $_ := set $oauth "resourceServer" $resourceServer -}}
+{{- $_ := mergeOverwrite $block (dict "muster" (dict "mcpServer" (dict "auth" (dict "forwardToken" false "grantScope" "subject")))) -}}
 {{- end -}}
 
 {{/*
@@ -8180,14 +8218,21 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 {{- define "agent-platform.modelManager.connectRoute" -}}
 {{- $chart := index .Values "model-manager" | default dict -}}
 {{- $route := dict -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (dig "github" "oauthClient" "existingSecret" "" $chart) -}}
+{{- $signIn := dig "oauthSignIn" "enabled" false (.Values.modelManager | default dict) -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (or $signIn (dig "github" "oauthClient" "existingSecret" "" $chart)) -}}
+{{- if and $signIn (or (not (dig "oauth" "enabled" true $chart)) (not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster"))) (not (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict)))) -}}
+{{- fail "modelManager.oauthSignIn requires OAuth on Model Manager and Muster" -}}
+{{- end -}}
 {{- $domain := dig "domain" "" (.Values.global | default dict) -}}
 {{- $service := $chart.fullnameOverride | default "model-manager" -}}
 {{- $issuer := dig "oauth" "authorizationServer" "issuer" "" $chart -}}
 {{- if and (not $issuer) $domain -}}{{- $issuer = printf "https://%s.%s" $service $domain -}}{{- end -}}
 {{- $base := urlParse $issuer -}}
 {{- if or (ne $base.scheme "https") (not $base.host) -}}{{- fail "model-manager's GitHub App needs an HTTPS OAuth issuer" -}}{{- end -}}
-{{- $route = dict "hostname" (regexReplaceAll ":[0-9]+$" $base.host "") "pathPrefix" (printf "%s/connect/github" (trimSuffix "/" $base.path)) "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" "model-manager")) "service" $service "port" (dig "service" "port" 8080 $chart | int) "name" ($chart.nameOverride | default "model-manager") -}}
+{{- $path := "/" -}}
+{{- if not $signIn -}}{{- $path = printf "%s/connect/github" (trimSuffix "/" $base.path) -}}{{- end -}}
+{{- $route = dict "hostname" (regexReplaceAll ":[0-9]+$" $base.host "") "pathPrefix" $path "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" "model-manager")) "service" $service "port" (dig "service" "port" 8080 $chart | int) "name" ($chart.nameOverride | default "model-manager") -}}
+{{- if $signIn -}}{{- $_ := set $route "oauthSignIn" true -}}{{- end -}}
 {{- end -}}
 {{- toJson $route -}}
 {{- end -}}

@@ -620,6 +620,33 @@ with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
         fail("model-manager's outbound policy must allow GitHub OAuth and API calls")
 print("ok: model-manager mounts its own App, with a matching browser route and GitHub egress")
 
+docs = render(META, *ON, *FLOORS, "--set", "components.model-manager.enabled=true",
+              "--set", "modelManager.oauthSignIn.enabled=true",
+              "--set", "global.identity.kubernetes.audiences={dex-k8s-authenticator}")
+model = find(docs, "HelmRelease", "model-manager")["spec"]["values"]
+authorization = model["oauth"]["authorizationServer"]
+provider = authorization["openIDProvider"]
+if authorization["issuer"] != "https://model-manager.example.com" or provider["client"] != {
+    "id": "model-manager", "secretKeyRef": {"name": "model-manager-dex-client", "key": "dex-client-secret"},
+}:
+    fail("Model Manager must use its own issuer and Dex client")
+if "audience:server:client_id:dex-k8s-authenticator" not in provider["scopes"]:
+    fail("Model Manager's Dex client must request the Kubernetes audience")
+auth = model["muster"]["mcpServer"]["auth"]
+if auth["forwardToken"] or auth["grantScope"] != "subject" or not model["oauth"]["resourceServer"]["requireResourceAccessTokens"]:
+    fail("Model Manager sign-in must use resource-bound access tokens")
+connectivity = find(docs, "HelmRelease", "agent-platform-connectivity")["spec"]["values"]
+with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
+    yaml.safe_dump(connectivity, f)
+    f.flush()
+    routes = render(CONN, "-f", f.name)
+    route = find(routes, "HTTPRoute", "ap-model-manager")["spec"]
+    if route["hostnames"] != ["model-manager.example.com"] or route["rules"][0]["matches"] != [
+        {"path": {"type": "PathPrefix", "value": "/"}},
+    ]:
+        fail("Model Manager sign-in must expose OAuth discovery and the callback")
+print("ok: Model Manager has a dedicated OAuth issuer, Dex client and Kubernetes audience")
+
 schema = json.load(open(f"{META}/values.schema.json"))
 try:
     import jsonschema
