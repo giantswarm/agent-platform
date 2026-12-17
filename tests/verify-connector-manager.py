@@ -321,33 +321,29 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
     # Apply the ordinary values reference before inline values, as Flux does.
     expect(pod_trusted_issuer(legacy, release, vals, provider)["caSecretKeyRef"],
            provider_ca, "the pod's provider CA from a values reference")
-    issuer_path = "oauth.authorizationServer.openIDProvider.issuer"
-    issuer_ref = {**ref, "targetPath": issuer_path, "literal": True}
-    literal = releases(meta, [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca",
-                              "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([issuer_ref])}"])[NAME]
-    expect(trusted_issuers(literal["values"]), None, "inline trust leaves the referenced issuer effective")
-    issuer = "https://referenced-dex.ci.example.com"
-    expect(pod_trusted_issuer(legacy, literal, literal["values"], set_values=("--set-literal", f"{issuer_path}={issuer}"))["issuer"],
-           issuer, "the pod's issuer from a literal reference")
-    ca_path = "oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.name"
-    ca_ref = {**ref, "targetPath": ca_path, "literal": True}
-    literal_ca = releases(meta, [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca",
-                                 "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ca_ref])}"])[NAME]
-    expect(trusted_issuers(literal_ca["values"]), None, "inline trust leaves the referenced CA effective")
-    expect(pod_trusted_issuer(legacy, literal_ca, literal_ca["values"],
-                             set_values=("--set-literal", f"{ca_path}=referenced-provider-ca"))["caSecretKeyRef"],
-           {"name": "referenced-provider-ca", "key": "ca.crt"}, "the pod's CA from a literal reference")
-    audience_path = "global.identity.kubernetes.audiences[1]"
-    audience_ref = {**ref, "targetPath": audience_path, "literal": True}
-    literal_audience = releases(meta, [*IDENTITY,
-                                       "--set-json", 'global.identity.kubernetes.audiences=["kube-original"]',
-                                       "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([audience_ref])}"])[NAME]
-    audience_values = literal_audience["values"]
-    expect(trusted_issuers(audience_values), None, "inline trust leaves the referenced audience effective")
-    issuer_with_audience = pod_trusted_issuer(legacy, literal_audience, audience_values,
-                                             set_values=("--set-literal", f"{audience_path}=kube-appended"))
-    expect(issuer_with_audience["audiences"], ["platform", "kube-original", "kube-appended"],
-           "the pod's audiences after a literal reference appends a Kubernetes audience")
+    provider_path = "oauth.authorizationServer.openIDProvider"
+    referenced_issuer = "https://referenced-dex.ci.example.com"
+    for path, value, field, expected in (
+        (f"{provider_path}.issuer", referenced_issuer, "issuer", referenced_issuer),
+        (f"{provider_path}.client.id", "provider-client", "audiences", ["provider-client", "kube-original"]),
+        (f"{provider_path}.certificateAuthority.secretKeyRef.name", "referenced-provider-ca",
+         "caSecretKeyRef", {"name": "referenced-provider-ca", "key": "ca.crt"}),
+        ("global.identity.clientId", "referenced-client", "audiences", ["referenced-client", "kube-original"]),
+        ("global.identity.ca.secretName", "referenced-platform-ca", "caSecretKeyRef",
+         {"name": "referenced-platform-ca", "key": "ca.crt"}),
+        ("global.identity.ca.key", "referenced.pem", "caSecretKeyRef", {"name": "dex-ca", "key": "referenced.pem"}),
+        ("global.identity.kubernetes.audiences[1]", "kube-appended", "audiences",
+         ["platform", "kube-original", "kube-appended"]),
+    ):
+        literal_ref = {**ref, "targetPath": path, "literal": True}
+        literal = releases(meta, [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca",
+                                  "--set-json", 'global.identity.kubernetes.audiences=["kube-original"]',
+                                  "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([literal_ref])}"])[NAME]
+        expect(literal["valuesFrom"], [literal_ref], f"the HelmRelease's literal {path} reference")
+        expect(trusted_issuers(literal["values"]), None, f"inline trust leaves referenced {path} effective")
+        target = literal["valuesFrom"][0]["targetPath"]
+        issuer = pod_trusted_issuer(legacy, literal, literal["values"], set_values=("--set-literal", f"{target}={value}"))
+        expect(issuer[field], expected, f"the pod's {field} from literal {path}")
     issuer_entry = {"issuer": own["issuer"], "jwksURI": own["jwksURI"], "audiences": own["audiences"]}
     issuer_fields = {"issuer": issuer_entry["issuer"], "jwksURI": issuer_entry["jwksURI"],
                      "audiences[0]": issuer_entry["audiences"][0]}
@@ -355,8 +351,10 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
                      "targetPath": f"oauth.resourceServer.trustedIssuers[0].{field}"} for field in issuer_fields]
     literal_trust = releases(meta, [*IDENTITY,
                                     "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps(literal_refs)}"])[NAME]
+    emitted_refs = literal_trust["valuesFrom"]
+    expect(emitted_refs, literal_refs, "the HelmRelease's complete literal issuer references")
     expect(trusted_issuers(literal_trust["values"]), None, "inline trust leaves the referenced issuer entry effective")
-    literal_overrides = tuple(arg for reference, value in zip(literal_refs, issuer_fields.values())
+    literal_overrides = tuple(arg for reference, value in zip(emitted_refs, issuer_fields.values())
                               for arg in ("--set-literal", f"{reference['targetPath']}={value}"))
     expect(pod_trusted_issuer(chart, literal_trust, literal_trust["values"], set_values=literal_overrides),
            issuer_entry, "the pod's trusted issuer assembled from literal references")
