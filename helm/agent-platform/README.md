@@ -544,7 +544,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.valkey.omitKeys[0] | string | `"podDisruptionBudget"` |  |
 | components.agent-platform-mcps.chart | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-mcps.versionRange | string | `">=0.15.0 <0.16.0"` |  |
+| components.agent-platform-mcps.versionRange | string | `">=0.17.0 <0.18.0"` |  |
 | components.agent-platform-mcps.valuesFrom | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.injectGlobal | bool | `false` |  |
 | components.agent-platform-mcps.dependsOn[0] | string | `"muster"` |  |
@@ -1078,7 +1078,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agent-platform-mcps.agentgateway.enabled | bool | `true` |  |
 | agent-platform-mcps.agentgateway.viaMuster | bool | `true` |  |
 | agent-platform-mcps.agentgateway.musterUrl | string | `"http://muster.agent-platform.svc.cluster.local:8090/mcp"` |  |
-| agent-platform-mcps.mcpServers | list | `[]` |  |
+| agent-platform-mcps.mcpServers | map or list | `nil` | MCP servers keyed by name on a compatible MCP chart, or supplied as a legacy list. Required per entry: cluster, group, url. See the child chart for per-entry auth. Example:   mcpServers:     - cluster: <cluster>       group: kubernetes       url: https://example.com/mcp |
 | kagent.fullnameOverride | string | `"kagent"` |  |
 | kagent.registry | string | `"gsoci.azurecr.io"` |  |
 | kagent.config.runtimeDefaults.memory | string | `"2Gi"` |  |

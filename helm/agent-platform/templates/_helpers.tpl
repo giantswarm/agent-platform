@@ -7211,7 +7211,7 @@ for it while they render.
     MCPServer, while the component and muster are on;
   - any other source without a family is a server key itself.
 The optional family adds matching agent-platform-mcps registrations, whose
-group selects the family. A list entry takes precedence by namespace/name.
+group selects the family. mcpServers takes precedence over mcpServersByName by namespace/name.
 Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $source "family" $family) | fromJsonArray
 */}}
 {{- define "agent-platform.muster.governedKeys" -}}
@@ -7246,6 +7246,16 @@ Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $sou
 {{- $mcpsNs := include "agent-platform.componentNamespace" (dict "root" $root "name" "agent-platform-mcps") -}}
 {{- $config := index $root.Values "agent-platform-mcps" | default dict -}}
 {{- $servers := $config.mcpServers | default list -}}
+{{- if kindIs "map" $servers -}}
+{{- $named := $servers -}}
+{{- $servers = list -}}
+{{- range $name, $entry := $named -}}
+{{- if and (hasKey $entry "name") (ne $entry.name $name) -}}
+{{- fail (printf "agent-platform-mcps.mcpServers.%s.name must match its key" $name) -}}
+{{- end -}}
+{{- $servers = append $servers (merge (dict "name" $name) $entry) -}}
+{{- end -}}
+{{- end -}}
 {{- range $name, $entry := $config.mcpServersByName -}}
 {{- $servers = append $servers (merge (dict "name" $name) $entry) -}}
 {{- end -}}

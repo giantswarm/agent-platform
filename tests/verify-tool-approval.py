@@ -240,6 +240,13 @@ def check_governance() -> None:
     if "cluster-tools" in mixed or any(mixed.get(key, {}).get("role") != "infrastructure"
                                         for key in ["monitoring/remote-tools", "separate/remote-tools"]):
         fail("governance must match the effective MCPServer group and namespace across both input formats")
+    canonical = {server["name"]: {key: value for key, value in server.items() if key != "name"}
+                 for server in legacy_servers}
+    mapped = governed_entries(governance(named_args + [
+        "--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(canonical),
+    ]))
+    if mapped != mixed:
+        fail("mcpServers maps and lists must govern the same effective registrations")
     family_entries = governed_entries(governance(named_args + [
         "--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(legacy_servers),
         "--set", "governedServers.mcp-kubernetes.family=",
