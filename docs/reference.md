@@ -266,7 +266,7 @@ Each one is a component release. `components.model-manager` is on by default and
 - `networkPolicy.*`: network policies in both flavours.
 - Render guards that fail the install, with a message, when an input is missing.
 
-**[model-manager](https://github.com/giantswarm/model-manager)** manages model inventory, downloads, serving, and deletion. It can also make a served model available to agents on the platform.
+**[model-manager](https://github.com/giantswarm/model-manager)** manages model inventory, downloads, serving, and deletion. It can also register a served model as an Agent Platform model.
 
 - `model-manager.backend` selects the driver: `ollama`, `lemonade`, `lmstudio` or `kserve`. Each driver except `kserve` needs its `model-manager.<backend>.endpoint`, as reached from pods.
 - `kserve` needs the `serving.kserve.io` API on the cluster. The render fails without it unless `modelManager.kserve.requireApi: false`.
