@@ -2247,6 +2247,9 @@ spec:
           - get_job
           server: model-manager
         mode: trusted
+        roleFloors:
+          modelManager:
+          - add_serving_backend
       oauth:
         server:
           baseUrl: ""

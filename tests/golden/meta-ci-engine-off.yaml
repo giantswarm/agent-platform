@@ -2851,6 +2851,9 @@ spec:
           - get_vm_attestation
           server: vm-manager
         mode: trusted
+        roleFloors:
+          modelManager:
+          - add_serving_backend
       oauth:
         server:
           baseUrl: ""

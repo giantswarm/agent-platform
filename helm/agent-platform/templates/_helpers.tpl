@@ -7285,26 +7285,39 @@ Usage: include "agent-platform.muster.governance" $root | fromJson
 {{- end -}}
 {{- $out = dict "mode" $mode "governedServers" $servers -}}
 {{- $floors := dig "roleFloors" dict (.Values.governance | default dict) | default dict -}}
+{{- if and $floors $own.roleFloors -}}
+{{- fail "muster.muster.governance.roleFloors and governance.roleFloors are both set: name role floors in governance.roleFloors only" -}}
+{{- end -}}
+{{- $floorPath := "governance.roleFloors" -}}
+{{- if and (not $floors) $own.roleFloors -}}
+{{- $floors = $own.roleFloors -}}
+{{- $floorPath = "muster.muster.governance.roleFloors" -}}
+{{- end -}}
 {{- if not (kindIs "map" $floors) -}}
-{{- fail "governance.roleFloors: want a map of role names to lists of tool names" -}}
+{{- fail (printf "%s: want a map of role names to lists of tool names" $floorPath) -}}
 {{- end -}}
 {{- range $role, $tools := $floors -}}
 {{- if not (regexMatch "^[a-z][A-Za-z0-9]*$" $role) -}}
-{{- fail (printf "governance.roleFloors: role %q: want a camelCase name (e.g. exampleManager)" $role) -}}
+{{- fail (printf "%s: role %q: want a camelCase name (e.g. exampleManager)" $floorPath $role) -}}
 {{- end -}}
 {{- if not (kindIs "slice" $tools) -}}
-{{- fail (printf "governance.roleFloors.%s: want a list of the server's own tool names" $role) -}}
+{{- fail (printf "%s.%s: want a list of the server's own tool names" $floorPath $role) -}}
 {{- end -}}
 {{- range $tools -}}
-{{- if not (and (kindIs "string" .) (regexMatch "^[A-Za-z0-9_.-]+$" .)) -}}
-{{- fail (printf "governance.roleFloors.%s: %v is not a tool name" $role .) -}}
+{{- if not (and (kindIs "string" .) (regexMatch "^[A-Za-z0-9_.-]+$" (toString .))) -}}
+{{- fail (printf "%s.%s: %v is not a tool name" $floorPath $role .) -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- /* Muster 5.78 and 5.79 have a built-in floor for add_backend only. */ -}}
+{{- if (include "agent-platform.muster.governedKeys" (dict "root" $root "source" "model-manager") | fromJsonArray) -}}
+{{- $floors = deepCopy $floors -}}
+{{- $tools := get $floors "modelManager" | default list -}}
+{{- if not (has "add_serving_backend" $tools) -}}
+{{- $_ := set $floors "modelManager" (append $tools "add_serving_backend") -}}
 {{- end -}}
 {{- end -}}
 {{- if $floors -}}
-{{- with $own.roleFloors -}}
-{{- fail "muster.muster.governance.roleFloors and governance.roleFloors are both set: name role floors in governance.roleFloors only" -}}
-{{- end -}}
 {{- $_ := set $out "roleFloors" $floors -}}
 {{- end -}}
 {{- else -}}
