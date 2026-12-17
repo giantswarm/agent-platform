@@ -2,6 +2,14 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (skill-manager 0.7)
+
+`components.skill-manager.versionRange` selects `>=0.7.0 <0.8.0`.
+Update any installation BOM pin to `0.7.0`. Remove
+`SKILL_MANAGER_SERVICE_TOKEN` and `--service-token` from local overrides.
+When OAuth is enabled, callers of `POST /v1/resolve` authenticate with the
+person's bearer token. Private repositories also require their GitHub grant.
+
 ## \<current\> → \<next\> (skill-manager 0.6)
 
 The default of `components.skill-manager.versionRange` moves to the 0.6 line. skill-manager 0.6 renders through helm-mcp-lib, muster signs in at its own authorization server instead of forwarding the person's ID token, and it keeps people's GitHub grants in its OAuth storage. The chart derives the new values: its OAuth on helm-mcp-lib's layout with its own Dex client and a trusted issuer for the ID tokens agent-manager and the portal forward, `networkPolicy.ingress`, `observability.metrics.serviceMonitor`, and its host `skill-manager.<global.domain>` on the data plane. The service token for agent-manager's migrate run is gone (the Secret `skill-manager-service-token` and `skill-manager.serviceToken`): only the 0.x to 1.x hop pinned skills, and this chart runs 1.x to 2.x.
