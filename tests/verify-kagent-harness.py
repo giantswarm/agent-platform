@@ -215,7 +215,7 @@ def main(connectivity: str, meta: str) -> int:
             fail("a GitHub-only installation must not spend its runtime environment on GitLab defaults")
     gitlab_providers = [provider for provider in providers if provider["kind"] == "gitlab"]
     gitlab_providers[0]["values"]["oauth"] = {"clientSecret": {"name": "gitlab-oauth", "key": "client-secret"}}
-    gitlab_values = kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(gitlab_providers), "--set", "workspace-manager.muster.mcpServer.auth.provider=gitlab", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.issuer=https://gitlab.example.com", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.clientCredentialsSecretRef.name=gitlab-oauth"]))
+    gitlab_values = kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(gitlab_providers), "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=gitlab", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.issuer=https://gitlab.example.com", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.clientCredentialsSecretRef.name=gitlab-oauth"]))
     for harness in [gitlab_values["harness"], *gitlab_values["harnesses"]]:
         names = {entry["name"] for entry in harness["env"]}
         if "GH_TOKEN" in names or not {"GITLAB_TOKEN", "GITLAB_HOST", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GLAB_CHECK_UPDATE"} <= names:

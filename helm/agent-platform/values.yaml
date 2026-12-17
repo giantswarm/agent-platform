@@ -1493,7 +1493,8 @@ components:  # @schema additionalProperties: true
     # From 0.18.0, workspaces carry an opaque etag that update_workspace
     # accepts to detect conflicting edits without rejecting status-only
     # changes (giantswarm/workspace-manager#278).
-    versionRange: ">=0.18.0 <0.19.0"
+    # 0.19.6 ships the shared chart, HTTP drain and GitLab reads.
+    versionRange: ">=0.19.6 <0.20.0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With

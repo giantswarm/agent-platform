@@ -193,7 +193,7 @@ def main(meta: str, connectivity: str) -> int:
     ok("with workspaces on the registration receives the workspace-manager's github provider App (github.grantApp), never a pin")
 
     # The workspace-manager's own pin (auth.provider), deprecated, still pins both.
-    _, vals, _ = release(meta, [*ON, *IDENTITY, *WORKSPACES, "--set", "workspace-manager.muster.mcpServer.auth.provider=github"])
+    _, vals, _ = release(meta, [*ON, *IDENTITY, *WORKSPACES, "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=github"])
     must_have(vals, (
         "    authorizationServer:\n"
         "      authorizationEndpoint: https://github.com/login/oauth/authorize\n"
