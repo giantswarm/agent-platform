@@ -153,10 +153,8 @@ KAGENT = ["kagent-crds", "kagent"]
 UNRELEASED: dict[str, str] = {
     # The kagent.api.v1 lines of kagent 2.0's callers (giantswarm/giantswarm#39525).
     "agent-platform-operator": "0.10.0-rc.1",
-    "backstage": "3.68.0-rc.1",
     "klaus-gateway": "5.0.0-rc.1",
     "muster": "5.81.0-rc.1",
-    "workspace-manager": "0.19.0-rc.1",
 }
 # component -> a published branch build that already carries the schema of the
 # release UNRELEASED waits for, when the newest release's schema would refuse a
