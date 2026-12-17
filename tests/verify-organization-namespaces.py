@@ -191,8 +191,8 @@ def release(objs, name):
 def check_meta(chart):
     off = docs(meta(chart))
     expect(release(off, "agent-platform-operator") is None, "off, no agent-platform-operator release renders")
-    env = {x["name"]: x.get("value") for x in release(off, "kagent")["values"]["controller"].get("env", [])}
-    expect(env.get("KAGENT_EXTENSIONS_NAMESPACE_SELECTOR") == NEW, f"off, the extensions binary lists a person's agents over {NEW}")
+    extensions = ((release(off, "agent-platform-connectivity")["values"].get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {}
+    expect(extensions.get("namespaceSelector") == NEW, f"off, the extensions binary lists a person's agents over {NEW}")
     conn = release(off, "agent-platform-connectivity")["values"]
     expect("agent-platform-operator" not in conn["components"], "off, the connectivity roster carries no agent-platform-operator entry")
 
@@ -385,9 +385,8 @@ def check_meta(chart):
     muster = release(docs(meta(chart, "--set-json", f"muster.muster.mcpServerNamespaceSelectors={json.dumps([own])}")), "muster")["values"]["muster"]
     expect((muster.get("mcpServerNamespaceSelector"), muster.get("mcpServerNamespaceSelectors")) == (None, [own]),
            "off, an own muster list of namespace selectors travels unchanged")
-    kagent = release(on, "kagent")["values"]["controller"]
-    env = {x["name"]: x.get("value") for x in kagent.get("env", [])}
-    expect(env.get("KAGENT_EXTENSIONS_NAMESPACE_SELECTOR") == NEW,
+    extensions = ((release(on, "agent-platform-connectivity")["values"].get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {}
+    expect(extensions.get("namespaceSelector") == NEW,
            f"the extensions binary lists a person's agents over {NEW}")
     grants = release(on, "substrate")["values"]["credentialProvider"]["namespacePolicies"]
     sel = {"matchExpressions": [{"key": NEW, "operator": "Exists"}]}

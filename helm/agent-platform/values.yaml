@@ -782,6 +782,9 @@ components:  # @schema additionalProperties: true
       # (agent-platform.kagent.extensions); the 2.0 chart has no such keys.
       - controller.auth
       - controller.authorization
+      # The extensions.yaml map, the connectivity release's ConfigMap
+      # (kagent/controller-extensions.yaml).
+      - controller.extensionsConfig
       # The Harness inputs, written to the release's harnesses map
       # (agent-platform.kagent.harnesses).
       - harness

@@ -4561,25 +4561,28 @@ Usage: include "agent-platform.kagent.sessionToolImages" $root | fromJson
 The settings of the kagent-extensions binary, while the kagent release's
 controller runs it (kagent.controller.image.repository
 giantswarm/kagent/controller-extensions, which the kagent line publishes with
-each release), as JSON ({env: [the binary's variables]}, or {} otherwise):
-agent-platform.shape.apply adds them to kagent.controller.env after the
-cluster shape has resolved its own entries.
+each release), as its extensions.yaml map (protobuf JSON names, lowerCamelCase,
+giantswarm/kagent-extensions README), or {} otherwise.
+agent-platform.shape.apply writes the map to kagent.controller.extensionsConfig
+and mounts it into the controller; the connectivity release renders it as the
+ConfigMap <kagent fullname>-controller-extensions
+(kagent/controller-extensions.yaml).
 
 The binary identifies callers from their bearer token alone and authorizes them
-with SubjectAccessReviews (giantswarm/kagent-extensions). Its settings are the
-controller's own, as the release receives them (an own value, else the derived
-one), set as its KAGENT_EXTENSIONS_* variables:
-- the people's issuer: controller.auth.issuer and jwksURL
+with SubjectAccessReviews. Its settings are the controller's own, as the
+release receives them (an own value, else the derived one):
+- oidcIssuers: the people's issuer, controller.auth.issuer and jwksURL
   (agent-platform.kagent.authentication), with its trusted client audiences, as
   the controller route's JWT policy accepts;
-- the user ID claim controller.auth.userIdClaim (sub when empty), and
+- oidcUsernameClaim: controller.auth.userIdClaim (sub when empty), and
   controller.authorization's groupsClaim, usernamePrefix and groupsPrefix;
-- the namespaces a collection read ranges over: namespaceSelector and
-  includeNamespaces;
-- the machine callers: workspace-manager's ServiceAccount while workspaces are
-  on, with the audience of its token (serviceAccountTokenAudience), and the
-  session reader, klaus-gateway's ServiceAccount while refusal notices are on.
-- the kagent chart release, the floor of components.kagent.versionRange.
+- namespaceSelector and includeNamespaces: the namespaces a collection read
+  ranges over;
+- machineCallers: workspace-manager's ServiceAccount while workspaces are on,
+  agent-platform-operator's while organizations are on, with the audience of
+  their token (machineAudience, serviceAccountTokenAudience); sessionReader:
+  klaus-gateway's ServiceAccount while refusal notices are on;
+- chartRelease: the floor of components.kagent.versionRange.
 The connectivity release grants the controller its TokenReviews and
 SubjectAccessReviews and renders its NetworkPolicy
 (kagent/controller-authorization.yaml).
@@ -4632,20 +4635,21 @@ Agent has a session (its worker replica rule, agent-platform-operator#50). */ -}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}
 {{- $callers = append $callers (printf "%s/%s" $op.namespace $op.name) -}}
 {{- end -}}
-{{- $settings := list
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_ISSUERS" "value" (list (dict "issuer" $auth.issuer "jwksURL" $auth.jwksURL "audiences" $auth.audiences) | toJson))
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_USERNAME_CLAIM" "value" (toString ($auth.userIdClaim | default "sub")))
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_GROUPS_CLAIM" "value" (toString (dig "groupsClaim" "" $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_USERNAME_PREFIX" "value" (toString (dig "usernamePrefix" "" $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_GROUPS_PREFIX" "value" (toString (dig "groupsPrefix" "" $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_AUTHORIZATION_MODE" "value" "kubernetes")
-  (dict "name" "KAGENT_EXTENSIONS_NAMESPACE_SELECTOR" "value" (toString (dig "namespaceSelector" "" $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_INCLUDE_NAMESPACE" "value" (join "," (dig "includeNamespaces" list $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_MACHINE_AUDIENCE" "value" (include "agent-platform.kagent.tokenAudience" .))
-  (dict "name" "KAGENT_EXTENSIONS_MACHINE_CALLER" "value" (join "," $callers))
-  (dict "name" "KAGENT_EXTENSIONS_SESSION_READER" "value" (toString (dig "sessionReaderServiceAccount" "" $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_CHART_RELEASE" "value" (include "agent-platform.semverRangeFloor" $range)) -}}
-{{- dict "env" $settings | toJson -}}
+{{- $issuer := dict "issuer" $auth.issuer "jwksURL" $auth.jwksURL -}}
+{{- with $auth.audiences }}{{- $_ := set $issuer "audiences" . -}}{{- end -}}
+{{- dict
+  "oidcIssuers" (list $issuer)
+  "oidcUsernameClaim" (toString ($auth.userIdClaim | default "sub"))
+  "oidcGroupsClaim" (toString (dig "groupsClaim" "" $authz))
+  "oidcUsernamePrefix" (toString (dig "usernamePrefix" "" $authz))
+  "oidcGroupsPrefix" (toString (dig "groupsPrefix" "" $authz))
+  "authorizationMode" "kubernetes"
+  "namespaceSelector" (toString (dig "namespaceSelector" "" $authz))
+  "includeNamespaces" (dig "includeNamespaces" list $authz)
+  "machineAudience" (include "agent-platform.kagent.tokenAudience" .)
+  "machineCallers" $callers
+  "sessionReader" (toString (dig "sessionReaderServiceAccount" "" $authz))
+  "chartRelease" (include "agent-platform.semverRangeFloor" $range) | toJson -}}
 {{- end -}}
 {{- end -}}
 
@@ -6076,18 +6080,36 @@ release opens the gateway's refusal egress exactly while the notices run. */ -}}
 {{- include "agent-platform.shape.dropEnv" (dict "owner" (index $kagent "controller") "names" $drop) -}}
 {{- include "agent-platform.shape.dropEnv" (dict "owner" (index $kagent "harness") "names" $drop) -}}
 {{- end -}}
-{{- /* The kagent-extensions binary's settings join the controller's env once
-the shape has resolved its own entries (agent-platform.kagent.extensions); an
-own entry of the same name stands and keeps its place. */ -}}
-{{- with (include "agent-platform.kagent.extensions" $root | fromJson).env -}}
-{{- $controller := index $v "kagent" "controller" -}}
-{{- $env := index $controller "env" | default list -}}
-{{- $named := list -}}
-{{- range $env -}}{{- $named = append $named (toString .name) -}}{{- end -}}
-{{- range . -}}
-{{- if not (has .name $named) -}}{{- $env = append $env . -}}{{- end -}}
+{{- /* The kagent-extensions binary's settings (agent-platform.kagent.extensions)
+reach the controller as extensions.yaml: the map at controller.extensionsConfig
+(held back from the kagent chart by omitKeys) becomes the connectivity
+release's ConfigMap, mounted read-only at /etc/kagent-extensions, the binary's
+default path. An own key of controller.extensionsConfig wins over the
+derived one. The pod annotation restarts the controller when the file
+changes; it joins the pods' annotations, as the kagent chart reads
+controller.podAnnotations in place of podAnnotations. An own volume or mount
+named kagent-extensions stands. */ -}}
+{{- with (include "agent-platform.kagent.extensions" $root | fromJson) -}}
+{{- $kagent := index $v "kagent" -}}
+{{- $controller := index $kagent "controller" -}}
+{{- $config := mergeOverwrite . (deepCopy (index $controller "extensionsConfig" | default dict)) -}}
+{{- $_ := set $controller "extensionsConfig" $config -}}
+{{- $name := "kagent-extensions" -}}
+{{- $volumes := index $controller "volumes" | default list -}}
+{{- $mounts := index $controller "volumeMounts" | default list -}}
+{{- $volumeNames := list -}}{{- range $volumes -}}{{- $volumeNames = append $volumeNames (toString .name) -}}{{- end -}}
+{{- $mountNames := list -}}{{- range $mounts -}}{{- $mountNames = append $mountNames (toString .name) -}}{{- end -}}
+{{- if not (has $name $volumeNames) -}}
+{{- $volumes = append $volumes (dict "name" $name "configMap" (dict "name" (printf "%s-controller-extensions" ($kagent.fullnameOverride | default "kagent")))) -}}
 {{- end -}}
-{{- $_ := set $controller "env" $env -}}
+{{- if not (has $name $mountNames) -}}
+{{- $mounts = append $mounts (dict "name" $name "mountPath" "/etc/kagent-extensions" "readOnly" true) -}}
+{{- end -}}
+{{- $_ := set $controller "volumes" $volumes -}}
+{{- $_ := set $controller "volumeMounts" $mounts -}}
+{{- $annotations := deepCopy (index $controller "podAnnotations" | default (index $kagent "podAnnotations") | default dict) -}}
+{{- $_ := set $annotations "checksum/kagent-extensions" (toYaml $config | sha256sum) -}}
+{{- $_ := set $controller "podAnnotations" $annotations -}}
 {{- end -}}
 {{- /* klaus-gateway's trace export follows the same answer: the knob resolved
 from auto, and the endpoint and headers the klaus-gateway chart reads emptied

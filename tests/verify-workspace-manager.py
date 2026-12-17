@@ -385,12 +385,16 @@ def main(meta: str, connectivity: str) -> int:
                 fail(f"switching workspaces on did not derive kagent's Session admission onto {key}:\n{admission}")
             on = on.replace(admission, "", 1)
             # And the manager's ServiceAccount as the kagent-extensions binary's
-            # machine caller (tests/verify-kagent-extensions.py pins it).
-            caller = re.compile(r"^(\s+- name: KAGENT_EXTENSIONS_MACHINE_CALLER\n\s+value: )(\S+)$", re.M)
-            match = caller.search(on)
-            if not match or not match.group(2).endswith("/workspace-manager"):
-                fail(f"switching workspaces on did not make workspace-manager the binary's machine caller on {key}")
-            on = caller.sub(lambda m: m.group(1) + '""', on, count=1)
+            # machine caller (tests/verify-kagent-extensions.py pins it): the
+            # connectivity release's extensions.yaml, whose checksum restarts
+            # the controller.
+            callers = block(block(block(block(conn_on, "kagent", 4), "controller", 6), "extensionsConfig", 8), "machineCallers", 10)
+            if not re.search(r"^\s+- \S+/workspace-manager$", callers, re.M):
+                fail(f"switching workspaces on did not make workspace-manager the binary's machine caller:\n{callers}")
+            checksum = re.compile(r"^(\s+checksum/kagent-extensions: )(\S+)$", re.M)
+            if not checksum.search(on) or checksum.search(on).group(2) == checksum.search(doc).group(2):
+                fail(f"switching workspaces on did not change the controller's checksum/kagent-extensions on {key}")
+            on = checksum.sub(lambda m: m.group(1) + checksum.search(doc).group(2), on, count=1)
         if key == ("HelmRelease", "klaus-gateway"):
             # And the gateway's workspace tools prefix, derived from the
             # klaus-gateway floor 4.3.0 on (tests/verify-klausgateway-workspaces.py).

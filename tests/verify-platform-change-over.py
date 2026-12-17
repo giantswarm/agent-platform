@@ -19,7 +19,7 @@ kagent.substrateWorkerPool.replicas 4). The two renders must say:
   KAGENT_NAMESPACE is public-agents, its CronJob stays in the kagent
   namespace;
 - kagent's authorization.includeNamespaces and the controller-extensions'
-  KAGENT_EXTENSIONS_INCLUDE_NAMESPACE are public-agents alone;
+  includeNamespaces (extensions.yaml) are public-agents alone;
 - klaus-gateway's a2a.namespace is public-agents and its derived
   a2a.defaultAgent public-agents/default-agent; with an own bare defaultAgent
   the namespace is derived all the same;
@@ -167,6 +167,7 @@ COMPONENTS = {
     (CONN, "templates/kagent/controller-route.yaml", ""): (1, "the kagent controller"),
     (CONN, "templates/kagent/controller-vpa.yaml", ""): (1, "the kagent controller"),
     (CONN, "templates/kagent/controller-authorization.yaml", ""): (1, "the kagent controller's ServiceAccount"),
+    (CONN, "templates/kagent/controller-extensions.yaml", ""): (1, "the kagent controller's extensions.yaml"),
     (CONN, "templates/kagent/chatgpt-egresspolicy.yaml", ""): (1, "the ChatGPT EgressPolicy, whose namespace prefixes its credential path"),
     (CONN, "templates/kagent/netpol.yaml", ""): (1, "the kagent controller and UI"),
     (CONN, "templates/kagent/ui-backendtrafficpolicy.yaml", ""): (1, "the kagent UI"),
@@ -251,9 +252,9 @@ def check_meta(m, m_off, kagent_ns):
     check(releases and all(r["agent"]["namespace"] == PUBLIC for r in releases),
           f"agent-manager's tool approval entry of the default agent names {PUBLIC} ({releases})")
 
-    controller = values(m, "kagent")["controller"]
-    env = next((e["value"] for e in controller.get("env", []) if e["name"] == "KAGENT_EXTENSIONS_INCLUDE_NAMESPACE"), None)
-    check(env == PUBLIC, f"the extensions binary's KAGENT_EXTENSIONS_INCLUDE_NAMESPACE is {PUBLIC} alone ({env})")
+    extensions = ((values(m, "agent-platform-connectivity").get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {}
+    include = extensions.get("includeNamespaces")
+    check(include == [PUBLIC], f"the extensions binary's includeNamespaces is {PUBLIC} alone ({include})")
 
     kg = values(m, "klaus-gateway")["a2a"]
     check((kg.get("namespace"), kg.get("defaultAgent")) == (PUBLIC, f"{PUBLIC}/default-agent"),

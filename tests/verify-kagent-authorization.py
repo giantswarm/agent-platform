@@ -23,7 +23,7 @@ and the connectivity release's objects. Each case pins one property:
   manager's fails, and a workspace-manager range whose floor sends no token
   fails; the connectivity release binds workspace-manager's ServiceAccount, and
   only it, to `list` on sessions.api.kagent.dev; nothing without workspaces;
-- the people's issuer reaches the binary (KAGENT_EXTENSIONS_OIDC_ISSUERS): the
+- the people's issuer reaches the binary (oidcIssuers in extensions.yaml): the
   issuer (global.identity.issuerUrl, else
   kagent.controllerRoute.jwtAuthentication.issuer), the key set (http to the
   in-cluster Dex, https to an issuer on 443) and the trusted audiences (the
@@ -134,11 +134,21 @@ def controller(flags: list) -> dict:
     return release_values(flags, "kagent")["controller"]
 
 
+def extensions_config(values: dict) -> dict:
+    """The binary's extensions.yaml, from the connectivity release's values
+    (kagent.controller.extensionsConfig), {} without the binary."""
+    return ((values.get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {}
+
+
+def extensions(flags: list) -> dict:
+    """The binary's extensions.yaml the meta chart derives for flags."""
+    return extensions_config(release_values(flags, "agent-platform-connectivity"))
+
+
 def auth(flags: list) -> dict | None:
-    """The people's issuer the binary receives (KAGENT_EXTENSIONS_OIDC_ISSUERS), None without one."""
-    env = {e["name"]: e.get("value") for e in controller(flags).get("env") or []}
-    issuers = env.get("KAGENT_EXTENSIONS_OIDC_ISSUERS")
-    return json.loads(issuers)[0] if issuers else None
+    """The people's issuer the binary receives (oidcIssuers), None without one."""
+    issuers = extensions(flags).get("oidcIssuers")
+    return issuers[0] if issuers else None
 
 
 def peers(flags: list) -> dict:

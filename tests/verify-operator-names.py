@@ -474,7 +474,7 @@ def agreement(m, c):
     out.append((all(bool(s.get("namespace")) == (s["kind"] == "ServiceAccount") for s in forwarded),
                 f"every ServiceAccount of the operator's everyone names its namespace, no User or Group one ({forwarded})"))
 
-    label = {e["name"]: e.get("value") for e in release(m, "kagent")["values"]["controller"].get("env", [])}["KAGENT_EXTENSIONS_NAMESPACE_SELECTOR"]
+    label = (((release(m, "agent-platform-connectivity")["values"].get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {})["namespaceSelector"]
     # The platform public namespace the operator keeps: the connectivity
     # chart's Namespace, unlabelled, named by the policies that admit the
     # operator and hold the workers there.
