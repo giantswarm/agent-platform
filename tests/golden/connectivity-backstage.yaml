@@ -11927,7 +11927,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: kubectl
-          image: "gsoci.azurecr.io/giantswarm/kubectl:v1.37.4"
+          image: "gsoci.azurecr.io/giantswarm/kubectl:v1.38.0"
           command: ["kubectl"]
           args:
             - set
