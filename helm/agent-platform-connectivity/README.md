@@ -2007,6 +2007,11 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | workspace-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
 | workspace-manager.muster.mcpServer.auth.requiredAudiences[0] | string | `"dex-k8s-authenticator"` |  |
 | workspace-manager.providers | list | `[]` |  |
+| skillManager.route.hostname | string | `""` |  |
+| skillManager.route.namespace | string | `""` |  |
+| skillManager.route.service | string | `""` |  |
+| skillManager.route.port | int | `8080` |  |
+| skillManager.route.name | string | `""` |  |
 | workspaceManager.route.enabled | bool | `true` |  |
 | workspaceManager.route.parentRefs | list | `[]` |  |
 | workspaceManager.grantKey.create | bool | `true` |  |

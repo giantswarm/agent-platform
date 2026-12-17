@@ -79,6 +79,15 @@ stringData:
   # Backstage cookie signing key (Backstage is off in the smoke).
   backstage-session-secret: lab-only-backstage-session-secret
 ---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: skill-manager-dex-client
+  namespace: agent-platform
+type: Opaque
+stringData:
+  dex-client-secret: lab-only-skill-manager-client-secret
+---
 # --- Self-signed certificate ---------------------------------------------
 # A Job mints the CA and Dex's serving certificate in-cluster, so no private
 # key is committed to the repository and every lab gets its own. Idempotent: it
@@ -256,6 +265,11 @@ stringData:
           # (tests/ats/conftest.py) moves muster's base URL and the
           # port-forward there; CI always uses 8090.
           - http://localhost:18090/oauth/callback
+      - id: skill-manager
+        name: Skill Manager (lab)
+        secret: lab-only-skill-manager-client-secret
+        redirectURIs:
+          - https://skill-manager.127.0.0.1.nip.io/oauth/callback
       # Cross-client audience target. The platform's agent-manager MCPServer
       # requires the dex-k8s-authenticator audience on forwarded tokens
       # (agent-manager.muster.mcpServer.auth.requiredAudiences); Dex only

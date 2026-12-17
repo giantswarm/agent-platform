@@ -2,6 +2,20 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (skill-manager 0.6)
+
+The default of `components.skill-manager.versionRange` moves to the 0.6 line. skill-manager 0.6 renders through helm-mcp-lib, muster signs in at its own authorization server instead of forwarding the person's ID token, and it keeps people's GitHub grants in its OAuth storage. The chart derives the new values: its OAuth on helm-mcp-lib's layout with its own Dex client and a trusted issuer for the ID tokens agent-manager and the portal forward, `networkPolicy.ingress`, `observability.metrics.serviceMonitor`, and its host `skill-manager.<global.domain>` on the data plane. The service token for agent-manager's migrate run is gone (the Secret `skill-manager-service-token` and `skill-manager.serviceToken`): only the 0.x to 1.x hop pinned skills, and this chart runs 1.x to 2.x.
+
+| Component | Before | After |
+|---|---|---|
+| skill-manager | `>=0.5.0 <0.6.0` | `>=0.6.0 <0.7.0` |
+
+### Operator action
+
+- **Register skill-manager's Dex client before the upgrade**: client ID `skill-manager`, redirect URI `https://skill-manager.<global.domain>/oauth/callback`, and its secret in the Secret `skill-manager-dex-client` (key `dex-client-secret`) in skill-manager's namespace. Without it muster cannot sign in to skill-manager, and its tools are unavailable.
+- **Keep the grants across restarts** by declaring skill-manager's Valkey user: add its password under a key of the Valkey's users Secret first, then set `valkey.valkey.auth.aclUsers.skill-manager.passwordKey` to that key. Declared without its password, the Valkey does not start.
+- **Own `skill-manager` values on the 0.5 layout** (`oauth.dex.*`, `oauth.existingSecret`, `serviceToken`, `serviceMonitor`, `networkPolicy.gatewayPeers`, `networkPolicy.ingressNamespaces`) are refused by the 0.6 chart: move them to the names in skill-manager's UPGRADE.md.
+
 ## \<current\> → \<next\> (actors get 2Gi of memory)
 
 Agent sandboxes were OOM-killed at kagent's 1Gi default while building and testing Go repositories (giantswarm/giantswarm#39980). The meta chart now sets `kagent.config.runtimeDefaults.memory: 2Gi` and raises the worker limit `kagent.substrateWorkerPool.template.resources.limits.memory` from `2Gi` to `2112Mi`. Substrate books an actor's whole limit on a worker, whose capacity is its memory limit less 64Mi, so each worker still holds one actor. The worker requests stay at `512Mi`: a worker can now use about 2.1Gi against them, and under node memory pressure the kubelet evicts it before pods that stay within their requests.
