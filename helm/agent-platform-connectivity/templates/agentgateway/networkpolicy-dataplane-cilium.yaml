@@ -106,9 +106,8 @@ spec:
             - port: "8080"
               protocol: TCP
     {{- end }}
-    {{- with dig "route" dict (.Values.skillManager | default dict) }}
+    {{- range list (dig "route" dict (.Values.skillManager | default dict)) (dig "connectRoute" dict (.Values.modelManager | default dict)) }}
     {{- if .hostname }}
-    # The skill-manager's authorization server on its host (templates/skill-manager/route.yaml).
     - toEndpoints:
         - matchLabels:
             app.kubernetes.io/name: {{ .name }}

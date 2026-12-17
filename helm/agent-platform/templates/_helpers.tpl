@@ -1304,6 +1304,9 @@ chart's own admits its musterPeers alone
 {{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
 {{- $_ := set $derived "modelManager" (dict "valkey" (pick . "namespace" "port")) -}}
 {{- end -}}
+{{- with include "agent-platform.modelManager.connectRoute" .root | fromJson -}}
+{{- $_ := set $derived "modelManager" (merge (get $derived "modelManager" | default dict) (dict "connectRoute" .)) -}}
+{{- end -}}
 {{- /* agent-manager's egress to muster's session bindings port
 (agent-platform.muster.sessionBindings). */ -}}
 {{- with (include "agent-platform.muster.sessionBindings" .root | fromJson).sessionBindings -}}
@@ -2047,7 +2050,7 @@ where the installation's models are. */ -}}
 {{- if and (eq .name "model-manager") (not (include "agent-platform.componentEnabled" (dict "root" .root "name" "muster"))) -}}
 {{- $_ := set $derived "muster" (dict "mcpServer" (dict "enabled" false)) -}}
 {{- end -}}
-{{- if and (eq .name "model-manager") (not (dig "muster" "oauth" "server" "enabled" true (.root.Values.muster | default dict))) -}}
+{{- if and (eq .name "model-manager") (not (dig "github" "oauthClient" "existingSecret" "" (index .root.Values "model-manager" | default dict))) (not (dig "muster" "oauth" "server" "enabled" true (.root.Values.muster | default dict))) -}}
 {{- $_ := set $derived "oauth" (dict "enabled" false) -}}
 {{- end -}}
 {{- if eq .name "model-manager" -}}
@@ -6407,6 +6410,9 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
+{{- if and $domain (dig "github" "oauthClient" "existingSecret" "" $block) -}}
+{{- $issuer = printf "https://%s.%s" ($block.fullnameOverride | default "model-manager") $domain -}}
+{{- end -}}
 {{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer "openIDProviderKey" "openIDProvider") -}}
 {{- else if eq $name "agent-manager" -}}
 {{- $route := dig "agentManager" "route" dict $v -}}
@@ -8166,9 +8172,24 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 
 {{- define "agent-platform.modelManager.valkey" -}}
 {{- $model := index .Values "model-manager" | default dict -}}
-{{- if and (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict)) (dig "oauth" "enabled" true $model) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
+{{- if and (or (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "enabled" true $model) (dig "oauth" "authorizationServer" "enabled" true $model) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
 {{- include "agent-platform.oauth.valkeyUser" (dict "root" . "component" "model-manager" "podName" ($model.nameOverride | default "model-manager")) -}}
 {{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.modelManager.connectRoute" -}}
+{{- $chart := index .Values "model-manager" | default dict -}}
+{{- $route := dict -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (dig "github" "oauthClient" "existingSecret" "" $chart) -}}
+{{- $domain := dig "domain" "" (.Values.global | default dict) -}}
+{{- $service := $chart.fullnameOverride | default "model-manager" -}}
+{{- $issuer := dig "oauth" "authorizationServer" "issuer" "" $chart -}}
+{{- if and (not $issuer) $domain -}}{{- $issuer = printf "https://%s.%s" $service $domain -}}{{- end -}}
+{{- $base := urlParse $issuer -}}
+{{- if or (ne $base.scheme "https") (not $base.host) -}}{{- fail "model-manager's GitHub App needs an HTTPS OAuth issuer" -}}{{- end -}}
+{{- $route = dict "hostname" (regexReplaceAll ":[0-9]+$" $base.host "") "pathPrefix" (printf "%s/connect/github" (trimSuffix "/" $base.path)) "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" "model-manager")) "service" $service "port" (dig "service" "port" 8080 $chart | int) "name" ($chart.nameOverride | default "model-manager") -}}
+{{- end -}}
+{{- toJson $route -}}
 {{- end -}}
 
 {{- define "agent-platform.oauth.valkeyUser" -}}

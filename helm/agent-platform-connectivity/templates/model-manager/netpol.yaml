@@ -13,6 +13,7 @@
 {{- $broker := include "agent-platform.tokenExchangeEndpoint" (dict "chart" $chart "oauthOn" $oauthOn "component" "model-manager") | fromJson }}
 
 {{- $commitOn := dig "github" "enabled" false $chart }}
+{{- $connectOn := dig "connectRoute" "hostname" "" $mm }}
 
 {{- $peers := $mm.networkPolicy.ingress.additionalPeers }}
 {{- range $peers }}
@@ -58,12 +59,17 @@ spec:
             app.kubernetes.io/name: muster
             io.kubernetes.pod.namespace: {{ .Release.Namespace }}
         {{- end }}
+        {{- if $connectOn }}
+        - matchLabels:
+            gateway.networking.k8s.io/gateway-name: {{ .Values.gateway.name }}
+            io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+        {{- end }}
         {{- range $peers }}
         - matchLabels:
             {{- toYaml . | nindent 12 }}
             io.kubernetes.pod.namespace: {{ $.Release.Namespace }}
         {{- end }}
-        {{- if not (or $mcpOn $peers) }}
+        {{- if not (or $mcpOn $peers $connectOn) }}
         # No platform caller is on: nothing reaches the API but the probes.
         - matchLabels:
             io.kubernetes.pod.namespace: {{ .Release.Namespace }}
@@ -223,6 +229,9 @@ spec:
     # and the pull request opened as the person.
     - toFQDNs:
         - matchName: api.github.com
+        {{- if $connectOn }}
+        - matchName: github.com
+        {{- end }}
       toPorts:
         - ports:
             - port: "443"
@@ -367,12 +376,17 @@ spec:
             matchLabels:
               app.kubernetes.io/name: muster
         {{- end }}
+        {{- if $connectOn }}
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: {{ .Values.gateway.name }}
+        {{- end }}
         {{- range $peers }}
         - podSelector:
             matchLabels:
               {{- toYaml . | nindent 14 }}
         {{- end }}
-        {{- if not (or $mcpOn $peers) }}
+        {{- if not (or $mcpOn $peers $connectOn) }}
         # No platform caller is on: nothing reaches the API but the probes.
         - podSelector:
             matchLabels:

@@ -727,6 +727,16 @@ prefixes. An explicit
 `model-manager.oauth.authorizationServer.storage.type` takes precedence.
 When moving from memory storage, users need to sign in again.
 
+For direct GitHub authorization, set `model-manager.github.enabled` and
+`model-manager.github.oauthClient.existingSecret`. The Secret contains
+`client-id` and `client-secret` for the existing GitHub App. Register
+`<model-manager issuer>/connect/github/callback` on that App and
+`<model-manager issuer>/connect/github` on the OpenID Provider client.
+The default issuer with this option is `https://model-manager.<global.domain>`.
+The connectivity chart exposes the connect path and its callback. Tool calls
+continue through muster. Keep the existing broker configuration during the
+grant overlap, and provision a dedicated Valkey user for durable grants.
+
 The store holds client registrations, deletions and revocations as well as sessions, so it saves every change to an append-only file, written to disk once a second, besides its snapshots (`valkey.valkey.valkeyConfig`). A crash loses at most about a second of changes; with snapshots alone it could lose an hour, and a deleted client or a revoked sign-in would work again after the restart. Valkey started with the append-only file on and none on disk would load nothing, so the `append-only-conversion` init container builds the file from `dump.rdb` first, when the file is missing: the first deploy with it, or after a snapshot is restored onto the volume. It runs the server's own image, `valkey.valkey.image`, whose tag the chart pins. An installation that replaces `valkeyConfig` keeps the append-only file only if its own fragment sets `appendonly yes`.
 
 Neither file survives losing the volume: back it up. Restoring a backup brings back the clients, tokens and revocations of the time it was taken. Keep muster stopped until the state after the backup is established. The audit log is best-effort evidence, not a journal: re-apply the deletions and revocations recorded since the backup only when you can prove the log is complete for that interval (mcp-oauth [snapshot and rollback recovery](https://github.com/giantswarm/mcp-oauth/blob/main/docs/client-management.md#snapshot-and-rollback-recovery)). Otherwise start muster on a new `muster.muster.oauth.server.storage.valkey.keyPrefix` without importing the old records: every client registers again with new credentials and every person signs in again.

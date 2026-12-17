@@ -597,6 +597,29 @@ if model["oauth"]["authorizationServer"]["storage"] != {"type": "memory"}:
     fail("model-manager's explicit storage is not kept")
 print("ok: model-manager's declared Valkey user gets dedicated OAuth storage and network access")
 
+direct = render(META, *ON, *FLOORS, *model_user, "--set", "model-manager.github.enabled=true",
+                "--set", "model-manager.github.oauthClient.existingSecret=model-manager-app")
+model = find(direct, "HelmRelease", "model-manager")["spec"]["values"]
+if model["oauth"]["authorizationServer"]["issuer"] != "https://model-manager.example.com":
+    fail("model-manager's GitHub connect route and OAuth issuer must use the same host")
+if model["observability"]["metrics"]["serviceMonitor"]["labels"]["observability.giantswarm.io/tenant"] != "giantswarm":
+    fail("model-manager's ServiceMonitor lost its tenant")
+connectivity = find(direct, "HelmRelease", "agent-platform-connectivity")["spec"]["values"]
+with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
+    yaml.safe_dump(connectivity, f)
+    f.flush()
+    rendered = render(CONN, "-f", f.name, "--set", "networkPolicy.flavor=cilium")
+    route = find(rendered, "HTTPRoute", "ap-model-manager")["spec"]
+    expected = {"path": {"type": "PathPrefix", "value": "/connect/github"}}
+    if route["hostnames"] != ["model-manager.example.com"] or route["rules"][0]["matches"] != [expected]:
+        fail("model-manager's GitHub connect route must include the callbacks and exclude the API")
+    policy = find(rendered, "CiliumNetworkPolicy", "agent-platform-connectivity-model-manager-egress")
+    if not any({"matchName": "github.com"} in rule.get("toFQDNs", [])
+               and {"matchName": "api.github.com"} in rule.get("toFQDNs", [])
+               for rule in policy["spec"]["egress"]):
+        fail("model-manager's outbound policy must allow GitHub OAuth and API calls")
+print("ok: model-manager mounts its own App, with a matching browser route and GitHub egress")
+
 schema = json.load(open(f"{META}/values.schema.json"))
 try:
     import jsonschema
