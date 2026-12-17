@@ -348,6 +348,18 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
                                              set_values=("--set-literal", f"{audience_path}=kube-appended"))
     expect(issuer_with_audience["audiences"], ["platform", "kube-original", "kube-appended"],
            "the pod's audiences after a literal reference appends a Kubernetes audience")
+    issuer_entry = {"issuer": own["issuer"], "jwksURI": own["jwksURI"], "audiences": own["audiences"]}
+    issuer_fields = {"issuer": issuer_entry["issuer"], "jwksURI": issuer_entry["jwksURI"],
+                     "audiences[0]": issuer_entry["audiences"][0]}
+    literal_refs = [{**ref, "valuesKey": field.split("[")[0], "literal": True,
+                     "targetPath": f"oauth.resourceServer.trustedIssuers[0].{field}"} for field in issuer_fields]
+    literal_trust = releases(meta, [*IDENTITY,
+                                    "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps(literal_refs)}"])[NAME]
+    expect(trusted_issuers(literal_trust["values"]), None, "inline trust leaves the referenced issuer entry effective")
+    literal_overrides = tuple(arg for reference, value in zip(literal_refs, issuer_fields.values())
+                              for arg in ("--set-literal", f"{reference['targetPath']}={value}"))
+    expect(pod_trusted_issuer(chart, literal_trust, literal_trust["values"], set_values=literal_overrides),
+           issuer_entry, "the pod's trusted issuer assembled from literal references")
     disabled = tmp / "disabled.yaml"
     disabled.write_text(yaml.safe_dump({"oauth": {"enabled": False}}))
     pod = connector_manager_pod(chart, release, vals, disabled)
@@ -370,6 +382,8 @@ def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> N
                "image.pullPolicy": "Always", "image.repository": "example.test/connectors",
                "registry.domain": "example.test", "namespaces.flux": "flux-system", "replicaCount": "2",
                "muster.mcpServer.description": "Manage connectors",
+               "oauth.authorizationServer.openIDProvider.connectorID": "installation",
+               "global.identity.existingSecret": "installation-oauth",
                "muster.mcpServer.labels.team/owner": "platform",
                r"muster.mcpServer.labels.example\.test/owner": "platform",
                "networkPolicy.musterPeers[0].podSelector.matchLabels.app": "muster"}

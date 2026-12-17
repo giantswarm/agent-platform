@@ -2880,9 +2880,13 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- $effectiveIdentity := dig "global" "identity" dict $cm -}}
 {{- $effectiveType := $ownProvider.type | default ($effectiveIdentity.type | default "dex") -}}
 {{- $mayOverrideTrust := false -}}
-{{- $trustInputs := list "oauth.enabled" "oauth.authorizationServer.enabled" "oauth.authorizationServer.openIDProvider"
+{{- $trustInputs := list "oauth.enabled" "oauth.authorizationServer.enabled"
+      "oauth.authorizationServer.openIDProvider.type" "oauth.authorizationServer.openIDProvider.issuer"
+      "oauth.authorizationServer.openIDProvider.client.id" "oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef"
       "oauth.resourceServer.trustedIssuers" "oauth.resourceServer.requireResourceAccessTokens"
-      "global.identity" "muster.mcpServer.auth.requiredAudiences" -}}
+      "global.identity.type" "global.identity.issuerUrl" "global.identity.clientId"
+      "global.identity.ca.secretName" "global.identity.ca.key" "global.identity.kubernetes.audiences"
+      "muster.mcpServer.auth.requiredAudiences" -}}
 {{- range (dig "valuesFromRefs" list (index .Values.components "connector-manager")) -}}
 {{- /* Flux resolves references later. Nonliteral data can assign additional
      keys through Helm's parser. Escaped dots are part of a key, so treat
