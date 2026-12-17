@@ -149,6 +149,16 @@ spec:
             - port: {{ $controllerPort | quote }}
               protocol: TCP
     {{- end }}
+    {{- with dig "valkey" dict $wm }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: valkey
+            io.kubernetes.pod.namespace: {{ .namespace | quote }}
+      toPorts:
+        - ports:
+            - port: {{ .port | quote }}
+              protocol: TCP
+    {{- end }}
     {{- if $oauthOn }}
     {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.workspaceManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.workspaceManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
     {{- end }}
@@ -410,6 +420,18 @@ spec:
               app.kubernetes.io/name: kagent
       ports:
         - port: {{ $controllerPort | int }}
+          protocol: TCP
+    {{- end }}
+    {{- with dig "valkey" dict $wm }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: valkey
+      ports:
+        - port: {{ .port | int }}
           protocol: TCP
     {{- end }}
     {{- $ports := keys (merge (dict "443" true) $byPort) | sortAlpha }}
