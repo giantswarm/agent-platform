@@ -6470,6 +6470,47 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- if not $as }}{{ $_ := unset $oauth "authorizationServer" }}{{ end -}}
 {{- end -}}
 
+{{- define "agent-platform.oauth.applyDexIDTokenCompatibility" -}}
+{{- $component := .component -}}
+{{- if and $component.valuesFrom (not $component.valuesFromRefs) -}}
+{{- $values := .values -}}
+{{- $componentValues := index $values $component.valuesFrom | default dict -}}
+{{- $oauth := $componentValues.oauth | default dict -}}
+{{- $resourceServer := $oauth.resourceServer | default dict -}}
+{{- $mcpServer := dig "muster" "mcpServer" dict $componentValues -}}
+{{- if and (dig "enabled" true $oauth) (dig "enabled" true $mcpServer) (dig "auth" "forwardToken" true $mcpServer) (not (hasKey $resourceServer "trustedIssuers")) (not $resourceServer.requireResourceAccessTokens) -}}
+{{- $global := merge (deepCopy ($componentValues.global | default dict)) $values.global -}}
+{{- $identity := dig "identity" dict $global -}}
+{{- $authorizationServer := $oauth.authorizationServer | default dict -}}
+{{- $provider := $authorizationServer.openIDProvider | default $authorizationServer.upstream | default dict -}}
+{{- $login := include "agent-platform.identity.musterLogin" $values | fromJson -}}
+{{- if and $login (eq ($provider.type | default $identity.type | default "dex") "dex") -}}
+{{- $platformIdentity := dig "identity" dict $values.global -}}
+{{- $setting := printf "components.%s.dexIDTokenCompatibility" .name -}}
+{{- $issuer := required (printf "%s needs Muster's Dex issuer" $setting) ($login.issuerURL | default $platformIdentity.issuerUrl) -}}
+{{- $clientID := required (printf "%s needs Muster's Dex client ID" $setting) ($login.clientID | default $platformIdentity.clientId) -}}
+{{- $audiences := list $clientID -}}
+{{- if $component.dexIDTokenCompatibility.acceptKubernetesAudiences -}}
+{{- $audiences = concat $audiences (dig "kubernetes" "audiences" list $identity) | compact | uniq -}}
+{{- end -}}
+{{- $entry := dict "issuer" $issuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $issuer)) "openIDProvider" true
+    "audiences" $audiences "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $issuer).hostname) -}}
+{{- $ca := dig "certificateAuthority" "secretKeyRef" dict $provider -}}
+{{- if and $ca.name (eq ($provider.issuer | default $identity.issuerUrl | default $issuer) $issuer) -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $ca.name "key" ($ca.key | default "ca.crt"))) -}}
+{{- else if dig "ca" "secretName" "" $identity -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $identity.ca.secretName "key" ($identity.ca.key | default "ca.crt"))) -}}
+{{- end -}}
+{{- $_ := set $resourceServer "requireResourceAccessTokens" false -}}
+{{- $_ := set $resourceServer "trustedIssuers" (list $entry) -}}
+{{- $_ := set $oauth "resourceServer" $resourceServer -}}
+{{- $_ := set $componentValues "oauth" $oauth -}}
+{{- $_ := set $values $component.valuesFrom $componentValues -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/*
 agent-platform.identity.apply for the skill-manager, on helm-mcp-lib's oauth
 layout. It signs people in at the OpenID Provider as its own client,

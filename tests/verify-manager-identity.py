@@ -324,6 +324,52 @@ def main() -> None:
         sys.exit("FAIL: derived: model-manager's egress does not reach the derived issuer")
     print("ok: derived")
 
+    expect("model-manager has no explicit trust by default", "resourceServer" in oauth(rels, "model-manager"), False)
+    forwarded_dex = [*base, *ALL_ON, *LOGIN, *sets(
+        "components.model-manager.dexIDTokenCompatibility.enabled=true",
+        "components.model-manager.dexIDTokenCompatibility.acceptKubernetesAudiences=true",
+        "components.agent-manager.dexIDTokenCompatibility.enabled=true",
+        f"global.identity.issuerUrl={ISSUER}",
+        f"global.identity.clientId={CLIENT}",
+        "global.identity.kubernetes.audiences={installation-api}",
+        "global.identity.ca.secretName=installation-dex-ca",
+        "global.identity.ca.key=issuer.pem",
+    )]
+    compatibility_releases = releases(meta, forwarded_dex)
+    trust = oauth(compatibility_releases, "model-manager")["resourceServer"]
+    expect("model-manager trust follows the installation's Dex settings", trust, {
+        "requireResourceAccessTokens": False,
+        "trustedIssuers": [{
+            "issuer": ISSUER,
+            "jwksURI": f"{ISSUER}/keys",
+            "audiences": [CLIENT, "installation-api"],
+            "openIDProvider": True,
+            "acceptedTypHeaders": ["", "JWT"],
+            "allowPrivateIPJWKSHosts": ["dex.ci.example.com"],
+            "certificateAuthority": {"secretKeyRef": {"name": "installation-dex-ca", "key": "issuer.pem"}},
+        }],
+    })
+    expect("agent-manager accepts Muster's audience only by default",
+           oauth(compatibility_releases, "agent-manager")["resourceServer"]["trustedIssuers"][0]["audiences"],
+           [CLIENT])
+    own_login = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
+        "components.model-manager.dexIDTokenCompatibility.enabled=true",
+        "model-manager.oauth.authorizationServer.openIDProvider.client.id=model-manager-client",
+    )])
+    expect("model-manager trusts Muster's client when it has its own login",
+           oauth(own_login, "model-manager")["resourceServer"]["trustedIssuers"][0]["audiences"],
+           [CLIENT])
+    for override, expected in (
+        (["--set-json", "model-manager.oauth.resourceServer.trustedIssuers=[]"], {"trustedIssuers": []}),
+        (sets("model-manager.oauth.resourceServer.requireResourceAccessTokens=true"), {"requireResourceAccessTokens": True}),
+        (sets("model-manager.muster.mcpServer.auth.forwardToken=false"), {}),
+        (sets("model-manager.muster.mcpServer.enabled=false"), {}),
+        (sets("muster.muster.oauth.server.enabled=false"), {}),
+        (["--set-json", 'components.model-manager.valuesFromRefs=[{"kind":"ConfigMap","name":"model-manager-oauth"}]'], {}),
+    ):
+        model_oauth = oauth(releases(meta, [*forwarded_dex, *override]), "model-manager")
+        expect(f"model-manager respects {override[-1]}", model_oauth.get("resourceServer", {}), expected)
+
     print("--> global.identity: the managers that call the Kubernetes API as the person take its audiences where their blocks leave them unset; their values layout charts read global.identity.type themselves")
     for name in DOWNSTREAM:
         expect(f"{name} oauth.provider left unset", oauth(rels, name).get("provider"), None)
