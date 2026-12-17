@@ -1301,6 +1301,9 @@ chart's own admits its musterPeers alone
 {{- with (include "agent-platform.skillManager.route" .root | fromJson) -}}
 {{- $_ := set $derived "skillManager" (dict "route" .) -}}
 {{- end -}}
+{{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
+{{- $_ := set $derived "modelManager" (dict "valkey" (pick . "namespace" "port")) -}}
+{{- end -}}
 {{- /* agent-manager's egress to muster's session bindings port
 (agent-platform.muster.sessionBindings). */ -}}
 {{- with (include "agent-platform.muster.sessionBindings" .root | fromJson).sessionBindings -}}
@@ -1416,7 +1419,7 @@ values stay those of a chart without it. */ -}}
 and its block keeps its default. */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" $.root "name" $block) -}}
 {{- with include "agent-platform.changeOver.kagentNamespace" (dict "root" $.root "block" $block) -}}
-{{- $_ := set $derived $block (dict "kagent" (dict "namespace" .)) -}}
+{{- $_ := set $derived $block (merge (get $derived $block | default dict) (dict "kagent" (dict "namespace" .))) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -1749,17 +1752,18 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- if and $secret (not (dig "aclUsers" "default" "passwordKey" "" $auth)) -}}
 {{- $_ := set $out "aclUsers" (dict "default" (dict "passwordKey" (include "agent-platform.valkeyPasswordKey" .root))) -}}
 {{- end -}}
-{{- /* skill-manager's user: its permissions, the key prefix it is limited to
-(agent-platform.skillManager.valkey). The installation declares the user and
-its passwordKey; a user without its password in the Secret stops the Valkey,
-so nothing is declared here. */ -}}
-{{- with include "agent-platform.skillManager.valkey" .root | fromJson -}}
+{{- /* OAuth storage users receive permissions for their own key prefixes.
+An ACL user without a password stops Valkey, so the installation supplies
+each user and its Secret reference. */ -}}
+{{- range $connection := list (include "agent-platform.skillManager.valkey" .root | fromJson) (include "agent-platform.modelManager.valkey" .root | fromJson) -}}
+{{- with $connection -}}
 {{- $permissions := dig "aclUsers" .username "permissions" "" $auth -}}
 {{- $usesSharedSecret := dig "aclUsers" .username "passwordKey" "" $auth -}}
 {{- if or (not $permissions) (and (not $usesSharedSecret) (eq $permissions "resetchannels -@all")) -}}
 {{- $users := get $out "aclUsers" | default dict -}}
 {{- $_ := set $users .username (dict "permissions" .permissions) -}}
 {{- $_ := set $out "aclUsers" $users -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $valkeyDerived := dict -}}
@@ -1780,11 +1784,13 @@ so nothing is declared here. */ -}}
 {{- if not (has $reader $clients) -}}{{- $clients = append $clients $reader -}}{{- end -}}
 {{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
 {{- end -}}
-{{- with include "agent-platform.skillManager.valkey" .root | fromJson -}}
+{{- range $connection := list (include "agent-platform.skillManager.valkey" .root | fromJson) (include "agent-platform.modelManager.valkey" .root | fromJson) -}}
+{{- with $connection -}}
 {{- $clients := dig "ingress" "clients" (dig "ciliumNetworkPolicy" "ingress" "clients" list ($.root.Values.valkey | default dict)) (get $derived "ciliumNetworkPolicy" | default dict) -}}
 {{- $client := dict "namespace" (ternary "" .clientNamespace (eq .clientNamespace .namespace)) "matchLabels" (dict "app.kubernetes.io/name" .name) -}}
 {{- if not (has $client $clients) -}}{{- $clients = append $clients $client -}}{{- end -}}
 {{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
+{{- end -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
 {{- $clients := dig "ciliumNetworkPolicy" "ingress" "clients" (dig "ciliumNetworkPolicy" "ingress" "clients" list (.root.Values.valkey | default dict)) $derived | deepCopy -}}
@@ -2043,6 +2049,12 @@ where the installation's models are. */ -}}
 {{- end -}}
 {{- if and (eq .name "model-manager") (not (dig "muster" "oauth" "server" "enabled" true (.root.Values.muster | default dict))) -}}
 {{- $_ := set $derived "oauth" (dict "enabled" false) -}}
+{{- end -}}
+{{- if eq .name "model-manager" -}}
+{{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
+{{- $valkey := dict "address" .address "keyPrefix" .keyPrefix "username" .username "tls" false "password" (dict "secretKeyRef" (dict "name" .secret "key" .passwordKey)) -}}
+{{- $_ := set $derived "oauth" (dict "authorizationServer" (dict "storage" (dict "type" "valkey" "valkey" $valkey))) -}}
+{{- end -}}
 {{- end -}}
 {{- if and (eq .name "substrate") (eq (include "agent-platform.substrateStore.crossplane" .root) "aws") -}}
 {{- $arn := include "agent-platform.substrateStore.awsRoleArn" .root -}}
@@ -8149,33 +8161,46 @@ are in one namespace, else the render fails. {} otherwise.
 Usage: include "agent-platform.skillManager.valkey" . | fromJson
 */}}
 {{- define "agent-platform.skillManager.valkey" -}}
+{{- include "agent-platform.oauth.valkeyUser" (dict "root" . "component" "skill-manager" "podName" (include "agent-platform.skillManager.name" (index .Values "skill-manager" | default dict))) -}}
+{{- end -}}
+
+{{- define "agent-platform.modelManager.valkey" -}}
+{{- $model := index .Values "model-manager" | default dict -}}
+{{- if and (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict)) (dig "oauth" "enabled" true $model) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
+{{- include "agent-platform.oauth.valkeyUser" (dict "root" . "component" "model-manager" "podName" ($model.nameOverride | default "model-manager")) -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.oauth.valkeyUser" -}}
+{{- $root := .root -}}
+{{- $component := .component -}}
 {{- $out := dict -}}
-{{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
-{{- $user := get $users "skill-manager" | default dict -}}
-{{- if and (hasKey $users "skill-manager") (include "agent-platform.componentEnabled" (dict "root" . "name" "skill-manager")) (eq (include "agent-platform.componentEnabled" (dict "root" . "name" "valkey")) "true") -}}
+{{- $users := dig "valkey" "auth" "aclUsers" dict ($root.Values.valkey | default dict) | default dict -}}
+{{- $user := get $users $component | default dict -}}
+{{- if and (hasKey $users $component) (include "agent-platform.componentEnabled" (dict "root" $root "name" $component)) (eq (include "agent-platform.componentEnabled" (dict "root" $root "name" "valkey")) "true") -}}
 {{- $passwordKey := dig "passwordKey" "" $user -}}
 {{- $secret := "" -}}
 {{- if $passwordKey -}}
-{{- $secret = required "valkey.valkey.auth.aclUsers.skill-manager needs the Valkey's users Secret (valkey.valkey.auth.usersExistingSecret)" (include "agent-platform.valkeySecretName" .) -}}
+{{- $secret = required (printf "valkey.valkey.auth.aclUsers.%s needs the Valkey's users Secret (valkey.valkey.auth.usersExistingSecret)" $component) (include "agent-platform.valkeySecretName" $root) -}}
 {{- else -}}
-{{- range dig "valkey" "valuesFromRefs" list .Values.components -}}
-{{- if and (eq .kind "Secret") (eq .targetPath "valkey.auth.aclUsers.skill-manager.password") -}}
+{{- range dig "valkey" "valuesFromRefs" list $root.Values.components -}}
+{{- if and (eq .kind "Secret") (eq .targetPath (printf "valkey.auth.aclUsers.%s.password" $component)) -}}
 {{- $secret = .name -}}
 {{- $passwordKey = default "values.yaml" .valuesKey -}}
 {{- end -}}
 {{- end -}}
-{{- $_ := required "valkey.valkey.auth.aclUsers.skill-manager.passwordKey is required when the Valkey HelmRelease has no Secret reference for the user's password" $secret -}}
+{{- $_ := required (printf "valkey.valkey.auth.aclUsers.%s.passwordKey is required when the Valkey HelmRelease has no Secret reference for the user's password" $component) $secret -}}
 {{- end -}}
-{{- $ns := include "agent-platform.componentNamespace" (dict "root" . "name" "skill-manager") -}}
-{{- $valkeyNs := include "agent-platform.componentNamespace" (dict "root" . "name" "valkey") -}}
+{{- $ns := include "agent-platform.componentNamespace" (dict "root" $root "name" $component) -}}
+{{- $valkeyNs := include "agent-platform.componentNamespace" (dict "root" $root "name" "valkey") -}}
 {{- if ne $ns $valkeyNs -}}
-{{- fail (printf "valkey.valkey.auth.aclUsers.skill-manager: the skill-manager (%s) and the Valkey (%s) are in different namespaces: install both in one namespace" $ns $valkeyNs) -}}
+{{- fail (printf "valkey.valkey.auth.aclUsers.%s: the %s (%s) and the Valkey (%s) are in different namespaces: install both in one namespace" $component $component $ns $valkeyNs) -}}
 {{- end -}}
-{{- $prefix := printf "%s:skill-manager:" $ns -}}
+{{- $prefix := printf "%s:%s:" $ns $component -}}
 {{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval" -}}
 {{- $permissions := printf "resetchannels -@all ~%s* +%s" $prefix (join " +" $commands) -}}
-{{- $v := .Values.valkey | default dict -}}
-{{- $out = dict "username" "skill-manager" "passwordKey" $passwordKey "secret" $secret "address" (include "agent-platform.valkeyAddress" .) "port" (dig "valkey" "service" "port" 6379 $v) "namespace" $valkeyNs "clientNamespace" $ns "name" (include "agent-platform.skillManager.name" (index .Values "skill-manager" | default dict)) "keyPrefix" $prefix "permissions" $permissions -}}
+{{- $v := $root.Values.valkey | default dict -}}
+{{- $out = dict "username" $component "passwordKey" $passwordKey "secret" $secret "address" (include "agent-platform.valkeyAddress" $root) "port" (dig "valkey" "service" "port" 6379 $v) "namespace" $valkeyNs "clientNamespace" $ns "name" .podName "keyPrefix" $prefix "permissions" $permissions -}}
 {{- end -}}
 {{- toJson $out -}}
 {{- end -}}

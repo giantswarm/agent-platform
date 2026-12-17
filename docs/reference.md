@@ -714,6 +714,19 @@ Every component is switched by `components.<name>.enabled`. The old `valkey.enab
 
 `components.valkey.enabled` is on by default. It runs one pod behind the `valkey` Service, which muster's storage URL already points at. Valkey and muster read the password from the same Secret and key (`valkey-password`). Valkey reads the password only at start: when you rotate the Secret, change `valkey.valkey.auth.usersExistingSecretChecksum` in the same change to restart the pod. For an external Valkey, turn the component off and set `muster.muster.oauth.server.storage.valkey.url`.
 
+Model-manager can keep its OAuth state in the platform Valkey. To opt in,
+provision a password in `valkey.valkey.auth.usersExistingSecret` and set
+`valkey.valkey.auth.aclUsers.model-manager.passwordKey` to its key, or supply
+the password through a Secret reference targeting
+`valkey.auth.aclUsers.model-manager.password` in
+`components.valkey.valuesFromRefs`. Model-manager and Valkey must share a
+namespace. The chart derives a separate user, the `<namespace>:model-manager:`
+key prefix, and network access to Valkey. The default ACL restricts reads,
+writes, and deletes to that prefix. `SCAN` can reveal key names from other
+prefixes. An explicit
+`model-manager.oauth.authorizationServer.storage.type` takes precedence.
+When moving from memory storage, users need to sign in again.
+
 The store holds client registrations, deletions and revocations as well as sessions, so it saves every change to an append-only file, written to disk once a second, besides its snapshots (`valkey.valkey.valkeyConfig`). A crash loses at most about a second of changes; with snapshots alone it could lose an hour, and a deleted client or a revoked sign-in would work again after the restart. Valkey started with the append-only file on and none on disk would load nothing, so the `append-only-conversion` init container builds the file from `dump.rdb` first, when the file is missing: the first deploy with it, or after a snapshot is restored onto the volume. It runs the server's own image, `valkey.valkey.image`, whose tag the chart pins. An installation that replaces `valkeyConfig` keeps the append-only file only if its own fragment sets `appendonly yes`.
 
 Neither file survives losing the volume: back it up. Restoring a backup brings back the clients, tokens and revocations of the time it was taken. Keep muster stopped until the state after the backup is established. The audit log is best-effort evidence, not a journal: re-apply the deletions and revocations recorded since the backup only when you can prove the log is complete for that interval (mcp-oauth [snapshot and rollback recovery](https://github.com/giantswarm/mcp-oauth/blob/main/docs/client-management.md#snapshot-and-rollback-recovery)). Otherwise start muster on a new `muster.muster.oauth.server.storage.valkey.keyPrefix` without importing the old records: every client registers again with new credentials and every person signs in again.

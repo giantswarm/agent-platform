@@ -123,6 +123,16 @@ spec:
     {{- end }}
     - toEntities:
         - kube-apiserver
+    {{- with .Values.modelManager.valkey }}
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: {{ .namespace | quote }}
+            {{- include "agent-platform.valkey.podSelector" $ | nindent 12 }}
+      toPorts:
+        - ports:
+            - port: {{ .port | quote }}
+              protocol: TCP
+    {{- end }}
     {{- if $oauthOn }}
     {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
     {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "model-manager" "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | nindent 4 }}
@@ -432,6 +442,18 @@ spec:
           protocol: TCP
         - port: 6443
           protocol: TCP
+    {{- with .Values.modelManager.valkey }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- include "agent-platform.valkey.podSelector" $ | nindent 14 }}
+      ports:
+        - port: {{ .port | int }}
+          protocol: TCP
+    {{- end }}
     {{- if $readsServing }}
     # The served models' runtimes, on the workload port: a Ready model's
     # GET /version and GET /openapi.json, the API interfaces it answers.

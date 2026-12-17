@@ -553,6 +553,50 @@ if secret_ref != {"name": "skill-manager-valkey", "key": "password"}:
     fail(f"the skill-manager's dedicated password reference is {secret_ref!r}")
 print("ok: with its Valkey user declared, the skill-manager keeps its OAuth state on the platform Valkey under its own prefix, as its own ACL user")
 
+model_user = [
+    "--set", "components.model-manager.enabled=true",
+    "--set", "valkey.valkey.auth.usersExistingSecret=valkey-credentials",
+    "--set", "valkey.valkey.auth.aclUsers.model-manager.passwordKey=model-manager-password",
+]
+docs = render(META, *ON, *FLOORS, *model_user)
+model = find(docs, "HelmRelease", "model-manager")["spec"]["values"]
+model_storage = model["oauth"]["authorizationServer"]["storage"]
+if model_storage != {"type": "valkey", "valkey": {
+    "address": "valkey:6379", "username": "model-manager", "tls": False,
+    "keyPrefix": "agent-platform:model-manager:",
+    "password": {"secretKeyRef": {"name": "valkey-credentials", "key": "model-manager-password"}},
+}}:
+    fail(f"model-manager's OAuth storage is {model_storage!r}")
+valkey = find(docs, "HelmRelease", "valkey")["spec"]["values"]
+model_acl = valkey["valkey"]["auth"]["aclUsers"]["model-manager"]
+if model_acl["passwordKey"] != "model-manager-password" or model_acl["permissions"] != user["permissions"].replace(":skill-manager:", ":model-manager:"):
+    fail(f"model-manager's Valkey ACL is {model_acl!r}")
+if {"namespace": "", "matchLabels": {"app.kubernetes.io/name": "model-manager"}} not in valkey["ciliumNetworkPolicy"]["ingress"]["clients"]:
+    fail("Valkey ingress omits model-manager")
+connectivity = find(docs, "HelmRelease", "agent-platform-connectivity")["spec"]["values"]
+with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
+    yaml.safe_dump(connectivity, f)
+    f.flush()
+    for flavor, kind in (("cilium", "CiliumNetworkPolicy"), ("kubernetes", "NetworkPolicy")):
+        candidate = render(CONN, "-f", f.name, "--set", f"networkPolicy.flavor={flavor}")
+        policy = find(candidate, kind, "agent-platform-connectivity-model-manager-egress")
+        if flavor == "cilium":
+            expected = {"toEndpoints": [{"matchLabels": {
+                "io.kubernetes.pod.namespace": "agent-platform",
+                "app.kubernetes.io/name": "valkey", "app.kubernetes.io/instance": "valkey",
+            }}], "toPorts": [{"ports": [{"port": "6379", "protocol": "TCP"}]}]}
+        else:
+            expected = {"to": [{
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "agent-platform"}},
+                "podSelector": {"matchLabels": {"app.kubernetes.io/name": "valkey", "app.kubernetes.io/instance": "valkey"}},
+            }], "ports": [{"port": 6379, "protocol": "TCP"}]}
+        if not policy or expected not in policy["spec"]["egress"]:
+            fail(f"model-manager's {flavor} egress does not reach Valkey")
+model = find(render(META, *ON, *FLOORS, *model_user, "--set", "model-manager.oauth.authorizationServer.storage.type=memory"), "HelmRelease", "model-manager")["spec"]["values"]
+if model["oauth"]["authorizationServer"]["storage"] != {"type": "memory"}:
+    fail("model-manager's explicit storage is not kept")
+print("ok: model-manager's declared Valkey user gets dedicated OAuth storage and network access")
+
 schema = json.load(open(f"{META}/values.schema.json"))
 try:
     import jsonschema
