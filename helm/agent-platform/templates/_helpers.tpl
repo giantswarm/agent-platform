@@ -2882,8 +2882,11 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- $mayOverrideTrust := false -}}
 {{- range (dig "valuesFromRefs" list (index .Values.components "connector-manager")) -}}
 {{- /* Flux resolves references later. Nonliteral data can assign additional
-     keys through Helm's parser. Allow only known unrelated literal paths. */ -}}
-{{- if not (and (eq .literal true) (has .targetPath (list "image.name" "image.repository" "image.tag" "image.pullPolicy" "registry.domain"))) -}}
+     keys through Helm's parser. For literal references, only trust simple
+     dotted paths outside the OAuth, identity and registration settings. */ -}}
+{{- $path := .targetPath | default "" -}}
+{{- $rootKey := first (splitList "." $path) -}}
+{{- if not (and (eq .literal true) (regexMatch "^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*$" $path) (not (has $rootKey (list "oauth" "global" "muster")))) -}}
 {{- $mayOverrideTrust = true -}}
 {{- end -}}
 {{- end -}}

@@ -321,6 +321,14 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
     # Apply the ordinary values reference before inline values, as Flux does.
     expect(pod_trusted_issuer(legacy, release, vals, provider)["caSecretKeyRef"],
            provider_ca, "the pod's provider CA from a values reference")
+    issuer_path = "oauth.authorizationServer.openIDProvider.issuer"
+    issuer_ref = {**ref, "targetPath": issuer_path, "literal": True}
+    literal = releases(meta, [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca",
+                              "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([issuer_ref])}"])[NAME]
+    expect(trusted_issuers(literal["values"]), None, "inline trust leaves the referenced issuer effective")
+    issuer = "https://referenced-dex.ci.example.com"
+    expect(pod_trusted_issuer(legacy, literal, literal["values"], set_values=("--set-literal", f"{issuer_path}={issuer}"))["issuer"],
+           issuer, "the pod's issuer from a literal reference")
     disabled = tmp / "disabled.yaml"
     disabled.write_text(yaml.safe_dump({"oauth": {"enabled": False}}))
     pod = connector_manager_pod(chart, release, vals, disabled)
@@ -341,7 +349,7 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
 def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> None:
     targets = {"image.name": "installation/connector-manager", "image.tag": "installation",
                "image.pullPolicy": "Always", "image.repository": "example.test/connectors",
-               "registry.domain": "example.test"}
+               "registry.domain": "example.test", "namespaces.flux": "flux-system", "replicaCount": "2"}
     for path, value in targets.items():
         ref = {"kind": "ConfigMap", "name": "installation-image", "targetPath": path, "literal": True, "optional": True}
         assert_literal_reference_trust(meta, current, legacy, ref, value)
@@ -353,7 +361,7 @@ def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> N
     pod = connector_manager_pod(current, scaling, scaling["values"], set_values=("--set", "replicaCount=2,oauth.enabled=false"))
     if "OAUTH_TRUSTED_ISSUERS" in {item["name"] for item in pod["containers"][0].get("env", [])}:
         fail("the pod has trusted issuers with OAuth disabled by nonliteral reference data")
-    ok("literal image and registry references preserve pod trust with and without a CA Secret")
+    ok("unrelated literal references preserve pod trust with and without a CA Secret")
 
 
 def assert_literal_reference_trust(meta: str, current: Path, legacy: Path, ref: dict, value: str) -> None:
@@ -364,13 +372,13 @@ def assert_literal_reference_trust(meta: str, current: Path, legacy: Path, ref: 
         expect(release["valuesFrom"], [ref], "the unrelated Flux reference")
         vals = release["values"]
         expect(len(trusted_issuers(vals) or []), 1, f"derived trust alongside a literal {path} reference")
-        # The published 0.5 chart accepts image.name. Exercise image.repository at the HelmRelease
-        # boundary and render its pod with the optional reference absent.
-        image_override = () if path == "image.repository" else ("--set-literal", f"{path}={value}")
-        actual = pod_trusted_issuer(current, release, vals, set_values=image_override)
+        # 0.5 accepts image.name and an integer replicaCount. Render the pod
+        # with these two optional string references absent.
+        override = () if path in ("image.repository", "replicaCount") else ("--set-literal", f"{path}={value}")
+        actual = pod_trusted_issuer(current, release, vals, set_values=override)
         legacy_values = deepcopy(vals)
         del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
-        expect(actual, pod_trusted_issuer(legacy, release, legacy_values, set_values=image_override),
+        expect(actual, pod_trusted_issuer(legacy, release, legacy_values, set_values=override),
                f"pod trust parity with a literal {path} reference")
         expect(actual.get("caSecretKeyRef"), ca, f"pod CA with a literal {path} reference")
 
