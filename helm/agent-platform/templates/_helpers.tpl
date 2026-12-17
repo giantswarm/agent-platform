@@ -2885,12 +2885,15 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
       "global.identity" "muster.mcpServer.auth.requiredAudiences" -}}
 {{- range (dig "valuesFromRefs" list (index .Values.components "connector-manager")) -}}
 {{- /* Flux resolves references later. Nonliteral data can assign additional
-     keys through Helm's parser. For simple literal paths, check both ancestor
-     replacements and writes within a trust input. */ -}}
-{{- $path := .targetPath | default "" -}}
-{{- if not (and (eq .literal true) (regexMatch "^[A-Za-z0-9_-]+([.][A-Za-z0-9_-]+)*$" $path)) -}}
+     keys through Helm's parser. Escaped dots are part of a key, so treat
+     them like slashes here. Strip indexes before comparing each path with
+     the trust inputs and their ancestors. */ -}}
+{{- $path := replace "\\." "/" (.targetPath | default "") -}}
+{{- $segment := "[A-Za-z0-9_/-]+([[][0-9]{1,5}[]])*" -}}
+{{- if not (and (eq .literal true) (regexMatch (printf "^%s([.]%s)*$" $segment $segment) $path)) -}}
 {{- $mayOverrideTrust = true -}}
 {{- end -}}
+{{- $path = regexReplaceAll "[[][0-9]{1,5}[]]" $path "" -}}
 {{- range $input := $trustInputs -}}
 {{- if or (hasPrefix (printf "%s." $input) (printf "%s." $path)) (hasPrefix (printf "%s." $path) (printf "%s." $input)) -}}
 {{- $mayOverrideTrust = true -}}

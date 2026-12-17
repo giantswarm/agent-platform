@@ -329,6 +329,14 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
     issuer = "https://referenced-dex.ci.example.com"
     expect(pod_trusted_issuer(legacy, literal, literal["values"], set_values=("--set-literal", f"{issuer_path}={issuer}"))["issuer"],
            issuer, "the pod's issuer from a literal reference")
+    ca_path = "oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.name"
+    ca_ref = {**ref, "targetPath": ca_path, "literal": True}
+    literal_ca = releases(meta, [*IDENTITY, "--set", "global.identity.ca.secretName=dex-ca",
+                                 "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([ca_ref])}"])[NAME]
+    expect(trusted_issuers(literal_ca["values"]), None, "inline trust leaves the referenced CA effective")
+    expect(pod_trusted_issuer(legacy, literal_ca, literal_ca["values"],
+                             set_values=("--set-literal", f"{ca_path}=referenced-provider-ca"))["caSecretKeyRef"],
+           {"name": "referenced-provider-ca", "key": "ca.crt"}, "the pod's CA from a literal reference")
     disabled = tmp / "disabled.yaml"
     disabled.write_text(yaml.safe_dump({"oauth": {"enabled": False}}))
     pod = connector_manager_pod(chart, release, vals, disabled)
@@ -350,7 +358,10 @@ def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> N
     targets = {"image.name": "installation/connector-manager", "image.tag": "installation",
                "image.pullPolicy": "Always", "image.repository": "example.test/connectors",
                "registry.domain": "example.test", "namespaces.flux": "flux-system", "replicaCount": "2",
-               "muster.mcpServer.description": "Manage connectors"}
+               "muster.mcpServer.description": "Manage connectors",
+               "muster.mcpServer.labels.team/owner": "platform",
+               r"muster.mcpServer.labels.example\.test/owner": "platform",
+               "networkPolicy.musterPeers[0].podSelector.matchLabels.app": "muster"}
     for path, value in targets.items():
         ref = {"kind": "ConfigMap", "name": "installation-image", "targetPath": path, "literal": True, "optional": True}
         assert_literal_reference_trust(meta, current, legacy, ref, value)
@@ -376,6 +387,9 @@ def assert_literal_reference_trust(meta: str, current: Path, legacy: Path, ref: 
         # 0.5 accepts image.name and an integer replicaCount. Render the pod
         # with these two optional string references absent.
         override = () if path in ("image.repository", "replicaCount") else ("--set-literal", f"{path}={value}")
+        if "\\" in path:
+            # Flux handles escaped path separators with Helm's string parser.
+            override = ("--set-string", f"{path}={value}")
         actual = pod_trusted_issuer(current, release, vals, set_values=override)
         legacy_values = deepcopy(vals)
         del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
