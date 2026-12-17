@@ -264,6 +264,9 @@ knowledge:
 {{- include "agent-platform.validateRemovedComponents" . -}}
 {{- include "agent-platform.validateRemovedBackstageKeys" . -}}
 {{- include "agent-platform.validateRemovedModelKeys" . -}}
+{{- if and .Values.models (not (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent"))) -}}
+{{- fail "models requires the kagent component" -}}
+{{- end -}}
 {{- include "agent-platform.validateMusterRoute" . -}}
 {{- include "agent-platform.validateKagentCrds" . -}}
 {{- include "agent-platform.validateKagentSubcharts" . -}}
@@ -458,6 +461,35 @@ in. false wins over the chart's map in coalescing and fails its
 `if .Values.providers` gate. */ -}}
 {{- if eq $key "kagent" }}
 {{- $_ := set $vals "providers" false }}
+{{- with $root.Values.models }}
+{{- $objects := $vals.extraObjects | default list }}
+{{- $namespace := include "agent-platform.platformNamespace" $root }}
+{{- $defaults := $root.Values.default | default dict }}
+{{- $defaultModel := dig "model" "name" "" $defaults }}
+{{- range $name, $spec := . }}
+{{- if or (gt (len $name) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $name)) }}
+{{- fail (printf "models key %q must be a valid ModelConfig name" $name) }}
+{{- end }}
+{{- if not (kindIs "map" $spec) }}
+{{- fail (printf "models.%s must be an object" $name) }}
+{{- end }}
+{{- range $field := list "provider" "model" }}
+{{- $value := get $spec $field }}
+{{- if or (not (kindIs "string" $value)) (not $value) }}
+{{- fail (printf "models.%s.%s is required and must be a string" $name $field) }}
+{{- end }}
+{{- end }}
+{{- if contains "{{" (toJson $spec) }}
+{{- fail (printf "models.%s must contain literal values" $name) }}
+{{- end }}
+{{- $metadata := dict "name" $name "namespace" $namespace "labels" (dict "app.kubernetes.io/managed-by" "Helm") }}
+{{- if eq $name $defaultModel }}
+{{- $_ := set $metadata "annotations" (dict "agent-platform.giantswarm.io/is-default-model-config" "true") }}
+{{- end }}
+{{- $objects = append $objects (dict "apiVersion" "api.kagent.dev/v1alpha3" "kind" "ModelConfig" "metadata" $metadata "spec" $spec) }}
+{{- end }}
+{{- $_ := set $vals "extraObjects" $objects }}
+{{- end }}
 {{- /* After the change-over (agent-platform.changeOver) the platform's agents
 run on the WorkerPool copy in public-agents (platformPublicNamespace.workers.replicas),
 and the kagent namespace's pool, the source of every copy, runs no worker,

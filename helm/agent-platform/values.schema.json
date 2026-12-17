@@ -170,6 +170,30 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
+        "default": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "agent": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "modelName": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "model": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "agent-manager": {
             "type": "object",
             "additionalProperties": true
@@ -3029,6 +3053,10 @@
             "additionalProperties": true
         },
         "modelServing": {
+            "type": "object",
+            "additionalProperties": true
+        },
+        "models": {
             "type": "object",
             "additionalProperties": true
         },

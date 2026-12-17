@@ -825,14 +825,16 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[10] | string | `"skillManager"` |  |
 | components.agent-platform-connectivity.omitKeys[11] | string | `"skill-manager"` |  |
 | components.agent-platform-connectivity.omitKeys[12] | string | `"defaultAgent"` |  |
-| components.agent-platform-connectivity.omitKeys[13] | string | `"agent-platform-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[14] | string | `"platformPublicNamespace"` |  |
-| components.agent-platform-connectivity.omitKeys[15] | string | `"agentPlatformOrganizations.operator"` |  |
-| components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.approvalReader"` |  |
-| components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
-| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
-| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
-| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[13] | string | `"default"` |  |
+| components.agent-platform-connectivity.omitKeys[14] | string | `"models"` |  |
+| components.agent-platform-connectivity.omitKeys[15] | string | `"agent-platform-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[16] | string | `"platformPublicNamespace"` |  |
+| components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.approvalReader"` |  |
+| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
+| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
+| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
+| components.agent-platform-connectivity.omitKeys[22] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1632,6 +1634,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | skill-manager.observability.metrics.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | skill-manager.oauth.enabled | bool | `true` |  |
 | skill-manager.muster.mcpServer.enabled | bool | `true` |  |
+| models | object | `{}` |  |
+| default.model.name | string | `""` |  |
+| default.agent.modelName | string | `""` |  |
 | defaultAgent.displayName | string | `"General Assistant"` |  |
 | defaultAgent.description | string | `"Start here. Handles everyday tasks with your connectors and helps you find or create the right agent."` |  |
 | defaultAgent.modelConfig | string | `""` |  |

@@ -2043,6 +2043,8 @@ components:  # @schema additionalProperties: true
       - skillManager
       - skill-manager
       - defaultAgent
+      - default
+      - models
       # agent-platform-operator's values (components.agent-platform-operator);
       # the connectivity chart reads agentPlatformOrganizations, never this
       # block.
@@ -6050,6 +6052,22 @@ skill-manager:  # @schema skipProperties: true; additionalProperties: true
     mcpServer:
       enabled: true
 
+# Platform ModelConfigs installed by Helm, keyed by ModelConfig name.
+# Each entry takes model and provider settings and references existing credentials.
+# Organization models are managed separately.
+models: {}  # @schema type:object;additionalProperties:true
+
+# === Platform defaults ===
+default:
+  model:
+    # Platform default ModelConfig name in the platform agent namespace.
+    # Organization models and defaults are managed separately.
+    name: ""
+  agent:
+    # Model override for the platform General Assistant.
+    # Empty uses default.model.name.
+    modelName: ""
+
 # === Default agent (components.default-agent) ===
 defaultAgent:
   # The name people see for the default agent in the portal and Slack, and the
@@ -6057,9 +6075,7 @@ defaultAgent:
   displayName: "General Assistant"  # @schema minLength: 1
   # The default agent's one-line description in the portal's agent lists.
   description: "Start here. Handles everyday tasks with your connectors and helps you find or create the right agent."
-  # ModelConfig in kagent the default agent runs on. Empty: it gets the
-  # installation's default model once, when it has none (agent-manager sets it).
-  # Set it to pin or change the model.
+  # Deprecated alias for default.agent.modelName.
   modelConfig: ""
 
 # === Cluster manager (cluster-manager) ===
