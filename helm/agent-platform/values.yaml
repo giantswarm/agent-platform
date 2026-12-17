@@ -2016,6 +2016,7 @@ components:  # @schema additionalProperties: true
       # The meta chart renders the governed servers into Muster's configuration.
       - governedServers
       - credential-api
+      - modelManager.oauthSignIn
       # Read by the meta chart alone (merged into the four components' own
       # scheduling knobs before their releases render, agent-platform.scheduling.apply);
       # the connectivity chart never sees it.
