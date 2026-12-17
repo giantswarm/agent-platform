@@ -440,11 +440,11 @@ def test_google_trusted_issuer(meta: str, legacy: Path) -> None:
 def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: dict) -> None:
     platform_ca = ["--set", "global.identity.ca.secretName=dex-ca", "--set", "global.identity.ca.key=roots.pem"]
     cases = (
-        (release, {"name": "dex-ca", "key": "ca.crt"}),
+        (release, {"name": "dex-ca", "key": "ca.crt"}, ["platform", "dex-k8s-authenticator"]),
         (releases(meta, [*IDENTITY, *platform_ca,
                          "--set-json", 'global.identity.kubernetes.audiences=["dex-k8s-authenticator",""]',
                          "--set", f"{NAME}.muster.mcpServer.enabled=false"])[NAME],
-         {"name": "dex-ca", "key": "roots.pem"}),
+         {"name": "dex-ca", "key": "roots.pem"}, ["platform", "dex-k8s-authenticator"]),
         (releases(meta, [*IDENTITY, *platform_ca,
                          "--set", f"{NAME}.global.identity.issuerUrl=https://component-dex.ci.example.com/dex//",
                          "--set", f"{NAME}.global.identity.clientId=component-client",
@@ -452,11 +452,11 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
                          "--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["component-audience"]',
                          "--set", f"{NAME}.global.identity.ca.secretName=component-ca",
                          "--set", f"{NAME}.global.identity.ca.key=component.pem"])[NAME],
-         {"name": "component-ca", "key": "component.pem"}),
+         {"name": "component-ca", "key": "component.pem"}, ["component-client", "component-audience"]),
         (releases(meta, [*IDENTITY, *platform_ca,
                          "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.name=provider-ca",
                          "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.key=provider.pem"])[NAME],
-         {"name": "provider-ca", "key": "provider.pem"}),
+         {"name": "provider-ca", "key": "provider.pem"}, ["platform", "dex-k8s-authenticator"]),
     )
     with tempfile.TemporaryDirectory() as tmp:
         current = pull_chart(source["url"], source["ref"]["semver"], Path(tmp) / "current")
@@ -465,14 +465,14 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
         library = next(dep["version"] for dep in chart_metadata["dependencies"] if dep["name"] == "helm-mcp-lib")
         # 0.4.2 is a published reference for 0.8.0 once the selected chart moves on.
         legacy = current if library == "0.8.0" else pull_chart(source["url"], "0.4.2", Path(tmp) / "legacy")
-        for case, ca in cases:
+        for case, ca, audiences in cases:
             explicit = pod_trusted_issuer(current, case, case["values"])
             legacy_values = deepcopy(case["values"])
             del legacy_values["oauth"]["resourceServer"]["trustedIssuers"]
             expect(explicit, pod_trusted_issuer(legacy, case, legacy_values),
                    f"the pod's trusted issuer in {NAME} {version} with CA {ca['name']} against helm-mcp-lib 0.8.0")
             expect(explicit["caSecretKeyRef"], ca, "the CA Secret and key mounted in the pod")
-            expect("" in explicit["audiences"], False, "empty audiences are excluded from pod trust")
+            expect(explicit["audiences"], audiences, f"the pod's trusted audiences with CA {ca['name']}")
             pod = connector_manager_pod(current, case, case["values"])
             env = {item["name"]: item.get("value") for item in pod["containers"][0]["env"]}
             expect(env["OAUTH_AUTHORIZATION_SERVERS"], explicit["issuer"], "the pod advertises its trusted issuer by default")
