@@ -1527,12 +1527,9 @@ components:  # @schema additionalProperties: true
     # major-update ask. The outdated mark's notices go to a source's team
     # channel through klaus-gateway's team-review endpoint (klausGateway.url
     # and .audience, derived while klausGateway.reviews.enabled, which then
-    # lists the manager's ServiceAccount in its allowedCallers). The ceiling is
-    # the next minor: a toolchain-manager minor rolls in with the chart release
-    # that renders its values.
-    # 0.6.0 is the floor: the first stable release whose MCPServer carries its
-    # tool approval (spec.approval, giantswarm/giantswarm#38902), and whose chart takes observability.* and serviceMonitor.
-    versionRange: ">=0.6.0 <0.7.0"
+    # lists the manager's ServiceAccount in its allowedCallers). The range
+    # includes stable releases and admits RCs where gitops.prereleases is set.
+    versionRange: ">=0.7.1 <0.9.0"
     valuesFrom: toolchain-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
