@@ -2441,6 +2441,10 @@
         "provider": {
             "type": "string"
         },
+        "skillManager": {
+            "type": "object",
+            "additionalProperties": true
+        },
         "subscriptionID": {
             "type": "string"
         },
