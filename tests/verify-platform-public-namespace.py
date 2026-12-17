@@ -63,7 +63,7 @@ that overlap). The two renders must say:
   verify-tenant-modelconfigs');
 - the meta chart derives public-agents into kagent's
   authorization.includeNamespaces and into the controller-extensions'
-  KAGENT_EXTENSIONS_INCLUDE_NAMESPACE alike, after the kagent namespace or
+  includeNamespaces (extensions.yaml) alike, after the kagent namespace or
   after an own list; into agent-manager's kagent.additionalNamespaces, after an
   own list (Substrate's credential grants are verify-tenant-credentials', the
   Secret readers' namespaces verify-secret-readers');
@@ -242,17 +242,16 @@ def values(m, name):
 
 def check_derived(chart, conn, m):
     def kagent_include(m_):
-        controller = values(m_, "kagent")["controller"]
-        env = next((e["value"] for e in controller.get("env", []) if e["name"] == "KAGENT_EXTENSIONS_INCLUDE_NAMESPACE"), None)
-        return env
+        extensions = ((values(m_, "agent-platform-connectivity").get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {}
+        return extensions.get("includeNamespaces")
 
     kagent_ns = values(m, "agent-platform-operator")["platformNamespace"]
     got = kagent_include(m)
-    check(got == f"{kagent_ns},{PUBLIC}",
-          f"the extensions binary's KAGENT_EXTENSIONS_INCLUDE_NAMESPACE is {kagent_ns} and {PUBLIC} ({got})")
+    check(got == [kagent_ns, PUBLIC],
+          f"the extensions binary's includeNamespaces is {kagent_ns} and {PUBLIC} ({got})")
     own, _ = renders(chart, conn, "--set-json", 'kagent.controller.authorization.includeNamespaces=["kagent","team-a"]')
     got = kagent_include(own)
-    check(got == f"kagent,team-a,{PUBLIC}", f"an own includeNamespaces keeps its list and adds {PUBLIC} ({got})")
+    check(got == ["kagent", "team-a", PUBLIC], f"an own includeNamespaces keeps its list and adds {PUBLIC} ({got})")
 
     got = values(m, "agent-manager")["kagent"].get("additionalNamespaces")
     check(got == [PUBLIC], f"agent-manager manages {PUBLIC} beside the kagent namespace (kagent.additionalNamespaces {got})")

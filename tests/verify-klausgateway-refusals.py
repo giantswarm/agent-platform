@@ -8,14 +8,14 @@ Each case pins one property:
   floor of components.klaus-gateway.versionRange is below 4.11.0: the
   klaus-gateway release gets no refusals block (an older chart's closed schema
   refuses it), the kagent controller's binary no session reader
-  (KAGENT_EXTENSIONS_SESSION_READER), the connectivity release
+  (sessionReader in extensions.yaml), the connectivity release
   refusals.enabled false and no -klausgateway-refusals-egress policy;
 - with the floor raised, Slack, kagent and Substrate on and the controller
   in the kubernetes mode, the klaus-gateway release gets refusals enabled with
   the derived egressService, kagentTarget and kagentAudience, and its own keys
   (agentURLTemplate) beside them; the controller's binary admits
   agent-platform/klaus-gateway as its session reader with the token audience
-  (KAGENT_EXTENSIONS_MACHINE_AUDIENCE), the connectivity release admits
+  (machineAudience in extensions.yaml), the connectivity release admits
   klaus-gateway's pods to its API port (kagent.controller.networkPolicy.from)
   and opens the
   gateway's egress to atenet-egress's stats port and the controller's API
@@ -145,16 +145,16 @@ def session_reader_grant(docs: list) -> tuple:
     return (role["rules"] if role else None, binding["subjects"] if binding else None)
 
 
-def binary_env(docs: list) -> dict:
-    """The kagent-extensions binary's settings on the kagent release's controller."""
-    return {e["name"]: e.get("value") for e in values(docs, "kagent")["controller"].get("env") or []}
+def binary_config(docs: list) -> dict:
+    """The kagent-extensions binary's extensions.yaml (the connectivity release's kagent.controller.extensionsConfig)."""
+    return ((values(docs, "agent-platform-connectivity").get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {}
 
 
 def state(docs: list) -> tuple:
     kg = values(docs, "klaus-gateway").get("refusals")
     conn = values(docs, "agent-platform-connectivity")
     peers = (((conn.get("kagent") or {}).get("controller") or {}).get("networkPolicy") or {}).get("from", [])
-    return (kg, binary_env(docs).get("KAGENT_EXTENSIONS_SESSION_READER") or None, PEER in peers,
+    return (kg, binary_config(docs).get("sessionReader") or None, PEER in peers,
             conn["klausGateway"].get("refusals", {}).get("enabled"))
 
 
@@ -183,7 +183,7 @@ def main() -> None:
            "floor raised: the klaus-gateway release runs the notices with the derived targets and its own keys")
     expect((reader, peer, conn), (READER, True, True),
            "floor raised: the controller admits klaus-gateway as session reader and to its API port, connectivity on")
-    expect(binary_env(docs).get("KAGENT_EXTENSIONS_MACHINE_AUDIENCE"), "kagent",
+    expect(binary_config(docs).get("machineAudience"), "kagent",
            "floor raised: the controller's TokenReview audience is the gateway's token audience")
     for flavor in ("kubernetes", "cilium"):
         cdocs = connectivity(render(["--set", f"networkPolicy.flavor={flavor}"], floors=True))

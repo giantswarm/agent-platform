@@ -1,0 +1,23 @@
+{{- /*
+The kagent-extensions binary's extensions.yaml, which the meta chart derives
+(agent-platform.kagent.extensions) and mounts into the kagent controller at
+/etc/kagent-extensions. The kagent release dependsOn this one, so the
+ConfigMap exists before the controller starts.
+*/ -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent") }}
+{{- $kagent := .Values.kagent | default dict }}
+{{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
+{{- with dig "controller" "extensionsConfig" dict $kagent }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $kagent.fullnameOverride | default "kagent" }}-controller-extensions
+  namespace: {{ $kagentNs }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+data:
+  extensions.yaml: |
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+{{- end }}
