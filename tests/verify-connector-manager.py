@@ -337,6 +337,17 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
     expect(pod_trusted_issuer(legacy, literal_ca, literal_ca["values"],
                              set_values=("--set-literal", f"{ca_path}=referenced-provider-ca"))["caSecretKeyRef"],
            {"name": "referenced-provider-ca", "key": "ca.crt"}, "the pod's CA from a literal reference")
+    audience_path = "global.identity.kubernetes.audiences[1]"
+    audience_ref = {**ref, "targetPath": audience_path, "literal": True}
+    literal_audience = releases(meta, [*IDENTITY,
+                                       "--set-json", 'global.identity.kubernetes.audiences=["kube-original"]',
+                                       "--set-json", f"components.{NAME}.valuesFromRefs={json.dumps([audience_ref])}"])[NAME]
+    audience_values = literal_audience["values"]
+    expect(trusted_issuers(audience_values), None, "inline trust leaves the referenced audience effective")
+    issuer_with_audience = pod_trusted_issuer(legacy, literal_audience, audience_values,
+                                             set_values=("--set-literal", f"{audience_path}=kube-appended"))
+    expect(issuer_with_audience["audiences"], ["platform", "kube-original", "kube-appended"],
+           "the pod's audiences after a literal reference appends a Kubernetes audience")
     disabled = tmp / "disabled.yaml"
     disabled.write_text(yaml.safe_dump({"oauth": {"enabled": False}}))
     pod = connector_manager_pod(chart, release, vals, disabled)
