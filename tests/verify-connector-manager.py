@@ -421,6 +421,22 @@ def assert_literal_reference_trust(meta: str, current: Path, legacy: Path, ref: 
         expect(actual.get("caSecretKeyRef"), ca, f"pod CA with a literal {path} reference")
 
 
+def test_google_trusted_issuer(meta: str, legacy: Path) -> None:
+    issuer = "https://accounts.google.com"
+    for provider_type in ("global.identity.type", f"{NAME}.oauth.authorizationServer.openIDProvider.type"):
+        release = releases(meta, [*IDENTITY, "--set", f"global.identity.issuerUrl={issuer}",
+                                  "--set", f"{provider_type}=google",
+                                  "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.client.id=google-client",
+                                  "--set-json", 'global.identity.kubernetes.audiences=["kube-google"]'])[NAME]
+        vals = release["values"]
+        expect(trusted_issuers(vals), None, f"Google via {provider_type} leaves trust to the published chart")
+        expect(pod_trusted_issuer(legacy, release, vals), {
+            "issuer": issuer, "jwksURI": "https://www.googleapis.com/oauth2/v3/certs",
+            "audiences": ["google-client", "kube-google"], "acceptedTypHeaders": ["JWT"], "openIDProvider": True,
+        }, f"the pod's Google trust via {provider_type}")
+    ok("Google ID tokens retain the published chart's issuer, keys and audiences")
+
+
 def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: dict) -> None:
     platform_ca = ["--set", "global.identity.ca.secretName=dex-ca", "--set", "global.identity.ca.key=roots.pem"]
     cases = (
@@ -461,6 +477,7 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
                "the pod's trusted audiences with a custom list")
         test_referenced_trusted_issuers(meta, current, legacy, Path(tmp))
         test_unrelated_values_reference(meta, current, legacy)
+        test_google_trusted_issuer(meta, legacy)
     ok(f"{source['url']} {source['ref']['semver']} selected {version} (helm-mcp-lib {library}); pod trust matches helm-mcp-lib 0.8.0")
 
 
