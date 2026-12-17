@@ -244,10 +244,6 @@ spec:
         pathPrefix: /agent-manager
         timeouts:
           request: 100s
-      skillManager:
-        namespace: default
-        serviceTokenSecret: skill-manager-service-token
-        url: http://skill-manager.default.svc.cluster.local:8080
     agentPlatformOrganizations:
       apiHostnames: []
       enabled: false
@@ -3001,42 +2997,54 @@ spec:
       registry: gsoci.azurecr.io
     muster:
       mcpServer:
-        auth:
-          forwardToken: true
-          requiredAudiences:
-          - dex-k8s-authenticator
         enabled: true
     networkPolicy:
-      gatewayPeers:
-      - podSelector:
-          matchLabels:
-            app.kubernetes.io/name: muster
-      - podSelector:
-          matchLabels:
-            app.kubernetes.io/name: agentgateway
-      - podSelector:
-          matchLabels:
-            app.kubernetes.io/name: agent-manager
-      - namespaceSelector:
-          matchLabels:
-            kubernetes.io/metadata.name: kagent
-      ingressNamespaces: []
+      ingress:
+      - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: muster
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agentgateway
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent-manager
+        ports:
+        - port: http
+          protocol: TCP
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: alloy-metrics
+              app.kubernetes.io/name: alloy
+        ports:
+        - port: metrics
+          protocol: TCP
     oauth:
-      dex:
-        allowPrivateURLs: false
+      authorizationServer:
+        openIDProvider:
+          client:
+            id: skill-manager
+            secretKeyRef:
+              key: dex-client-secret
+              name: skill-manager-dex-client
+          issuer: https://dex.ci.example.com
       enabled: true
     observability:
+      metrics:
+        serviceMonitor:
+          enabled: false
+          interval: 60s
+          labels:
+            observability.giantswarm.io/tenant: giantswarm
       otel:
         endpoint: http://otlp-gateway.kube-system.svc:4317
         headers: X-Scope-OrgID=giantswarm
         protocol: grpc
-    serviceMonitor:
-      enabled: false
-      interval: 60s
-      labels:
-        observability.giantswarm.io/tenant: giantswarm
-    serviceToken:
-      secretName: skill-manager-service-token
     sources:
     - path: skills
       readOnly: true
@@ -3825,7 +3833,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.5.0 <0.6.0"
+    semver: ">=0.6.0 <0.7.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1

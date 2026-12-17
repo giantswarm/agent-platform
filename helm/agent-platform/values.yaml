@@ -1306,9 +1306,13 @@ components:  # @schema additionalProperties: true
     # without it. The ceiling is the next minor: a skill-manager minor rolls
     # in with the chart release that renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    # 0.5.0 is the floor: the first stable release whose MCPServer carries its
-    # tool approval (spec.approval, giantswarm/giantswarm#38902), and whose NetworkPolicy takes networkPolicy.gatewayPeers.
-    versionRange: ">=0.5.0 <0.6.0"
+    # 0.6.0 is the floor: its chart renders through helm-mcp-lib (the values
+    # this chart derives: oauth on helm-mcp-lib's layout, networkPolicy.ingress
+    # and .egress, observability.metrics), muster signs in at its own
+    # authorization server, and it keeps people's GitHub grants in its OAuth
+    # storage, the platform Valkey as its own user
+    # (agent-platform.skillManager.valkey).
+    versionRange: ">=0.6.0 <0.7.0"
     valuesFrom: skill-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
     # app); the reference is dropped at render time when muster is off.
@@ -5999,19 +6003,25 @@ skillManager:
     secretName: agent-platform-shared-skills-token
 
 # Values forwarded verbatim to the skill-manager component release
-# (giantswarm/skill-manager). Derived, not set here: sources (from
-# skills.platformSource and skillManager.sources; a list set here fails the
-# render), networkPolicy.ingressNamespaces (its callers' namespaces: muster's,
-# the portal's, agent-manager's and the kagent namespace of agent-manager's
-# migrate run, after the block's own) and serviceToken.secretName (the
-# platform's bearer for that run, a Secret the connectivity release generates,
-# while agent-manager pins through the skill-manager). Identity as for
-# model-manager: an OAuth 2.1 resource server validating the session's token
-# muster forwards (its MCPServer CR, labelled for the agent-platform tool
-# group) and the one agent-manager forwards on its REST calls, acting as the
-# person; the issuer, client, secret and CA fall back to global.identity
-# inside the chart, and what both leave unset is filled from muster's login
-# (muster.muster.oauth.server, agent-platform.identity.apply). GitHub is read with the App (github.app.secretName) or
+# (giantswarm/skill-manager), on helm-mcp-lib's layout. Derived, not set here:
+# sources (from skills.platformSource and skillManager.sources; a list set
+# here fails the render); networkPolicy.ingress (muster, agentgateway and
+# agent-manager in its namespace and its callers' namespaces: muster's, the
+# portal's and agent-manager's) unless set here; and its OAuth
+# (agent-platform.skillManager.applyIdentity). muster signs in at its own
+# authorization server, https://<fullname>.<global.domain>, served on that host
+# by the connectivity release (skillManager.route); people sign in there at the
+# OpenID Provider as its own client, skill-manager, whose redirect URI
+# <issuer>/oauth/callback and Secret skill-manager-dex-client (key
+# dex-client-secret) the installation registers at Dex. agent-manager and the
+# portal forward the person's ID token of muster's client, which its
+# resource server trusts (oauth.resourceServer.trustedIssuers). With the
+# platform Valkey's user skill-manager declared
+# (valkey.valkey.auth.aclUsers.skill-manager.passwordKey, the key of its
+# password in the Valkey's users Secret), its tokens, clients and GitHub
+# grants are kept there under <its namespace>:skill-manager:, and its
+# NetworkPolicy reaches the Valkey (agent-platform.skillManager.valkey).
+# GitHub is read with the App (github.app.secretName) or
 # token Secret (github.tokenSecret.name) set here; empty: anonymous, public
 # repositories only. The connectivity chart registers it as muster's MCP
 # backend (networkPolicy.mcpBackends.skill-manager, derived) and opens
@@ -6025,24 +6035,21 @@ skill-manager:  # @schema skipProperties: true; additionalProperties: true
       endpoint: auto
       protocol: auto
       headers: auto
+    metrics:
+      # `auto` (the default) follows the resolved
+      # global.observability.metrics.serviceMonitor.enabled.
+      serviceMonitor:
+        enabled: auto  # auto | true | false
+        interval: 60s
+        # Routes the scrape to the right Mimir instance in the GS Observability
+        # Platform.
+        labels:
+          observability.giantswarm.io/tenant: giantswarm
   oauth:
     enabled: true
-    dex:
-      allowPrivateURLs: false
   muster:
     mcpServer:
       enabled: true
-      auth:
-        forwardToken: true
-        requiredAudiences:
-          - dex-k8s-authenticator
-  serviceMonitor:
-    enabled: auto  # auto | true | false
-    interval: 60s
-    # Routes the scrape to the right Mimir instance in the GS Observability
-    # Platform.
-    labels:
-      observability.giantswarm.io/tenant: giantswarm
 
 # === Default agent (components.default-agent) ===
 defaultAgent:
