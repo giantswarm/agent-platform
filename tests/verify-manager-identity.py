@@ -326,9 +326,9 @@ def main() -> None:
 
     expect("model-manager has no explicit trust by default", "resourceServer" in oauth(rels, "model-manager"), False)
     forwarded_dex = [*base, *ALL_ON, *LOGIN, *sets(
-        "components.model-manager.forwardedDexIDTokens.enabled=true",
-        "components.model-manager.forwardedDexIDTokens.includeKubernetesAudiences=true",
-        "components.agent-manager.forwardedDexIDTokens.enabled=true",
+        "components.model-manager.dexIDTokenCompatibility.enabled=true",
+        "components.model-manager.dexIDTokenCompatibility.acceptKubernetesAudiences=true",
+        "components.agent-manager.dexIDTokenCompatibility.enabled=true",
         f"global.identity.issuerUrl={ISSUER}",
         f"global.identity.clientId={CLIENT}",
         "global.identity.kubernetes.audiences={installation-api}",
@@ -353,7 +353,7 @@ def main() -> None:
            oauth(compatibility_releases, "agent-manager")["resourceServer"]["trustedIssuers"][0]["audiences"],
            [CLIENT])
     own_login = releases(meta, [*base, *ALL_ON, *LOGIN, *sets(
-        "components.model-manager.forwardedDexIDTokens.enabled=true",
+        "components.model-manager.dexIDTokenCompatibility.enabled=true",
         "model-manager.oauth.authorizationServer.openIDProvider.client.id=model-manager-client",
     )])
     expect("model-manager trusts Muster's client when it has its own login",

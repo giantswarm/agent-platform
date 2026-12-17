@@ -51,8 +51,8 @@ knowledge:
       side by side (substrate: the WorkerPool's worker image).
   valuesFrom    — name of the TOP-LEVEL values block passed straight through to
       this release's values. Omit for components that take no values.
-  forwardedDexIDTokens — opt in to accepting Dex ID tokens forwarded by
-      Muster for a component with inline OAuth values. See docs/reference.md.
+  dexIDTokenCompatibility — allow Dex ID tokens as MCP bearers during
+      migration to resource-bound access tokens. See docs/reference.md.
   valuesFile    — a values file of this chart (.Files) taken as the release's
       values instead of a block (agent-platform.componentValuesFile: a skills[]
       entry not pinned to a full commit is dropped, the unstamped release
@@ -366,8 +366,8 @@ guards and wires what the manager releases run with. */ -}}
 {{- include "agent-platform.identity.apply" (dict "values" $shaped) -}}
 {{- if and $roster.muster.enabled (dig "muster" "muster" "oauth" "server" "enabled" true $shaped) -}}
 {{- range $name, $component := $root.Values.components -}}
-{{- if and (index $roster $name).enabled (dig "forwardedDexIDTokens" "enabled" false $component) -}}
-{{- include "agent-platform.oauth.applyForwardedDexIDTokenTrust" (dict "values" $shaped "name" $name "component" $component) -}}
+{{- if and (index $roster $name).enabled (dig "dexIDTokenCompatibility" "enabled" false $component) -}}
+{{- include "agent-platform.oauth.applyDexIDTokenCompatibility" (dict "values" $shaped "name" $name "component" $component) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

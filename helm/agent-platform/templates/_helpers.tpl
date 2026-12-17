@@ -6470,7 +6470,7 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- if not $as }}{{ $_ := unset $oauth "authorizationServer" }}{{ end -}}
 {{- end -}}
 
-{{- define "agent-platform.oauth.applyForwardedDexIDTokenTrust" -}}
+{{- define "agent-platform.oauth.applyDexIDTokenCompatibility" -}}
 {{- $component := .component -}}
 {{- if and $component.valuesFrom (not $component.valuesFromRefs) -}}
 {{- $values := .values -}}
@@ -6486,11 +6486,11 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- $login := include "agent-platform.identity.musterLogin" $values | fromJson -}}
 {{- if and $login (eq ($provider.type | default $identity.type | default "dex") "dex") -}}
 {{- $platformIdentity := dig "identity" dict $values.global -}}
-{{- $setting := printf "components.%s.forwardedDexIDTokens" .name -}}
+{{- $setting := printf "components.%s.dexIDTokenCompatibility" .name -}}
 {{- $issuer := required (printf "%s needs Muster's Dex issuer" $setting) ($login.issuerURL | default $platformIdentity.issuerUrl) -}}
 {{- $clientID := required (printf "%s needs Muster's Dex client ID" $setting) ($login.clientID | default $platformIdentity.clientId) -}}
 {{- $audiences := list $clientID -}}
-{{- if $component.forwardedDexIDTokens.includeKubernetesAudiences -}}
+{{- if $component.dexIDTokenCompatibility.acceptKubernetesAudiences -}}
 {{- $audiences = concat $audiences (dig "kubernetes" "audiences" list $identity) | compact | uniq -}}
 {{- end -}}
 {{- $entry := dict "issuer" $issuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $issuer)) "openIDProvider" true

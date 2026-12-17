@@ -289,7 +289,9 @@ The OAuth issuer, client, secret and base URL come from the block, else from `gl
 
 model-manager renders its policy through helm-mcp-lib. The meta chart converts `modelManager.networkPolicy` inputs into native `model-manager.networkPolicy` or `model-manager.ciliumNetworkPolicy` rules. Connectivity retains its policies during the ownership transition so existing pods stay isolated if the component upgrade is delayed. Policies are additive: native overrides cannot revoke the retained grants, including cluster-wide metrics access, until cleanup after rollout proof (giantswarm/giantswarm#39788).
 
-For a manager that accepts Dex ID tokens forwarded by Muster, set `components.<name>.forwardedDexIDTokens.enabled: true`. The chart writes an explicit resource-server trust entry with the effective Dex issuer, login client ID and CA. Set `includeKubernetesAudiences: true` on that same block only for managers that already accept those audiences as MCP bearers. A manager's explicit `oauth.resourceServer.trustedIssuers` takes precedence. When a component uses `valuesFromRefs`, configure the trust list and compatibility setting in the referenced values, which Flux resolves after the platform chart renders.
+During the transition to resource-bound MCP access tokens, `components.<name>.dexIDTokenCompatibility.enabled: true` lets the manager accept Dex ID tokens with Muster's login client ID as an audience. The resource server checks the token against the issuer and allowed audiences regardless of how the token reaches it. `acceptKubernetesAudiences: true` also accepts Dex ID tokens carrying the installation's Kubernetes audiences. MCP requires access tokens issued for the MCP server, so remove both settings once its callers use those tokens.
+
+A manager's explicit `oauth.resourceServer.trustedIssuers` takes precedence. When a component uses `valuesFromRefs`, configure the trust list and compatibility setting in the referenced values, which Flux resolves after the platform chart renders.
 
 `make verify-managers` covers the wiring and the guards.
 
