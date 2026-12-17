@@ -19,7 +19,9 @@ The stricter of the connector's and the agent's setting holds. A person calling 
 - **trusted**: an agent runs what the connector allows. It still asks before it adds or repoints a connector, changes approval settings, grants access or exceptions, authors workflows, or changes muster's configuration (the floors).
 - **governed**: besides the floors, an agent asks before any tool of a governed server that is not on its `safe` list in `governedServers`, so a new or renamed tool asks until someone lists it.
 
-Agent Platform ships the managed connector floors. Model Manager's `add_backend` and `add_serving_backend` both require approval from agents in either mode. Use `governance.roleFloors` to add tool names to a role or declare a role for your own connector.
+Floors for your own servers go under `governance.roleFloors`; they add to the built-in ones and never narrow them.
+
+With the Model Manager MCPServer enabled, the chart adds `add_serving_backend` to the `modelManager` role floor in both modes. Muster 5.78 and 5.79 supply the built-in floor for `add_backend`.
 
 ```yaml
 governance:
@@ -39,7 +41,6 @@ Whoever can change these values can switch the mode or shorten a safe list, and 
 - Asking needs muster's OAuth server with Dex sign-in, Valkey and `muster.muster.oauth.mcpClient.publicUrl`; without them every call that would ask is refused (`approval.unavailable`), never run.
 - An agent with nobody to open the approval link runs only what is Allow; the rest expires.
 - `governed` fails the render below the release floors (`agent-platform.muster.governanceFloor` and the others in `values.yaml`); a safe list naming a floor, or a `role` declared nowhere, fails muster's start.
-- The chart refuses to render missing or malformed managed connector floors. An enabled agent-manager, connector-manager, model-manager or toolchain-manager MCPServer must keep its platform role, even when you change its name or namespace.
 - The editor groups default to a ServiceAccount nobody can authenticate as, so until you name your admin groups only cluster admins change approval.
 - muster refuses every connector's tools while the `MCPServer` CRD lacks `spec.approval`.
 - A session with an agent is refused unless agent-manager can read the HelmRelease that renders it: its own, the default agent's, or one in a trusted release namespace (`agent-manager.muster.toolApproval.releaseNamespaces`). The chart trusts its own GitOps namespace (`gitops.namespace`, else the release namespace), so agents you deploy through it start sessions; whoever may write HelmReleases there decides those agents' settings. Add a namespace to the list only if its writers are trusted the same way.
