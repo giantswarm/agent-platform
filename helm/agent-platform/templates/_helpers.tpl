@@ -6440,7 +6440,7 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
-{{- $signIn := and (dig "model-manager" "enabled" true ($v.components | default dict)) (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $block) -}}
+{{- $signIn := and (dig "model-manager" "enabled" true ($v.components | default dict)) (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $block) (dig "oauth" "authorizationServer" "openIDProvider" "client" "id" "" $block) -}}
 {{- if and $domain (or $signIn (dig "githubOAuth" "provider" "" $block) (dig "github" "oauthClient" "existingSecret" "" $block)) -}}
 {{- $issuer = printf "https://%s.%s" ($block.fullnameOverride | default "model-manager") $domain -}}
 {{- end -}}
@@ -8260,7 +8260,7 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 {{- define "agent-platform.modelManager.connectRoute" -}}
 {{- $chart := index .Values "model-manager" | default dict -}}
 {{- $route := dict -}}
-{{- $signIn := dig "oauth" "resourceServer" "requireResourceAccessTokens" false $chart -}}
+{{- $signIn := and (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $chart) (dig "oauth" "authorizationServer" "openIDProvider" "client" "id" "" $chart) -}}
 {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (or $signIn (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart)) -}}
 {{- if and $signIn (or (not (dig "oauth" "enabled" true $chart)) (not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster"))) (not (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict)))) -}}
 {{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires OAuth on Model Manager and Muster" -}}
