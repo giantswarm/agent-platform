@@ -1,6 +1,6 @@
 ---
 name: agent-platform-portal
-description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail and the phone's bottom bar, the session view, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies), Usage, the Platform section's Clusters and Environments (which environments a person can use, whether the Agent Platform is available on one, its Kubernetes version, its Grafana), Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
+description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail and the phone's bottom bar, the session view, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies), Usage, the Platform section's Clusters (creating and deleting a cluster) and Environments (which environments a person can use, whether the Agent Platform is available on one, its Kubernetes version, its Grafana), Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
 metadata:
   version: "1.2.0"
 ---
@@ -24,8 +24,8 @@ The same labels hold on a desktop and on a phone.
 - **Customize** (`/customize`): the tabs below.
 - **Usage** (`/usage`): model spend, tokens and tool calls over 7, 30 or 90 days or a calendar month,
   for the whole platform, by organization, and for the person's own sessions.
-- **Platform** (`/platform`): clusters and environments, only where the portal turns the Platform
-  section on (below).
+- **Platform** (`/platform`): clusters (create and delete them too) and environments, only where
+  the portal turns the Platform section on (below).
 - **Profile and settings** (a menu): **Organizations**, the person's profile, sign out. The bell
   beside it is the notification inbox: sessions that need the person and connectors waiting for
   their sign-in.
@@ -86,10 +86,14 @@ with the **Owner** filter.
 
 ## Platform
 
-Two tabs, **Clusters** and **Environments**, read as the person. No release or pipeline is shown.
+Two tabs, **Clusters** and **Environments**; everything there acts as the person. No release or
+pipeline is shown.
 
 - **Clusters** (`/platform/clusters`): the clusters of every environment the person can read; a row
   opens the cluster's page. `/platform/clusters?environment=<installation>` opens it filtered to one.
+  **Create cluster** (a wizard, `/platform/clusters/new`) is offered where an environment's
+  cluster-manager can create one; a cluster it created has **Delete cluster…** in its page's ⋮ menu.
+  Where either cannot be used, it is disabled with the reason.
 - **Environments** (`/platform/environments`): a row per installation (environment) the portal is
   connected to, with provider (AWS, Azure, vSphere, Cloud Director), region, the management
   cluster's Kubernetes version and the Agent Platform status; one it cannot reach is listed with the
