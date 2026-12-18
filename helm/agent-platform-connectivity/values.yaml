@@ -4020,6 +4020,21 @@ mcp-kubernetes:  # @schema skipProperties: true; additionalProperties: true
     # What the Dev Portal shows under the name (the MCPServer's
     # spec.description), at most 500 characters. Empty renders none.
     description: "Resources, events and pod logs of this installation's cluster, and the health of its workload clusters"
+    # The MCPServer's OAuth settings beside its sign-in at the server's own
+    # authorization server (spec.auth, with the server's OAuth on), named as an
+    # agent-platform-mcps entry names them. grantScope subject files a person's
+    # sign-in under the person, so every session of theirs uses it, their
+    # agents' Sessions included, which reach muster on a session of their own
+    # with the Actor's JWT (giantswarm/giantswarm#39102). authorizationServer
+    # pins the issuer the grant is filed under (issuer: the server's public
+    # URL, mcp-kubernetes' mcpKubernetes.oauth.baseURL; grantScope: subject),
+    # rendered as written: muster reaches the server on its in-cluster Service
+    # URL, and gives a discovered subject-scoped grant to another session only
+    # when its resource is on that URL's origin. Unset, nothing is pinned and
+    # the grant serves the session that signed in.
+    auth:
+      grantScope: subject
+      authorizationServer: {}
     # The connector's tool approval (spec.approval; see
     # https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md):
     # `rule` (Allow | Ask | Block) for a tool without its own entry, new ones
