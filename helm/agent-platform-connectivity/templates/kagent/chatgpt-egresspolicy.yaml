@@ -9,25 +9,25 @@ releases for the Session's person, on the Codex backend's path only. A person
 who has not connected ChatGPT gets the gateway's refusal, and no turn runs on
 anybody else's account.
 */ -}}
-{{- if include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent") }}
-{{- with dig "chatgptLogin" dict (.Values.kagent | default dict) }}
+{{- with include "agent-platform.kagent.chatgptLogin" . }}
+{{- $policy := fromJson . }}
+{{- $login := $.Values.kagent.chatgptLogin }}
 ---
 apiVersion: api.kagent.dev/v1alpha3
 kind: EgressPolicy
 metadata:
-  name: chatgpt
-  namespace: {{ $.Values.kagent.namespaceOverride | default $.Release.Namespace }}
+  name: {{ $policy.name }}
+  namespace: {{ $policy.namespace }}
   labels:
     {{- include "labels.common" $ | nindent 4 }}
 spec:
   destinations:
-    - origin: {{ .origin | quote }}
+    - origin: {{ $login.origin | quote }}
       authentication:
         header: Authorization
         prefix: "Bearer "
-        pathPrefix: {{ .pathPrefix | quote }}
+        pathPrefix: {{ $login.pathPrefix | quote }}
         credentialProvider:
-          name: {{ .authority | quote }}
-          path: {{ .path | quote }}
-{{- end }}
+          name: {{ $login.authority | quote }}
+          path: {{ $login.path | quote }}
 {{- end }}

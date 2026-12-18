@@ -14,7 +14,7 @@ In a Slack thread someone else started, every turn runs on the subscription of t
 
 ## What an installation enables
 
-A ModelConfig declared next to the agents: an OpenAI model with no `apiKeySecret`, whose `baseUrl` is the ChatGPT Codex backend, and the Responses API. An agent on it names the EgressPolicy `chatgpt` in `spec.egressPolicyRefs`.
+A ModelConfig declared next to the agents: an OpenAI model with no `apiKeySecret`, whose `baseUrl` is the ChatGPT Codex backend, and the Responses API. An agent on it names the EgressPolicy `chatgpt` in `spec.egressPolicyRefs`. After every install and upgrade, the connectivity release adds that ref to each Agent of the kagent namespace whose template names such a ModelConfig and lacks it.
 
 ```yaml
 apiVersion: api.kagent.dev/v1alpha3

@@ -17,6 +17,9 @@ kagent namespace:
   cluster-admin, and a cluster-admin's EgressPolicy with three distinct
   secretKeyRefs too (an editor writes no EgressPolicy);
 - an Agent written before the policy with six references takes an annotation;
+- an Agent naming a Secret the editor may not get takes a new
+  egressPolicyRefs entry from him (the ChatGPT login refs hook's patch) and
+  is refused one that changes its template too;
 - for a ModelConfig writer who may not get its key (with llmRouting on), an
   update that moves the baseUrl to the LLM listener URL the release renders,
   with the same provider, apiKeySecret and apiKeySecretKey, is admitted; a
@@ -184,6 +187,7 @@ def fixtures():
            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "modeler"}, "subjects": modeler})
     # Written before the policy.
     must(create(agent("legacy", *[READABLE[0]] * 6), as_=None, dry=False), "create the legacy Agent")
+    must(create(agent("locked", PLATFORM_SECRET), as_=None, dry=False), "create the Agent naming a platform Secret")
     must(create(model_config("platform", OLD_LISTENER), as_=None, dry=False), "create the platform ModelConfig")
 
 
@@ -215,6 +219,13 @@ def prove():
     case("an Agent written before the policy with six references to one Secret takes a spec change",
          kubectl(["patch", "agents.api.kagent.dev", "legacy", "-n", KAGENT, "--type=merge", "--dry-run=server",
                   "-p", json.dumps({"spec": {"template": {"inline": {"description": "changed"}}}})], as_=EDITOR, groups=()))
+    case("an Agent naming a Secret its writer may not get takes an egressPolicyRefs entry",
+         kubectl(["patch", "agents.api.kagent.dev", "locked", "-n", KAGENT, "--type=merge", "--dry-run=server",
+                  "-p", json.dumps({"spec": {"egressPolicyRefs": [{"name": "chatgpt"}]}})], as_=EDITOR, groups=()))
+    case("an Agent naming a Secret its writer may not get is refused an egressPolicyRefs entry with a template change",
+         kubectl(["patch", "agents.api.kagent.dev", "locked", "-n", KAGENT, "--type=merge", "--dry-run=server",
+                  "-p", json.dumps({"spec": {"egressPolicyRefs": [{"name": "chatgpt"}],
+                                             "template": {"inline": {"description": "changed"}}}})], as_=EDITOR, groups=()), refused=True)
     case("a ModelConfig whose key its writer may not get moves to the LLM listener with the same key",
          patch_mc("platform", {"spec": {"anthropic": {"baseUrl": LISTENER}}}))
     case("a ModelConfig whose key its writer may not get moves to the listener and another model",

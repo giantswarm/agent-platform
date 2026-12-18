@@ -16195,6 +16195,15 @@ spec:
       expression: >-
         request.operation == 'CREATE' ||
         (has(object.spec) ? dyn(object.spec) : dyn({})) != (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
+    # An Agent's egressPolicyRefs name no Secret: an update that changes them
+    # alone is admitted.
+    - name: not-egress-policy-refs-alone
+      expression: >-
+        request.operation == 'CREATE' || request.resource.resource != 'agents' ||
+        !has(object.spec) || !has(oldObject.spec) ||
+        dyn(object.spec).exists(k, k != 'egressPolicyRefs' &&
+        (!(k in dyn(oldObject.spec)) || dyn(object.spec)[k] != dyn(oldObject.spec)[k])) ||
+        dyn(oldObject.spec).exists(k, k != 'egressPolicyRefs' && !(k in dyn(object.spec)))
   # The objects read untyped: the policy matches its kinds of every served
   # version.
   variables:
