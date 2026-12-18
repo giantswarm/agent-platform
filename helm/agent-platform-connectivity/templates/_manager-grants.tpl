@@ -1,8 +1,9 @@
 {{- define "agent-platform.tokenExchangeEndpoint" -}}
 {{- $broker := dict -}}
-{{- $url := dig "github" "tokenExchange" "tokenEndpoint" "" .chart -}}
+{{- $endpoint := dig "github" "oauth" "tokenExchange" "tokenEndpoint" "" .chart -}}
+{{- $url := $endpoint | default (dig "github" "tokenExchange" "tokenEndpoint" "" .chart) -}}
 {{- if and .oauthOn $url -}}
-{{- $key := printf "%s.github.tokenExchange.tokenEndpoint" .component -}}
+{{- $key := printf "%s.github.%stokenExchange.tokenEndpoint" .component (ternary "oauth." "" (not (empty $endpoint))) -}}
 {{- if not (regexMatch "^https://[^/]+" $url) -}}
 {{- fail (printf "%s requires an HTTPS broker endpoint" $key) -}}
 {{- end -}}

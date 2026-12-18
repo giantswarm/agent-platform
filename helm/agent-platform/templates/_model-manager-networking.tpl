@@ -39,9 +39,10 @@
 
 {{- define "agent-platform.tokenExchangeEndpoint" -}}
 {{- $broker := dict -}}
-{{- $url := dig "github" "tokenExchange" "tokenEndpoint" "" .chart -}}
+{{- $endpoint := dig "github" "oauth" "tokenExchange" "tokenEndpoint" "" .chart -}}
+{{- $url := $endpoint | default (dig "github" "tokenExchange" "tokenEndpoint" "" .chart) -}}
 {{- if and .oauthOn $url -}}
-{{- $key := printf "%s.github.tokenExchange.tokenEndpoint" .component -}}
+{{- $key := printf "%s.github.%stokenExchange.tokenEndpoint" .component (ternary "oauth." "" (not (empty $endpoint))) -}}
 {{- if not (regexMatch "^https://[^/]+" $url) -}}
 {{- fail (printf "%s requires an HTTPS broker endpoint" $key) -}}
 {{- end -}}
@@ -504,7 +505,8 @@
 {{- $oauthOn := include "agent-platform.modelManager.oauthEnabled" . }}
 {{- $broker := include "agent-platform.tokenExchangeEndpoint" (dict "chart" $chart "oauthOn" $oauthOn "component" "model-manager") | fromJson }}
 
-{{- $commitOn := dig "github" "enabled" false $chart }}
+{{- $directGitHub := or (dig "github" "oauth" "client" "id" "" $chart) (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart) }}
+{{- $commitOn := or (dig "github" "enabled" false $chart) $directGitHub (dig "github" "oauth" "tokenExchange" "tokenEndpoint" "" $chart) }}
 
 {{- $peers := $mm.networkPolicy.ingress.additionalPeers }}
 {{- range $peers }}
@@ -640,6 +642,9 @@ ciliumNetworkPolicy:
     {{- if $commitOn }}
     - toFQDNs:
         - matchName: api.github.com
+        {{- if $directGitHub }}
+        - matchName: github.com
+        {{- end }}
       toPorts:
         - ports:
             - port: "443"

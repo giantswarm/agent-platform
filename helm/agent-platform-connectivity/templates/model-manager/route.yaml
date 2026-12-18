@@ -1,0 +1,1 @@
+{{- include "agent-platform.oauth.browserRoute" (dict "ctx" . "component" "model-manager" "route" (dig "connectRoute" dict (.Values.modelManager | default dict))) }}

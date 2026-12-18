@@ -1316,6 +1316,12 @@ chart's own admits its musterPeers alone
 {{- with (include "agent-platform.skillManager.route" .root | fromJson) -}}
 {{- $_ := set $derived "skillManager" (dict "route" .) -}}
 {{- end -}}
+{{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
+{{- $_ := set $derived "modelManager" (dict "valkey" (pick . "namespace" "port")) -}}
+{{- end -}}
+{{- with include "agent-platform.modelManager.connectRoute" .root | fromJson -}}
+{{- $_ := set $derived "modelManager" (merge (get $derived "modelManager" | default dict) (dict "connectRoute" .)) -}}
+{{- end -}}
 {{- /* agent-manager's egress to muster's session bindings port
 (agent-platform.muster.sessionBindings). */ -}}
 {{- with (include "agent-platform.muster.sessionBindings" .root | fromJson).sessionBindings -}}
@@ -1431,7 +1437,7 @@ values stay those of a chart without it. */ -}}
 and its block keeps its default. */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" $.root "name" $block) -}}
 {{- with include "agent-platform.changeOver.kagentNamespace" (dict "root" $.root "block" $block) -}}
-{{- $_ := set $derived $block (dict "kagent" (dict "namespace" .)) -}}
+{{- $_ := set $derived $block (merge (get $derived $block | default dict) (dict "kagent" (dict "namespace" .))) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -1774,7 +1780,7 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 (agent-platform.skillManager.valkey). The installation declares the user and
 its passwordKey; a user without its password in the Secret stops the Valkey,
 so nothing is declared here. */ -}}
-{{- range list (include "agent-platform.skillManager.valkey" .root | fromJson) (include "agent-platform.workspaceManager.valkey" .root | fromJson) -}}
+{{- range list (include "agent-platform.skillManager.valkey" .root | fromJson) (include "agent-platform.workspaceManager.valkey" .root | fromJson) (include "agent-platform.modelManager.valkey" .root | fromJson) -}}
 {{- with . -}}
 {{- $permissions := dig "aclUsers" .username "permissions" "" $auth -}}
 {{- $usesSharedSecret := dig "aclUsers" .username "passwordKey" "" $auth -}}
@@ -1803,7 +1809,7 @@ so nothing is declared here. */ -}}
 {{- if not (has $reader $clients) -}}{{- $clients = append $clients $reader -}}{{- end -}}
 {{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
 {{- end -}}
-{{- range list (include "agent-platform.skillManager.valkey" .root | fromJson) (include "agent-platform.workspaceManager.valkey" .root | fromJson) -}}
+{{- range list (include "agent-platform.skillManager.valkey" .root | fromJson) (include "agent-platform.workspaceManager.valkey" .root | fromJson) (include "agent-platform.modelManager.valkey" .root | fromJson) -}}
 {{- with . -}}
 {{- $clients := dig "ingress" "clients" (dig "ciliumNetworkPolicy" "ingress" "clients" list ($.root.Values.valkey | default dict)) (get $derived "ciliumNetworkPolicy" | default dict) -}}
 {{- $client := dict "namespace" (ternary "" .clientNamespace (eq .clientNamespace .namespace)) "matchLabels" (dict "app.kubernetes.io/name" .name) -}}
@@ -2071,8 +2077,14 @@ where the installation's models are. */ -}}
 {{- if and (eq .name "model-manager") (not (include "agent-platform.componentEnabled" (dict "root" .root "name" "muster"))) -}}
 {{- $_ := set $derived "muster" (dict "mcpServer" (dict "enabled" false)) -}}
 {{- end -}}
-{{- if and (eq .name "model-manager") (not (dig "muster" "oauth" "server" "enabled" true (.root.Values.muster | default dict))) -}}
+{{- if and (eq .name "model-manager") (not (dig "github" "oauthClient" "existingSecret" "" (index .root.Values "model-manager" | default dict))) (not (dig "muster" "oauth" "server" "enabled" true (.root.Values.muster | default dict))) -}}
 {{- $_ := set $derived "oauth" (dict "enabled" false) -}}
+{{- end -}}
+{{- if eq .name "model-manager" -}}
+{{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
+{{- $valkey := dict "address" .address "keyPrefix" .keyPrefix "username" .username "tls" false "password" (dict "secretKeyRef" (dict "name" .secret "key" .passwordKey)) -}}
+{{- $_ := set $derived "oauth" (dict "authorizationServer" (dict "storage" (dict "type" "valkey" "valkey" $valkey))) -}}
+{{- end -}}
 {{- end -}}
 {{- if and (eq .name "substrate") (eq (include "agent-platform.substrateStore.crossplane" .root) "aws") -}}
 {{- $arn := include "agent-platform.substrateStore.awsRoleArn" .root -}}
@@ -2447,7 +2459,7 @@ receives it as oauth.baseURL, NOTES prints it. Empty when neither is set.
 {{- define "agent-platform.workspaceManager.baseURL" -}}
 {{- $wm := index .Values "workspace-manager" | default dict -}}
 {{- $url := dig "oauth" "baseURL" "" $wm -}}
-{{- if dig "githubOAuth" "provider" "" $wm -}}
+{{- if or (dig "github" "oauth" "client" "providerName" "" $wm) (dig "githubOAuth" "provider" "" $wm) -}}
 {{- $url = dig "oauth" "authorizationServer" "issuer" "" $wm | default $url -}}
 {{- end -}}
 {{- if and (not $url) .Values.global.domain -}}
@@ -6428,6 +6440,13 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
+{{- $signIn := and (dig "model-manager" "enabled" true ($v.components | default dict)) (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $block) (dig "oauth" "authorizationServer" "openIDProvider" "client" "id" "" $block) -}}
+{{- if and $domain (or $signIn (dig "github" "oauth" "client" "id" "" $block) (dig "githubOAuth" "provider" "" $block) (dig "github" "oauthClient" "existingSecret" "" $block)) -}}
+{{- $issuer = printf "https://%s.%s" ($block.fullnameOverride | default "model-manager") $domain -}}
+{{- end -}}
+{{- if $signIn -}}
+{{- include "agent-platform.modelManager.applySignIn" (dict "block" $block "identity" $identity "issuer" $issuer) -}}
+{{- end -}}
 {{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer "openIDProviderKey" "openIDProvider") -}}
 {{- else if eq $name "agent-manager" -}}
 {{- $route := dig "agentManager" "route" dict $v -}}
@@ -6454,6 +6473,42 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.modelManager.applySignIn" -}}
+{{- $block := .block -}}
+{{- $oauth := $block.oauth -}}
+{{- $identity := .identity -}}
+{{- $authorizationServer := $oauth.authorizationServer | default dict -}}
+{{- $provider := $authorizationServer.openIDProvider | default dict -}}
+{{- if ne (toString ($provider.type | default $identity.type | default "dex")) "dex" -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires Dex" -}}
+{{- end -}}
+{{- if not (dig "enabled" true $authorizationServer) -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires model-manager's OAuth authorization server" -}}
+{{- end -}}
+{{- if or (dig "github" "oauth" "tokenExchange" "tokenEndpoint" "" $block) (dig "github" "tokenExchange" "tokenEndpoint" "" $block) -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens cannot be combined with model-manager.github.tokenExchange" -}}
+{{- end -}}
+{{- $issuer := urlParse (required "model-manager.oauth.resourceServer.requireResourceAccessTokens needs an HTTPS issuer or global.domain" ($authorizationServer.issuer | default .issuer)) -}}
+{{- if or (ne $issuer.scheme "https") (not $issuer.host) (not (has ($issuer.path | default "") (list "" "/"))) -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires an HTTPS issuer on a dedicated host" -}}
+{{- end -}}
+{{- $audiences := required "model-manager.oauth.resourceServer.requireResourceAccessTokens requires global.identity.kubernetes.audiences" (dig "kubernetes" "audiences" list $identity) -}}
+{{- $scopes := list "openid" "profile" "email" "groups" "offline_access" -}}
+{{- range $audience := $audiences -}}
+{{- $scopes = append $scopes (printf "audience:server:client_id:%s" $audience) -}}
+{{- end -}}
+{{- $_ := set $provider "scopes" (uniq (concat $scopes ($provider.scopes | default list))) -}}
+{{- $client := $provider.client | default dict -}}
+{{- $_ := required "model-manager.oauth.authorizationServer.openIDProvider.client.id is required" $client.id -}}
+{{- $_ := required "model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.name is required" (dig "secretKeyRef" "name" "" $client) -}}
+{{- $_ := set $authorizationServer "openIDProvider" $provider -}}
+{{- $_ := set $oauth "authorizationServer" $authorizationServer -}}
+{{- $resourceServer := $oauth.resourceServer | default dict -}}
+{{- $_ := set $resourceServer "requireResourceAccessTokens" true -}}
+{{- $_ := set $oauth "resourceServer" $resourceServer -}}
+{{- $_ := mergeOverwrite $block (dict "muster" (dict "mcpServer" (dict "auth" (dict "forwardToken" false "grantScope" "subject")))) -}}
 {{- end -}}
 
 {{/*
@@ -8195,6 +8250,35 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 {{- include "agent-platform.managerValkey" (dict "root" . "name" "skill-manager") -}}
 {{- end -}}
 
+{{- define "agent-platform.modelManager.valkey" -}}
+{{- $model := index .Values "model-manager" | default dict -}}
+{{- if and (or (dig "github" "oauth" "client" "id" "" $model) (dig "githubOAuth" "provider" "" $model) (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "enabled" true $model) (dig "oauth" "authorizationServer" "enabled" true $model) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
+{{- include "agent-platform.managerValkey" (dict "root" . "name" "model-manager") -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.modelManager.connectRoute" -}}
+{{- $chart := index .Values "model-manager" | default dict -}}
+{{- $route := dict -}}
+{{- $signIn := and (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $chart) (dig "oauth" "authorizationServer" "openIDProvider" "client" "id" "" $chart) -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (or $signIn (dig "github" "oauth" "client" "id" "" $chart) (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart)) -}}
+{{- if and $signIn (or (not (dig "oauth" "enabled" true $chart)) (not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster"))) (not (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict)))) -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires OAuth on Model Manager and Muster" -}}
+{{- end -}}
+{{- $domain := dig "domain" "" (.Values.global | default dict) -}}
+{{- $service := $chart.fullnameOverride | default "model-manager" -}}
+{{- $issuer := dig "oauth" "authorizationServer" "issuer" "" $chart -}}
+{{- if and (not $issuer) $domain -}}{{- $issuer = printf "https://%s.%s" $service $domain -}}{{- end -}}
+{{- $base := urlParse $issuer -}}
+{{- if or (ne $base.scheme "https") (not $base.host) -}}{{- fail "model-manager's GitHub App needs an HTTPS OAuth issuer" -}}{{- end -}}
+{{- $path := "/" -}}
+{{- if not $signIn -}}{{- $path = printf "%s/connect/github" (trimSuffix "/" $base.path) -}}{{- end -}}
+{{- $route = dict "hostname" (regexReplaceAll ":[0-9]+$" $base.host "") "pathPrefix" $path "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" "model-manager")) "service" $service "port" (dig "service" "port" 8080 $chart | int) "name" ($chart.nameOverride | default "model-manager") -}}
+{{- if $signIn -}}{{- $_ := set $route "oauthSignIn" true -}}{{- end -}}
+{{- end -}}
+{{- toJson $route -}}
+{{- end -}}
+
 {{- define "agent-platform.managerValkey" -}}
 {{- $name := .name -}}
 {{- with .root -}}
@@ -9827,7 +9911,7 @@ echo "converted dump.rdb ($keys keys) into /data/appendonlydir"
 
 {{- define "agent-platform.workspaceManager.valkey" -}}
 {{- $wm := index .Values "workspace-manager" | default dict -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "workspace-manager")) (dig "githubOAuth" "provider" "" $wm) -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "workspace-manager")) (or (dig "github" "oauth" "client" "providerName" "" $wm) (dig "githubOAuth" "provider" "" $wm)) -}}
 {{- if not (and (dig "oauth" "enabled" false $wm) (dig "oauth" "authorizationServer" "enabled" true $wm) (dig "oauth" "authorizationServer" "openIDProvider" dict $wm)) -}}
 {{- fail "workspace-manager.githubOAuth needs OAuth authorizationServer with openIDProvider" -}}
 {{- end -}}

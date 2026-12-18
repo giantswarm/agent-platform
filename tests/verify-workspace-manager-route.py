@@ -261,9 +261,9 @@ def main(meta: str, connectivity: str) -> int:
        "no Dex redirect URI and no provider callback URL")
 
     github = [
-        "--set", f"{NAME}.githubOAuth.provider=github",
-        "--set", f"{NAME}.githubOAuth.clientID=workspace-app",
-        "--set", f"{NAME}.githubOAuth.clientSecretRef.name=workspace-github",
+        "--set", f"{NAME}.github.oauth.client.providerName=github",
+        "--set", f"{NAME}.github.oauth.client.id=workspace-app",
+        "--set", f"{NAME}.github.oauth.client.secretKeyRef.name=workspace-github",
     ]
     issuer = "connect.ci.example.com"
     enabled = documents(helm(connectivity, [
