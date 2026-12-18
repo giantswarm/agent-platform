@@ -1,8 +1,8 @@
 ---
 name: agent-platform-portal
-description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail and the phone's bottom bar, the session view, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies), Usage, Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
+description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail and the phone's bottom bar, the session view, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies), Usage, the Platform section's Clusters and Environments (which environments a person can use, whether the Agent Platform is available on one, its Kubernetes version, its Grafana), Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # The Dev Portal
@@ -24,6 +24,8 @@ The same labels hold on a desktop and on a phone.
 - **Customize** (`/customize`): the tabs below.
 - **Usage** (`/usage`): model spend, tokens and tool calls over 7, 30 or 90 days or a calendar month,
   for the whole platform, by organization, and for the person's own sessions.
+- **Platform** (`/platform`): clusters and environments, only where the portal turns the Platform
+  section on (below).
 - **Profile and settings** (a menu): **Organizations**, the person's profile, sign out. The bell
   beside it is the notification inbox: sessions that need the person and connectors waiting for
   their sign-in.
@@ -32,10 +34,10 @@ The same labels hold on a desktop and on a phone.
 ## On a phone
 
 The portal installs as an app (add it to the home screen). Held upright, a bottom bar replaces the
-rail: **New session**, **Sessions**, **Search**, **Customize**, **Profile**; **Usage**, **Platform
-Portal** and the notification inbox are in the **Profile** menu. Held sideways, a slim rail on the
-left, under the logo, holds the same items. Breadcrumbs fold to one "‹ Parent" back row at the top
-of a page.
+rail: **New session**, **Sessions**, **Search**, **Customize**, **Profile**; **Usage**,
+**Platform**, **Platform Portal** and the notification inbox are in the **Profile** menu. Held
+sideways, a slim rail on the left, under the logo, holds the same items. Breadcrumbs fold to one
+"‹ Parent" back row at the top of a page.
 
 ## The session view
 
@@ -81,6 +83,31 @@ An environment selector appears when the portal serves more than one installatio
 (`agent-platform-organizations`). An organization's agents, models, Muster connectors and network
 policies are on **Customize** → **Agents**, **Models**, **Connectors** and **Network policies**,
 with the **Owner** filter.
+
+## Platform
+
+Two tabs, **Clusters** and **Environments**, read as the person. No release or pipeline is shown.
+
+- **Clusters** (`/platform/clusters`): the clusters of every environment the person can read; a row
+  opens the cluster's page. `/platform/clusters?environment=<installation>` opens it filtered to one.
+- **Environments** (`/platform/environments`): a row per installation (environment) the portal is
+  connected to, with provider (AWS, Azure, vSphere, Cloud Director), region, the management
+  cluster's Kubernetes version and the Agent Platform status; one it cannot reach is listed with the
+  failed read ("Timed out", "Not signed in", …). A row opens `/platform/environments/<installation>`:
+  Provider, Region, Base domain, Kubernetes version, Agent Platform, **Grafana** and **Clusters**
+  (the Clusters tab filtered to it). A dash is a value this portal is not configured with.
+
+Agent Platform is whether agent-manager is in that installation's Muster, as the person — the read
+by which the agent pages decide where agents can be created: **Available**; **Not available**
+(Muster answered without it, or the installation runs no Muster); **Not available from this portal**
+(the portal reaches that Muster only under a shared identity, or not at all: it says nothing of the
+installation itself); **Couldn't check**, with the reason.
+
+"Which environments can I use?" links the list; "Is the Agent Platform available on `meadow`?",
+"Which Kubernetes version runs on `meadow`?" and "Where is Grafana for `meadow`?" link
+`/platform/environments/meadow` and name the row (the version there is the management cluster's; a
+workload cluster's is on its own page); its clusters, `/platform/clusters?environment=meadow`.
+Without the Platform section, say the portal does not show environments there.
 
 ## Public agents
 
