@@ -168,7 +168,7 @@ COMPONENTS = {
     (CONN, "templates/kagent/controller-vpa.yaml", ""): (1, "the kagent controller"),
     (CONN, "templates/kagent/controller-authorization.yaml", ""): (1, "the kagent controller's ServiceAccount"),
     (CONN, "templates/kagent/controller-extensions.yaml", ""): (1, "the kagent controller's extensions.yaml"),
-    (CONN, "templates/kagent/chatgpt-egresspolicy.yaml", ""): (1, "the ChatGPT EgressPolicy, whose namespace prefixes its credential path"),
+    (CONN, "templates/kagent/_chatgpt.tpl", "agent-platform.kagent.chatgptLogin"): (1, "the ChatGPT EgressPolicy, whose namespace prefixes its credential path, and the Agents the refs hook points at it"),
     (CONN, "templates/kagent/netpol.yaml", ""): (1, "the kagent controller and UI"),
     (CONN, "templates/kagent/ui-backendtrafficpolicy.yaml", ""): (1, "the kagent UI"),
     (CONN, "templates/kagent/ui-httproute.yaml", ""): (1, "the kagent UI"),
