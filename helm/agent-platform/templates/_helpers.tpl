@@ -1215,8 +1215,8 @@ each session at its start (agent-manager 2.9.0, giantswarm/agent-manager#228). *
 {{- if $bearer.enabled -}}
 {{- include "agent-platform.validateToolsetBinding" .root -}}
 {{- $_ := set $musterValues "actorBearer" true -}}
-{{- with include "agent-platform.agentManager.musterActorJwtAudience" .root -}}
-{{- $_ := set $musterValues "actorJwtAudience" . -}}
+{{- with include "agent-platform.agentManager.musterResourceIdentifier" .root -}}
+{{- $_ := set $musterValues "resourceIdentifier" . -}}
 {{- end -}}
 {{- end -}}
 {{- /* The toolchain-manager's tools by the name muster gives them, while the
@@ -1413,10 +1413,10 @@ the connectivity chart's admission policies admit that binding from this list. *
 {{- $_ := set $derived "credentialApi" (dict "namespace" $writer.namespace "serviceAccount" (dict "name" $writer.name) "managers" $managers "managerPort" (include "agent-platform.credentialApi.managerPort" .root | int)) -}}
 {{- end -}}
 {{- /* The audience agent-manager's own release gets
-(agent-platform.agentManager.musterActorJwtAudience), so the migrate run writes
+(agent-platform.agentManager.musterResourceIdentifier), so the migrate run writes
 it into the agents composed before it (kagent/migrate-cronjob.yaml). */ -}}
-{{- with include "agent-platform.agentManager.musterActorJwtAudience" .root -}}
-{{- $_ := set $derived "agent-manager" (dict "muster" (dict "actorJwtAudience" .)) -}}
+{{- with include "agent-platform.agentManager.musterResourceIdentifier" .root -}}
+{{- $_ := set $derived "agent-manager" (dict "muster" (dict "resourceIdentifier" .)) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -8328,20 +8328,21 @@ One line, no comment inside the define.
 {{- define "agent-platform.agentManager.toolchainsFloor" -}}2.14.0{{- end -}}
 
 {{/*
-The audience agent-manager composes into every agent's muster RemoteMCPServer
-(spec.actorJwt), so the egress gateway adds the Actor's JWT: muster's
-actorBearer audience, else its oauth.server.baseUrl, while muster trusts the
-actor JWT and agent-manager and the agent chart line take the keys
-(agent-platform.agentManager.musterActorJwtFloor,
+muster's resource identifier as agent-manager composes it into every agent
+(agent-manager.muster.resourceIdentifier, the muster RemoteMCPServer's
+spec.actorJwt audience), so the egress gateway adds the Actor's JWT: the
+audience muster accepts Actor JWTs for, its actorBearer audience, else its
+oauth.server.baseUrl, while muster trusts the actor JWT and agent-manager and the agent chart line take the keys
+(agent-platform.agentManager.musterResourceIdentifierFloor,
 agent-platform.agentChart.musterActorJwtFloor). Empty when one of those does
-not hold or agent-manager.muster.actorJwtAudience is set: an own value stands
+not hold or agent-manager.muster.resourceIdentifier is set: an own value stands
 and is forwarded as it is.
 */}}
-{{- define "agent-platform.agentManager.musterActorJwtAudience" -}}
+{{- define "agent-platform.agentManager.musterResourceIdentifier" -}}
 {{- $am := index .Values "agent-manager" | default dict -}}
 {{- $bearer := (include "agent-platform.muster.credentialProvider" . | fromJson).actorBearer | default dict -}}
 {{- $wantChart := include "agent-platform.agentChart.musterActorJwtFloor" . -}}
-{{- if and $bearer.enabled $wantChart (not (dig "muster" "actorJwtAudience" "" $am)) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.musterActorJwtFloor" .))) -}}
+{{- if and $bearer.enabled $wantChart (not (dig "muster" "resourceIdentifier" "" $am)) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.musterResourceIdentifierFloor" .))) -}}
 {{- $chartFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "agentChart" "semver" "" $am) | default "0.0.0") "" -}}
 {{- if ge ((semver $chartFloor).Compare (semver $wantChart)) 0 -}}
 {{- $bearer.audience | default (dig "muster" "oauth" "server" "baseUrl" "" (.Values.muster | default dict)) -}}
@@ -8351,12 +8352,12 @@ and is forwarded as it is.
 
 {{/*
 The first release of the agent-manager line whose chart takes
-muster.actorJwtAudience (giantswarm/agent-manager#679: composed into every
+muster.resourceIdentifier (giantswarm/agent-manager#679: composed into every
 agent as muster.actorJwt.audiences); an earlier release's closed values schema
 refuses the key. Unset until that release exists, which derives nothing. One
 line, no comment inside the define.
 */}}
-{{- define "agent-platform.agentManager.musterActorJwtFloor" -}}{{- end -}}
+{{- define "agent-platform.agentManager.musterResourceIdentifierFloor" -}}{{- end -}}
 
 {{/*
 The first Generic agent chart release of the 2.x line that takes
