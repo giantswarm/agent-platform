@@ -1,8 +1,8 @@
 ---
 name: agent-platform-portal
-description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail and the phone's bottom bar, the session view, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies), Usage, the Platform section's Clusters (creating and deleting a cluster) and Environments (which environments a person can use, whether the Agent Platform is available on one, its Kubernetes version, its Grafana), Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page or give a start link.
+description: Use when someone asks where something is in the Dev Portal or how to do it there — starting a session, the rail and the phone's bottom bar, the session view, the Customize tabs (Agents, Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies), Usage, the Platform section's Clusters (creating and deleting a cluster, a cluster's page and its tabs) and Environments (which environments a person can use, whether the Agent Platform is available on one, its Kubernetes version, its Grafana), the Software section's Apps, Organizations, other organizations' public agents and the Public badge, the assist buttons that open a session with the default agent — or when you point a person to a portal page, link a cluster, environment or app to its page, translate a classic portal link (/clusters, /installations, /deployments, /catalog), or give a start link.
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # The Dev Portal
@@ -26,6 +26,8 @@ The same labels hold on a desktop and on a phone.
   for the whole platform, by organization, and for the person's own sessions.
 - **Platform** (`/platform`): clusters (create and delete them too) and environments, only where
   the portal turns the Platform section on (below).
+- **Software** (`/software`): the apps running in the person's environments, only where the portal
+  turns the Software section on (below).
 - **Profile and settings** (a menu): **Organizations**, the person's profile, sign out. The bell
   beside it is the notification inbox: sessions that need the person and connectors waiting for
   their sign-in.
@@ -35,9 +37,9 @@ The same labels hold on a desktop and on a phone.
 
 The portal installs as an app (add it to the home screen). Held upright, a bottom bar replaces the
 rail: **New session**, **Sessions**, **Search**, **Customize**, **Profile**; **Usage**,
-**Platform**, **Platform Portal** and the notification inbox are in the **Profile** menu. Held
-sideways, a slim rail on the left, under the logo, holds the same items. Breadcrumbs fold to one
-"‹ Parent" back row at the top of a page.
+**Platform**, **Software**, **Platform Portal** and the notification inbox are in the **Profile**
+menu. Held sideways, a slim rail on the left, under the logo, holds the same items. Breadcrumbs fold
+to one "‹ Parent" back row at the top of a page.
 
 ## The session view
 
@@ -93,7 +95,10 @@ pipeline is shown.
   opens the cluster's page. `/platform/clusters?environment=<installation>` opens it filtered to one.
   **Create cluster** (a wizard, `/platform/clusters/new`) is offered where an environment's
   cluster-manager can create one; a cluster it created has **Delete cluster…** in its page's ⋮ menu.
-  Where either cannot be used, it is disabled with the reason.
+  Where either cannot be used, it is disabled with the reason. A cluster's page
+  (`/platform/clusters/<installation>/<namespace>/<name>`) has the tabs **Overview**, **Node pools**,
+  **Gateways**, **RBAC** (a management cluster only) and **SSH access** (Giant Swarm staff only);
+  its **Inspect with AI** button opens a session about the cluster in a side panel.
 - **Environments** (`/platform/environments`): a row per installation (environment) the portal is
   connected to, with provider (AWS, Azure, vSphere, Cloud Director), region, the management
   cluster's Kubernetes version and the Agent Platform status; one it cannot reach is listed with the
@@ -112,6 +117,13 @@ installation itself); **Couldn't check**, with the reason.
 `/platform/environments/meadow` and name the row (the version there is the management cluster's; a
 workload cluster's is on its own page); its clusters, `/platform/clusters?environment=meadow`.
 Without the Platform section, say the portal does not show environments there.
+
+## Software
+
+One tab so far, **Apps** (`/software/apps`): the apps (App and Flux HelmRelease resources) of every
+environment the person can read, with status, environment, cluster, namespace, chart, version and
+more columns to choose. An app has no page of its own yet, so link the list and name the app.
+Without the Software section, say the portal does not show apps there.
 
 ## Public agents
 
@@ -155,6 +167,24 @@ the default agent.
 - **Workflows**: **Create with …**, and **Edit with …** on a workflow's page.
 
 The session's first message says which task it is; follow the skill for it.
+
+## Links
+
+Whenever an answer names a cluster, an environment or an app the portal shows, link its page with a
+root-relative path (`/platform/clusters/meadow/org-acme/dev01`), never with a hostname you did not
+read: it opens in the person's own portal. Outside the portal (Slack, an IDE) such a link does not
+work; name the page instead. A classic portal path translates where the shell has the page:
+
+| Classic | Shell |
+|---|---|
+| `/clusters` | `/platform/clusters`; one installation: `?environment=<installation>` |
+| `/clusters/<installation>/<namespace>/<name>` | `/platform/clusters/<installation>/<namespace>/<name>` |
+| `/installations` | `/platform/environments` |
+| `/deployments` | `/software/apps` |
+
+The shell has no page yet for the catalog and its entities, Flux, docs, a single app or the deploy
+template: there, name the place in the classic portal (**Platform Portal**, where served) and give
+no shell link.
 
 ## Start links
 
