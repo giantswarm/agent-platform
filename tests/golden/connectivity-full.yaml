@@ -13343,7 +13343,7 @@ rules:
     resources: ["secrets"]
     verbs: ["get", "list", "create", "update", "delete"]
   - apiGroups: ["api.kagent.dev"]
-    resources: ["agents", "remotemcpservers"]
+    resources: ["agents", "remotemcpservers", "egresspolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 # Source: agent-platform-connectivity/templates/tenants/muster-mcpservers.yaml
