@@ -269,12 +269,13 @@ def main(meta: str, connectivity: str) -> int:
     enabled = documents(helm(connectivity, [
         *CONN, *github, "--set", f"{NAME}.oauth.authorizationServer.issuer=https://{issuer}",
     ]))
-    for path in ("/.well-known/jwks.json", "/connect/github-workspace-app",
-                 "/connect/github-workspace-app/callback", "/oauth/callback"):
+    for path in ("/.well-known/jwks.json", "/connect/github", "/connect/github/callback",
+                 "/connect/github-workspace-app", "/connect/github-workspace-app/callback", "/oauth/callback"):
         if routed_to(routes(enabled), issuer, path) != {NAME}:
             fail(f"{path} on {issuer} does not reach {NAME} alone")
-    for path in ("/mcp", "/oauth/token", "/oauth/authorize", "/connect/github-other",
-                 "/connect/github-workspace-app/callback/extra", "/.well-known/oauth-authorization-server"):
+    for path in ("/mcp", "/oauth/token", "/oauth/authorize", "/connect/github-other", "/connect/gitlab",
+                 "/connect/github/callback/extra", "/connect/github-workspace-app/callback/extra",
+                 "/.well-known/oauth-authorization-server"):
         if NAME in routed_to(routes(enabled), issuer, path):
             fail(f"{path} on {issuer} is unexpectedly public")
 

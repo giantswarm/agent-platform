@@ -341,7 +341,9 @@ The default agent is `default-agent` in the platform namespace (the kagent names
 Enable direct GitHub consent with `workspace-manager.github.oauth.client` on
 a Workspace Manager release that supports it. Set `providerName`, `id`, and
 `secretKeyRef`. Existing releases from `0.20.0-rc.1` accept `workspace-manager.githubOAuth`. Use its own GitHub App. Register
-`<workspace-manager issuer>/connect/github-<clientID>/callback` with that App
+`<workspace-manager issuer>/connect/<providerName>/callback` with that App
+(`<workspace-manager issuer>/connect/github-<clientID>/callback` for
+workspace-manager up to `0.20.0-rc.5`)
 and `<workspace-manager issuer>/oauth/callback` with the Dex client configured
 under `workspace-manager.oauth.authorizationServer.openIDProvider`.
 Configure `workspace-manager.oauth.resourceServer.trustedIssuers` for the
