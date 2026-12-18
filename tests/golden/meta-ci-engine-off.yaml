@@ -3372,6 +3372,7 @@ spec:
   dependsOn:
     - name: agent-platform-connectivity
   values:
+    createNamespace: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/substrate

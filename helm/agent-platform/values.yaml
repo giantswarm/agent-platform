@@ -8088,6 +8088,12 @@ substrate-crds: {}  # @schema skipProperties: true; additionalProperties: true
 # podcertificate-controller). Its image comes from the Substrate line's
 # registry, as the substrate block's does; a mirror moves it.
 substrate-podcert:  # @schema skipProperties: true; additionalProperties: true
+  # The chart renders podcertificate-controller-system itself, with
+  # helm.sh/resource-policy keep, so the release's own apply keeps that
+  # annotation: a Namespace helm-controller creates (install.createNamespace)
+  # carries no annotations, and its apply drops the keep the 1.x substrate
+  # release set under the same field manager.
+  createNamespace: true
   image:
     registry: gsoci.azurecr.io
     repository: giantswarm/substrate
