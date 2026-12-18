@@ -173,7 +173,10 @@ The session's first message says which task it is; follow the skill for it.
 Whenever an answer names a cluster, an environment or an app the portal shows, link its page with a
 root-relative path (`/platform/clusters/meadow/org-acme/dev01`), never with a hostname you did not
 read: it opens in the person's own portal. Outside the portal (Slack, an IDE) such a link does not
-work; name the page instead. A classic portal path translates where the shell has the page:
+work; name the page instead. A classic portal path translates where the shell has the page. The
+shell paths hold only where the portal turns the Platform section on (the Software section for
+`/software/apps`); without it, link the classic path, and where you cannot tell which applies, name
+the page:
 
 | Classic | Shell |
 |---|---|
