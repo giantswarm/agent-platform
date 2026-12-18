@@ -2012,6 +2012,12 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | skillManager.route.service | string | `""` |  |
 | skillManager.route.port | int | `8080` |  |
 | skillManager.route.name | string | `""` |  |
+| toolchainManager.connectRoute.hostname | string | `""` |  |
+| toolchainManager.connectRoute.pathPrefixes | list | `[]` |  |
+| toolchainManager.connectRoute.namespace | string | `""` |  |
+| toolchainManager.connectRoute.service | string | `""` |  |
+| toolchainManager.connectRoute.port | int | `8080` |  |
+| toolchainManager.connectRoute.name | string | `""` |  |
 | workspaceManager.route.enabled | bool | `true` |  |
 | workspaceManager.route.parentRefs | list | `[]` |  |
 | workspaceManager.grantKey.create | bool | `true` |  |

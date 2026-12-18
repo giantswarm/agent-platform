@@ -706,7 +706,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.workspace-manager.omitEmptyKeys[9] | string | `"storage.sizing.maxSize"` |  |
 | components.toolchain-manager.chart | string | `"toolchain-manager"` |  |
 | components.toolchain-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.toolchain-manager.versionRange | string | `">=0.7.1 <0.9.0"` |  |
+| components.toolchain-manager.versionRange | string | `">=0.8.0 <0.9.0"` |  |
 | components.toolchain-manager.valuesFrom | string | `"toolchain-manager"` |  |
 | components.toolchain-manager.enabled | bool | `false` |  |
 | components.toolchain-manager.dependsOn[0] | string | `"muster"` |  |
@@ -1808,10 +1808,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | toolchain-manager.observability.otel.endpoint | string | `"auto"` |  |
 | toolchain-manager.observability.otel.protocol | string | `"auto"` |  |
 | toolchain-manager.observability.otel.headers | string | `"auto"` |  |
-| toolchain-manager.serviceMonitor.enabled | string | `"auto"` |  |
-| toolchain-manager.serviceMonitor.interval | string | `"60s"` |  |
-| toolchain-manager.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
-| toolchain-manager.muster.mcpServer.requiredAudiences[0] | string | `"dex-k8s-authenticator"` |  |
+| toolchain-manager.observability.metrics.serviceMonitor.enabled | string | `"auto"` |  |
+| toolchain-manager.observability.metrics.serviceMonitor.interval | string | `"60s"` |  |
+| toolchain-manager.observability.metrics.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | toolchain-manager.owners.groups | list | `[]` |  |
 | toolchain-manager.owners.emails | list | `[]` |  |
 | toolchain-manager.sources[0].repository | string | `"giantswarm/agent-toolchains"` |  |
@@ -1819,6 +1818,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | toolchain-manager.additionalSources | list | `[]` |  |
 | toolchain-manager.registryPullSecret | string | `""` |  |
 | toolchain-manager.github.appInstallURL | string | `""` |  |
+| toolchain-manager.github.oauth.client.id | string | `""` |  |
+| toolchain-manager.github.oauth.client.secretKeyRef.name | string | `""` |  |
+| toolchain-manager.github.oauth.client.secretKeyRef.key | string | `"clientSecret"` |  |
 | connector-manager | object | `{}` |  |
 | backstage.observability.otel.endpoint | string | `"auto"` |  |
 | backstage.observability.otel.protocol | string | `"auto"` |  |

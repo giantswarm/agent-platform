@@ -2,6 +2,26 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (toolchain-manager 0.8)
+
+`components.toolchain-manager.versionRange` selects `>=0.8.0 <0.9.0`, the
+first toolchain-manager on helm-mcp-lib's values layout. Update installation
+BOM pins to `0.8.0`. The chart derives `oauth.resourceServer.trustedIssuers`
+from the platform's login in place of `auth.*`, and fails the render while an
+installation sets `toolchain-manager.auth` or
+`toolchain-manager.muster.mcpServer.requiredAudiences`: name another issuer in
+`toolchain-manager.oauth.resourceServer.trustedIssuers` and the audiences in
+`toolchain-manager.muster.mcpServer.auth.requiredAudiences`. Move an own
+`toolchain-manager.serviceMonitor` to
+`toolchain-manager.observability.metrics.serviceMonitor`. To let the manager
+hold each person's GitHub App grant itself, set
+`toolchain-manager.github.oauth.client`, register the Dex client
+`toolchain-manager` (Secret `toolchain-manager-dex-client`, redirect URIs
+`<issuer>/oauth/callback` and `<issuer>/connect/github`), the App's callback
+`<issuer>/connect/github/callback`, and declare
+`valkey.valkey.auth.aclUsers.toolchain-manager`; the chart derives the rest
+(docs/reference.md).
+
 ## \<current\> → \<next\> (workspace-manager 0.19)
 
 `components.workspace-manager.versionRange` selects `>=0.19.6 <0.20.0`.
