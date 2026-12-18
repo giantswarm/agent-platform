@@ -11,8 +11,10 @@ With the server's OAuth on (mcp-kubernetes.mcpKubernetes.oauth.enabled, the
 default) muster obtains an access token from the server's authorization
 endpoint after the person approves the client. ID tokens are not resource
 bearers. mcp-kubernetes.kubernetesAudience is requested for the upstream
-identity used at the kube-apiserver (enableDownstreamOAuth). With OAuth off muster connects
-anonymously and the server acts as its ServiceAccount.
+identity used at the kube-apiserver (enableDownstreamOAuth). The grant's scope
+and an authorization server pin come from mcp-kubernetes.mcpServer.auth
+(grantScope, authorizationServer), rendered as written. With OAuth off muster
+connects anonymously and the server acts as its ServiceAccount.
 
 agent-platform.giantswarm.io/tool-group: infrastructure is the Agent Platform's
 MCP server tier -- the servers for the infrastructure the platform runs on,
@@ -40,6 +42,7 @@ mcp-kubernetes.mcpServer picks one of three shapes:
 {{- $reg := dig "mcpServer" dict $mcpk }}
 {{- if and (dig "enabled" true $reg) (include "agent-platform.componentEnabled" (dict "root" $ "name" "mcp-kubernetes")) (include "agent-platform.componentEnabled" (dict "root" $ "name" "muster")) }}
 {{- $oauthOn := dig "mcpKubernetes" "oauth" "enabled" false $mcpk }}
+{{- $auth := dig "auth" dict $reg }}
 {{- $cluster := dig "managementCluster" "" $reg }}
 {{- if and $cluster (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $cluster)) }}
 {{- fail (printf "mcp-kubernetes.mcpServer.managementCluster %q: want a DNS label (lower-case alphanumerics and '-')" $cluster) }}
@@ -75,6 +78,13 @@ spec:
   auth:
     type: oauth
     forwardToken: false
+    {{- with $auth.grantScope }}
+    grantScope: {{ . }}
+    {{- end }}
+    {{- with $auth.authorizationServer }}
+    authorizationServer:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
     {{- with (dig "kubernetesAudience" "" $mcpk) }}
     requiredAudiences:
       - {{ . }}
