@@ -10,11 +10,12 @@ with its Actor's JWT instead of the person's forwarded token:
 - the agent-manager release gets muster.actorBearer: true;
 - the kagent release lists no actor-JWT provider: on the 2.0 line the muster
   RemoteMCPServer names its audience (spec.actorJwt), which agent-manager
-  composes from muster.resourceIdentifier: muster's actorBearer audience, else
+  composes from muster.resourceIdentifier (the default agent's release gets the
+  same value): muster's actorBearer audience, else
   its oauth.server.baseUrl, only from agent-manager's and the agent chart's
-  floors (agent-platform.agentManager.musterResourceIdentifierFloor,
-  agent-platform.agentChart.musterActorJwtFloor; unset: never), an own value
-  standing. The connectivity release gets the same audience as
+  floors (agent-platform.agentManager.musterResourceIdentifierFloor, compared
+  with its prerelease, a branch build's floor deriving nothing;
+  agent-platform.agentChart.musterActorJwtFloor), an own value standing. The connectivity release gets the same audience as
   agent-manager.muster.resourceIdentifier, and its migrate run passes it as
   AGENT_MANAGER_MUSTER_RESOURCE_IDENTIFIER, so existing agents get it too.
 
@@ -27,10 +28,8 @@ Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
 
 import os
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 
 HELM = os.environ.get("HELM", "helm")
 CONNECTIVITY = "agent-platform-connectivity"
@@ -114,24 +113,16 @@ def assert_unbound(rels: dict, why: str) -> None:
         fail(f"{why}: the kagent release still lists actor-JWT providers")
 
 
-def with_floors(chart: str, tmp: str, floors: dict) -> str:
-    """A copy of chart whose floor defines return the given versions."""
-    copy = os.path.join(tmp, "agent-platform")
-    shutil.copytree(chart, copy)
-    path = os.path.join(copy, "templates", "_helpers.tpl")
-    with open(path) as f:
-        text = f.read()
-    for name, version in floors.items():
-        text, n = re.subn(r'(\{\{- define "agent-platform\.' + re.escape(name) + r'" -\}\})[^{]*(\{\{- end -\}\})', r"\g<1>" + version + r"\g<2>", text)
-        if n != 1:
-            fail(f"no define agent-platform.{name} to set in the chart copy")
-    with open(path, "w") as f:
-        f.write(text)
-    return copy
-
-
 def audience(rels: dict) -> str:
     m = re.search(r"^\s+resourceIdentifier: (\S+)$", block(rels["agent-manager"], "muster"), re.M)
+    return m.group(1) if m else ""
+
+
+def default_agent_audience(rels: dict) -> str:
+    """muster.actorJwt.audiences of the default agent's release (one entry)."""
+    if "default-agent" not in rels:
+        fail("no HelmRelease default-agent in the render")
+    m = re.search(r"^\s+audiences:\n\s+- (\S+)$", block(block(rels["default-agent"], "muster"), "actorJwt"), re.M)
     return m.group(1) if m else ""
 
 
@@ -163,35 +154,42 @@ def assert_migrate_audience() -> None:
 
 def assert_audience(chart: str) -> None:
     rels = releases(chart)
-    if audience(rels) or connectivity_audience(rels):
-        fail("the placeholder floors are unset, yet agent-manager or the connectivity release gets muster.resourceIdentifier")
-    ok("the floors unset: agent-manager gets no muster.resourceIdentifier")
-    with tempfile.TemporaryDirectory() as tmp:
-        floors = with_floors(chart, tmp, {"agentManager.musterResourceIdentifierFloor": "4.6.0", "agentChart.musterActorJwtFloor": "2.6.0"})
-        rels = releases(floors)
-        got = audience(rels)
-        if got != AUDIENCE:
-            fail(f"at the floors agent-manager's muster.resourceIdentifier is {got or 'unset'}, want muster's oauth.server.baseUrl {AUDIENCE}")
-        ok("at the floors agent-manager composes muster's oauth.server.baseUrl as the Actor's JWT audience")
-        got = connectivity_audience(rels)
-        if got != AUDIENCE:
-            fail(f"at the floors the connectivity release's agent-manager.muster.resourceIdentifier is {got or 'unset'}, want {AUDIENCE}")
-        ok("at the floors the connectivity release gets the same audience for the migrate run")
-        own = "https://muster-audience.ci.example.com"
-        got = audience(releases(floors, "--set", f"muster.muster.credentialProvider.actorBearer.audience={own}"))
-        if got != own:
-            fail(f"with an own actorBearer.audience agent-manager's muster.resourceIdentifier is {got or 'unset'}, want {own}")
-        ok("an own muster.muster.credentialProvider.actorBearer.audience is the audience agent-manager composes")
-        got = audience(releases(floors, "--set", f"agent-manager.muster.resourceIdentifier={own}"))
-        if got != own:
-            fail(f"an own agent-manager.muster.resourceIdentifier did not stand: {got or 'unset'}")
-        ok("an own agent-manager.muster.resourceIdentifier stands")
-        if audience(releases(floors, "--set", "muster.muster.credentialProvider.actorBearer.enabled=false")):
-            fail("with the actor bearer off agent-manager still gets muster.resourceIdentifier")
-        ok("the actor bearer off: no muster.resourceIdentifier")
-        if audience(releases(floors, "--set", "agent-manager.agentChart.semver=>=2.5.0 <3.0.0")):
-            fail("an agent chart range below the chart floor still gets muster.resourceIdentifier")
-        ok("an agent chart range below the chart floor: no muster.resourceIdentifier")
+    got = audience(rels)
+    if got != AUDIENCE:
+        fail(f"at the floors agent-manager's muster.resourceIdentifier is {got or 'unset'}, want muster's oauth.server.baseUrl {AUDIENCE}")
+    ok("at the floors agent-manager composes muster's oauth.server.baseUrl as the Actor's JWT audience")
+    got = connectivity_audience(rels)
+    if got != AUDIENCE:
+        fail(f"at the floors the connectivity release's agent-manager.muster.resourceIdentifier is {got or 'unset'}, want {AUDIENCE}")
+    ok("at the floors the connectivity release gets the same audience for the migrate run")
+    got = default_agent_audience(rels)
+    if got != AUDIENCE:
+        fail(f"at the floors the default agent's muster.actorJwt.audiences is {got or 'unset'}, want {AUDIENCE}")
+    ok("at the floors the default agent asks for its Actor's JWT with the same audience")
+    own = "https://muster-audience.ci.example.com"
+    got = audience(releases(chart, "--set", f"muster.muster.credentialProvider.actorBearer.audience={own}"))
+    if got != own:
+        fail(f"with an own actorBearer.audience agent-manager's muster.resourceIdentifier is {got or 'unset'}, want {own}")
+    ok("an own muster.muster.credentialProvider.actorBearer.audience is the audience agent-manager composes")
+    got = audience(releases(chart, "--set", f"agent-manager.muster.resourceIdentifier={own}"))
+    if got != own:
+        fail(f"an own agent-manager.muster.resourceIdentifier did not stand: {got or 'unset'}")
+    ok("an own agent-manager.muster.resourceIdentifier stands")
+    got = default_agent_audience(releases(chart, "--set", f"agent-manager.muster.resourceIdentifier={own}"))
+    if got != own:
+        fail(f"with an own agent-manager.muster.resourceIdentifier the default agent's audience is {got or 'unset'}, want {own}")
+    ok("an own agent-manager.muster.resourceIdentifier is the default agent's audience too")
+    off = releases(chart, "--set", "muster.muster.credentialProvider.actorBearer.enabled=false")
+    if audience(off) or default_agent_audience(off):
+        fail("with the actor bearer off agent-manager or the default agent still gets an audience")
+    ok("the actor bearer off: no muster.resourceIdentifier")
+    if audience(releases(chart, "--set", "agent-manager.agentChart.semver=>=2.5.0 <3.0.0")):
+        fail("an agent chart range below the chart floor still gets muster.resourceIdentifier")
+    ok("an agent chart range below the chart floor: no muster.resourceIdentifier")
+    for floor, why in ((">=5.0.0-rc.52 <6.0.0-0", "an earlier release candidate"), (">=5.0.0-r0a1b2c3t20261218000000h0a1b2c3 <6.0.0-0", "a branch build")):
+        if audience(releases(chart, "--set", f"components.agent-manager.versionRange={floor}")):
+            fail(f"an agent-manager floor at {why} ({floor}) still gets muster.resourceIdentifier")
+        ok(f"an agent-manager floor at {why}: no muster.resourceIdentifier")
 
 
 def main() -> int:

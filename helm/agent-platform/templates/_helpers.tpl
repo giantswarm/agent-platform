@@ -8028,7 +8028,8 @@ and is forwarded as it is.
 {{- $am := index .Values "agent-manager" | default dict -}}
 {{- $bearer := (include "agent-platform.muster.credentialProvider" . | fromJson).actorBearer | default dict -}}
 {{- $wantChart := include "agent-platform.agentChart.musterActorJwtFloor" . -}}
-{{- if and $bearer.enabled $wantChart (not (dig "muster" "resourceIdentifier" "" $am)) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.musterResourceIdentifierFloor" .))) -}}
+{{- $amFloor := include "agent-platform.semverRangeFloor" (include "agent-platform.componentRef" (dict "root" . "key" "agent-manager") | fromJson).range -}}
+{{- if and $bearer.enabled $wantChart (not (dig "muster" "resourceIdentifier" "" $am)) $amFloor (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $amFloor).Prerelease))) (ge ((semver $amFloor).Compare (semver (include "agent-platform.agentManager.musterResourceIdentifierFloor" .))) 0) -}}
 {{- $chartFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "agentChart" "semver" "" $am) | default "0.0.0") "" -}}
 {{- if ge ((semver $chartFloor).Compare (semver $wantChart)) 0 -}}
 {{- $bearer.audience | default (dig "muster" "oauth" "server" "baseUrl" "" (.Values.muster | default dict)) -}}
@@ -8040,20 +8041,20 @@ and is forwarded as it is.
 The first release of the agent-manager line whose chart takes
 muster.resourceIdentifier (giantswarm/agent-manager#679: composed into every
 agent as muster.actorJwt.audiences); an earlier release's closed values schema
-refuses the key. Unset until that release exists, which derives nothing. One
-line, no comment inside the define.
+refuses the key. Compared with its prerelease: a floor at an earlier release
+candidate of 5.0.0, or a branch build's floor, derives nothing. One line, no
+comment inside the define.
 */}}
-{{- define "agent-platform.agentManager.musterResourceIdentifierFloor" -}}{{- end -}}
+{{- define "agent-platform.agentManager.musterResourceIdentifierFloor" -}}5.0.0-rc.68{{- end -}}
 
 {{/*
 The first Generic agent chart release of the 2.x line that takes
 muster.actorJwt (giantswarm/agent#160: the muster RemoteMCPServer's
 spec.actorJwt); an earlier release's closed values schema refuses the key, so
 agent-manager composes it only while agent-manager.agentChart.semver's floor is
-at least this. Unset until that release exists, which derives nothing. One
-line, no comment inside the define.
+at least this. One line, no comment inside the define.
 */}}
-{{- define "agent-platform.agentChart.musterActorJwtFloor" -}}{{- end -}}
+{{- define "agent-platform.agentChart.musterActorJwtFloor" -}}2.7.0{{- end -}}
 
 {{/*
 The first release of the agent-manager line whose chart takes
@@ -8533,7 +8534,10 @@ Usage: include "agent-platform.identity.musterLogin" $values | fromJson
 {{/*
 The values the default agent's release (components.default-agent)
 takes from the platform, merged over agents/default-agent/values.yaml: the
-muster URL every agent targets, its display name and description
+muster URL every agent targets and the audience of its Actor's JWT there
+(muster.actorJwt.audiences: agent-manager.muster.resourceIdentifier, its own
+or the derived one, while components.default-agent.versionRange's floor is at
+least agent-platform.agentChart.musterActorJwtFloor), its display name and description
 (defaultAgent.displayName, defaultAgent.description; the display name also
 replaces `[[ .DisplayName ]]` in the file's system message), its avatar on the
 DiceBear host (the route's first hostname, else avatars.<global.domain>; none
@@ -8570,7 +8574,13 @@ Usage: include "agent-platform.defaultAgent.derived" $ | fromJson
 {{- fail "default.agent.modelName conflicts with deprecated defaultAgent.modelConfig" -}}
 {{- end -}}
 {{- $model := coalesce $override $legacyOverride (dig "model" "name" "" $defaults) | default "" -}}
-{{- $out := dict "muster" (dict "url" (include "agent-platform.musterMcpUrl" .)) "toolset" (list "preset:full") "labels" $labels "modelConfig" (dict "name" $model) -}}
+{{- $muster := dict "url" (include "agent-platform.musterMcpUrl" .) -}}
+{{- $audience := dig "muster" "resourceIdentifier" "" (index .Values "agent-manager" | default dict) | default (include "agent-platform.agentManager.musterResourceIdentifier" .) -}}
+{{- $chartFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" ((index .Values.components "default-agent").versionRange | default "") | default "0.0.0") "" -}}
+{{- if and $audience (ge ((semver $chartFloor).Compare (semver (include "agent-platform.agentChart.musterActorJwtFloor" .))) 0) -}}
+{{- $_ := set $muster "actorJwt" (dict "audiences" (list $audience)) -}}
+{{- end -}}
+{{- $out := dict "muster" $muster "toolset" (list "preset:full") "labels" $labels "modelConfig" (dict "name" $model) -}}
 {{- $_ := set $out "agent" $agent -}}
 {{- $out | toJson -}}
 {{- end -}}

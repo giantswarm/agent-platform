@@ -1259,9 +1259,12 @@ components:  # @schema additionalProperties: true
     # kagent.api.v1 and bind every Session with a Substrate actor in muster
     # without a provider list (giantswarm/agent-manager#710); the 4.x line
     # calls kagent.api.v1alpha1, which kagent 2.0 does not serve. The floor
-    # names a release candidate that exists (5.0.0-rc.52): the migrate run
-    # starts agent-manager at the floor (agentManager.migration.image.tag).
-    versionRange: ">=5.0.0-rc.52 <6.0.0-0"
+    # names a release candidate that exists: the migrate run starts
+    # agent-manager at the floor (agentManager.migration.image.tag).
+    # 5.0.0-rc.68 takes muster.resourceIdentifier, which this chart derives
+    # (agent-platform.agentManager.musterResourceIdentifierFloor,
+    # giantswarm/agent-manager#679).
+    versionRange: ">=5.0.0-rc.68 <6.0.0-0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
