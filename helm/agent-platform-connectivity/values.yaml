@@ -1,15 +1,13 @@
 credentialApi:
-  # -- Model Manager ServiceAccount and platform ModelConfig namespace, derived by the platform chart.
-  platformModelManager: {}  # @schema skipProperties: true; additionalProperties: true
   namespace: agent-platform-credential-api
   # -- The managers agent-platform-operator binds to credential-api:manager in
   # every organization namespace, as ServiceAccounts {namespace, name}: the
   # meta chart derives them (agent-platform.operator.credentialApiManagers
-  # there), agent-manager and connector-manager while each is on. With the
+  # there). An entry with installationNamespace also gets a binding in that namespace. With the
   # organizations on, this chart's admission policies admit that binding by
   # the operator alone; credential-api's chart renders the ClusterRole. Empty:
   # no binding is admitted. Never set it yourself.
-  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}}
+  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}, "installationNamespace": {"type": "string", "minLength": 1}}
 
 global:
   registry: gsoci.azurecr.io

@@ -1517,7 +1517,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | credential-api.gatewayAPI.enabled | bool | `true` |  |
 | credential-api.gatewayAPI.parentRefs | list | `[]` |  |
 | credentialApi.namespace | string | `""` |  |
-| credentialApi.managers | list | `[]` | Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers): agent-manager and connector-manager, each while it is on. Declared for the connectivity chart's schema only; an own value fails the render. Leave it unset. |
+| credentialApi.managers | list | `[]` | Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers). A manager with installationNamespace also gets a binding in that namespace. Leave unset. |
 | model-manager.fullnameOverride | string | `"model-manager"` |  |
 | model-manager.observability.metrics.serviceMonitor.enabled | string | `"auto"` |  |
 | model-manager.observability.metrics.serviceMonitor.interval | string | `"60s"` |  |

@@ -235,11 +235,11 @@ expect_managers() {
   fi
 }
 meta_orgs --set components.credential-api.enabled=true > "$test_directory/meta-orgs.yaml"
-expect_managers "$test_directory/meta-orgs.yaml" '{"bound": [["agent-manager"]], "forwarded": ["agent-platform/agent-manager"]}' \
-  'with the organizations, agent-manager and credential-api on, the operator must bind agent-manager to credential-api:manager and the connectivity release must get it'
+expect_managers "$test_directory/meta-orgs.yaml" '{"bound": [["agent-manager", "model-manager"]], "forwarded": ["agent-platform/agent-manager", "agent-platform/model-manager"]}' \
+  'with the organizations, agent-manager and credential-api on, the operator must bind Agent Manager and Model Manager to credential-api:manager and the connectivity release must get it'
 meta_orgs --set components.credential-api.enabled=true --set components.connector-manager.enabled=true > "$test_directory/meta-orgs-connectors.yaml"
-expect_managers "$test_directory/meta-orgs-connectors.yaml" '{"bound": [["agent-manager", "connector-manager"]], "forwarded": ["agent-platform/agent-manager", "agent-platform/connector-manager"]}' \
-  'with connector-manager on too, the operator must bind both managers to credential-api:manager in one entry and the connectivity release must get both'
+expect_managers "$test_directory/meta-orgs-connectors.yaml" '{"bound": [["agent-manager", "connector-manager", "model-manager"]], "forwarded": ["agent-platform/agent-manager", "agent-platform/connector-manager", "agent-platform/model-manager"]}' \
+  'with connector-manager on too, the operator must bind the three managers to credential-api:manager in one entry and the connectivity release must get both'
 meta_orgs --set components.credential-api.enabled=false --set components.connector-manager.enabled=true > "$test_directory/meta-orgs-off.yaml"
 expect_managers "$test_directory/meta-orgs-off.yaml" '{"bound": [], "forwarded": []}' \
   'without credential-api the operator must not bind credential-api:manager'
@@ -408,11 +408,8 @@ assert manager["credentials"] == {
 policy = "ciliumNetworkPolicy" if sys.argv[2] == "cilium" else "networkPolicy"
 assert any("credential-api" in json.dumps(rule) and "8080" in json.dumps(rule) for rule in manager[policy]["egress"])
 connectivity = releases["agent-platform-connectivity"]["credentialApi"]
-assert connectivity["platformModelManager"] == {
-    "modelNamespace": "platform-models",
-    "serviceAccount": {"name": "model-writer", "namespace": "agent-platform"},
-}
-assert {"name": "model-writer", "namespace": "agent-platform"} in connectivity["managers"]
+model_manager = {"name": "model-writer", "namespace": "agent-platform", "installationNamespace": "platform-models"}
+assert model_manager in connectivity["managers"]
 bindings = releases["agent-platform-operator"]["additionalRoleBindings"]
 assert any(
     binding["clusterRoleName"] == "credential-api:manager" and
@@ -420,11 +417,11 @@ assert any(
     for binding in bindings
 )
 with open(sys.argv[3], "w", encoding="utf-8") as file:
-    json.dump({"credentialApi": {"platformModelManager": connectivity["platformModelManager"]}}, file)
+    json.dump({"credentialApi": {"managers": [model_manager]}}, file)
 PY
 done
 credential_api_network cilium --set components.credential-api.enabled=true \
   -f "$test_directory/model-manager-connectivity.json" \
-  --show-only templates/model-manager/credential-api-manager.yaml > "$test_directory/model-manager-binding.yaml"
+  --show-only templates/credential-api-managers.yaml > "$test_directory/model-manager-binding.yaml"
 grep -Eq '^  namespace: "?platform-models"?$' "$test_directory/model-manager-binding.yaml"
 grep -Eq '^    name: "?model-writer"?$' "$test_directory/model-manager-binding.yaml"

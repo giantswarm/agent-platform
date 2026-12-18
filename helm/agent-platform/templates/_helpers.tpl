@@ -252,7 +252,7 @@ connectivity chart's admission policies admit these pairs and no other
   - agent-manager, with get on HelmReleases, while its tool approval is on
     (agent-platform.operator.approvalReader): it reads the agent's tool
     approval settings in the agent's release before it starts a Session;
-  - agent-manager and connector-manager, with credential-api:manager, each
+  - agent-manager, connector-manager and model-manager, with credential-api:manager, each
     while it and credential-api are on (agent-platform.operator.credentialApiManagers):
     they open credential-api operations for the organization's models,
     egress policies and connectors.
@@ -665,8 +665,8 @@ gets the same list (credentialApi.managers) and
 admits the binding. Empty unless the operator keeps additionalRoleBindings
 (agent-platform.operator.keepsBindings), credential-api is on and there is no
 remote target (agent-platform.targetSecretName: the organizations are not
-proven on a target); then agent-manager while it is on, connector-manager
-while it is on.
+proven on a target); then agent-manager, connector-manager and model-manager
+while each is on.
 Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 */}}
 {{- define "agent-platform.operator.credentialApiManagers" -}}
@@ -678,8 +678,8 @@ Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
 {{- $out = append $out (include "agent-platform.connectorManager.serviceAccount" . | fromJson) -}}
 {{- end -}}
-{{- if include "agent-platform.modelManager.credentials" . | fromJson -}}
-{{- $out = append $out (include "agent-platform.modelManager.credentialServiceAccount" . | fromJson) -}}
+{{- if include "agent-platform.modelManager.credentialManagerEnabled" . -}}
+{{- $out = append $out (include "agent-platform.modelManager.credentialManager" . | fromJson) -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -1259,12 +1259,14 @@ agent-manager sets it, from the same release. */ -}}
 {{- /* And the managers the operator binds to credential-api:manager in
 every organization namespace (agent-platform.operator.credentialApiManagers):
 the connectivity chart's admission policies admit that binding from this list. */ -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" (include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray)) -}}
-{{- if include "agent-platform.modelManager.credentials" .root | fromJson -}}
-{{- $model := index .root.Values "model-manager" | default dict -}}
-{{- $namespace := include "agent-platform.changeOver.kagentNamespace" (dict "root" .root "block" "model-manager") | default (dig "kagent" "namespace" "kagent" $model) -}}
-{{- $_ := set $derived.credentialApi "platformModelManager" (dict "modelNamespace" $namespace "serviceAccount" (include "agent-platform.modelManager.credentialServiceAccount" .root | fromJson)) -}}
+{{- $managers := include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray -}}
+{{- if include "agent-platform.modelManager.credentialManagerEnabled" .root -}}
+{{- $modelManager := include "agent-platform.modelManager.credentialManager" .root | fromJson -}}
+{{- if not (has $modelManager $managers) -}}
+{{- $managers = append $managers $modelManager -}}
 {{- end -}}
+{{- end -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" $managers) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -9423,9 +9425,6 @@ Fail the render for an organizations setup that cannot work
 {{- end -}}
 {{- if dig "managers" list (.Values.credentialApi | default dict) -}}
 {{- fail "credentialApi.managers is set: the chart derives the managers the operator binds to credential-api:manager (agent-platform.operator.credentialApiManagers), and the connectivity chart's admission policies admit the ServiceAccounts it names in every organization namespace; leave credentialApi.managers unset" -}}
-{{- end -}}
-{{- if dig "platformModelManager" dict (.Values.credentialApi | default dict) -}}
-{{- fail "credentialApi.platformModelManager is derived from Model Manager's ServiceAccount and model namespace; leave it unset" -}}
 {{- end -}}
 {{- $ownMusterReader := dig "musterSecretReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownMusterReader.clusterRole (dig "serviceAccount" "namespace" "" $ownMusterReader) (dig "serviceAccount" "name" "" $ownMusterReader) -}}
