@@ -11,28 +11,31 @@ knows (agent-platform.toolchainManager.derived). Each case below pins one proper
   entry (gatedRoster), the toolchain-manager block never reaches connectivity (its omitKeys),
   and the meta and connectivity renders carry nothing named toolchain-manager;
 - on: ONE OCIRepository (the catalog's toolchain-manager chart on its range) and ONE
-  HelmRelease that dependsOn muster, the block forwarded with the derived login (issuer and
-  trusted audience from global.identity, else muster's login; the issuer's CA from
-  global.identity.ca), muster.mcpServer.enabled and the giantswarm/agent-toolchains source;
+  HelmRelease that dependsOn muster, the block forwarded in helm-mcp-lib's layout with the
+  derived login (oauth.resourceServer.trustedIssuers: the issuer and its client from
+  global.identity, else muster's login, the cross-client audiences muster requests, the
+  issuer's CA from global.identity.ca), muster.mcpServer.auth.requiredAudiences from
+  global.identity.kubernetes.audiences, muster.mcpServer.enabled,
+  observability.metrics.serviceMonitor and the giantswarm/agent-toolchains source; no auth,
+  serviceMonitor, muster.mcpUrl or muster.agentManagerToolsPrefix (0.8.0 refuses or ignores them);
   connectivity receives the roster entry and the MCP backend entry, and renders the ingress
   policy that admits muster to the manager's pods, in both flavors;
 - the pin: with workspaces on, the registration is pinned to the App of the
   workspace-manager's github provider instance (its issuer, GitHub's endpoints and iss, the
   App's client Secret in the workspace-manager's namespace); without workspaces, none;
-- own values stand: issuer, trusted audiences, the pin, muster.mcpServer.enabled;
+- own values stand: trusted issuers, required audiences, the pin, muster.mcpServer.enabled;
 - additionalSources follow sources and are not forwarded as such;
 - muster off: the registration off and no dependsOn on muster;
 - agent-manager's muster.toolchainsToolsPrefix is x_<the MCPServer name>_ while the component is
   on, from agent-manager 2.14.0 (none off or below the floor), an own value that differs fails;
-- toolchain-manager's muster.mcpUrl and muster.agentManagerToolsPrefix (deprecate_toolchain)
-  derived from toolchain-manager 0.3.0, the prefix empty while agent-manager is off;
 - kagent's controller.sessionToolImageRepositories are the sources' registries while the
   component is on, from kagent 1.26.0 (none off or below the floor), an own list stands;
 - with klaus-gateway on and klausGateway.reviews.enabled, from toolchain-manager 0.4.0:
   toolchain-manager's klausGateway.url (the gateway's Service) and .audience, and the manager's
   ServiceAccount in klaus-gateway's reviews.allowedCallers after the block's own callers (else
   the chart's default); none with reviews off or below the floor; own url and audience stand;
-- the guards: no issuer, no OAuth client, a repository named twice;
+- the guards: no issuer, no OAuth client, a repository named twice, the keys 0.8.0 refuses
+  (auth, muster.mcpServer.requiredAudiences);
 - examples/customer-bom.yaml pins the exact version and the pin reaches the OCIRepository.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
@@ -141,17 +144,21 @@ def main(meta: str, connectivity: str) -> int:
     must_lack(oci, ("semverFilter:",), "the stable OCIRepository")
     rc_docs = documents(helm(meta, [*ON, *IDENTITY, "--set", "gitops.prereleases=true"]))
     rc_oci = rc_docs[("OCIRepository", NAME)]
-    must_have(rc_oci, ('semver: ">=0.7.1-0 <0.9.0-0"', "(-rc"), "the RC OCIRepository")
+    rc_range = " ".join(f"{bound}-0" for bound in rng.split())
+    must_have(rc_oci, (f'semver: "{rc_range}"', "(-rc"), "the RC OCIRepository")
     must_have(hr, ("  releaseName: toolchain-manager\n", "  dependsOn:\n    - name: muster\n"), "the HelmRelease")
     vals = values(hr)
     must_have(vals, (
-        "auth:\n  dex:\n    issuerURL: https://dex.ci.example.com\n  trustedAudiences:\n  - platform\n",
-        "  mcpServer:\n    enabled: true\n",
-        "    requiredAudiences:\n    - dex-k8s-authenticator\n",
+        "oauth:\n  resourceServer:\n    trustedIssuers:\n    - acceptedTypHeaders:\n      - \"\"\n      - JWT\n"
+        "      allowPrivateIPJWKSHosts:\n      - dex.ci.example.com\n      audiences:\n      - platform\n      - dex-k8s-authenticator\n"
+        "      issuer: https://dex.ci.example.com\n      jwksURI: https://dex.ci.example.com/keys\n      openIDProvider: true\n",
+        "muster:\n  mcpServer:\n    auth:\n      requiredAudiences:\n      - dex-k8s-authenticator\n    enabled: true\n",
+        "  metrics:\n    serviceMonitor:\n      enabled: false\n      interval: 60s\n      labels:\n        observability.giantswarm.io/tenant: giantswarm\n",
         "sources:\n- registry: gsoci.azurecr.io/giantswarm/agent-toolchains\n  repository: giantswarm/agent-toolchains\n",
         "global:\n",
     ), "the release values")
-    must_lack(vals, ("authorizationServer", "additionalSources", "caSecret"), "the release values without workspaces or a CA")
+    must_lack(vals, ("authorizationServer", "additionalSources", "certificateAuthority", "\nauth:", "\nserviceMonitor:", "mcpUrl", "agentManagerToolsPrefix"),
+              "the release values without workspaces or a CA")
     conn = values(on_docs[("HelmRelease", "agent-platform-connectivity")])
     must_have(conn, (
         "  toolchain-manager:\n    enabled: true\n",
@@ -185,9 +192,9 @@ def main(meta: str, connectivity: str) -> int:
                                 "--set", "muster.muster.oauth.server.dex.clientId=muster-client",
                                 # This login names no Secret and no domain, which the skill-manager's absence guard refuses.
                                 "--set", "components.skill-manager.enabled=false"])
-    must_have(vals, ("    issuerURL: https://login.ci.example.com\n", "  trustedAudiences:\n  - muster-client\n"), "the release values from muster's login")
+    must_have(vals, ("      issuer: https://login.ci.example.com\n", "      audiences:\n      - muster-client\n      - dex-k8s-authenticator\n"), "the release values from muster's login")
     _, vals, _ = release(meta, [*ON, *IDENTITY, "--set", "global.identity.ca.secretName=dex-ca"])
-    must_have(vals, ("    caSecret:\n      key: ca.crt\n      name: dex-ca\n",), "the release values with global.identity.ca")
+    must_have(vals, ("      certificateAuthority:\n        secretKeyRef:\n          key: ca.crt\n          name: dex-ca\n",), "the release values with global.identity.ca")
     ok("the login from muster's OAuth server without global.identity; the issuer's CA from global.identity.ca")
 
     # --- the workspace-manager's github provider App ----------------------------
@@ -199,38 +206,39 @@ def main(meta: str, connectivity: str) -> int:
     # The workspace-manager's own pin (auth.provider), deprecated, still pins both.
     _, vals, _ = release(meta, [*ON, *IDENTITY, *WORKSPACES, "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=github"])
     must_have(vals, (
-        "    authorizationServer:\n"
-        "      authorizationEndpoint: https://github.com/login/oauth/authorize\n"
-        "      clientCredentialsSecretRef:\n"
-        "        clientIdKey: client-id\n"
-        "        clientSecretKey: client-secret\n"
-        "        name: workspace-github\n"
-        "        namespace: default\n"
-        "      expectedIssuer: https://github.com/login/oauth\n"
-        "      issuer: https://github.com/apps/ci-agents\n"
-        "      tokenEndpoint: https://github.com/login/oauth/access_token\n",
+        "    auth:\n"
+        "      authorizationServer:\n"
+        "        authorizationEndpoint: https://github.com/login/oauth/authorize\n"
+        "        clientCredentialsSecretRef:\n"
+        "          clientIdKey: client-id\n"
+        "          clientSecretKey: client-secret\n"
+        "          name: workspace-github\n"
+        "          namespace: default\n"
+        "        expectedIssuer: https://github.com/login/oauth\n"
+        "        issuer: https://github.com/apps/ci-agents\n"
+        "        tokenEndpoint: https://github.com/login/oauth/access_token\n",
     ), "the release values with the workspace-manager's own pin")
     must_lack(vals, ("grantApp:",), "the release values with the workspace-manager's own pin")
     ok("the workspace-manager's own pin (auth.provider) pins the registration to its App, as before")
 
     # --- own values stand ------------------------------------------------------
     _, vals, _ = release(meta, [*ON, *IDENTITY, *WORKSPACES,
-                                "--set", "toolchain-manager.auth.dex.issuerURL=https://own.example.com",
-                                "--set", "toolchain-manager.auth.trustedAudiences={own}",
-                                "--set", "toolchain-manager.muster.mcpServer.authorizationServer.issuer=https://github.com/apps/own",
+                                "--set-json", 'toolchain-manager.oauth.resourceServer.trustedIssuers=[{"issuer":"https://own.example.com","audiences":["own"]}]',
+                                "--set", "toolchain-manager.muster.mcpServer.auth.authorizationServer.issuer=https://github.com/apps/own",
                                 "--set", "toolchain-manager.muster.mcpServer.enabled=false"])
-    must_have(vals, ("    issuerURL: https://own.example.com\n", "  trustedAudiences:\n  - own\n",
-                     "      issuer: https://github.com/apps/own\n", "    enabled: false\n"), "the release values with own keys")
-    must_lack(vals, ("ci-agents", "  - platform\n"), "the release values with own keys")
-    ok("own issuer, trusted audiences, pin and registration switch stand")
+    must_have(vals, ("    trustedIssuers:\n    - audiences:\n      - own\n      issuer: https://own.example.com\n",
+                     "        issuer: https://github.com/apps/own\n", "    enabled: false\n"), "the release values with own keys")
+    must_lack(vals, ("ci-agents", "dex.ci.example.com/keys"), "the release values with own keys")
+    ok("own trusted issuers, pin and registration switch stand")
 
-    for audiences, expected in (('["portal"]', "    requiredAudiences:\n    - portal\n"), ("[]", "    requiredAudiences: []\n")):
+    for audiences, expected, trusted in (
+        ('["portal"]', "      requiredAudiences:\n      - portal\n", "      audiences:\n      - platform\n      - portal\n      issuer:"),
+        ("[]", "      requiredAudiences: []\n", "      audiences:\n      - platform\n      issuer:"),
+    ):
         _, vals, _ = release(meta, [*ON, *IDENTITY,
-                                    "--set-json", f"toolchain-manager.muster.mcpServer.requiredAudiences={audiences}"])
-        must_have(vals, (expected,), "the release values with own required audiences")
-        # global.identity.kubernetes.audiences carries it six spaces deep; muster.mcpServer.requiredAudiences entries sit at four.
-        must_lack(vals, ("\n    - dex-k8s-authenticator\n",), "the release values with own required audiences")
-    ok("the registration requests the portal cross-client audience by default; an own audience list or empty list stands")
+                                    "--set-json", f"toolchain-manager.muster.mcpServer.auth.requiredAudiences={audiences}"])
+        must_have(vals, (expected, trusted), "the release values with own required audiences")
+    ok("the registration requests global.identity.kubernetes.audiences at login and the trusted issuer accepts them beside the platform's client; an own audience list or empty list stands in both")
 
     # --- additionalSources ------------------------------------------------------
     _, vals, _ = release(meta, [*ON, *IDENTITY,
@@ -246,7 +254,7 @@ def main(meta: str, connectivity: str) -> int:
     hr = d.get(("HelmRelease", NAME))
     if not hr or "dependsOn" in hr:
         fail(f"with muster off the {NAME} release must render without dependsOn:\n{hr}")
-    must_have(values(hr), ("  mcpServer:\n    enabled: false\n",), "the release values with muster off")
+    must_have(values(hr), ("  mcpServer:\n    auth:\n      requiredAudiences:\n      - dex-k8s-authenticator\n    enabled: false\n",), "the release values with muster off")
     ok("muster off: the registration off, no dependsOn on a release that does not exist")
 
     # --- agent-manager asks list_toolchains by muster's name ------------------------
@@ -262,14 +270,9 @@ def main(meta: str, connectivity: str) -> int:
     must_lack(values(d[("HelmRelease", "agent-manager")]), ("toolchainsToolsPrefix",), "the agent-manager release values below the 2.14.0 floor")
     if "differs from the prefix muster gives" not in helm(meta, [*ON, *IDENTITY, *AGENTS, "--set", "agent-manager.muster.toolchainsToolsPrefix=x_other_"], expect_fail=True):
         fail("an own agent-manager.muster.toolchainsToolsPrefix that differs failed for the wrong reason")
-    must_have(values(documents(helm(meta, [*ON, *IDENTITY, *AGENTS]))[("HelmRelease", NAME)]), (
-        "  agentManagerToolsPrefix: x_agent-manager_\n",
-        "  mcpUrl: http://muster.default.svc.cluster.local:8090/mcp\n",
-    ), "the toolchain-manager release values with agent-manager on")
-    must_have(values(documents(helm(meta, [*ON, *IDENTITY, "--set", "components.agent-manager.enabled=false"]))[("HelmRelease", NAME)]), ('  agentManagerToolsPrefix: ""\n',), "the toolchain-manager release values with agent-manager off")
-    d = documents(helm(meta, [*ON, *IDENTITY, *AGENTS, "--set", "components.toolchain-manager.versionRange=>=0.2.0 <0.3.0"]))
-    must_lack(values(d[("HelmRelease", NAME)]), ("agentManagerToolsPrefix", "mcpUrl"), "the toolchain-manager release values below the 0.3.0 floor")
-    ok("toolchain-manager's muster.mcpUrl is muster's Service and muster.agentManagerToolsPrefix agent-manager's x_agent-manager_ (empty while agent-manager is off), from toolchain-manager 0.3.0; none below the floor")
+    must_lack(values(documents(helm(meta, [*ON, *IDENTITY, *AGENTS]))[("HelmRelease", NAME)]), ("agentManagerToolsPrefix", "mcpUrl"),
+              "the toolchain-manager release values with agent-manager on")
+    ok("toolchain-manager receives no muster.mcpUrl or muster.agentManagerToolsPrefix, which 0.8.0 ignores")
     ok("agent-manager's muster.toolchainsToolsPrefix is x_<the MCPServer name>_ while the component is on, from agent-manager 2.14.0; none off or below the floor; an own value that differs fails")
 
     # --- the other side of a toolchain: read and pulled with the sources' registries and one pull secret
@@ -364,6 +367,8 @@ def main(meta: str, connectivity: str) -> int:
         ([*ON, "--set", "global.identity.issuerUrl=https://dex.ci.example.com"], "needs the platform's OAuth client", "no OAuth client"),
         ([*ON, *IDENTITY, "--set", "toolchain-manager.additionalSources[0].repository=giantswarm/agent-toolchains",
           "--set", "toolchain-manager.additionalSources[0].registry=x"], "named twice", "a repository named twice"),
+        ([*ON, *IDENTITY, "--set", "toolchain-manager.auth.trustedAudiences={own}"], "toolchain-manager.auth is the layout", "the auth block 0.8.0 refuses"),
+        ([*ON, *IDENTITY, "--set", "toolchain-manager.muster.mcpServer.requiredAudiences={own}"], "muster.mcpServer.auth.requiredAudiences", "muster.mcpServer.requiredAudiences, which 0.8.0 refuses"),
     ):
         if needle not in helm(meta, flags, expect_fail=True):
             fail(f"the guard for {what} failed for the wrong reason")

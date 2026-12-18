@@ -508,21 +508,19 @@ def check_placement(meta: str) -> None:
 
 
 def check_muster_url(meta: str) -> None:
-    """muster's in-cluster MCP URL, which agent-manager, the default agent, kagent's
-    actor JWT provider and toolchain-manager are given, names the namespace muster
+    """muster's in-cluster MCP URL, which agent-manager, the default agent and kagent's
+    actor JWT provider are given, names the namespace muster
     lands in on the target, never the release's org namespace on the installation;
     muster's own namespace (components.muster.targetNamespace) wins."""
     base = ["--namespace", "org-acme", "-f", f"{meta}/ci/ci-values.yaml", *ENGINE_OFF, *KNOB, *PLATFORM,
             "--set", "global.identity.clientId=agent-platform", "--set", "gitops.targetNamespace=ai",
             "--set", "components.kagent.enabled=true", "--set", "kagent.harness.snapshotLocation=s3://ci/kagent",
             "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
-            "--set", "muster.muster.oauth.server.enabled=true", "--set", "muster.muster.oauth.server.baseUrl=https://muster.ci.example.com",
-            "--set", "components.toolchain-manager.enabled=true"]
+            "--set", "muster.muster.oauth.server.enabled=true", "--set", "muster.muster.oauth.server.baseUrl=https://muster.ci.example.com"]
     consumers = {
         "t-agent-manager": "      url: http://muster.{ns}.svc.cluster.local:8090/mcp",
         "t-default-agent": "      url: http://muster.{ns}.svc.cluster.local:8090/mcp",
         "t-kagent": "            hostname: muster.{ns}.svc.cluster.local",
-        "t-toolchain-manager": "      mcpUrl: http://muster.{ns}.svc.cluster.local:8090/mcp",
     }
     for ns, extra in (("ai", []), ("mcp", ["--set", "components.muster.targetNamespace=mcp"])):
         out = helm(meta, [*base, *extra])
@@ -535,7 +533,7 @@ def check_muster_url(meta: str) -> None:
                 sys.exit(f"FAIL: HelmRelease {release} does not name muster in {ns}: `{line.format(ns=ns).strip()}` missing")
         if "muster.org-acme.svc" in out:
             sys.exit("FAIL: a targeted release names muster in its own org namespace")
-    ok("a targeted release gives agent-manager, the default agent, kagent and toolchain-manager muster's address in its namespace: gitops.targetNamespace, or components.muster.targetNamespace")
+    ok("a targeted release gives agent-manager, the default agent and kagent muster's address in its namespace: gitops.targetNamespace, or components.muster.targetNamespace")
 
 def main(meta: str, connectivity: str) -> int:
     check_knob(meta)

@@ -150,11 +150,13 @@ KAGENT = ["kagent-crds", "kagent"]
 # is published, the forwarded block is rendered against the newest chart the
 # line has (see fallback()); the entry goes when the release exists.
 UNRELEASED: dict[str, str] = {
+    "toolchain-manager": "0.8.0",  # giantswarm/toolchain-manager#180
 }
 # component -> a published branch build that already carries the schema of the
 # release UNRELEASED waits for, when the newest release's schema would refuse a
 # value the meta chart forwards. The entry goes with the release.
 RENDER_AGAINST: dict[str, str] = {
+    "toolchain-manager": "0.7.2-rd8cda9a7t20261218123156h346ecc4",  # giantswarm/toolchain-manager#180
 }
 # The layer every OCIRepository of the meta chart selects, and the manifest
 # types a Helm chart artifact is fetched as.
