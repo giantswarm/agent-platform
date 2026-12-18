@@ -2,6 +2,13 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (agent-platform-mcps 0.18)
+
+`components.agent-platform-mcps.versionRange` selects `>=0.18.0 <0.19.0`.
+Update installation BOM pins to `0.18.0`. Existing lists, keyed registrations
+and authorization aliases continue to work. Use `auth.requiredAudiences` for
+new registrations.
+
 ## \<current\> → \<next\> (agent-platform-mcps 0.17)
 
 `components.agent-platform-mcps.versionRange` selects `>=0.17.0 <0.18.0`.
