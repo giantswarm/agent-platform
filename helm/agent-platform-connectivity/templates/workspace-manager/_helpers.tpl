@@ -149,7 +149,7 @@ pair once, in instance order.
 {{- if not (has $entry $out) }}{{ $out = append $out $entry }}{{ end -}}
 {{- end -}}
 {{- end -}}
-{{- if dig "githubOAuth" "provider" "" $chart -}}
+{{- if or (dig "github" "oauth" "client" "providerName" "" $chart) (dig "githubOAuth" "provider" "" $chart) -}}
 {{- range list "github.com" "api.github.com" -}}
 {{- $entry := dict "host" . "port" "443" -}}
 {{- if not (has $entry $out) }}{{ $out = append $out $entry }}{{ end -}}
@@ -167,7 +167,7 @@ set.
 {{- define "agent-platform.workspaceManager.baseURL" -}}
 {{- $chart := include "agent-platform.workspaceManager.chartValues" . | fromJson -}}
 {{- $url := dig "oauth" "baseURL" "" $chart -}}
-{{- if dig "githubOAuth" "provider" "" $chart -}}
+{{- if or (dig "github" "oauth" "client" "providerName" "" $chart) (dig "githubOAuth" "provider" "" $chart) -}}
 {{- $url = dig "oauth" "authorizationServer" "issuer" "" $chart | default $url -}}
 {{- end -}}
 {{- if and (not $url) .Values.global.domain -}}

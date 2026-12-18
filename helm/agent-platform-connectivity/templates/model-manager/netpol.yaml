@@ -12,8 +12,8 @@
 {{- $oauthOn := include "agent-platform.modelManager.oauthEnabled" . }}
 {{- $broker := include "agent-platform.tokenExchangeEndpoint" (dict "chart" $chart "oauthOn" $oauthOn "component" "model-manager") | fromJson }}
 
-{{- $directGitHub := or (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart) }}
-{{- $commitOn := or (dig "github" "enabled" false $chart) $directGitHub }}
+{{- $directGitHub := or (dig "github" "oauth" "client" "id" "" $chart) (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart) }}
+{{- $commitOn := or (dig "github" "enabled" false $chart) $directGitHub (dig "github" "oauth" "tokenExchange" "tokenEndpoint" "" $chart) }}
 {{- $connectOn := dig "connectRoute" "hostname" "" $mm }}
 
 {{- $peers := $mm.networkPolicy.ingress.additionalPeers }}

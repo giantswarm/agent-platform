@@ -329,7 +329,7 @@ The default agent is `default-agent` in the platform namespace (the kagent names
 - agent-manager and the portal forward the person's ID token of muster's client. The chart derives the trusted issuer that accepts it (`oauth.resourceServer.trustedIssuers`): the Dex issuer, its `/keys`, muster's client as the audience, and the Dex host in `allowPrivateIPJWKSHosts` for a private installation. An own list replaces it.
 - The connectivity chart serves the authorization server's host: the data plane's route to skill-manager's Service, and on an installation with an edge Gateway, the edge's route to the data plane (`skillManager.route`, derived). Both HTTPRoute names start with the connectivity release name so they can coexist with the route owned by skill-manager 0.5 during an upgrade. If the Service is in a separate namespace, a ReferenceGrant there authorizes access to that Service from HTTPRoutes in the connectivity namespace.
 - Its egress to that login is the managers' (Cilium): its MCP backend entry carries the issuer (`networkPolicy.mcpBackends.skill-manager.identityProvider`), and the connectivity chart allows its pods the issuer's host by name on 443 and the `cluster` entity on 443 and 10443, the path to a Dex behind an in-cluster Gateway on a private installation.
-- GitHub access goes in `skill-manager.github`: `app.secretName`, a read-only GitHub App, or `tokenSecret.name`, a static token (deprecated). Empty reads public repositories anonymously. With `github.tokenExchange` a private repository is read with the person's grant of skill-manager's GitHub App, fetched from muster's broker for that call.
+- GitHub access goes in `skill-manager.github`: `app.secretName`, a read-only GitHub App, or `tokenSecret.name`, a static token (deprecated). Empty reads public repositories anonymously. With `github.oauth.tokenExchange` a private repository is read with the person's grant of skill-manager's GitHub App, fetched from muster's broker for that call.
 - agent-manager gets `skillManager.url`, the skill-manager's Service, from `agent-platform.agentManager.skillManagerFloor` on, `installation` (`backstage.installationName`), which `get_info` reports for the default agent's start links, and `defaultAgentModel.agent: default-agent` while the default agent is on. Below it, or with the skill-manager off, agent-manager gets `skills.repositories` as URLs, without the platform source. `agent-manager.skills.repositories` set while agent-manager uses the skill-manager fails the render.
 - Its NetworkPolicy's ingress is derived unless `skill-manager.networkPolicy.ingress` is set: muster, agentgateway and agent-manager in its namespace and its callers' namespaces (muster's, the portal's, agent-manager's) on `http`, alloy-metrics on `metrics`. The connectivity chart registers it as muster's MCP backend and opens agent-manager's egress to it.
 - Its tokens, clients and people's GitHub grants are in memory until the installation declares its Valkey user at `valkey.valkey.auth.aclUsers.skill-manager`. Supply its password from a dedicated Secret using a Valkey HelmRelease `valuesFromRefs` entry targeting `valkey.auth.aclUsers.skill-manager.password`, with a copy of that Secret in the skill-manager namespace if the HelmRelease lives elsewhere. Installations can also set `passwordKey` in the ACL user to read a key from `valkey.valkey.auth.usersExistingSecret`. The chart grants the user access to keys under `<namespace>:skill-manager:` and the commands mcp-oauth's storage uses. The skill-manager and Valkey workloads must share a namespace.
@@ -338,9 +338,9 @@ The default agent is `default-agent` in the platform namespace (the kagent names
 
 ### Workspace-manager GitHub authorization
 
-Enable the direct GitHub flow by setting `workspace-manager.githubOAuth.provider`,
-`clientID`, and `clientSecretRef` on a workspace-manager release from
-`0.20.0-rc.1` onward. Use its own GitHub App. Register
+Enable direct GitHub consent with `workspace-manager.github.oauth.client` on
+a Workspace Manager release that supports it. Set `providerName`, `id`, and
+`secretKeyRef`. Existing releases from `0.20.0-rc.1` accept `workspace-manager.githubOAuth`. Use its own GitHub App. Register
 `<workspace-manager issuer>/connect/github-<clientID>/callback` with that App
 and `<workspace-manager issuer>/oauth/callback` with the Dex client configured
 under `workspace-manager.oauth.authorizationServer.openIDProvider`.
@@ -754,10 +754,10 @@ prefixes. An explicit
 `model-manager.oauth.authorizationServer.storage.type` takes precedence.
 When moving from memory storage, users need to sign in again.
 
-For direct GitHub authorization, set `model-manager.githubOAuth.provider: github`,
-`model-manager.githubOAuth.clientID`, and `model-manager.githubOAuth.clientSecretRef.name`.
+For direct GitHub authorization, set `model-manager.github.oauth.client.id` and
+`model-manager.github.oauth.client.secretKeyRef.name`.
 The referenced Secret key defaults to `clientSecret`. Skill Manager and Workspace
-Manager use the same `githubOAuth` values under their own chart keys. Register
+Manager use the same `github.oauth.client` values under their own chart keys. Register
 `<model-manager issuer>/connect/github/callback` on that App and
 `<model-manager issuer>/connect/github` on the OpenID Provider client.
 The default issuer with this option is `https://model-manager.<global.domain>`.

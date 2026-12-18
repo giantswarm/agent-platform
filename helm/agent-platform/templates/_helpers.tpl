@@ -2459,7 +2459,7 @@ receives it as oauth.baseURL, NOTES prints it. Empty when neither is set.
 {{- define "agent-platform.workspaceManager.baseURL" -}}
 {{- $wm := index .Values "workspace-manager" | default dict -}}
 {{- $url := dig "oauth" "baseURL" "" $wm -}}
-{{- if dig "githubOAuth" "provider" "" $wm -}}
+{{- if or (dig "github" "oauth" "client" "providerName" "" $wm) (dig "githubOAuth" "provider" "" $wm) -}}
 {{- $url = dig "oauth" "authorizationServer" "issuer" "" $wm | default $url -}}
 {{- end -}}
 {{- if and (not $url) .Values.global.domain -}}
@@ -6441,7 +6441,7 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
 {{- $signIn := and (dig "model-manager" "enabled" true ($v.components | default dict)) (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $block) (dig "oauth" "authorizationServer" "openIDProvider" "client" "id" "" $block) -}}
-{{- if and $domain (or $signIn (dig "githubOAuth" "provider" "" $block) (dig "github" "oauthClient" "existingSecret" "" $block)) -}}
+{{- if and $domain (or $signIn (dig "github" "oauth" "client" "id" "" $block) (dig "githubOAuth" "provider" "" $block) (dig "github" "oauthClient" "existingSecret" "" $block)) -}}
 {{- $issuer = printf "https://%s.%s" ($block.fullnameOverride | default "model-manager") $domain -}}
 {{- end -}}
 {{- if $signIn -}}
@@ -6487,7 +6487,7 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- if not (dig "enabled" true $authorizationServer) -}}
 {{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires model-manager's OAuth authorization server" -}}
 {{- end -}}
-{{- if dig "github" "tokenExchange" "tokenEndpoint" "" $block -}}
+{{- if or (dig "github" "oauth" "tokenExchange" "tokenEndpoint" "" $block) (dig "github" "tokenExchange" "tokenEndpoint" "" $block) -}}
 {{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens cannot be combined with model-manager.github.tokenExchange" -}}
 {{- end -}}
 {{- $issuer := urlParse (required "model-manager.oauth.resourceServer.requireResourceAccessTokens needs an HTTPS issuer or global.domain" ($authorizationServer.issuer | default .issuer)) -}}
@@ -8252,7 +8252,7 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 
 {{- define "agent-platform.modelManager.valkey" -}}
 {{- $model := index .Values "model-manager" | default dict -}}
-{{- if and (or (dig "githubOAuth" "provider" "" $model) (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "enabled" true $model) (dig "oauth" "authorizationServer" "enabled" true $model) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
+{{- if and (or (dig "github" "oauth" "client" "id" "" $model) (dig "githubOAuth" "provider" "" $model) (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "enabled" true $model) (dig "oauth" "authorizationServer" "enabled" true $model) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
 {{- include "agent-platform.managerValkey" (dict "root" . "name" "model-manager") -}}
 {{- else -}}{}{{- end -}}
 {{- end -}}
@@ -8261,7 +8261,7 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 {{- $chart := index .Values "model-manager" | default dict -}}
 {{- $route := dict -}}
 {{- $signIn := and (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $chart) (dig "oauth" "authorizationServer" "openIDProvider" "client" "id" "" $chart) -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (or $signIn (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart)) -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (or $signIn (dig "github" "oauth" "client" "id" "" $chart) (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart)) -}}
 {{- if and $signIn (or (not (dig "oauth" "enabled" true $chart)) (not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster"))) (not (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict)))) -}}
 {{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires OAuth on Model Manager and Muster" -}}
 {{- end -}}
@@ -9911,7 +9911,7 @@ echo "converted dump.rdb ($keys keys) into /data/appendonlydir"
 
 {{- define "agent-platform.workspaceManager.valkey" -}}
 {{- $wm := index .Values "workspace-manager" | default dict -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "workspace-manager")) (dig "githubOAuth" "provider" "" $wm) -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "workspace-manager")) (or (dig "github" "oauth" "client" "providerName" "" $wm) (dig "githubOAuth" "provider" "" $wm)) -}}
 {{- if not (and (dig "oauth" "enabled" false $wm) (dig "oauth" "authorizationServer" "enabled" true $wm) (dig "oauth" "authorizationServer" "openIDProvider" dict $wm)) -}}
 {{- fail "workspace-manager.githubOAuth needs OAuth authorizationServer with openIDProvider" -}}
 {{- end -}}

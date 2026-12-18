@@ -638,9 +638,8 @@ if model["oauth"]["authorizationServer"]["storage"] != {"type": "memory"}:
 print("ok: model-manager's declared Valkey user gets dedicated OAuth storage and network access")
 
 direct = render(META, *ON, *FLOORS, *model_user,
-                "--set", "model-manager.githubOAuth.provider=github",
-                "--set", "model-manager.githubOAuth.clientID=fixture-id",
-                "--set", "model-manager.githubOAuth.clientSecretRef.name=model-manager-app")
+                "--set", "model-manager.github.oauth.client.id=fixture-id",
+                "--set", "model-manager.github.oauth.client.secretKeyRef.name=model-manager-app")
 model = find(direct, "HelmRelease", "model-manager")["spec"]["values"]
 if model["oauth"]["authorizationServer"]["issuer"] != "https://model-manager.example.com":
     fail("model-manager's GitHub connect route and OAuth issuer must use the same host")

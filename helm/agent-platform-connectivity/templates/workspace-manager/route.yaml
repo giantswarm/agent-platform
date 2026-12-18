@@ -4,10 +4,11 @@
 {{- $chart := include "agent-platform.workspaceManager.chartValues" . | fromJson }}
 {{- $github := dig "githubOAuth" dict $chart }}
 {{- $client := "" }}
-{{- if $github.provider }}
-{{- $client = required "workspace-manager.githubOAuth.clientID is required" $github.clientID }}
+{{- $oauth := dig "github" "oauth" "client" dict $chart }}
+{{- if or $oauth.providerName $github.provider }}
+{{- $client = required "workspace-manager.github.oauth.client.id is required" ($oauth.id | default $github.clientID) }}
 {{- if not (regexMatch "^[A-Za-z0-9._-]+$" $client) }}
-{{- fail "workspace-manager.githubOAuth.clientID must be one URL path segment" }}
+{{- fail "workspace-manager.github.oauth.client.id must be one URL path segment" }}
 {{- end }}
 {{- end }}
 # Proxies straight to the manager's Service: the key set carries no JWT for the
