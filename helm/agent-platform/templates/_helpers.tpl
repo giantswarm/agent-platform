@@ -8338,9 +8338,7 @@ without either), the
 toolset preset:full (it acts as the person), the component's labels on the
 Agent too (components.default-agent.labels) with managed-by, which
 agent-manager lists read-only, and default, which it reports as the
-installation's default agent, always set, and its model: defaultAgent.modelConfig,
-else modelConfig.name "" (no model), which agent-manager fills once with the
-installation's default model.
+installation's default agent, always set.
 Usage: include "agent-platform.defaultAgent.derived" $ | fromJson
 */}}
 {{- define "agent-platform.defaultAgent.derived" -}}
@@ -8362,7 +8360,13 @@ Usage: include "agent-platform.defaultAgent.derived" $ | fromJson
 {{- $_ := set $agent "systemMessage" (replace "[[ .DisplayName ]]" $displayName .) -}}
 {{- end -}}
 {{- $labels := mustMergeOverwrite (deepCopy ((index .Values.components "default-agent").labels | default dict)) (dict "agent-platform.giantswarm.io/default" "true" "agent-platform.giantswarm.io/managed-by" "agent-platform") -}}
-{{- $model := dig "modelConfig" "" $da | toString -}}
+{{- $defaults := .Values.default | default dict -}}
+{{- $override := dig "agent" "modelName" "" $defaults -}}
+{{- $legacyOverride := dig "modelConfig" "" $da -}}
+{{- if and $override $legacyOverride (ne $override $legacyOverride) -}}
+{{- fail "default.agent.modelName conflicts with deprecated defaultAgent.modelConfig" -}}
+{{- end -}}
+{{- $model := coalesce $override $legacyOverride (dig "model" "name" "" $defaults) | default "" -}}
 {{- $out := dict "muster" (dict "url" (include "agent-platform.musterMcpUrl" .)) "toolset" (list "preset:full") "labels" $labels "modelConfig" (dict "name" $model) -}}
 {{- $_ := set $out "agent" $agent -}}
 {{- $out | toJson -}}
