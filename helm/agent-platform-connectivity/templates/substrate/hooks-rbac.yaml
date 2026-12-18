@@ -22,7 +22,9 @@ ate-api-server's authentication config: a POST names no object in its URL, so
 RBAC cannot narrow it, and naming it would mean server-side apply, which needs
 patch on the pools and so the power to replace a signing root; and the kagent
 upgrade backup's create and get of CNPG Backups, whose names carry the time
-they are taken (a Backup holds no credential). The databases
+they are taken (a Backup holds no credential); and the ChatGPT login refs
+hook's get, list and patch on the kagent namespace's Agents (get and list on
+its AgentTemplates and ModelConfigs), whose names only the list gives. The databases
 hook writes only by server-side apply, whose create the apiserver authorizes
 with the object's name, so its create is on its names.
 Weight -3: after the substrate-namespaces Job (-4) created the namespaces the

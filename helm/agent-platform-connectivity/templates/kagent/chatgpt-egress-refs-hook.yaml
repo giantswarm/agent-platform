@@ -1,0 +1,54 @@
+{{- /*
+Names the EgressPolicy chatgpt (kagent/chatgpt-egresspolicy.yaml) in the
+spec.egressPolicyRefs of every Agent of the kagent namespace on the ChatGPT
+login, after every install and upgrade while the policy renders
+(agent-platform.kagent.chatgptLogin). Without the ref a Session of such an
+Agent never gets the person's login; an Agent converted from kagent 1.x
+(kagent-crds' CR conversion, which runs before this release) carries none.
+
+An Agent is on the login when its template (spec.template.inline, or the
+AgentTemplate its spec.template.ref names) names a ModelConfig of the kagent
+namespace whose openAI.baseUrl is the Codex backend
+(files/kagent/chatgpt-egress-refs.jq). The hook appends the ref to the ones
+the Agent has and touches nothing else: it never removes a ref, and an Agent
+that names the policy is left alone, so a second run changes nothing.
+
+Each patch is a merge patch preconditioned on the Agent's resourceVersion: an
+Agent written in between fails the run, and the Job's retry reads it again.
+agent-platform-platform-tenant-credential-refs admits an Agent update that
+changes egressPolicyRefs alone, which names no Secret. The hook identity
+reads Agents, AgentTemplates and ModelConfigs and patches Agents in the kagent
+namespace only (agent-platform.hooks.secretGrants). The log names every Agent
+it changed.
+*/ -}}
+{{- with include "agent-platform.kagent.chatgptLogin" . }}
+{{- $login := fromJson . }}
+{{ include "agent-platform.hooks.job" (dict "root" $ "name" "chatgpt-egress-refs" "hook" "post-install,post-upgrade" "timeout" 300
+      "about" (printf "name the EgressPolicy %s in the egressPolicyRefs of every Agent of %s on the ChatGPT login" $login.name $login.namespace)
+      "script" (include "agent-platform.kagent.chatgptEgressRefs.script" (dict "root" $ "login" $login))) }}
+{{- end }}
+
+{{- define "agent-platform.kagent.chatgptEgressRefs.script" -}}
+{{- $program := .root.Files.Get "files/kagent/chatgpt-egress-refs.jq" -}}
+{{- if contains "'" $program }}{{ fail "files/kagent/chatgpt-egress-refs.jq carries a single quote; the hook passes it to jq inside one" }}{{ end -}}
+ns={{ .login.namespace | quote }}
+# The kagent-crds release installs the v1alpha3 API, possibly after this one
+# on a first install: nothing to reconcile then.
+cd "$(mktemp -d)"
+if ! kubectl api-versions | grep -qx 'api.kagent.dev/v1alpha3'; then
+  echo "no api.kagent.dev/v1alpha3 yet: nothing to reconcile"
+  exit 0
+fi
+kubectl -n "$ns" get modelconfigs.v1alpha3.api.kagent.dev -o json >modelconfigs
+kubectl -n "$ns" get agenttemplates.v1alpha3.api.kagent.dev -o json >agenttemplates
+kubectl -n "$ns" get agents.v1alpha3.api.kagent.dev -o json >agents
+jq -c -n --arg ns "$ns" --arg codex {{ .login.codexBaseUrl | quote }} --arg policy {{ .login.name | quote }} '
+{{ $program | indent 2 }}' modelconfigs agenttemplates agents >patches
+while IFS= read -r line; do
+  name=$(printf '%s' "$line" | jq -r .name)
+  printf '%s' "$line" | jq -c .patch >patch
+  kubectl -n "$ns" patch agents.v1alpha3.api.kagent.dev "$name" --type=merge --patch-file=patch >/dev/null
+  echo "Agent $ns/$name: egressPolicyRefs names {{ .login.name }}"
+done <patches
+echo "Agents on the ChatGPT login reconciled: $(wc -l <patches | tr -d ' ') changed"
+{{- end -}}
