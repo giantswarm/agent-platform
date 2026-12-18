@@ -539,6 +539,8 @@
 {{- $readsServing := include "agent-platform.modelManager.serves" . }}
 {{- $servingNs := include "agent-platform.modelManager.servingNamespace" . }}
 {{- $shape := include "agent-platform.modelServing.podShape" . | fromJson }}
+{{- $credentialNamespace := dig "credential-api" "targetNamespace" "agent-platform-credential-api" .Values.components }}
+{{- $credentialAPI := eq (dig "credentials" "apiURL" "" $chart) (printf "http://credential-api.%s.svc:8080" $credentialNamespace) }}
 
 {{- if eq (include "agent-platform.networkPolicyFlavor" .) "cilium" }}
 ciliumNetworkPolicy:
@@ -552,6 +554,16 @@ ciliumNetworkPolicy:
     {{- end }}
     - toEntities:
         - kube-apiserver
+    {{- if $credentialAPI }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: credential-api
+            io.kubernetes.pod.namespace: {{ $credentialNamespace | quote }}
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    {{- end }}
     {{- if $oauthOn }}
     {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
     {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "model-manager" "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | nindent 4 }}
@@ -729,6 +741,18 @@ networkPolicy:
           protocol: TCP
         - port: 6443
           protocol: TCP
+    {{- if $credentialAPI }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $credentialNamespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: credential-api
+      ports:
+        - port: 8080
+          protocol: TCP
+    {{- end }}
     {{- if $readsServing }}
     - to:
         - namespaceSelector:

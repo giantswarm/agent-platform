@@ -678,6 +678,9 @@ Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
 {{- $out = append $out (include "agent-platform.connectorManager.serviceAccount" . | fromJson) -}}
 {{- end -}}
+{{- if include "agent-platform.modelManager.credentials" . | fromJson -}}
+{{- $out = append $out (include "agent-platform.modelManager.credentialServiceAccount" . | fromJson) -}}
+{{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -1257,6 +1260,11 @@ agent-manager sets it, from the same release. */ -}}
 every organization namespace (agent-platform.operator.credentialApiManagers):
 the connectivity chart's admission policies admit that binding from this list. */ -}}
 {{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" (include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray)) -}}
+{{- if include "agent-platform.modelManager.credentials" .root | fromJson -}}
+{{- $model := index .root.Values "model-manager" | default dict -}}
+{{- $namespace := include "agent-platform.changeOver.kagentNamespace" (dict "root" .root "block" "model-manager") | default (dig "kagent" "namespace" "kagent" $model) -}}
+{{- $_ := set $derived.credentialApi "platformModelManager" (dict "modelNamespace" $namespace "serviceAccount" (include "agent-platform.modelManager.credentialServiceAccount" .root | fromJson)) -}}
+{{- end -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -2040,6 +2048,11 @@ bound to muster-approval-decider by the muster chart in muster's namespace. */ -
 {{- with (include "agent-platform.muster.redirectAllowlist" .root | fromJsonArray) -}}
 {{- $muster := get $derived "muster" | default dict -}}
 {{- $_ := set $derived "muster" (mergeOverwrite $muster (dict "oauth" (dict "mcpClient" (dict "postLoginRedirectAllowlist" .)))) -}}
+{{- end -}}
+{{- end -}}
+{{- if eq .name "model-manager" -}}
+{{- with include "agent-platform.modelManager.credentials" .root | fromJson -}}
+{{- $_ := set $derived "credentials" (pick . "apiURL" "audience") -}}
 {{- end -}}
 {{- end -}}
 {{- if and (eq .name "model-manager") (not (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent"))) -}}
@@ -9410,6 +9423,9 @@ Fail the render for an organizations setup that cannot work
 {{- end -}}
 {{- if dig "managers" list (.Values.credentialApi | default dict) -}}
 {{- fail "credentialApi.managers is set: the chart derives the managers the operator binds to credential-api:manager (agent-platform.operator.credentialApiManagers), and the connectivity chart's admission policies admit the ServiceAccounts it names in every organization namespace; leave credentialApi.managers unset" -}}
+{{- end -}}
+{{- if dig "platformModelManager" dict (.Values.credentialApi | default dict) -}}
+{{- fail "credentialApi.platformModelManager is derived from Model Manager's ServiceAccount and model namespace; leave it unset" -}}
 {{- end -}}
 {{- $ownMusterReader := dig "musterSecretReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownMusterReader.clusterRole (dig "serviceAccount" "namespace" "" $ownMusterReader) (dig "serviceAccount" "name" "" $ownMusterReader) -}}

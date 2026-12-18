@@ -568,6 +568,11 @@
                 },
                 "namespace": {
                     "type": "string"
+                },
+                "platformModelManager": {
+                    "type": "object",
+                    "description": "Model Manager ServiceAccount and platform ModelConfig namespace, derived by the platform chart.",
+                    "additionalProperties": true
                 }
             }
         },

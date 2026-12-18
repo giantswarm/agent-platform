@@ -1,4 +1,6 @@
 credentialApi:
+  # -- Model Manager ServiceAccount and platform ModelConfig namespace, derived by the platform chart.
+  platformModelManager: {}  # @schema skipProperties: true; additionalProperties: true
   namespace: agent-platform-credential-api
   # -- The managers agent-platform-operator binds to credential-api:manager in
   # every organization namespace, as ServiceAccounts {namespace, name}: the

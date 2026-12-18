@@ -386,3 +386,45 @@ for enabled in true false; do
     exit 1
   fi
 done
+
+for flavor in cilium kubernetes; do
+  meta_orgs --set components.credential-api.enabled=true --set 'components.model-manager.versionRange=>=2.2.0-rc.8 <3.0.0' \
+    --set networkPolicy.enabled=true --set networkPolicy.flavor="$flavor" \
+    --set networkPolicy.kubernetes.apiServerCIDR=10.0.0.1/32 \
+    --set model-manager.kagent.namespace=platform-models \
+    --set model-manager.serviceAccount.name=model-writer --set credential-api.audience=model-credentials > "$test_directory/model-manager-$flavor.yaml"
+  python3 -I - "$test_directory/model-manager-$flavor.yaml" "$flavor" "$test_directory/model-manager-connectivity.json" <<'PY'
+import json, sys, yaml
+releases = {
+    obj["metadata"]["name"]: obj["spec"].get("values") or {}
+    for obj in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8"))
+    if obj and obj.get("kind") == "HelmRelease"
+}
+manager = releases["model-manager"]
+assert manager["credentials"] == {
+    "apiURL": "http://credential-api.agent-platform-credential-api.svc:8080",
+    "audience": "model-credentials",
+}
+policy = "ciliumNetworkPolicy" if sys.argv[2] == "cilium" else "networkPolicy"
+assert any("credential-api" in json.dumps(rule) and "8080" in json.dumps(rule) for rule in manager[policy]["egress"])
+connectivity = releases["agent-platform-connectivity"]["credentialApi"]
+assert connectivity["platformModelManager"] == {
+    "modelNamespace": "platform-models",
+    "serviceAccount": {"name": "model-writer", "namespace": "agent-platform"},
+}
+assert {"name": "model-writer", "namespace": "agent-platform"} in connectivity["managers"]
+bindings = releases["agent-platform-operator"]["additionalRoleBindings"]
+assert any(
+    binding["clusterRoleName"] == "credential-api:manager" and
+    {"kind": "ServiceAccount", "name": "model-writer", "namespace": "agent-platform"} in binding["subjects"]
+    for binding in bindings
+)
+with open(sys.argv[3], "w", encoding="utf-8") as file:
+    json.dump({"credentialApi": {"platformModelManager": connectivity["platformModelManager"]}}, file)
+PY
+done
+credential_api_network cilium --set components.credential-api.enabled=true \
+  -f "$test_directory/model-manager-connectivity.json" \
+  --show-only templates/model-manager/credential-api-manager.yaml > "$test_directory/model-manager-binding.yaml"
+grep -Eq '^  namespace: "?platform-models"?$' "$test_directory/model-manager-binding.yaml"
+grep -Eq '^    name: "?model-writer"?$' "$test_directory/model-manager-binding.yaml"
