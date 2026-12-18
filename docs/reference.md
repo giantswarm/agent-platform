@@ -334,6 +334,28 @@ The default agent is `default-agent` in the platform namespace (the kagent names
 
 `make verify-default-agent` covers it.
 
+### Workspace-manager GitHub authorization
+
+Enable the direct GitHub flow by setting `workspace-manager.githubOAuth.provider`,
+`clientID`, and `clientSecretRef` on a workspace-manager release from
+`0.20.0-rc.1` onward. Use its own GitHub App. Register
+`<workspace-manager issuer>/connect/github-<clientID>/callback` with that App
+and `<workspace-manager issuer>/oauth/callback` with the Dex client configured
+under `workspace-manager.oauth.authorizationServer.openIDProvider`.
+Configure `workspace-manager.oauth.resourceServer.trustedIssuers` for the
+platform's forwarded Dex identity tokens.
+
+Reference a dedicated encryption key at `workspace-manager.oauth.encryptionKey`.
+Declare `valkey.valkey.auth.aclUsers.workspace-manager` with a password
+reference in the platform's Valkey users Secret. The chart derives the OAuth
+store and the Valkey connection policies. Keys use
+`<namespace>:workspace-manager:`, and both workloads must share a namespace.
+
+The public route permits the connect page and the two callbacks on the
+workspace-manager issuer. The MCP endpoint stays internal. Validate the rollout
+by authorizing a private workspace without a forwarded grant, restarting a
+workspace-manager pod, and repeating the call without a second sign-in.
+
 ### Cluster manager
 
 **[cluster-manager](https://github.com/giantswarm/cluster-manager)** is the cluster write surface. It lists clusters and node pools, creates and deletes GPU node pools, and switches model serving on a cluster.
