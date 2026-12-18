@@ -4,8 +4,9 @@
 helm-controller impersonates this ServiceAccount for every agent HelmRelease in
 the kagent namespace, and whoever may write such a HelmRelease picks the chart
 it installs. So the identity holds exactly what the Generic agent chart 2.x
-needs there and nothing else: Helm's release Secrets and the two kinds the
-chart renders (an api.kagent.dev Agent and its RemoteMCPServer). Every binding
+needs there and nothing else: Helm's release Secrets and the kinds the chart
+renders (an api.kagent.dev Agent, its RemoteMCPServer and, with kagent.version
+"2", its EgressPolicy <agent>-egress). Every binding
 of it is a RoleBinding in the kagent namespace to a Role of this chart; no
 ClusterRole (cluster-admin included) and no other namespace. The agent-manager
 migrate run and its start hook, which need other rights, run as an identity of
@@ -25,7 +26,7 @@ import yaml
 HELM_STORAGE = {("", "secrets", v) for v in ("get", "list", "create", "update", "delete")}
 AGENT_CHART = {
     ("api.kagent.dev", r, v)
-    for r in ("agents", "remotemcpservers")
+    for r in ("agents", "remotemcpservers", "egresspolicies")
     for v in ("get", "list", "watch", "create", "update", "patch", "delete")
 }
 EXPECTED = HELM_STORAGE | AGENT_CHART
@@ -99,7 +100,7 @@ def main() -> None:
         missing = sorted(EXPECTED - granted)
         extra = sorted(granted - EXPECTED)
         fail(f"{sa}'s rights in {ns} are not the agent chart's: missing {missing}, extra {extra}")
-    print(f"ok: {sa} holds Helm's release Secrets and the agent chart's Agent and RemoteMCPServer in {ns}, nothing else")
+    print(f"ok: {sa} holds Helm's release Secrets and the agent chart's Agent, RemoteMCPServer and EgressPolicy in {ns}, nothing else")
 
     if migration:
         runs = [d for d in docs if d["kind"] == "CronJob" and d["metadata"]["name"].endswith("agent-manager-migrate")]
