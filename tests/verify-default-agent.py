@@ -205,6 +205,46 @@ if v["agent"].get("iconUrl") != f"https://avatars.example.com/v1/{NAME}.png":
 v = find(render(META, *ON, "--set", "components.dicebear.enabled=false", "--set", "defaultAgent.modelConfig=claude-opus"), "HelmRelease", NAME)["spec"]["values"]
 if v.get("modelConfig") != {"name": "claude-opus"} or v.get("labels") != LABEL or "iconUrl" in v["agent"]:
     fail(f"{NAME}: defaultAgent.modelConfig is not its modelConfig.name with labels beyond managed-by/default, or an iconUrl renders without DiceBear: {v.get('modelConfig')!r}, {v.get('labels')!r}, {v['agent']!r}")
+for settings, expected in (
+    (["--set", "default.model.name=platform-model"], "platform-model"),
+    (["--set", "default.model.name=platform-model", "--set", "default.agent.modelName=assistant-model"], "assistant-model"),
+    (["--set", "default.model.name=platform-model", "--set", "defaultAgent.modelConfig=legacy-model"], "legacy-model"),
+):
+    agent_values = find(render(META, *ON, *settings), "HelmRelease", NAME)["spec"]["values"]
+    if agent_values["modelConfig"] != {"name": expected}:
+        fail(f"{NAME}: {settings!r} yielded {agent_values['modelConfig']!r}, expected {expected}")
+refused(
+    META, "default.agent.modelName conflicts", *ON,
+    "--set", "default.agent.modelName=assistant-model", "--set", "defaultAgent.modelConfig=legacy-model",
+)
+MODEL = [
+    "--set", "default.model.name=assistant-model",
+    "--set", "models.assistant-model.provider=OpenAI",
+    "--set", "models.assistant-model.model=example-model",
+    "--set", "models.assistant-model.apiKeySecret=external-credentials",
+]
+docs = render(META, *ON, *MODEL)
+kagent_release = find(docs, "HelmRelease", "kagent")
+assistant_release = find(docs, "HelmRelease", NAME)
+models = [obj for obj in kagent_release["spec"]["values"]["extraObjects"] if obj.get("kind") == "ModelConfig"]
+if models != [{
+    "apiVersion": "api.kagent.dev/v1alpha3",
+    "kind": "ModelConfig",
+    "metadata": {
+        "name": "assistant-model",
+        "namespace": "kagent",
+        "labels": {"app.kubernetes.io/managed-by": "Helm"},
+        "annotations": {"agent-platform.giantswarm.io/is-default-model-config": "true"},
+    },
+    "spec": {"provider": "OpenAI", "model": "example-model", "apiKeySecret": "external-credentials"},
+}]:
+    fail(f"kagent: unexpected bundled models {models!r}")
+if assistant_release["spec"]["values"]["modelConfig"] != {"name": "assistant-model"}:
+    fail(f"{NAME}: does not reference the bundled platform default")
+if "kagent" not in [dep["name"] for dep in assistant_release["spec"]["dependsOn"]]:
+    fail(f"{NAME}: the assistant must depend on the kagent release that installs its model")
+refused(META, "models requires the kagent component", *MODEL)
+refused(META, "models.assistant-model.provider is required", *ON, "--set", "models.assistant-model.model=example")
 v = find(render(META, *ON, "--set", f"components.{NAME}.labels.team=x", "--set-string", f"components.{NAME}.labels.agent-platform\\.giantswarm\\.io/default=false",
                 "--set", f"components.{NAME}.labels.agent-platform\\.giantswarm\\.io/managed-by=me"), "HelmRelease", NAME)["spec"]["values"]
 if v.get("labels") != {**LABEL, "team": "x"}:

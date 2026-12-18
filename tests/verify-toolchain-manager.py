@@ -138,6 +138,10 @@ def main(meta: str, connectivity: str) -> int:
     if not oci or not hr:
         fail(f"components.{NAME} on did not render one OCIRepository + one HelmRelease")
     must_have(oci, (f"  url: {REPOSITORY}/{NAME}\n", f'semver: "{rng}"'), "the OCIRepository")
+    must_lack(oci, ("semverFilter:",), "the stable OCIRepository")
+    rc_docs = documents(helm(meta, [*ON, *IDENTITY, "--set", "gitops.prereleases=true"]))
+    rc_oci = rc_docs[("OCIRepository", NAME)]
+    must_have(rc_oci, ('semver: ">=0.7.1-0 <0.9.0-0"', "(-rc"), "the RC OCIRepository")
     must_have(hr, ("  releaseName: toolchain-manager\n", "  dependsOn:\n    - name: muster\n"), "the HelmRelease")
     vals = values(hr)
     must_have(vals, (
@@ -193,7 +197,7 @@ def main(meta: str, connectivity: str) -> int:
     ok("with workspaces on the registration receives the workspace-manager's github provider App (github.grantApp), never a pin")
 
     # The workspace-manager's own pin (auth.provider), deprecated, still pins both.
-    _, vals, _ = release(meta, [*ON, *IDENTITY, *WORKSPACES, "--set", "workspace-manager.muster.mcpServer.auth.provider=github"])
+    _, vals, _ = release(meta, [*ON, *IDENTITY, *WORKSPACES, "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=github"])
     must_have(vals, (
         "    authorizationServer:\n"
         "      authorizationEndpoint: https://github.com/login/oauth/authorize\n"

@@ -544,7 +544,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.valkey.omitKeys[0] | string | `"podDisruptionBudget"` |  |
 | components.agent-platform-mcps.chart | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-mcps.versionRange | string | `">=0.15.0 <0.16.0"` |  |
+| components.agent-platform-mcps.versionRange | string | `">=0.17.0 <0.18.0"` |  |
 | components.agent-platform-mcps.valuesFrom | string | `"agent-platform-mcps"` |  |
 | components.agent-platform-mcps.injectGlobal | bool | `false` |  |
 | components.agent-platform-mcps.dependsOn[0] | string | `"muster"` |  |
@@ -686,7 +686,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.cluster-manager.gatedValues[1] | string | `"clusterManager"` |  |
 | components.workspace-manager.chart | string | `"workspace-manager"` |  |
 | components.workspace-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.workspace-manager.versionRange | string | `">=0.18.0 <0.19.0"` |  |
+| components.workspace-manager.versionRange | string | `">=0.19.6 <0.20.0"` |  |
 | components.workspace-manager.valuesFrom | string | `"workspace-manager"` |  |
 | components.workspace-manager.dependsOn[0] | string | `"muster"` |  |
 | components.workspace-manager.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
@@ -706,7 +706,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.workspace-manager.omitEmptyKeys[9] | string | `"storage.sizing.maxSize"` |  |
 | components.toolchain-manager.chart | string | `"toolchain-manager"` |  |
 | components.toolchain-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.toolchain-manager.versionRange | string | `">=0.6.0 <0.7.0"` |  |
+| components.toolchain-manager.versionRange | string | `">=0.7.1 <0.9.0"` |  |
 | components.toolchain-manager.valuesFrom | string | `"toolchain-manager"` |  |
 | components.toolchain-manager.enabled | bool | `false` |  |
 | components.toolchain-manager.dependsOn[0] | string | `"muster"` |  |
@@ -826,14 +826,16 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[11] | string | `"skillManager"` |  |
 | components.agent-platform-connectivity.omitKeys[12] | string | `"skill-manager"` |  |
 | components.agent-platform-connectivity.omitKeys[13] | string | `"defaultAgent"` |  |
-| components.agent-platform-connectivity.omitKeys[14] | string | `"agent-platform-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[15] | string | `"platformPublicNamespace"` |  |
-| components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.operator"` |  |
-| components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.approvalReader"` |  |
-| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
-| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
-| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
-| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[14] | string | `"default"` |  |
+| components.agent-platform-connectivity.omitKeys[15] | string | `"models"` |  |
+| components.agent-platform-connectivity.omitKeys[16] | string | `"agent-platform-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[17] | string | `"platformPublicNamespace"` |  |
+| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.approvalReader"` |  |
+| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
+| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
+| components.agent-platform-connectivity.omitKeys[22] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
+| components.agent-platform-connectivity.omitKeys[23] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1079,7 +1081,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agent-platform-mcps.agentgateway.enabled | bool | `true` |  |
 | agent-platform-mcps.agentgateway.viaMuster | bool | `true` |  |
 | agent-platform-mcps.agentgateway.musterUrl | string | `"http://muster.agent-platform.svc.cluster.local:8090/mcp"` |  |
-| agent-platform-mcps.mcpServers | list | `[]` |  |
+| agent-platform-mcps.mcpServers | map or list | `nil` | MCP servers keyed by name on a compatible MCP chart, or supplied as a legacy list. Required per entry: cluster, group, url. See the child chart for per-entry auth. Example:   mcpServers:     - cluster: <cluster>       group: kubernetes       url: https://example.com/mcp |
 | kagent.fullnameOverride | string | `"kagent"` |  |
 | kagent.registry | string | `"gsoci.azurecr.io"` |  |
 | kagent.config.runtimeDefaults.memory | string | `"2Gi"` |  |
@@ -1516,7 +1518,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | credential-api.gatewayAPI.enabled | bool | `true` |  |
 | credential-api.gatewayAPI.parentRefs | list | `[]` |  |
 | credentialApi.namespace | string | `""` |  |
-| credentialApi.managers | list | `[]` | Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers): agent-manager and connector-manager, each while it is on. Declared for the connectivity chart's schema only; an own value fails the render. Leave it unset. |
+| credentialApi.managers | list | `[]` | Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers). A manager with installationNamespace also gets a binding in that namespace. Leave unset. |
 | model-manager.fullnameOverride | string | `"model-manager"` |  |
 | model-manager.observability.metrics.serviceMonitor.enabled | string | `"auto"` |  |
 | model-manager.observability.metrics.serviceMonitor.interval | string | `"60s"` |  |
@@ -1634,6 +1636,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | skill-manager.observability.metrics.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | skill-manager.oauth.enabled | bool | `true` |  |
 | skill-manager.muster.mcpServer.enabled | bool | `true` |  |
+| models | object | `{}` |  |
+| default.model.name | string | `""` |  |
+| default.agent.modelName | string | `""` |  |
 | defaultAgent.displayName | string | `"General Assistant"` |  |
 | defaultAgent.description | string | `"Start here. Handles everyday tasks with your connectors and helps you find or create the right agent."` |  |
 | defaultAgent.modelConfig | string | `""` |  |

@@ -228,7 +228,7 @@ agent-manager cannot confirm (`managed: unconfirmed`) or has not answered.
 
 ## Who manages models and egress policies
 
-The optional credential-api component provides person-bound browser submission on `credentials.<installation domain>`. Managers pass the Secret's name, its fields and the objects that use it, never a value; a manager opens one only in a namespace where it is bound to `credential-api:manager`, and where the key goes is decided by who may write those objects (organization admins). Its own OAuth session must match the operation's issuer and subject; another person or another identity cannot save, including an admin using someone else's link. On “Ask an admin”, the admin starts setup with their own sign-in. Check the installation, initiating actor, namespace, Secret and every consumer before entering a value. Never send credentials through a tool or chat. See [credential-api configuration](../../docs/credential-api.md). Existing consumers keep their current flow until their migration slices; model-manager owns model credentials in that migration.
+The optional credential-api component provides person-bound browser submission on `credentials.<installation domain>`. Managers pass the Secret's name, its fields and the objects that use it, never a value; a manager opens one only in a namespace where it is bound to `credential-api:manager`, and where the key goes is decided by who may write those objects (organization admins). Its own OAuth session must match the operation's issuer and subject; another person or another identity cannot save, including an admin using someone else's link. On “Ask an admin”, the admin starts setup with their own sign-in. Check the installation, initiating actor, namespace, Secret and every consumer before entering a value. Never send credentials through a tool or chat. See [credential-api configuration](../../docs/credential-api.md). Model Manager opens credential forms for model creation and per-model key replacement where the tools are available.
 
 - **Platform models**: cluster admins use the same model and credential tools without
   `organization`, or the installation's configuration in git. The
@@ -236,10 +236,15 @@ The optional credential-api component provides person-bound browser submission o
   This also works with organizations disabled: organization and installation
   models share the one `agent-manager.credentials.uiURL` form.
 - **An organization**: its admins, on **Customize** → **Models** (a model's page) and
-  **Customize** → **Network policies** (Replace credential), or with
+  **Customize** → **Network policies** (Add network policy, Edit, Replace credential), or with
   `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`. A
-  model key or credential goes into the portal's credential form and is never shown back, nor passed
+  model key or credential goes into credential-api's page and is never shown back, nor passed
   through a tool or chat.
+  When editing a policy with the tool, send the entire new origin list and set
+  `expectedDestinations` to the original list from `list_egress_policies`. Keep the
+  header, prefix, Secret and key of each unchanged origin. If the tool reports
+  a conflict, read the policy again after Flux catches up and review the change
+  against the new list before retrying.
   When the key already exists, Add model completes at once: a live save closes its dialog, a save
   by pull request keeps it open with the pull request. Replace key is offered on every model, one
   from Git too, to a person who may change credentials. The **Status** column, in **Models** and

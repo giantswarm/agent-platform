@@ -305,7 +305,10 @@ The default agent is `default-agent` in the platform namespace (the kagent names
 |---|---|---|
 | `components.default-agent.enabled` | `true` | Deploys the agent while kagent, muster and agent-manager are on. The portal's meta-agent features use it. |
 | `klausGateway.a2a.defaultAgent` | `""` | The agent Slack's agent picker preselects. Empty: the default agent (`<platform namespace>/default-agent`) while it is on. |
-| `defaultAgent.modelConfig` | `""` | The `ModelConfig` it runs on. Empty: it gets the installation's default model (annotated `agent-platform.giantswarm.io/is-default-model-config: "true"`) once, when it has none; agent-manager sets it. Set it to pin or change the model. |
+| `default.model.name` | `""` | Name of the platform ModelConfig in the platform agent namespace. The General Assistant uses this name unless it has an explicit override. |
+| `models` | `{}` | Platform ModelConfigs installed with kagent, keyed by resource name. Provide a provider, model identifier and any existing credential reference. A bundled model whose name matches `default.model.name` carries the platform default annotation. Change Helm-owned models through these values. |
+| `default.agent.modelName` | `""` | ModelConfig name override for the General Assistant. Organization agents use their own model selection. |
+| `defaultAgent.modelConfig` | `""` | Deprecated alias for `default.agent.modelName`. If neither override nor the platform model name is set, agent-manager can fill the assistant's empty reference from the namespace default. |
 | `components.default-agent.labels` | `managed-by`, `default` | Labels on its HelmRelease and Agent. Entries add to `managed-by` and `default` on the Agent, never drop them. |
 | `backstage.metaAgents.<role>` | unset | The agent behind a portal role, as `<installation>/<namespace>/<name>`. Roles: `generalInformation`, `agentManagement`, `workflowManagement`, `platformOperations`, `skillEvaluation`, `skillCreation`. Unset roles use the default agent while it is on. |
 | `skillManager.sources` | `[giantswarm/agent-skills]` | Skill sources for the skill-manager and the portal, as URLs or `{url, ref, path, readOnly}`. |
@@ -332,6 +335,28 @@ The default agent is `default-agent` in the platform namespace (the kagent names
 - Its tokens, clients and people's GitHub grants are in memory until the installation declares its Valkey user at `valkey.valkey.auth.aclUsers.skill-manager`. Supply its password from a dedicated Secret using a Valkey HelmRelease `valuesFromRefs` entry targeting `valkey.auth.aclUsers.skill-manager.password`, with a copy of that Secret in the skill-manager namespace if the HelmRelease lives elsewhere. Installations can also set `passwordKey` in the ACL user to read a key from `valkey.valkey.auth.usersExistingSecret`. The chart grants the user access to keys under `<namespace>:skill-manager:` and the commands mcp-oauth's storage uses. The skill-manager and Valkey workloads must share a namespace.
 
 `make verify-default-agent` covers it.
+
+### Workspace-manager GitHub authorization
+
+Enable the direct GitHub flow by setting `workspace-manager.githubOAuth.provider`,
+`clientID`, and `clientSecretRef` on a workspace-manager release from
+`0.20.0-rc.1` onward. Use its own GitHub App. Register
+`<workspace-manager issuer>/connect/github-<clientID>/callback` with that App
+and `<workspace-manager issuer>/oauth/callback` with the Dex client configured
+under `workspace-manager.oauth.authorizationServer.openIDProvider`.
+Configure `workspace-manager.oauth.resourceServer.trustedIssuers` for the
+platform's forwarded Dex identity tokens.
+
+Reference a dedicated encryption key at `workspace-manager.oauth.encryptionKey`.
+Declare `valkey.valkey.auth.aclUsers.workspace-manager` with a password
+reference in the platform's Valkey users Secret. The chart derives the OAuth
+store and the Valkey connection policies. Keys use
+`<namespace>:workspace-manager:`, and both workloads must share a namespace.
+
+The public route permits the connect page and the two callbacks on the
+workspace-manager issuer. The MCP endpoint stays internal. Validate the rollout
+by authorizing a private workspace without a forwarded grant, restarting a
+workspace-manager pod, and repeating the call without a second sign-in.
 
 ### Cluster manager
 

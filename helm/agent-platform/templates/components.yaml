@@ -264,6 +264,9 @@ knowledge:
 {{- include "agent-platform.validateRemovedComponents" . -}}
 {{- include "agent-platform.validateRemovedBackstageKeys" . -}}
 {{- include "agent-platform.validateRemovedModelKeys" . -}}
+{{- if and .Values.models (not (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent"))) -}}
+{{- fail "models requires the kagent component" -}}
+{{- end -}}
 {{- include "agent-platform.validateMusterRoute" . -}}
 {{- include "agent-platform.validateKagentCrds" . -}}
 {{- include "agent-platform.validateKagentSubcharts" . -}}
@@ -345,6 +348,11 @@ copies derived from those answers (see agent-platform.shape.apply). Detected
 here, not in the child charts: the connectivity chart receives the resolved
 values and every component the same one flavor. */ -}}
 {{- $shaped := deepCopy (omit $root.Values "gitops" "components") -}}
+{{- /* An unset collection is a list for child charts that only accept lists. */ -}}
+{{- $mcpValues := index $shaped "agent-platform-mcps" -}}
+{{- if and $mcpValues (kindIs "invalid" $mcpValues.mcpServers) -}}
+{{- $_ := set $mcpValues "mcpServers" (list) -}}
+{{- end -}}
 {{- include "agent-platform.shape.apply" (dict "root" $root "values" $shaped) -}}
 {{- /* The placement of the stateful singletons (scheduling.singletons,
 giantswarm/agent-platform#439) is merged into the four components' own
@@ -427,6 +435,21 @@ nest the forwarded block under that key so Helm hands it to the subchart. */ -}}
 {{- /* Derived values win over the block's own copy (the helper fails the
 render when the two disagree). */ -}}
 {{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key) | fromJson) }}
+{{- if eq $key "workspace-manager" }}
+{{- $floor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" $c.versionRange | default "0.0.0") "" }}
+{{- if and (dig "githubOAuth" "provider" "" $vals) (lt ((semver $floor).Compare (semver "0.20.0")) 0) }}
+{{- fail "workspace-manager.githubOAuth requires a workspace-manager version range with a floor of 0.20.0-rc.1 or later" }}
+{{- end }}
+{{- if ge ((semver $floor).Compare (semver "0.19.0")) 0 }}
+{{- $auth := dig "muster" "mcpServer" "auth" dict $vals }}
+{{- if and $auth.provider (not $auth.providerApps) }}
+{{- fail "workspace-manager 0.19 requires provider Apps: name the App in workspace-manager.muster.mcpServer.auth.providerApps before upgrading from auth.provider" }}
+{{- end }}
+{{- /* The App issuer and Secret can come from the old values. Only muster consumes them. */}}
+{{- $_ := unset $auth "provider" }}
+{{- $_ := unset $auth "authorizationServer" }}
+{{- end }}
+{{- end }}
 {{- if eq $key "model-manager" }}
 {{- $release := deepCopy $root.Release }}
 {{- $_ := set $release "Namespace" (include "agent-platform.componentNamespace" (dict "root" $root "name" $key)) }}
@@ -441,6 +464,35 @@ in. false wins over the chart's map in coalescing and fails its
 `if .Values.providers` gate. */ -}}
 {{- if eq $key "kagent" }}
 {{- $_ := set $vals "providers" false }}
+{{- with $root.Values.models }}
+{{- $objects := $vals.extraObjects | default list }}
+{{- $namespace := include "agent-platform.platformNamespace" $root }}
+{{- $defaults := $root.Values.default | default dict }}
+{{- $defaultModel := dig "model" "name" "" $defaults }}
+{{- range $name, $spec := . }}
+{{- if or (gt (len $name) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $name)) }}
+{{- fail (printf "models key %q must be a valid ModelConfig name" $name) }}
+{{- end }}
+{{- if not (kindIs "map" $spec) }}
+{{- fail (printf "models.%s must be an object" $name) }}
+{{- end }}
+{{- range $field := list "provider" "model" }}
+{{- $value := get $spec $field }}
+{{- if or (not (kindIs "string" $value)) (not $value) }}
+{{- fail (printf "models.%s.%s is required and must be a string" $name $field) }}
+{{- end }}
+{{- end }}
+{{- if contains "{{" (toJson $spec) }}
+{{- fail (printf "models.%s must contain literal values" $name) }}
+{{- end }}
+{{- $metadata := dict "name" $name "namespace" $namespace "labels" (dict "app.kubernetes.io/managed-by" "Helm") }}
+{{- if eq $name $defaultModel }}
+{{- $_ := set $metadata "annotations" (dict "agent-platform.giantswarm.io/is-default-model-config" "true") }}
+{{- end }}
+{{- $objects = append $objects (dict "apiVersion" "api.kagent.dev/v1alpha3" "kind" "ModelConfig" "metadata" $metadata "spec" $spec) }}
+{{- end }}
+{{- $_ := set $vals "extraObjects" $objects }}
+{{- end }}
 {{- /* After the change-over (agent-platform.changeOver) the platform's agents
 run on the WorkerPool copy in public-agents (platformPublicNamespace.workers.replicas),
 and the kagent namespace's pool, the source of every copy, runs no worker,
@@ -499,6 +551,9 @@ that CRD either, so the dependency is moot. */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" $root "name" .) }}
 {{- $deps = append $deps . }}
 {{- end }}
+{{- end }}
+{{- if and (eq $key "workspace-manager") (dig "githubOAuth" "provider" "" $vals) (not (has "valkey" $deps)) }}
+{{- $deps = append $deps "valkey" }}
 {{- end }}
 {{- /* The version constraint: the entry's range, or — for a chart released off
 this chart's tag (see releasedWithChart above) — this chart's exact version.

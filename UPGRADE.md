@@ -2,6 +2,23 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (workspace-manager 0.19)
+
+`components.workspace-manager.versionRange` selects `>=0.19.6 <0.20.0`.
+Update installation BOM pins to `0.19.6`. Before upgrading a pinned registration,
+register the provider App in muster with the same issuer and client Secret and
+name it in `workspace-manager.muster.mcpServer.auth.providerApps`. Session egress
+continues fetching credentials from muster's existing provider.
+
+## \<current\> → \<next\> (agent-platform-mcps 0.17)
+
+`components.agent-platform-mcps.versionRange` selects `>=0.17.0 <0.18.0`.
+Update installation BOM pins to `0.17.0` before using a map under
+`agent-platform-mcps.mcpServers`. Existing lists continue to work. When
+migrating layered values, convert the shared layer first while the installation
+overlay still supplies the complete list. Then switch the overlay to a map so
+Helm merges the entries by name.
+
 ## \<current\> → \<next\> (skill-manager 0.7)
 
 `components.skill-manager.versionRange` selects `>=0.7.0 <0.8.0`.
