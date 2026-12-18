@@ -3214,7 +3214,7 @@ JWKS_EXTERNAL := $(JWKS_BASE) --set global.identity.issuerUrl=https://accounts.g
 CTRL_POLICY := awk '/^  name: agent-platform-connectivity-controller$$/{f=1} f&&/^---$$/{exit} f'
 
 .PHONY: verify-wiring
-verify-wiring: ## Assert the standalone's ported wiring: toggles off = no object; on = the Backstage app-config (one-value identity), route and config-reload hook, the mcp-kubernetes MCPServer (OAuth, a subject-scoped grant pinned to its public issuer, kube audience), the model serving objects on the kserve components and the guard without them, the KServe controller policies; the meta chart forwards the blocks, omits the wiring keys and renders no release for the switch.
+verify-wiring: ## Assert the standalone's ported wiring: toggles off = no object; on = the Backstage app-config (one-value identity), route and config-reload hook, the mcp-kubernetes MCPServer (OAuth, a subject-scoped grant pinned to mcpKubernetes.oauth.baseURL, kube audience), the model serving objects on the kserve components and the guard without them, the KServe controller policies; the meta chart forwards the blocks, omits the wiring keys and renders no release for the switch.
 	@echo "====> $@ ($(CONNECTIVITY_DIR), $(CHART_DIR))"
 	@echo "--> toggles off: none of the ported objects renders"
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(WIRING_OFF) >$(VERIFY_TMP)/vw-off.out 2>&1 || { cat $(VERIFY_TMP)/vw-off.out; exit 1; }
@@ -3288,11 +3288,11 @@ verify-wiring: ## Assert the standalone's ported wiring: toggles off = no object
 	@for pattern in '^  name: mcp-kubernetes$$' 'muster.giantswarm.io/type: mcp-kubernetes' 'agent-platform.giantswarm.io/tool-group: infrastructure' 'url: http://mcp-kubernetes.agent-platform.svc.cluster.local:8080/mcp' 'type: oauth' 'forwardToken: false' 'grantScope: subject' '- dex-k8s-authenticator'; do \
 		grep -q -- "$$pattern" $(VERIFY_TMP)/vw-mcpk-cr.out || { echo "FAIL: the mcp-kubernetes MCPServer lacks $$pattern"; exit 1; }; \
 	done
-	@if grep -q 'authorizationServer' $(VERIFY_TMP)/vw-mcpk-cr.out; then echo "FAIL: the mcp-kubernetes MCPServer pins an authorization server without global.domain or mcpKubernetes.oauth.baseURL"; exit 1; fi
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --namespace agent-platform --set components.mcp-kubernetes.enabled=true --set global.domain=ci.example.com 2>/dev/null | awk '/^kind: MCPServer$$/,/^---/' >$(VERIFY_TMP)/vw-mcpk-pin.out
-	@grep -A2 '^    authorizationServer:' $(VERIFY_TMP)/vw-mcpk-pin.out | grep -q 'issuer: "https://mcp-kubernetes.ci.example.com"' || { echo "FAIL: with global.domain the MCPServer does not pin https://mcp-kubernetes.ci.example.com"; cat $(VERIFY_TMP)/vw-mcpk-pin.out; exit 1; }
+	@if grep -q 'authorizationServer' $(VERIFY_TMP)/vw-mcpk-cr.out; then echo "FAIL: the mcp-kubernetes MCPServer pins an authorization server without mcpKubernetes.oauth.baseURL"; exit 1; fi
+	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --namespace agent-platform --set components.mcp-kubernetes.enabled=true --set global.domain=ci.example.com 2>/dev/null | awk '/^kind: MCPServer$$/,/^---/' | grep -q 'authorizationServer' && { echo "FAIL: global.domain alone pins an authorization server (the issuer is never derived)"; exit 1; } || true
+	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --namespace agent-platform --set components.mcp-kubernetes.enabled=true --set mcp-kubernetes.mcpKubernetes.oauth.baseURL=https://k8s-mcp.ci.example.com/ 2>/dev/null | awk '/^kind: MCPServer$$/,/^---/' >$(VERIFY_TMP)/vw-mcpk-pin.out
+	@grep -A2 '^    authorizationServer:' $(VERIFY_TMP)/vw-mcpk-pin.out | grep -q 'issuer: "https://k8s-mcp.ci.example.com"' || { echo "FAIL: mcpKubernetes.oauth.baseURL is not the pinned issuer"; cat $(VERIFY_TMP)/vw-mcpk-pin.out; exit 1; }
 	@grep -A2 '^    authorizationServer:' $(VERIFY_TMP)/vw-mcpk-pin.out | grep -q 'grantScope: subject' || { echo "FAIL: the pinned authorization server is not subject-scoped"; exit 1; }
-	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --namespace agent-platform --set components.mcp-kubernetes.enabled=true --set global.domain=ci.example.com --set mcp-kubernetes.mcpKubernetes.oauth.baseURL=https://k8s-mcp.ci.example.com/ 2>/dev/null | awk '/^kind: MCPServer$$/,/^---/' | grep -q 'issuer: "https://k8s-mcp.ci.example.com"' || { echo "FAIL: mcpKubernetes.oauth.baseURL is not the pinned issuer"; exit 1; }
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.mcp-kubernetes.enabled=true --set mcp-kubernetes.mcpKubernetes.oauth.enabled=false 2>/dev/null | awk '/^kind: MCPServer$$/,/^---/' >$(VERIFY_TMP)/vw-mcpk-noauth.out
 	@if grep -q 'forwardToken' $(VERIFY_TMP)/vw-mcpk-noauth.out; then echo "FAIL: the MCPServer carries an auth block with the server's OAuth off"; exit 1; fi
 	@$(HELM) template t $(CONNECTIVITY_DIR) $(VM) --set components.mcp-kubernetes.enabled=true --set mcp-kubernetes.kubernetesAudience= 2>/dev/null | awk '/^kind: MCPServer$$/,/^---/' >$(VERIFY_TMP)/vw-mcpk-noaud.out
