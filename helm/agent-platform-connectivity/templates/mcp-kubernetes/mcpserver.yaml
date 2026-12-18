@@ -11,8 +11,19 @@ With the server's OAuth on (mcp-kubernetes.mcpKubernetes.oauth.enabled, the
 default) muster obtains an access token from the server's authorization
 endpoint after the person approves the client. ID tokens are not resource
 bearers. mcp-kubernetes.kubernetesAudience is requested for the upstream
-identity used at the kube-apiserver (enableDownstreamOAuth). With OAuth off muster connects
-anonymously and the server acts as its ServiceAccount.
+identity used at the kube-apiserver (enableDownstreamOAuth). The grant is
+subject-scoped (auth.grantScope: subject, muster 5.57.0 and later): every
+session of the person who signed in, their agents' Sessions included, uses it
+until they sign out of the server, and acts at the kube-apiserver as that
+person, within their RBAC (giantswarm/giantswarm#39102). muster reaches the
+server on its in-cluster Service URL while the server's OAuth resource is its
+public URL, so the authorization server is pinned to that issuer
+(auth.authorizationServer: mcpKubernetes.oauth.baseURL, else
+https://<fullnameOverride>.<global.domain>): muster lets another session take a
+discovered subject-scoped grant only when its resource is on the transport
+URL's origin, and a pinned issuer's grant whatever it records. Without either
+URL nothing is pinned and the grant serves the sessions that signed in. With OAuth off muster
+connects anonymously and the server acts as its ServiceAccount.
 
 agent-platform.giantswarm.io/tool-group: infrastructure is the Agent Platform's
 MCP server tier -- the servers for the infrastructure the platform runs on,
@@ -40,6 +51,10 @@ mcp-kubernetes.mcpServer picks one of three shapes:
 {{- $reg := dig "mcpServer" dict $mcpk }}
 {{- if and (dig "enabled" true $reg) (include "agent-platform.componentEnabled" (dict "root" $ "name" "mcp-kubernetes")) (include "agent-platform.componentEnabled" (dict "root" $ "name" "muster")) }}
 {{- $oauthOn := dig "mcpKubernetes" "oauth" "enabled" false $mcpk }}
+{{- $issuer := dig "mcpKubernetes" "oauth" "baseURL" "" $mcpk }}
+{{- with .Values.global.domain }}
+{{- $issuer = $issuer | default (printf "https://%s.%s" (dig "fullnameOverride" "mcp-kubernetes" $mcpk) .) }}
+{{- end }}
 {{- $cluster := dig "managementCluster" "" $reg }}
 {{- if and $cluster (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $cluster)) }}
 {{- fail (printf "mcp-kubernetes.mcpServer.managementCluster %q: want a DNS label (lower-case alphanumerics and '-')" $cluster) }}
@@ -75,6 +90,12 @@ spec:
   auth:
     type: oauth
     forwardToken: false
+    grantScope: subject
+    {{- with $issuer }}
+    authorizationServer:
+      issuer: {{ trimSuffix "/" . | quote }}
+      grantScope: subject
+    {{- end }}
     {{- with (dig "kubernetesAudience" "" $mcpk) }}
     requiredAudiences:
       - {{ . }}
