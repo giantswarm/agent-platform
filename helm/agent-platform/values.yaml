@@ -656,7 +656,7 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    versionRange: ">=0.17.0 <0.18.0"
+    versionRange: ">=0.18.0 <0.19.0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
