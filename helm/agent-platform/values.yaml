@@ -1333,9 +1333,10 @@ components:  # @schema additionalProperties: true
     repository: oci://gsoci.azurecr.io/charts/giantswarm
     # The agent chart line, moved with agent-manager.agentChart.semver
     # (make verify-default-agent; another major fails the render,
-    # agent-platform.validateAgentChartLine). The floor is 2.6.0, whose empty
-    # modelConfig.name renders no model (giantswarm/agent#130).
-    versionRange: ">=2.6.0 <3.0.0"
+    # agent-platform.validateAgentChartLine). The floor is 2.8.0, the first
+    # that renders the Agent of kagent 2 (kagent.version, which
+    # agents/default-agent/values.yaml sets).
+    versionRange: ">=2.8.0 <3.0.0"
     valuesFile: agents/default-agent/values.yaml
     injectGlobal: false
     # Installs where the platform's agents live: the kagent component's
@@ -5855,8 +5856,10 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
     # agent-platform.muster.agentApprovalFloor), agent-manager's tool approval on
     # and the default agent's range on 3.x, moved together
     # (make verify-agent-chart-line). Both floors are unset until those releases
-    # exist, so every 3.x range is refused for now (UPGRADE.md).
-    semver: ">=2.6.0 <3.0.0"
+    # exist, so every 3.x range is refused for now (UPGRADE.md). The floor is
+    # 2.8.0, the first that renders the Agent of kagent 2 (kagent.version,
+    # which agent-manager sets on every agent).
+    semver: ">=2.8.0 <3.0.0"
   # Deprecated: set skillManager.sources. Read only while agent-manager does
   # not pin through the skill-manager (components.skill-manager off, or
   # agent-manager below agent-platform.agentManager.skillManagerFloor), as

@@ -188,6 +188,7 @@ kagent moves to its 2.0 line (kagent v1.0.x, upstream's GA line) and Agent Subst
 | klaus-gateway | `>=4.23.0 <5.0.0` | `>=5.0.0-0 <6.0.0-0` |
 | agent-platform-operator | `>=0.8.0 <0.10.0` | `>=0.10.0-0 <0.11.0-0` |
 | backstage | `>=2.68.0 <4.0.0` | `>=3.68.0-0 <4.0.0-0` |
+| agent chart (`agent-manager.agentChart.semver`, `components.default-agent.versionRange`) | `>=2.6.0 <3.0.0` | `>=2.8.0 <3.0.0` |
 
 kagent 2.0 serves only `kagent.api.v1`, so every component that calls kagent moves to the line that speaks it in the same release (agent-manager, klaus-gateway, agent-platform-operator, the Dev Portal), and muster to the line that admits agent-manager's session bindings without a provider list. An own `versionRange` of one of them below its new floor leaves it calling an API kagent no longer serves. workspace-manager 0.19 still lists Sessions on `kagent.api.v1alpha1` for its session-directory cleanup, which fails against kagent 2.0 until giantswarm/workspace-manager#281 is released.
 
@@ -221,6 +222,14 @@ The move is one way. The kagent chart's migration job converts the 1.x database 
 - **kagent's database logins come from Secrets.** With the CNPG Cluster the chart derives both `kagent.database.postgres.readWriteConnectionStringSecretRef` and `ownerConnectionStringSecretRef` (the Secret `<postgres.clusterName>-kagent-v2-app`, key `uri`) and both roles. An own database names them; `urlFile` and `connectionStringSecretRef` are not read any more.
 - **The kagent UI is gone.** `kagent.ui.enabled` is `false`, and `kagent.uiRoute.enabled` or `kagent.oauth2-proxy.enabled` with it fails the render. Remove the UI's DNS record and its Dex client.
 - **Harnesses.** `kagent.harness` still configures the platform Harness `kagent`, and the meta chart writes it to the 2.0 chart's `harnesses` map. The first `claude` and the first `codex` entry of `kagent.harnesses` become the chart's built-in Harnesses under the entry's name; further entries become `harnesses.additional`. A `runtime: byo` entry (omp) fails the render: the 2.0 chart renders no BYO Harness.
+- **Agents of the agent chart.** kagent 2.0 refuses the Agent the agent chart renders for kagent 1 (the template under `spec.template`, `spec.egress`). Agent chart 2.8.0 renders the kagent 2 shape when `kagent.version` is `"2"`: the template under `spec.template.inline`, and `agent.egress` as the EgressPolicy `<agent>-egress`, which the kagent CR conversion already created for a converted Agent and the release adopts. agent-manager 5.x sets `kagent.version: "2"` on every agent it creates and adds it to an agent it wrote earlier on that agent's next change; the default agent carries it in `agents/default-agent/values.yaml`. Until a release has it, its next reconcile fails (`spec.template.modelConfig` unknown) while its converted Agent keeps running. An agent chart release of your own (GitOps) sets `kagent.version: "2"` after the upgrade, not before: kagent 1 refuses the kagent 2 shape. List the agent chart releases without it:
+  ```sh
+  kubectl get helmreleases -A -o json | jq -r '.items[]
+    | select(.status.history[0].chartName == "agent")
+    | select(.spec.values.kagent.version == null)
+    | "\(.metadata.namespace)/\(.metadata.name)"'
+  ```
+  An `Agent` applied as a raw manifest (not through the agent chart) is rewritten by hand: its template moves under `spec.template.inline`, and its `spec.egress` origins into an EgressPolicy named in `spec.egressPolicyRefs`.
 - **ChatGPT logins.** `openAI.credentialType: chatgptOAuth` is gone from the ModelConfig CRD. Declare the subscription model as a keyless OpenAI ModelConfig with `openAI.baseUrl: https://chatgpt.com/backend-api/codex` and `apiFormat: responses`, and name the EgressPolicy `chatgpt` in the `spec.egressPolicyRefs` of every Agent on it ([docs/chatgpt-login.md](docs/chatgpt-login.md)).
 - **kagent's MCP server tools.** `invoke_session` is now `invoke_agent`. Rename it in any own `kagent.controllerRoute.mcp.approval.tools` entry and in agent settings that name `x_kagent_invoke_session`. `delete_session` and `delete_session_checkpoint` ask the person.
 - **The controller route** matches the `kagent.api.v1` gRPC services. An own `kagent.controllerRoute.grpc.services` renames its `kagent.api.v1alpha1.*` keys.

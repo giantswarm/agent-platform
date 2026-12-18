@@ -160,7 +160,7 @@ unset = not floor_value(META, "agentManager.agentChartV3Floor") or not floor_val
 out = renders("default")
 if V3 in out:
     fail("the default render carries the 3.x line")
-if "'>=2.6.0 <3.0.0'" not in out and '">=2.6.0 <3.0.0"' not in out:
+if "'>=2.8.0 <3.0.0'" not in out and '">=2.8.0 <3.0.0"' not in out:
     fail("the default render does not carry the 2.x line")
 
 # The preflight range reaches the connectivity release and is not the line:
