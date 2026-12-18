@@ -504,7 +504,8 @@
 {{- $oauthOn := include "agent-platform.modelManager.oauthEnabled" . }}
 {{- $broker := include "agent-platform.tokenExchangeEndpoint" (dict "chart" $chart "oauthOn" $oauthOn "component" "model-manager") | fromJson }}
 
-{{- $commitOn := dig "github" "enabled" false $chart }}
+{{- $directGitHub := or (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart) }}
+{{- $commitOn := or (dig "github" "enabled" false $chart) $directGitHub }}
 
 {{- $peers := $mm.networkPolicy.ingress.additionalPeers }}
 {{- range $peers }}
@@ -640,6 +641,9 @@ ciliumNetworkPolicy:
     {{- if $commitOn }}
     - toFQDNs:
         - matchName: api.github.com
+        {{- if $directGitHub }}
+        - matchName: github.com
+        {{- end }}
       toPorts:
         - ports:
             - port: "443"

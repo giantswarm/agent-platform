@@ -293,7 +293,7 @@ During the transition to resource-bound MCP access tokens, `components.<name>.de
 
 A manager's explicit `oauth.resourceServer.trustedIssuers` takes precedence. When a component uses `valuesFromRefs`, configure the trust list and compatibility setting in the referenced values, which Flux resolves after the platform chart renders.
 
-`modelManager.oauthSignIn.enabled` serves Model Manager's authorization server at `https://model-manager.<global.domain>`. Muster signs in there for a Model Manager access token. Register a confidential Dex client named `model-manager` with redirect URI `<issuer>/oauth/callback` and place its credential in `model-manager-dex-client` under `dex-client-secret`. Add the client to the trusted peers of the Dex clients in `global.identity.kubernetes.audiences` so Model Manager can authenticate to Kubernetes as the caller.
+`model-manager.oauth.resourceServer.requireResourceAccessTokens` serves Model Manager's authorization server at `https://model-manager.<global.domain>`. Muster signs in there for a Model Manager access token. Register a confidential Dex client named `model-manager` with redirect URI `<issuer>/oauth/callback` and place its credential in `model-manager-dex-client` under `dex-client-secret`. Add the client to the trusted peers of the Dex clients in `global.identity.kubernetes.audiences` so Model Manager can authenticate to Kubernetes as the caller.
 
 `make verify-managers` covers the wiring and the guards.
 
@@ -754,9 +754,10 @@ prefixes. An explicit
 `model-manager.oauth.authorizationServer.storage.type` takes precedence.
 When moving from memory storage, users need to sign in again.
 
-For direct GitHub authorization, set `model-manager.github.enabled` and
-`model-manager.github.oauthClient.existingSecret`. The Secret contains
-`client-id` and `client-secret` for the existing GitHub App. Register
+For direct GitHub authorization, set `model-manager.githubOAuth.provider: github`,
+`model-manager.githubOAuth.clientID`, and `model-manager.githubOAuth.clientSecretRef.name`.
+The referenced Secret key defaults to `clientSecret`. Skill Manager and Workspace
+Manager use the same `githubOAuth` values under their own chart keys. Register
 `<model-manager issuer>/connect/github/callback` on that App and
 `<model-manager issuer>/connect/github` on the OpenID Provider client.
 The default issuer with this option is `https://model-manager.<global.domain>`.

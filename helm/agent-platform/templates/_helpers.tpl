@@ -6440,8 +6440,8 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
-{{- $signIn := and (dig "model-manager" "enabled" true ($v.components | default dict)) (dig "oauthSignIn" "enabled" false ($v.modelManager | default dict)) -}}
-{{- if and $domain (or $signIn (dig "github" "oauthClient" "existingSecret" "" $block)) -}}
+{{- $signIn := and (dig "model-manager" "enabled" true ($v.components | default dict)) (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $block) -}}
+{{- if and $domain (or $signIn (dig "githubOAuth" "provider" "" $block) (dig "github" "oauthClient" "existingSecret" "" $block)) -}}
 {{- $issuer = printf "https://%s.%s" ($block.fullnameOverride | default "model-manager") $domain -}}
 {{- end -}}
 {{- if $signIn -}}
@@ -6482,25 +6482,27 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- $authorizationServer := $oauth.authorizationServer | default dict -}}
 {{- $provider := $authorizationServer.openIDProvider | default dict -}}
 {{- if ne (toString ($provider.type | default $identity.type | default "dex")) "dex" -}}
-{{- fail "modelManager.oauthSignIn requires Dex" -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires Dex" -}}
 {{- end -}}
 {{- if not (dig "enabled" true $authorizationServer) -}}
-{{- fail "modelManager.oauthSignIn requires model-manager's OAuth authorization server" -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires model-manager's OAuth authorization server" -}}
 {{- end -}}
 {{- if dig "github" "tokenExchange" "tokenEndpoint" "" $block -}}
-{{- fail "modelManager.oauthSignIn cannot be combined with model-manager.github.tokenExchange" -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens cannot be combined with model-manager.github.tokenExchange" -}}
 {{- end -}}
-{{- $issuer := urlParse (required "modelManager.oauthSignIn needs an HTTPS issuer or global.domain" ($authorizationServer.issuer | default .issuer)) -}}
+{{- $issuer := urlParse (required "model-manager.oauth.resourceServer.requireResourceAccessTokens needs an HTTPS issuer or global.domain" ($authorizationServer.issuer | default .issuer)) -}}
 {{- if or (ne $issuer.scheme "https") (not $issuer.host) (not (has ($issuer.path | default "") (list "" "/"))) -}}
-{{- fail "modelManager.oauthSignIn requires an HTTPS issuer on a dedicated host" -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires an HTTPS issuer on a dedicated host" -}}
 {{- end -}}
-{{- $audiences := required "modelManager.oauthSignIn requires global.identity.kubernetes.audiences" (dig "kubernetes" "audiences" list $identity) -}}
+{{- $audiences := required "model-manager.oauth.resourceServer.requireResourceAccessTokens requires global.identity.kubernetes.audiences" (dig "kubernetes" "audiences" list $identity) -}}
 {{- $scopes := list "openid" "profile" "email" "groups" "offline_access" -}}
 {{- range $audience := $audiences -}}
 {{- $scopes = append $scopes (printf "audience:server:client_id:%s" $audience) -}}
 {{- end -}}
 {{- $_ := set $provider "scopes" (uniq (concat $scopes ($provider.scopes | default list))) -}}
-{{- $_ := set $provider "client" (dict "id" "model-manager" "secretKeyRef" (dict "name" "model-manager-dex-client" "key" "dex-client-secret")) -}}
+{{- $client := $provider.client | default dict -}}
+{{- $_ := required "model-manager.oauth.authorizationServer.openIDProvider.client.id is required" $client.id -}}
+{{- $_ := required "model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.name is required" (dig "secretKeyRef" "name" "" $client) -}}
 {{- $_ := set $authorizationServer "openIDProvider" $provider -}}
 {{- $_ := set $oauth "authorizationServer" $authorizationServer -}}
 {{- $resourceServer := $oauth.resourceServer | default dict -}}
@@ -8250,7 +8252,7 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 
 {{- define "agent-platform.modelManager.valkey" -}}
 {{- $model := index .Values "model-manager" | default dict -}}
-{{- if and (or (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "enabled" true $model) (dig "oauth" "authorizationServer" "enabled" true $model) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
+{{- if and (or (dig "githubOAuth" "provider" "" $model) (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "enabled" true $model) (dig "oauth" "authorizationServer" "enabled" true $model) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
 {{- include "agent-platform.managerValkey" (dict "root" . "name" "model-manager") -}}
 {{- else -}}{}{{- end -}}
 {{- end -}}
@@ -8258,10 +8260,10 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 {{- define "agent-platform.modelManager.connectRoute" -}}
 {{- $chart := index .Values "model-manager" | default dict -}}
 {{- $route := dict -}}
-{{- $signIn := dig "oauthSignIn" "enabled" false (.Values.modelManager | default dict) -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (or $signIn (dig "github" "oauthClient" "existingSecret" "" $chart)) -}}
+{{- $signIn := dig "oauth" "resourceServer" "requireResourceAccessTokens" false $chart -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (or $signIn (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart)) -}}
 {{- if and $signIn (or (not (dig "oauth" "enabled" true $chart)) (not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster"))) (not (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict)))) -}}
-{{- fail "modelManager.oauthSignIn requires OAuth on Model Manager and Muster" -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires OAuth on Model Manager and Muster" -}}
 {{- end -}}
 {{- $domain := dig "domain" "" (.Values.global | default dict) -}}
 {{- $service := $chart.fullnameOverride | default "model-manager" -}}

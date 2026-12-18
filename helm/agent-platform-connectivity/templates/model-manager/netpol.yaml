@@ -12,7 +12,8 @@
 {{- $oauthOn := include "agent-platform.modelManager.oauthEnabled" . }}
 {{- $broker := include "agent-platform.tokenExchangeEndpoint" (dict "chart" $chart "oauthOn" $oauthOn "component" "model-manager") | fromJson }}
 
-{{- $commitOn := dig "github" "enabled" false $chart }}
+{{- $directGitHub := or (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart) }}
+{{- $commitOn := or (dig "github" "enabled" false $chart) $directGitHub }}
 {{- $connectOn := dig "connectRoute" "hostname" "" $mm }}
 
 {{- $peers := $mm.networkPolicy.ingress.additionalPeers }}
@@ -229,7 +230,7 @@ spec:
     # and the pull request opened as the person.
     - toFQDNs:
         - matchName: api.github.com
-        {{- if dig "github" "oauthClient" "existingSecret" "" $chart }}
+        {{- if $directGitHub }}
         - matchName: github.com
         {{- end }}
       toPorts:

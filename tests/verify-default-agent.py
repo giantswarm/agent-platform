@@ -637,8 +637,10 @@ if model["oauth"]["authorizationServer"]["storage"] != {"type": "memory"}:
     fail("model-manager's explicit storage is not kept")
 print("ok: model-manager's declared Valkey user gets dedicated OAuth storage and network access")
 
-direct = render(META, *ON, *FLOORS, *model_user, "--set", "model-manager.github.enabled=true",
-                "--set", "model-manager.github.oauthClient.existingSecret=model-manager-app")
+direct = render(META, *ON, *FLOORS, *model_user,
+                "--set", "model-manager.githubOAuth.provider=github",
+                "--set", "model-manager.githubOAuth.clientID=fixture-id",
+                "--set", "model-manager.githubOAuth.clientSecretRef.name=model-manager-app")
 model = find(direct, "HelmRelease", "model-manager")["spec"]["values"]
 if model["oauth"]["authorizationServer"]["issuer"] != "https://model-manager.example.com":
     fail("model-manager's GitHub connect route and OAuth issuer must use the same host")
@@ -661,7 +663,10 @@ with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
 print("ok: model-manager mounts its own App, with a matching browser route and GitHub egress")
 
 docs = render(META, *ON, *FLOORS, "--set", "components.model-manager.enabled=true",
-              "--set", "modelManager.oauthSignIn.enabled=true",
+              "--set", "model-manager.oauth.resourceServer.requireResourceAccessTokens=true",
+              "--set", "model-manager.oauth.authorizationServer.openIDProvider.client.id=model-manager",
+              "--set", "model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.name=model-manager-dex-client",
+              "--set", "model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.key=dex-client-secret",
               "--set", "global.identity.kubernetes.audiences={dex-k8s-authenticator}")
 model = find(docs, "HelmRelease", "model-manager")["spec"]["values"]
 authorization = model["oauth"]["authorizationServer"]

@@ -2014,7 +2014,6 @@ components:  # @schema additionalProperties: true
       # The meta chart renders the governed servers into Muster's configuration.
       - governedServers
       - credential-api
-      - modelManager.oauthSignIn
       # Read by the meta chart alone (merged into the four components' own
       # scheduling knobs before their releases render, agent-platform.scheduling.apply);
       # the connectivity chart never sees it.
@@ -5457,10 +5456,6 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
 # The platform wiring and component policy inputs for model-manager. Inert while
 # components.model-manager.enabled is false.
 modelManager:  # @schema skipProperties: true; additionalProperties: true
-  # Serve the OAuth issuer for Muster's per-person sign-in. Requires a
-  # model-manager Dex client and its Secret in the Model Manager namespace.
-  oauthSignIn:
-    enabled: false
   kserve:
     # Fail the render when model-manager.backend is kserve and the
     # serving.kserve.io/v1alpha2 API (LLMInferenceService) is not on the
