@@ -57,6 +57,8 @@ The chart binds no other manager. Where a key may be sent is not credential-api'
 
 With credential-api and agent-manager's downstream OAuth enabled, the chart derives `agent-manager.credentials.apiURL` (the in-cluster Service, `http://credential-api.<namespace>.svc:8080`) and `agent-manager.credentials.audience` (`credential-api.audience`). The version range must begin at `4.9.0-rc.2` or later on 4.x, or `5.0.0-rc.41` or later on 5.x. Explicit values take precedence. Agent-manager uses a projected token for that audience to open operations for models and egress policies. MCP URL elicitation directs people to the credential page.
 
+With credential-api and Model Manager OAuth enabled, a Model Manager range starting at `2.2.0-rc.7` or later receives a credential-api Service URL and audience. The connectivity chart grants its ServiceAccount access in the installation model namespace, and the operator grants it access in organization namespaces. Egress targets the credential-api pods on port 8080. The installed Model Manager range is controlled by `components.model-manager.versionRange`.
+
 ## Connectors
 
 A connector is a muster `MCPServer`. Its key is a Secret it names in `headersFrom` or an `auth.authorizationServer.clientCredentialsSecretRef`, and muster reads that Secret with its own ServiceAccount to send it to the connector. muster's chart grants that read in its own namespace only, so while the organizations and muster are on (not on a remote target) agent-platform-operator binds muster's ServiceAccount in every organization namespace to `muster-secret-reader`, `get` on Secrets only (its `additionalRoleBindings`, which the chart derives: `agent-platform.operator.musterSecretReader`). The connectivity chart renders the ClusterRole and its admission policies admit that binding from the operator alone. Which Secret a connector may name stays with admission: a `tenant-credential-*` Secret of its own namespace (`agent-platform-tenant-credential-refs`).
@@ -73,4 +75,4 @@ The service limits sign-ins per replica (`signIn.rate`, `signIn.burst`), for all
 
 ## Not covered here
 
-Existing portal credential consumers keep their current flow until their migration slices. Model credentials move to model-manager in that migration. Commit mode, encryption and ciphertext pickup are giantswarm/giantswarm#39474.
+Model Manager opens forms for model creation and per-model key replacement. Commit mode, encryption and ciphertext pickup are giantswarm/giantswarm#39474.

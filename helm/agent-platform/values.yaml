@@ -5366,10 +5366,9 @@ credentialApi:
   namespace: ""
   # -- Derived: the managers agent-platform-operator binds to
   # credential-api:manager in every organization namespace
-  # (agent-platform.operator.credentialApiManagers): agent-manager and
-  # connector-manager, each while it is on. Declared for the connectivity
-  # chart's schema only; an own value fails the render. Leave it unset.
-  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}}
+  # (agent-platform.operator.credentialApiManagers). A manager with
+  # installationNamespace also gets a binding in that namespace. Leave unset.
+  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}, "installationNamespace": {"type": "string", "minLength": 1}}
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release

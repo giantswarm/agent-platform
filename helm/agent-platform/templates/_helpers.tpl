@@ -252,7 +252,7 @@ connectivity chart's admission policies admit these pairs and no other
   - agent-manager, with get on HelmReleases, while its tool approval is on
     (agent-platform.operator.approvalReader): it reads the agent's tool
     approval settings in the agent's release before it starts a Session;
-  - agent-manager and connector-manager, with credential-api:manager, each
+  - agent-manager, connector-manager and model-manager, with credential-api:manager, each
     while it and credential-api are on (agent-platform.operator.credentialApiManagers):
     they open credential-api operations for the organization's models,
     egress policies and connectors.
@@ -665,8 +665,8 @@ gets the same list (credentialApi.managers) and
 admits the binding. Empty unless the operator keeps additionalRoleBindings
 (agent-platform.operator.keepsBindings), credential-api is on and there is no
 remote target (agent-platform.targetSecretName: the organizations are not
-proven on a target); then agent-manager while it is on, connector-manager
-while it is on.
+proven on a target); then agent-manager, connector-manager and model-manager
+while each is on.
 Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 */}}
 {{- define "agent-platform.operator.credentialApiManagers" -}}
@@ -677,6 +677,9 @@ Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
 {{- $out = append $out (include "agent-platform.connectorManager.serviceAccount" . | fromJson) -}}
+{{- end -}}
+{{- if include "agent-platform.modelManager.credentialManagerEnabled" . -}}
+{{- $out = append $out (include "agent-platform.modelManager.credentialManager" . | fromJson) -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -1256,7 +1259,14 @@ agent-manager sets it, from the same release. */ -}}
 {{- /* And the managers the operator binds to credential-api:manager in
 every organization namespace (agent-platform.operator.credentialApiManagers):
 the connectivity chart's admission policies admit that binding from this list. */ -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" (include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray)) -}}
+{{- $managers := include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray -}}
+{{- if include "agent-platform.modelManager.credentialManagerEnabled" .root -}}
+{{- $modelManager := include "agent-platform.modelManager.credentialManager" .root | fromJson -}}
+{{- if not (has $modelManager $managers) -}}
+{{- $managers = append $managers $modelManager -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" $managers) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -2040,6 +2050,11 @@ bound to muster-approval-decider by the muster chart in muster's namespace. */ -
 {{- with (include "agent-platform.muster.redirectAllowlist" .root | fromJsonArray) -}}
 {{- $muster := get $derived "muster" | default dict -}}
 {{- $_ := set $derived "muster" (mergeOverwrite $muster (dict "oauth" (dict "mcpClient" (dict "postLoginRedirectAllowlist" .)))) -}}
+{{- end -}}
+{{- end -}}
+{{- if eq .name "model-manager" -}}
+{{- with include "agent-platform.modelManager.credentials" .root | fromJson -}}
+{{- $_ := set $derived "credentials" (pick . "apiURL" "audience") -}}
 {{- end -}}
 {{- end -}}
 {{- if and (eq .name "model-manager") (not (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent"))) -}}
