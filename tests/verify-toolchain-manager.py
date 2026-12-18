@@ -23,6 +23,13 @@ knows (agent-platform.toolchainManager.derived). Each case below pins one proper
 - the pin: with workspaces on, the registration is pinned to the App of the
   workspace-manager's github provider instance (its issuer, GitHub's endpoints and iss, the
   App's client Secret in the workspace-manager's namespace); without workspaces, none;
+- the manager's own GitHub grants, with github.oauth.client.id: its authorization server
+  (on, the issuer https://toolchain-manager.<global.domain>, the platform's Dex as openIDProvider
+  with its own client toolchain-manager and the Secret toolchain-manager-dex-client), the grants
+  on the platform Valkey as its own ACL user while the installation declares it (oauth.storage,
+  the user's permissions and the Valkey's admission of its pods), the connectivity release's route to /connect/github and
+  /oauth/callback on its host with the data plane's egress, the gateway admitted from another
+  namespace; own keys stand, nothing without the client or with the component off;
 - own values stand: trusted issuers, required audiences, the pin, muster.mcpServer.enabled;
 - additionalSources follow sources and are not forwarded as such;
 - muster off: the registration off and no dependsOn on muster;
@@ -45,6 +52,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 import floors
 
@@ -60,6 +68,14 @@ IDENTITY = [
     "--set", "global.identity.existingSecret=platform-oauth",
 ]
 WORKSPACES = ["-f", "tests/fixtures/workspaces-values.yaml"]
+GRANTS = [
+    "--set", "toolchain-manager.github.oauth.client.id=Iv1.ci",
+    "--set", "toolchain-manager.github.oauth.client.secretKeyRef.name=toolchain-manager-github",
+]
+VALKEY_USER = [
+    "--set", "valkey.valkey.auth.usersExistingSecret=valkey-credentials",
+    "--set", "valkey.valkey.auth.aclUsers.toolchain-manager.passwordKey=toolchain-manager-password",
+]
 
 
 def fail(msg: str) -> None:
@@ -360,6 +376,63 @@ def main(meta: str, connectivity: str) -> int:
         if ("HelmRelease", "klaus-gateway") in d:
             must_lack(values(d[("HelmRelease", "klaus-gateway")]), ("toolchain-manager",), f"the klaus-gateway release values with {what}")
     ok("with klaus-gateway's reviews on, from toolchain-manager 0.4.0: klausGateway.url and .audience derived (own values stand) and the manager's ServiceAccount added to reviews.allowedCallers after the own callers, else the chart's default; nothing with reviews off, the gateway off, below the floor or the component off")
+
+    # --- the manager's own GitHub grants ------------------------------------------
+    for flags, what in (([*ON, *IDENTITY], "without the client"), ([*IDENTITY, *GRANTS, *VALKEY_USER], "the component off")):
+        d = documents(helm(meta, flags))
+        if ("HelmRelease", NAME) in d:
+            must_lack(values(d[("HelmRelease", NAME)]), ("authorizationServer", "storage:"), f"the release values {what}")
+        must_lack(values(d[("HelmRelease", "agent-platform-connectivity")]), ("toolchainManager:",), f"the connectivity release values {what}")
+        must_lack(values(d[("HelmRelease", "valkey")]), ("~default:toolchain-manager:", "app.kubernetes.io/name: toolchain-manager"), f"the valkey release values {what}")
+    d = documents(helm(meta, [*ON, *IDENTITY, *GRANTS, *VALKEY_USER]))
+    tm = values(d[("HelmRelease", NAME)])
+    must_have(tm, (
+        "oauth:\n  authorizationServer:\n    enabled: true\n    issuer: https://toolchain-manager.ci.example.com\n"
+        "    openIDProvider:\n      client:\n        id: toolchain-manager\n        secretKeyRef:\n          key: dex-client-secret\n"
+        "          name: toolchain-manager-dex-client\n      issuer: https://dex.ci.example.com\n",
+        "  storage:\n    type: valkey\n    valkey:\n      address: valkey:6379\n      keyPrefix: 'default:toolchain-manager:'\n"
+        "      password:\n        secretKeyRef:\n          key: toolchain-manager-password\n          name: valkey-credentials\n"
+        "      tls: false\n      username: toolchain-manager\n",
+        "github:\n  appInstallURL: \"\"\n  oauth:\n    client:\n      id: Iv1.ci\n      secretKeyRef:\n        key: clientSecret\n        name: toolchain-manager-github\n",
+    ), "the release values with the GitHub App's client")
+    valkey = values(d[("HelmRelease", "valkey")])
+    must_have(valkey, (
+        "      toolchain-manager:\n        passwordKey: toolchain-manager-password\n        permissions: resetchannels -@all ~default:toolchain-manager:* +hello",
+        "    - matchLabels:\n        app.kubernetes.io/name: toolchain-manager\n      namespace: \"\"\n",
+    ), "the valkey release values with the toolchain-manager's user")
+    conn = values(d[("HelmRelease", "agent-platform-connectivity")])
+    route = ("toolchainManager:\n  connectRoute:\n    hostname: toolchain-manager.ci.example.com\n    name: toolchain-manager\n"
+             "    namespace: default\n    pathPrefixes:\n    - /connect/github\n    - /oauth/callback\n    port: 8080\n    service: toolchain-manager\n")
+    must_have(conn, (route,), "the connectivity release values with the GitHub App's client")
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
+        f.write(conn)
+        f.flush()
+        r = subprocess.run([HELM, "template", "t", connectivity, "-f", f.name, "--set", "ingress.parentRefs[0].name=x", "--set", "networkPolicy.flavor=cilium"], capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f"the connectivity render with the connect route failed:\n{r.stderr}")
+    cd = documents(r.stdout)
+    must_have(cd.get(("HTTPRoute", "t-toolchain-manager"), ""), (
+        '  hostnames:\n    - "toolchain-manager.ci.example.com"\n',
+        '        - path:\n            type: PathPrefix\n            value: "/connect/github"\n        - path:\n            type: PathPrefix\n            value: "/oauth/callback"\n',
+        "        - name: toolchain-manager\n          port: 8080\n",
+    ), "the connect HTTPRoute")
+    if "app.kubernetes.io/name: toolchain-manager" not in cd.get(("CiliumNetworkPolicy", "agent-platform-connectivity-dataplane"), ""):
+        fail("the data plane's egress does not reach the toolchain-manager's pods")
+    # Own keys stand.
+    tm = values(documents(helm(meta, [*ON, *IDENTITY, *GRANTS, *VALKEY_USER,
+                                      "--set", "toolchain-manager.oauth.storage.type=memory",
+                                      "--set", "toolchain-manager.oauth.authorizationServer.issuer=https://tm.ci.example.com",
+                                      "--set", "toolchain-manager.oauth.authorizationServer.openIDProvider.client.id=own"]))[("HelmRelease", NAME)])
+    must_have(tm, ("  storage:\n    type: memory\n", "    issuer: https://tm.ci.example.com\n"), "the release values with own OAuth keys")
+    must_lack(tm, ("toolchain-manager-dex-client", "type: valkey"), "the release values with own OAuth keys")
+    tm = values(documents(helm(meta, [*ON, *IDENTITY, *GRANTS]))[("HelmRelease", NAME)])
+    must_have(tm, ("    enabled: true\n    issuer: https://toolchain-manager.ci.example.com\n",), "the release values without the Valkey user")
+    must_lack(tm, ("storage:",), "the release values without the Valkey user")
+    d = documents(helm(meta, [*ON, *IDENTITY, *GRANTS, "--set", "components.toolchain-manager.targetNamespace=toolchains"]))
+    must_have(values(d[("HelmRelease", "agent-platform-connectivity")]), (
+        "      additionalPeers:\n      - matchLabels:\n          app.kubernetes.io/name: agentgateway\n        namespace: default\n",
+    ), "the MCP backend entry with the manager in its own namespace")
+    ok("with github.oauth.client: its own authorization server on https://toolchain-manager.<domain> signing in at the platform's Dex as toolchain-manager, the grants on the platform Valkey as its own ACL user (admitted by the Valkey), the connect route on its host with the data plane's egress and, from another namespace, the gateway admitted; own keys stand; nothing without the client")
 
     # --- guards --------------------------------------------------------------------
     for flags, needle, what in (

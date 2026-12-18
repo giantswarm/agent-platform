@@ -1818,6 +1818,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | toolchain-manager.additionalSources | list | `[]` |  |
 | toolchain-manager.registryPullSecret | string | `""` |  |
 | toolchain-manager.github.appInstallURL | string | `""` |  |
+| toolchain-manager.github.oauth.client.id | string | `""` |  |
+| toolchain-manager.github.oauth.client.secretKeyRef.name | string | `""` |  |
+| toolchain-manager.github.oauth.client.secretKeyRef.key | string | `"clientSecret"` |  |
 | connector-manager | object | `{}` |  |
 | backstage.observability.otel.endpoint | string | `"auto"` |  |
 | backstage.observability.otel.protocol | string | `"auto"` |  |

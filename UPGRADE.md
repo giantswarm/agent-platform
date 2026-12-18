@@ -15,8 +15,12 @@ installation sets `toolchain-manager.auth` or
 `toolchain-manager.serviceMonitor` to
 `toolchain-manager.observability.metrics.serviceMonitor`. To let the manager
 hold each person's GitHub App grant itself, set
-`toolchain-manager.github.oauth.client` and `oauth.storage.type: valkey`
-(toolchain-manager's UPGRADE.md).
+`toolchain-manager.github.oauth.client`, register the Dex client
+`toolchain-manager` (Secret `toolchain-manager-dex-client`, redirect URIs
+`<issuer>/oauth/callback` and `<issuer>/connect/github`), the App's callback
+`<issuer>/connect/github/callback`, and declare
+`valkey.valkey.auth.aclUsers.toolchain-manager`; the chart derives the rest
+(docs/reference.md).
 
 ## \<current\> → \<next\> (workspace-manager 0.19)
 

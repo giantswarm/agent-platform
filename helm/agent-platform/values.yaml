@@ -7425,10 +7425,24 @@ workspaceManager:  # @schema skipProperties: true; additionalProperties: true
 #     (klausGateway.reviews.audience) while klaus-gateway is on with
 #     klausGateway.reviews.enabled, which then lists the manager's
 #     ServiceAccount in klausGateway.reviews.allowedCallers (own callers kept).
-# Nothing derives github.oauth.client (the GitHub App's OAuth client whose
-# grants the manager holds itself) or oauth.storage: without the client the
-# manager takes muster's grant (github.grantApp); with it, set
-# oauth.storage.type valkey, or a restart loses the grants.
+# With github.oauth.client.id set (agent-platform.toolchainManager.ownGrants),
+# the manager holds its people's GitHub grants itself and the chart derives:
+#   - oauth.authorizationServer: enabled, the issuer
+#     https://<fullnameOverride, else toolchain-manager>.<global.domain>, and
+#     the platform's Dex (global.identity, else muster's login) as its
+#     openIDProvider with its own client, toolchain-manager, whose secret is
+#     in the Secret toolchain-manager-dex-client (key dex-client-secret) and
+#     whose redirect URI is <issuer>/oauth/callback; the installation
+#     registers the client at Dex;
+#   - oauth.storage: the platform Valkey as its own ACL user, while the
+#     installation declares valkey.valkey.auth.aclUsers.toolchain-manager
+#     (agent-platform.managerValkey), else the chart's memory store, which a
+#     restart or another replica loses (the chart's own policies, off by
+#     default, open their egress to the Valkey themselves);
+#   - the connectivity release's route to <issuer>/connect/github and
+#     <issuer>/oauth/callback (toolchainManager.connectRoute), the App's
+#     callback being <issuer>/connect/github/callback.
+# Without the client the manager takes muster's grant (github.grantApp).
 # The connectivity release admits muster to the manager's pods only
 # (networkPolicy.mcpBackends.toolchain-manager, derived while the component is
 # on).
@@ -7481,6 +7495,15 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
     # App, https://github.com/apps/<slug>/installations/new; add_source names
     # it.
     appInstallURL: ""
+    # The toolchain-manager's GitHub App as an OAuth client: id, its client
+    # ID, and secretKeyRef, the Secret with its client secret in the
+    # manager's namespace. Set per installation; empty takes muster's grant.
+    oauth:
+      client:
+        id: ""
+        secretKeyRef:
+          name: ""
+          key: clientSecret
 
 # === connector-manager ===
 # Values forwarded to the connector-manager release
