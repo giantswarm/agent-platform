@@ -56,7 +56,7 @@ components:
   credential-api:                { versionRange: "0.9.0" }
   agent-manager:                 { versionRange: "5.0.0-rc.52" }
   # The default agent (components.default-agent): the agent chart.
-  default-agent:       { versionRange: "2.6.0" }
+  default-agent:       { versionRange: "2.8.0" }
   vm-manager:                    { versionRange: "0.30.0" }
   # The cluster write surface (components.cluster-manager, off by default).
   cluster-manager:               { versionRange: "0.40.0" }

@@ -36,7 +36,7 @@ spec:
   values:
     agentChart:
       ociUrl: oci://gsoci.azurecr.io/charts/giantswarm/agent
-      semver: '>=2.6.0 <3.0.0'
+      semver: '>=2.8.0 <3.0.0'
     defaultAgentModel:
       agent: default-agent
     flux:
@@ -160,7 +160,7 @@ spec:
     agent-manager:
       agentChart:
         ociUrl: oci://gsoci.azurecr.io/charts/giantswarm/agent
-        semver: '>=2.6.0 <3.0.0'
+        semver: '>=2.8.0 <3.0.0'
       fullnameOverride: agent-manager
       harness:
         egress: {}
@@ -2064,6 +2064,8 @@ spec:
       tags:
       - general
       - platform
+    kagent:
+      version: "2"
     labels:
       agent-platform.giantswarm.io/default: "true"
       agent-platform.giantswarm.io/managed-by: agent-platform
@@ -3804,7 +3806,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=2.6.0 <3.0.0"
+    semver: ">=2.8.0 <3.0.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1

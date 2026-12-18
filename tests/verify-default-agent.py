@@ -11,7 +11,7 @@
   agents/default-agent/values.yaml with the derived muster.url, iconUrl,
   displayName and description (defaultAgent; the display name also in the
   system message), toolset, labels and modelConfig.name. The range's floor is
-  at least 2.6.0, the agent chart whose empty modelConfig.name renders no model.
+  at least 2.8.0, the agent chart that renders the Agent of kagent 2 (kagent.version).
 - The model: defaultAgent.modelConfig as modelConfig.name; unset,
   modelConfig.name "" (no follow label), and agent-manager gets
   defaultAgentModel.agent default-agent from
@@ -63,8 +63,8 @@ HELM = os.environ.get("HELM") or "helm"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NAME = "default-agent"
 LABEL = {"agent-platform.giantswarm.io/managed-by": "agent-platform", "agent-platform.giantswarm.io/default": "true"}
-# The agent chart release whose empty modelConfig.name renders no model (giantswarm/agent#130).
-AGENT_CHART_FLOOR = (2, 6, 0)
+# The agent chart release that renders the Agent of kagent 2 (kagent.version, giantswarm/agent#164).
+AGENT_CHART_FLOOR = (2, 8, 0)
 PLATFORM = "https://github.com/giantswarm/agent-platform"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 BASE = [
@@ -152,7 +152,7 @@ if values["components"][NAME]["versionRange"] != semver:
     fail(f"components.{NAME}.versionRange {values['components'][NAME]['versionRange']!r} is not agent-manager.agentChart.semver {semver!r}: the default agent runs the agent chart line agent-manager composes")
 floor = tuple(int(x) for x in semver.split()[0].lstrip(">=").split("-")[0].split("."))
 if not semver.startswith(">=") or floor < AGENT_CHART_FLOOR or not semver.endswith("<3.0.0"):
-    fail(f"agent-manager.agentChart.semver {semver!r}: want a 2.x range from {'.'.join(map(str, AGENT_CHART_FLOOR))}, whose empty modelConfig.name renders no model")
+    fail(f"agent-manager.agentChart.semver {semver!r}: want a 2.x range from {'.'.join(map(str, AGENT_CHART_FLOOR))}, the first that renders the Agent of kagent 2")
 helpers = (pathlib.Path(META) / "templates/_helpers.tpl").read_text()
 derived = helpers[helpers.index('{{- define "agent-platform.defaultAgent.derived" -}}'):]
 derived = derived[:derived.index("\n{{/*")]
@@ -195,6 +195,7 @@ checks = {
     "systemMessage carries no installation name": ("this installation is" in v["agent"]["systemMessage"], False),
     "muster.url": (v["muster"]["url"], "http://muster.agent-platform.svc.cluster.local:8090/mcp"),
     "modelConfig (unset: none, agent-manager sets it)": (v.get("modelConfig"), {"name": ""}),
+    "kagent.version (the Agent of kagent 2)": (v.get("kagent"), {"version": "2"}),
     "skills (the working tree is unstamped)": (v["skills"], []),
     "no global": ("global" in v, False),
 }
