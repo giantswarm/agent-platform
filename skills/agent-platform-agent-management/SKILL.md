@@ -135,7 +135,9 @@ Where the reference lives — fetch it, never quote it from memory:
   - The read failed: call again later.
 - **`platform`** — ships with the Agent Platform (the default agent itself). Every update, re-pin and
   delete is refused; it changes only through the platform's configuration and releases. Say so.
-  Its model is set once from the installation's default; `defaultAgent.modelConfig` pins or changes it.
+  The General Assistant uses `default.model.name` in the platform agent namespace.
+  `default.agent.modelName` overrides it. On installations without an explicit
+  reference, agent-manager fills it once from the namespace's default.
 - **`none`** — a bare Agent without a release.
 - **`unknown`**: a required Flux read was forbidden, so management details are unavailable.
   `releaseWithheld` explains which release namespace is involved. This is a successful partial

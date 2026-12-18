@@ -17,11 +17,11 @@ time.sleep with a recorder, so the waits are asserted without being slept:
 - the token endpoint throttled during the anonymous challenge: retried too;
 - 429 on every call: an HTTPError 429 after exactly REGISTRY_ATTEMPTS calls;
 - 404 and 500: raised at once, never retried;
-- a TLS handshake timeout (URLError), a bare socket timeout and a reset
-  connection, then 200: retried with the backoff;
+- TLS handshake timeout and EOF errors (URLError), a bare socket timeout and a
+  reset connection, then 200: retried with the backoff;
 - a handshake timeout on every call: that URLError after exactly
   REGISTRY_ATTEMPTS calls;
-- a network error that is not transient (a DNS failure): raised at once.
+- a DNS or TLS certificate verification failure: raised at once.
 
 The network errors are injected by a urlopen wrapper that raises them before
 the call reaches the local server.
@@ -36,6 +36,7 @@ import importlib.util
 import json
 import os
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -173,6 +174,16 @@ case("TLS handshake timeout, then 200: retried with backoff",
      {TAGS: [(200, {})]},
      TAGS, want_waits=[round(b)], want_calls=2,
      errors=[urllib.error.URLError(TimeoutError(HANDSHAKE))])
+
+case("TLS handshake EOF, then 200: retried with backoff",
+     {TAGS: [(200, {})]},
+     TAGS, want_waits=[round(b)], want_calls=2,
+     errors=[urllib.error.URLError(ssl.SSLEOFError(ssl.SSL_ERROR_EOF, "unexpected EOF while reading"))])
+
+case("TLS certificate verification failure: raised at once",
+     {TAGS: [(200, {})]},
+     TAGS, want_waits=[], want_calls=1, want_error="certificate verify failed",
+     errors=[urllib.error.URLError(ssl.SSLCertVerificationError(ssl.SSL_ERROR_SSL, "certificate verify failed"))])
 
 case("socket timeout and reset connection, then 200: retried with backoff",
      {TAGS: [(200, {})]},

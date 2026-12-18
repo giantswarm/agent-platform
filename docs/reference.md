@@ -293,6 +293,8 @@ During the transition to resource-bound MCP access tokens, `components.<name>.de
 
 A manager's explicit `oauth.resourceServer.trustedIssuers` takes precedence. When a component uses `valuesFromRefs`, configure the trust list and compatibility setting in the referenced values, which Flux resolves after the platform chart renders.
 
+With a dedicated OpenID Provider client, `model-manager.oauth.resourceServer.requireResourceAccessTokens` serves Model Manager's authorization server at `https://model-manager.<global.domain>`. Muster signs in there for a Model Manager access token. Register a confidential Dex client named `model-manager` with redirect URI `<issuer>/oauth/callback`. Set `model-manager.oauth.authorizationServer.openIDProvider.client.id` to the registered ID and its `secretKeyRef` to the Secret name and key. Add the client to the trusted peers of the Dex clients in `global.identity.kubernetes.audiences` so Model Manager can authenticate to Kubernetes as the caller.
+
 `make verify-managers` covers the wiring and the guards.
 
 ### Default agent and skills
@@ -303,7 +305,10 @@ The default agent is `default-agent` in the platform namespace (the kagent names
 |---|---|---|
 | `components.default-agent.enabled` | `true` | Deploys the agent while kagent, muster and agent-manager are on. The portal's meta-agent features use it. |
 | `klausGateway.a2a.defaultAgent` | `""` | The agent Slack's agent picker preselects. Empty: the default agent (`<platform namespace>/default-agent`) while it is on. |
-| `defaultAgent.modelConfig` | `""` | The `ModelConfig` it runs on. Empty: it gets the installation's default model (annotated `agent-platform.giantswarm.io/is-default-model-config: "true"`) once, when it has none; agent-manager sets it. Set it to pin or change the model. |
+| `default.model.name` | `""` | Name of the platform ModelConfig in the platform agent namespace. The General Assistant uses this name unless it has an explicit override. |
+| `models` | `{}` | Platform ModelConfigs installed with kagent, keyed by resource name. Provide a provider, model identifier and any existing credential reference. A bundled model whose name matches `default.model.name` carries the platform default annotation. Change Helm-owned models through these values. |
+| `default.agent.modelName` | `""` | ModelConfig name override for the General Assistant. Organization agents use their own model selection. |
+| `defaultAgent.modelConfig` | `""` | Deprecated alias for `default.agent.modelName`. If neither override nor the platform model name is set, agent-manager can fill the assistant's empty reference from the namespace default. |
 | `components.default-agent.labels` | `managed-by`, `default` | Labels on its HelmRelease and Agent. Entries add to `managed-by` and `default` on the Agent, never drop them. |
 | `backstage.metaAgents.<role>` | unset | The agent behind a portal role, as `<installation>/<namespace>/<name>`. Roles: `generalInformation`, `agentManagement`, `workflowManagement`, `platformOperations`, `skillEvaluation`, `skillCreation`. Unset roles use the default agent while it is on. |
 | `skillManager.sources` | `[giantswarm/agent-skills]` | Skill sources for the skill-manager and the portal, as URLs or `{url, ref, path, readOnly}`. |
@@ -324,12 +329,34 @@ The default agent is `default-agent` in the platform namespace (the kagent names
 - agent-manager and the portal forward the person's ID token of muster's client. The chart derives the trusted issuer that accepts it (`oauth.resourceServer.trustedIssuers`): the Dex issuer, its `/keys`, muster's client as the audience, and the Dex host in `allowPrivateIPJWKSHosts` for a private installation. An own list replaces it.
 - The connectivity chart serves the authorization server's host: the data plane's route to skill-manager's Service, and on an installation with an edge Gateway, the edge's route to the data plane (`skillManager.route`, derived). Both HTTPRoute names start with the connectivity release name so they can coexist with the route owned by skill-manager 0.5 during an upgrade. If the Service is in a separate namespace, a ReferenceGrant there authorizes access to that Service from HTTPRoutes in the connectivity namespace.
 - Its egress to that login is the managers' (Cilium): its MCP backend entry carries the issuer (`networkPolicy.mcpBackends.skill-manager.identityProvider`), and the connectivity chart allows its pods the issuer's host by name on 443 and the `cluster` entity on 443 and 10443, the path to a Dex behind an in-cluster Gateway on a private installation.
-- GitHub access goes in `skill-manager.github`: `app.secretName`, a read-only GitHub App, or `tokenSecret.name`, a static token (deprecated). Empty reads public repositories anonymously. With `github.tokenExchange` a private repository is read with the person's grant of skill-manager's GitHub App, fetched from muster's broker for that call.
+- GitHub access goes in `skill-manager.github`: `app.secretName`, a read-only GitHub App, or `tokenSecret.name`, a static token (deprecated). Empty reads public repositories anonymously. With `github.oauth.tokenExchange` a private repository is read with the person's grant of skill-manager's GitHub App, fetched from muster's broker for that call.
 - agent-manager gets `skillManager.url`, the skill-manager's Service, from `agent-platform.agentManager.skillManagerFloor` on, `installation` (`backstage.installationName`), which `get_info` reports for the default agent's start links, and `defaultAgentModel.agent: default-agent` while the default agent is on. Below it, or with the skill-manager off, agent-manager gets `skills.repositories` as URLs, without the platform source. `agent-manager.skills.repositories` set while agent-manager uses the skill-manager fails the render.
 - Its NetworkPolicy's ingress is derived unless `skill-manager.networkPolicy.ingress` is set: muster, agentgateway and agent-manager in its namespace and its callers' namespaces (muster's, the portal's, agent-manager's) on `http`, alloy-metrics on `metrics`. The connectivity chart registers it as muster's MCP backend and opens agent-manager's egress to it.
 - Its tokens, clients and people's GitHub grants are in memory until the installation declares its Valkey user at `valkey.valkey.auth.aclUsers.skill-manager`. Supply its password from a dedicated Secret using a Valkey HelmRelease `valuesFromRefs` entry targeting `valkey.auth.aclUsers.skill-manager.password`, with a copy of that Secret in the skill-manager namespace if the HelmRelease lives elsewhere. Installations can also set `passwordKey` in the ACL user to read a key from `valkey.valkey.auth.usersExistingSecret`. The chart grants the user access to keys under `<namespace>:skill-manager:` and the commands mcp-oauth's storage uses. The skill-manager and Valkey workloads must share a namespace.
 
 `make verify-default-agent` covers it.
+
+### Workspace-manager GitHub authorization
+
+Enable direct GitHub consent with `workspace-manager.github.oauth.client` on
+a Workspace Manager release that supports it. Set `providerName`, `id`, and
+`secretKeyRef`. Existing releases from `0.20.0-rc.1` accept `workspace-manager.githubOAuth`. Use its own GitHub App. Register
+`<workspace-manager issuer>/connect/github-<clientID>/callback` with that App
+and `<workspace-manager issuer>/oauth/callback` with the Dex client configured
+under `workspace-manager.oauth.authorizationServer.openIDProvider`.
+Configure `workspace-manager.oauth.resourceServer.trustedIssuers` for the
+platform's forwarded Dex identity tokens.
+
+Reference a dedicated encryption key at `workspace-manager.oauth.encryptionKey`.
+Declare `valkey.valkey.auth.aclUsers.workspace-manager` with a password
+reference in the platform's Valkey users Secret. The chart derives the OAuth
+store and the Valkey connection policies. Keys use
+`<namespace>:workspace-manager:`, and both workloads must share a namespace.
+
+The public route permits the connect page and the two callbacks on the
+workspace-manager issuer. The MCP endpoint stays internal. Validate the rollout
+by authorizing a private workspace without a forwarded grant, restarting a
+workspace-manager pod, and repeating the call without a second sign-in.
 
 ### Cluster manager
 
@@ -713,6 +740,31 @@ Every component is switched by `components.<name>.enabled`. The old `valkey.enab
 ### Valkey
 
 `components.valkey.enabled` is on by default. It runs one pod behind the `valkey` Service, which muster's storage URL already points at. Valkey and muster read the password from the same Secret and key (`valkey-password`). Valkey reads the password only at start: when you rotate the Secret, change `valkey.valkey.auth.usersExistingSecretChecksum` in the same change to restart the pod. For an external Valkey, turn the component off and set `muster.muster.oauth.server.storage.valkey.url`.
+
+Model-manager can keep its OAuth state in the platform Valkey. To opt in,
+provision a password in `valkey.valkey.auth.usersExistingSecret` and set
+`valkey.valkey.auth.aclUsers.model-manager.passwordKey` to its key, or supply
+the password through a Secret reference targeting
+`valkey.auth.aclUsers.model-manager.password` in
+`components.valkey.valuesFromRefs`. Model-manager and Valkey must share a
+namespace. The chart derives a separate user, the `<namespace>:model-manager:`
+key prefix, and network access to Valkey. The default ACL restricts reads,
+writes, and deletes to that prefix. `SCAN` can reveal key names from other
+prefixes. An explicit
+`model-manager.oauth.authorizationServer.storage.type` takes precedence.
+When moving from memory storage, users need to sign in again.
+
+For direct GitHub authorization, set `model-manager.github.oauth.client.id` and
+`model-manager.github.oauth.client.secretKeyRef.name`.
+The referenced Secret key defaults to `clientSecret`. Skill Manager and Workspace
+Manager use the same `github.oauth.client` values under their own chart keys. Register
+`<model-manager issuer>/connect/github/callback` on that App and
+`<model-manager issuer>/connect/github` on the OpenID Provider client.
+The default issuer with this option is `https://model-manager.<global.domain>`.
+The connectivity chart exposes the connect path and its callback. Tool calls
+continue through Muster. Provision a dedicated Valkey user for durable grants.
+The legacy broker can stay enabled during the grant overlap on installations
+that still use forwarded Dex ID tokens.
 
 The store holds client registrations, deletions and revocations as well as sessions, so it saves every change to an append-only file, written to disk once a second, besides its snapshots (`valkey.valkey.valkeyConfig`). A crash loses at most about a second of changes; with snapshots alone it could lose an hour, and a deleted client or a revoked sign-in would work again after the restart. Valkey started with the append-only file on and none on disk would load nothing, so the `append-only-conversion` init container builds the file from `dump.rdb` first, when the file is missing: the first deploy with it, or after a snapshot is restored onto the volume. It runs the server's own image, `valkey.valkey.image`, whose tag the chart pins. An installation that replaces `valkeyConfig` keeps the append-only file only if its own fragment sets `appendonly yes`.
 

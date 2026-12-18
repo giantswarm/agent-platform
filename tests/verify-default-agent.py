@@ -208,6 +208,46 @@ if v["agent"].get("iconUrl") != f"https://avatars.example.com/v1/{NAME}.png":
 v = find(render(META, *ON, "--set", "components.dicebear.enabled=false", "--set", "defaultAgent.modelConfig=claude-opus"), "HelmRelease", NAME)["spec"]["values"]
 if v.get("modelConfig") != {"name": "claude-opus"} or v.get("labels") != LABEL or "iconUrl" in v["agent"]:
     fail(f"{NAME}: defaultAgent.modelConfig is not its modelConfig.name with labels beyond managed-by/default, or an iconUrl renders without DiceBear: {v.get('modelConfig')!r}, {v.get('labels')!r}, {v['agent']!r}")
+for settings, expected in (
+    (["--set", "default.model.name=platform-model"], "platform-model"),
+    (["--set", "default.model.name=platform-model", "--set", "default.agent.modelName=assistant-model"], "assistant-model"),
+    (["--set", "default.model.name=platform-model", "--set", "defaultAgent.modelConfig=legacy-model"], "legacy-model"),
+):
+    agent_values = find(render(META, *ON, *settings), "HelmRelease", NAME)["spec"]["values"]
+    if agent_values["modelConfig"] != {"name": expected}:
+        fail(f"{NAME}: {settings!r} yielded {agent_values['modelConfig']!r}, expected {expected}")
+refused(
+    META, "default.agent.modelName conflicts", *ON,
+    "--set", "default.agent.modelName=assistant-model", "--set", "defaultAgent.modelConfig=legacy-model",
+)
+MODEL = [
+    "--set", "default.model.name=assistant-model",
+    "--set", "models.assistant-model.provider=OpenAI",
+    "--set", "models.assistant-model.model=example-model",
+    "--set", "models.assistant-model.apiKeySecret=external-credentials",
+]
+docs = render(META, *ON, *MODEL)
+kagent_release = find(docs, "HelmRelease", "kagent")
+assistant_release = find(docs, "HelmRelease", NAME)
+models = [obj for obj in kagent_release["spec"]["values"]["extraObjects"] if obj.get("kind") == "ModelConfig"]
+if models != [{
+    "apiVersion": "api.kagent.dev/v1alpha3",
+    "kind": "ModelConfig",
+    "metadata": {
+        "name": "assistant-model",
+        "namespace": "kagent",
+        "labels": {"app.kubernetes.io/managed-by": "Helm"},
+        "annotations": {"agent-platform.giantswarm.io/is-default-model-config": "true"},
+    },
+    "spec": {"provider": "OpenAI", "model": "example-model", "apiKeySecret": "external-credentials"},
+}]:
+    fail(f"kagent: unexpected bundled models {models!r}")
+if assistant_release["spec"]["values"]["modelConfig"] != {"name": "assistant-model"}:
+    fail(f"{NAME}: does not reference the bundled platform default")
+if "kagent" not in [dep["name"] for dep in assistant_release["spec"]["dependsOn"]]:
+    fail(f"{NAME}: the assistant must depend on the kagent release that installs its model")
+refused(META, "models requires the kagent component", *MODEL)
+refused(META, "models.assistant-model.provider is required", *ON, "--set", "models.assistant-model.model=example")
 v = find(render(META, *ON, "--set", f"components.{NAME}.labels.team=x", "--set-string", f"components.{NAME}.labels.agent-platform\\.giantswarm\\.io/default=false",
                 "--set", f"components.{NAME}.labels.agent-platform\\.giantswarm\\.io/managed-by=me"), "HelmRelease", NAME)["spec"]["values"]
 if v.get("labels") != {**LABEL, "team": "x"}:
@@ -555,6 +595,104 @@ secret_ref = sm_values(docs)["oauth"]["authorizationServer"]["storage"]["valkey"
 if secret_ref != {"name": "skill-manager-valkey", "key": "password"}:
     fail(f"the skill-manager's dedicated password reference is {secret_ref!r}")
 print("ok: with its Valkey user declared, the skill-manager keeps its OAuth state on the platform Valkey under its own prefix, as its own ACL user")
+
+model_user = [
+    "--set", "components.model-manager.enabled=true",
+    "--set", "valkey.valkey.auth.usersExistingSecret=valkey-credentials",
+    "--set", "valkey.valkey.auth.aclUsers.model-manager.passwordKey=model-manager-password",
+]
+docs = render(META, *ON, *FLOORS, *model_user)
+model = find(docs, "HelmRelease", "model-manager")["spec"]["values"]
+model_storage = model["oauth"]["authorizationServer"]["storage"]
+if model_storage != {"type": "valkey", "valkey": {
+    "address": "valkey:6379", "username": "model-manager", "tls": False,
+    "keyPrefix": "agent-platform:model-manager:",
+    "password": {"secretKeyRef": {"name": "valkey-credentials", "key": "model-manager-password"}},
+}}:
+    fail(f"model-manager's OAuth storage is {model_storage!r}")
+valkey = find(docs, "HelmRelease", "valkey")["spec"]["values"]
+model_acl = valkey["valkey"]["auth"]["aclUsers"]["model-manager"]
+if model_acl["passwordKey"] != "model-manager-password" or model_acl["permissions"] != user["permissions"].replace(":skill-manager:", ":model-manager:"):
+    fail(f"model-manager's Valkey ACL is {model_acl!r}")
+if {"namespace": "", "matchLabels": {"app.kubernetes.io/name": "model-manager"}} not in valkey["ciliumNetworkPolicy"]["ingress"]["clients"]:
+    fail("Valkey ingress omits model-manager")
+connectivity = find(docs, "HelmRelease", "agent-platform-connectivity")["spec"]["values"]
+with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
+    yaml.safe_dump(connectivity, f)
+    f.flush()
+    for flavor, kind in (("cilium", "CiliumNetworkPolicy"), ("kubernetes", "NetworkPolicy")):
+        candidate = render(CONN, "-f", f.name, "--set", f"networkPolicy.flavor={flavor}")
+        policy = find(candidate, kind, "agent-platform-connectivity-model-manager-egress")
+        if flavor == "cilium":
+            expected = {"toEndpoints": [{"matchLabels": {
+                "io.kubernetes.pod.namespace": "agent-platform",
+                "app.kubernetes.io/name": "valkey", "app.kubernetes.io/instance": "valkey",
+            }}], "toPorts": [{"ports": [{"port": "6379", "protocol": "TCP"}]}]}
+        else:
+            expected = {"to": [{
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "agent-platform"}},
+                "podSelector": {"matchLabels": {"app.kubernetes.io/name": "valkey", "app.kubernetes.io/instance": "valkey"}},
+            }], "ports": [{"port": 6379, "protocol": "TCP"}]}
+        if not policy or expected not in policy["spec"]["egress"]:
+            fail(f"model-manager's {flavor} egress does not reach Valkey")
+model = find(render(META, *ON, *FLOORS, *model_user, "--set", "model-manager.oauth.authorizationServer.storage.type=memory"), "HelmRelease", "model-manager")["spec"]["values"]
+if model["oauth"]["authorizationServer"]["storage"] != {"type": "memory"}:
+    fail("model-manager's explicit storage is not kept")
+print("ok: model-manager's declared Valkey user gets dedicated OAuth storage and network access")
+
+direct = render(META, *ON, *FLOORS, *model_user,
+                "--set", "model-manager.github.oauth.client.id=fixture-id",
+                "--set", "model-manager.github.oauth.client.secretKeyRef.name=model-manager-app")
+model = find(direct, "HelmRelease", "model-manager")["spec"]["values"]
+if model["oauth"]["authorizationServer"]["issuer"] != "https://model-manager.example.com":
+    fail("model-manager's GitHub connect route and OAuth issuer must use the same host")
+if model["observability"]["metrics"]["serviceMonitor"]["labels"]["observability.giantswarm.io/tenant"] != "giantswarm":
+    fail("model-manager's ServiceMonitor lost its tenant")
+connectivity = find(direct, "HelmRelease", "agent-platform-connectivity")["spec"]["values"]
+with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
+    yaml.safe_dump(connectivity, f)
+    f.flush()
+    rendered = render(CONN, "-f", f.name, "--set", "networkPolicy.flavor=cilium")
+    route = find(rendered, "HTTPRoute", "ap-model-manager")["spec"]
+    expected = {"path": {"type": "PathPrefix", "value": "/connect/github"}}
+    if route["hostnames"] != ["model-manager.example.com"] or route["rules"][0]["matches"] != [expected]:
+        fail("model-manager's GitHub connect route must include the callbacks and exclude the API")
+    policy = find(rendered, "CiliumNetworkPolicy", "agent-platform-connectivity-model-manager-egress")
+    if not any({"matchName": "github.com"} in rule.get("toFQDNs", [])
+               and {"matchName": "api.github.com"} in rule.get("toFQDNs", [])
+               for rule in policy["spec"]["egress"]):
+        fail("model-manager's outbound policy must allow GitHub OAuth and API calls")
+print("ok: model-manager mounts its own App, with a matching browser route and GitHub egress")
+
+docs = render(META, *ON, *FLOORS, "--set", "components.model-manager.enabled=true",
+              "--set", "model-manager.oauth.resourceServer.requireResourceAccessTokens=true",
+              "--set", "model-manager.oauth.authorizationServer.openIDProvider.client.id=model-manager",
+              "--set", "model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.name=model-manager-dex-client",
+              "--set", "model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.key=dex-client-secret",
+              "--set", "global.identity.kubernetes.audiences={dex-k8s-authenticator}")
+model = find(docs, "HelmRelease", "model-manager")["spec"]["values"]
+authorization = model["oauth"]["authorizationServer"]
+provider = authorization["openIDProvider"]
+if authorization["issuer"] != "https://model-manager.example.com" or provider["client"] != {
+    "id": "model-manager", "secretKeyRef": {"name": "model-manager-dex-client", "key": "dex-client-secret"},
+}:
+    fail("Model Manager must use its own issuer and Dex client")
+if "audience:server:client_id:dex-k8s-authenticator" not in provider["scopes"]:
+    fail("Model Manager's Dex client must request the Kubernetes audience")
+auth = model["muster"]["mcpServer"]["auth"]
+if auth["forwardToken"] or auth["grantScope"] != "subject" or not model["oauth"]["resourceServer"]["requireResourceAccessTokens"]:
+    fail("Model Manager sign-in must use resource-bound access tokens")
+connectivity = find(docs, "HelmRelease", "agent-platform-connectivity")["spec"]["values"]
+with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
+    yaml.safe_dump(connectivity, f)
+    f.flush()
+    routes = render(CONN, "-f", f.name)
+    route = find(routes, "HTTPRoute", "ap-model-manager")["spec"]
+    if route["hostnames"] != ["model-manager.example.com"] or route["rules"][0]["matches"] != [
+        {"path": {"type": "PathPrefix", "value": "/"}},
+    ]:
+        fail("Model Manager sign-in must expose OAuth discovery and the callback")
+print("ok: Model Manager has a dedicated OAuth issuer, Dex client and Kubernetes audience")
 
 schema = json.load(open(f"{META}/values.schema.json"))
 try:

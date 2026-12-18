@@ -115,6 +115,7 @@ import io
 import json
 import pathlib
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -413,9 +414,8 @@ TOKENS: dict[str, str] = {}
 # all, after the wait its Retry-After names, else REGISTRY_BACKOFF seconds
 # doubling per retry; no wait is longer than REGISTRY_MAX_WAIT. The last
 # throttled answer is the error, so a registry that stays throttled still ends
-# in a FAIL line, about two minutes later. A transient network error (a timeout,
-# the TLS handshake's included, or a reset or refused connection) is retried the
-# same way with the backoff; the last one is the error.
+# in a FAIL line, about two minutes later. Transient network errors use the
+# same backoff and also raise on the last attempt.
 REGISTRY_THROTTLED = frozenset({429, 503})
 REGISTRY_ATTEMPTS = 6
 REGISTRY_BACKOFF = 2.0
@@ -437,14 +437,13 @@ def retry_wait(e: urllib.error.HTTPError, retry: int) -> float:
 
 
 def transient(e: OSError) -> bool:
-    """Whether a network error is worth a retry: a timeout (the TLS handshake's
-    included) or a reset, aborted or refused connection, raised as is or as the
-    reason of a URLError. An HTTP answer is not (see REGISTRY_THROTTLED)."""
+    """Retry timeouts, connection errors and abrupt TLS disconnects, including
+    when urlopen wraps them in a URLError."""
     if isinstance(e, urllib.error.HTTPError):
         return False
     if isinstance(e, urllib.error.URLError) and isinstance(e.reason, OSError):
         e = e.reason
-    return isinstance(e, (TimeoutError, ConnectionError))
+    return isinstance(e, (TimeoutError, ConnectionError, ssl.SSLEOFError))
 
 
 def registry_open(target: str | urllib.request.Request):

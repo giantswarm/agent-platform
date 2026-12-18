@@ -10,6 +10,13 @@ register the provider App in muster with the same issuer and client Secret and
 name it in `workspace-manager.muster.mcpServer.auth.providerApps`. Session egress
 continues fetching credentials from muster's existing provider.
 
+## \<current\> → \<next\> (agent-platform-mcps 0.18)
+
+`components.agent-platform-mcps.versionRange` selects `>=0.18.0 <0.19.0`.
+Update installation BOM pins to `0.18.0`. Existing lists, keyed registrations
+and authorization aliases continue to work. Use `auth.requiredAudiences` for
+new registrations.
+
 ## \<current\> → \<next\> (agent-platform-mcps 0.17)
 
 `components.agent-platform-mcps.versionRange` selects `>=0.17.0 <0.18.0`.
