@@ -131,7 +131,8 @@ def routes(docs: dict) -> list:
         hostnames = [h.strip().strip('"') for h in re.findall(r"- (.*)", hosts.group(1))] if hosts else []
         rules = []
         for chunk in re.split(r"^    - (?=matches:|backendRefs:|filters:)", spec.split("\n  rules:\n", 1)[1], flags=re.M)[1:]:
-            matches = re.findall(r"type: (Exact|PathPrefix|RegularExpression)\n\s+value: (\S+)", chunk)
+            matches = [(kind, value.strip('"')) for kind, value in
+                       re.findall(r"type: (Exact|PathPrefix|RegularExpression)\n\s+value: (\S+)", chunk)]
             backends = re.findall(r"backendRefs:\n(?:.*\n)*?\s+- name: (\S+)", chunk)
             rules.append({"matches": matches or [("PathPrefix", "/")], "backends": backends})
         out.append({"name": name, "hostnames": hostnames, "rules": rules})
@@ -258,6 +259,59 @@ def main(meta: str, connectivity: str) -> int:
             fail(f"NOTES still prints {gone}")
     ok("meta: the base URL forwarded (explicit, or derived from global.domain), no signin block; NOTES prints the key set and muster's pin, "
        "no Dex redirect URI and no provider callback URL")
+
+    github = [
+        "--set", f"{NAME}.github.oauth.client.providerName=github",
+        "--set", f"{NAME}.github.oauth.client.id=workspace-app",
+        "--set", f"{NAME}.github.oauth.client.secretKeyRef.name=workspace-github",
+    ]
+    issuer = "connect.ci.example.com"
+    enabled = documents(helm(connectivity, [
+        *CONN, *github, "--set", f"{NAME}.oauth.authorizationServer.issuer=https://{issuer}",
+    ]))
+    for path in ("/.well-known/jwks.json", "/connect/github", "/connect/github/callback",
+                 "/connect/github-workspace-app", "/connect/github-workspace-app/callback", "/oauth/callback"):
+        if routed_to(routes(enabled), issuer, path) != {NAME}:
+            fail(f"{path} on {issuer} does not reach {NAME} alone")
+    for path in ("/mcp", "/oauth/token", "/oauth/authorize", "/connect/github-other", "/connect/gitlab",
+                 "/connect/github/callback/extra", "/connect/github-workspace-app/callback/extra",
+                 "/.well-known/oauth-authorization-server"):
+        if NAME in routed_to(routes(enabled), issuer, path):
+            fail(f"{path} on {issuer} is unexpectedly public")
+
+    for flavor, kind in (("cilium", "CiliumNetworkPolicy"), ("kubernetes", "NetworkPolicy")):
+        policy = documents(helm(connectivity, [
+            *CONN, *github, "--set", f"networkPolicy.flavor={flavor}",
+            "--set", "workspaceManager.valkey.namespace=platform", "--set", "workspaceManager.valkey.port=6379",
+        ]))[(kind, f"agent-platform-connectivity-{NAME}-egress")]
+        if "app.kubernetes.io/name: valkey" not in policy or not re.search(r'port: "?6379"?\s*\n', policy):
+            fail(f"{kind} lacks scoped Valkey egress:\n{policy}")
+
+    storage = [
+        "--set", f"components.{NAME}.versionRange=0.20.0-rc.1",
+        "--set", f"{NAME}.oauth.encryptionKey.secretKeyRef.name=workspace-oauth",
+        "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.issuer=https://dex.ci.example.com",
+        "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.client.id=workspace",
+        "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.client.secretKeyRef.name=workspace-dex",
+        "--set", f"{NAME}.oauth.resourceServer.trustedIssuers[0].issuer=https://dex.ci.example.com",
+        "--set", f"{NAME}.oauth.resourceServer.trustedIssuers[0].jwksURI=https://dex.ci.example.com/keys",
+        "--set", f"{NAME}.oauth.resourceServer.trustedIssuers[0].audiences[0]=platform",
+        "--set", "valkey.valkey.auth.usersExistingSecret=platform-valkey",
+        "--set", "valkey.valkey.auth.aclUsers.workspace-manager.passwordKey=workspace-manager",
+    ]
+    configured = documents(helm(meta, [*META, *github, *storage]))
+    manager = configured[("HelmRelease", NAME)]
+    for line in ("type: valkey", "username: workspace-manager", ":workspace-manager:'", "name: platform-valkey", "name: valkey"):
+        if line not in manager:
+            fail(f"{NAME} HelmRelease lacks {line!r}:\n{manager}")
+    valkey = configured[("HelmRelease", "valkey")]
+    for line in ("workspace-manager:", ":workspace-manager:* +hello", "passwordKey: workspace-manager",
+                 "app.kubernetes.io/name: workspace-manager"):
+        if line not in valkey:
+            fail(f"Valkey HelmRelease lacks {line!r}:\n{valkey}")
+    must_fail(meta, [*META, *github, *storage, "--set", f"components.{NAME}.versionRange=0.19.7"],
+              "githubOAuth requires a workspace-manager version range", "GitHub authorization on a pre-0.20 release")
+    ok("workspace-manager OAuth routes are exact; Valkey uses a dedicated ACL user and a matching prefix")
 
     # --- a route of the installation's own -------------------------------------------------------
     for chart, flags in ((meta, [*META, "--set", "global.domain=example.org"]), (connectivity, CONN)):

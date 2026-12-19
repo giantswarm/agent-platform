@@ -283,6 +283,13 @@ model-manager manages the models an installation hosts. Find its tools with
 `list_downloaded_models` for the weights inventory and `list_served_models` for
 running models. `wire_model` registers a served model as an Agent Platform model. The server
 is on by default, and serving backends are registered at runtime.
+If `filter_tools` reports Model Manager under `servers_requiring_auth`, use
+`core_auth_login` for `model-manager` and retry after the caller signs in.
+With commit mode and the direct GitHub App enabled, `wire_model` and
+`unwire_model` can open a pull request as the caller. If the tool returns a
+GitHub URL elicitation, let the caller open it with their MCP client. Retry
+after they finish browser authorization. A client without URL mode receives
+an authorization refusal. Keep the connect URL out of chat and tool arguments.
 An empty result means it is not deployed here or you are not signed in to it. List Agent Platform
 models with `x_agent-manager_list_model_configs`. Bringing a model:
 https://docs.giantswarm.io/tutorials/agent-platform/bring-your-own-model/.

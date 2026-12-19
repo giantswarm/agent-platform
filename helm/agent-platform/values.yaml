@@ -656,7 +656,7 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    versionRange: ">=0.17.0 <0.18.0"
+    versionRange: ">=0.18.0 <0.19.0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
@@ -2043,6 +2043,8 @@ components:  # @schema additionalProperties: true
       - skillManager
       - skill-manager
       - defaultAgent
+      - default
+      - models
       # agent-platform-operator's values (components.agent-platform-operator);
       # the connectivity chart reads agentPlatformOrganizations, never this
       # block.
@@ -5364,10 +5366,9 @@ credentialApi:
   namespace: ""
   # -- Derived: the managers agent-platform-operator binds to
   # credential-api:manager in every organization namespace
-  # (agent-platform.operator.credentialApiManagers): agent-manager and
-  # connector-manager, each while it is on. Declared for the connectivity
-  # chart's schema only; an own value fails the render. Leave it unset.
-  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}}
+  # (agent-platform.operator.credentialApiManagers). A manager with
+  # installationNamespace also gets a binding in that namespace. Leave unset.
+  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}, "installationNamespace": {"type": "string", "minLength": 1}}
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release
@@ -5455,8 +5456,6 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
 # The platform wiring and component policy inputs for model-manager. Inert while
 # components.model-manager.enabled is false.
 modelManager:  # @schema skipProperties: true; additionalProperties: true
-  # model-manager has no route on the edge: the portal, agents and every other
-  # caller reach it through muster (its MCPServer CR) as the signed-in person.
   kserve:
     # Fail the render when model-manager.backend is kserve and the
     # serving.kserve.io/v1alpha2 API (LLMInferenceService) is not on the
@@ -6050,6 +6049,22 @@ skill-manager:  # @schema skipProperties: true; additionalProperties: true
     mcpServer:
       enabled: true
 
+# Platform ModelConfigs installed by Helm, keyed by ModelConfig name.
+# Each entry takes model and provider settings and references existing credentials.
+# Organization models are managed separately.
+models: {}  # @schema type:object;additionalProperties:true
+
+# === Platform defaults ===
+default:
+  model:
+    # Platform default ModelConfig name in the platform agent namespace.
+    # Organization models and defaults are managed separately.
+    name: ""
+  agent:
+    # Model override for the platform General Assistant.
+    # Empty uses default.model.name.
+    modelName: ""
+
 # === Default agent (components.default-agent) ===
 defaultAgent:
   # The name people see for the default agent in the portal and Slack, and the
@@ -6057,9 +6072,7 @@ defaultAgent:
   displayName: "General Assistant"  # @schema minLength: 1
   # The default agent's one-line description in the portal's agent lists.
   description: "Start here. Handles everyday tasks with your connectors and helps you find or create the right agent."
-  # ModelConfig in kagent the default agent runs on. Empty: it gets the
-  # installation's default model once, when it has none (agent-manager sets it).
-  # Set it to pin or change the model.
+  # Deprecated alias for default.agent.modelName.
   modelConfig: ""
 
 # === Cluster manager (cluster-manager) ===
