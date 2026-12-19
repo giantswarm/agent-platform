@@ -71,6 +71,7 @@ cached in .bin/).
 
 Usage: verify-platform-public-admission.py META_CHART CONNECTIVITY_CHART
 """
+import importlib.util
 import json
 import os
 import subprocess
@@ -82,6 +83,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import floors  # noqa: E402
 from apiserver import APIServer  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("components_charts", os.path.join(HERE, "verify-components-charts.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
 
 HELM = os.environ.get("HELM", "helm")
 RBAC = "rbac.authorization.k8s.io"
@@ -146,7 +151,7 @@ def render(chart, *extra):
     operator = os.path.join(HERE, "fixtures", "organizations-operator-values.yaml")
     return docs(run([HELM, "template", "t", chart, "--namespace", RELEASE_NS, "-f", operator,
                      "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                     "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", f"kagent.namespaceOverride={KAGENT}",
+                     "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", f"kagent.namespaceOverride={KAGENT}",
                      # agent-manager's resource server and the platform client.
                      "--set", "global.domain=ci.example.com", "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
                      "--set", "global.identity.clientId=platform", "--set", "global.identity.existingSecret=platform-oauth",
@@ -211,7 +216,9 @@ def crds(meta):
     r = run([HELM, "template", "t", f"{c['repository']}/kagent-crds", "--version", floors.floor("kagent-crds", meta)])
     out = [d for d in docs(r, "kagent-crds") if d.get("metadata", {}).get("name") in KAGENT_CRDS]
     c = values["components"]["muster"]
-    r = run([HELM, "show", "crds", f"{c['repository']}/{c['chart']}", "--version", floors.floor("muster", meta)])
+    url = f"{c['repository']}/{c['chart']}"
+    version = cc.floor_chart("muster", url, c["versionRange"])
+    r = run([HELM, "show", "crds", url, "--version", version])
     out += [d for d in docs(r, "muster's CRDs") if d.get("metadata", {}).get("name") == "mcpservers.muster.giantswarm.io"]
     if len(out) != len(KAGENT_CRDS) + 1:
         fail(f"the CRDs found are {[d['metadata']['name'] for d in out]}, want {list(KAGENT_CRDS)} and mcpservers.muster.giantswarm.io")
@@ -340,7 +347,7 @@ def agent(name, credential):
     skill = {"name": "s", "source": {"path": "s", "git": {"url": "https://example.com/x.git", "commit": "0" * 40,
                                                           "credentialRef": {"name": credential, "key": "token"}}}}
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "Agent", "metadata": {"name": name, "namespace": PUBLIC},
-            "spec": {"harnessRef": {"name": "kagent"}, "template": {"description": "d", "skills": [skill]}}}
+            "spec": {"harnessRef": {"name": "kagent"}, "template": {"inline": {"description": "d", "skills": [skill]}}}}
 
 
 def role(name, *rules):

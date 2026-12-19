@@ -59,7 +59,7 @@ BASE = [
     "--set", "global.gatewayApi.parentRefs[0].name=example-gateway",
     "--set", "model-manager.ollama.endpoint=http://ollama.example.com:11434",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "postgres.enabled=true",
     "--set", "components.kagent.enabled=true",
     "--set", "components.agent-manager.enabled=true",
@@ -106,8 +106,8 @@ PLACEHOLDERS = list(LAST_WITHOUT)
 # are exercised while the chart itself keeps them unset.
 # They sit above the default component ranges, so the default render is below
 # every one of them.
-TEST_FLOORS = {"muster.agentApprovalFloor": "5.89.0", "agentManager.agentChartV3Floor": "4.89.0",
-               "agentManager.toolApprovalFloor": "4.89.0", "muster.governanceFloor": "5.89.0",
+TEST_FLOORS = {"muster.agentApprovalFloor": "5.89.0", "agentManager.agentChartV3Floor": "5.89.0",
+               "agentManager.toolApprovalFloor": "5.89.0", "muster.governanceFloor": "5.89.0",
                "muster.sessionBindingsPortFloor": "5.89.0"}
 # agent-manager and muster below the chart's own floors (the last lines
 # without the feature).
@@ -160,7 +160,7 @@ unset = not floor_value(META, "agentManager.agentChartV3Floor") or not floor_val
 out = renders("default")
 if V3 in out:
     fail("the default render carries the 3.x line")
-if "'>=2.6.0 <3.0.0'" not in out and '">=2.6.0 <3.0.0"' not in out:
+if "'>=2.8.0 <3.0.0'" not in out and '">=2.8.0 <3.0.0"' not in out:
     fail("the default render does not carry the 2.x line")
 
 # The preflight range reaches the connectivity release and is not the line:
@@ -423,7 +423,7 @@ with tempfile.TemporaryDirectory() as tmp:
     muster = [a.replace("{floor}", TEST_FLOORS["muster.agentApprovalFloor"]) for a in MUSTER]
     for what, args in (("muster", ["--set", "components.muster.versionRange=>=5.89.0 <6.0.0 || >=5.0.0", *am]),
                        ("muster, exact alternatives", ["--set", "components.muster.versionRange=5.89.0 || 5.66.2", *am]),
-                       ("agent-manager", ["--set", "components.agent-manager.versionRange=>=4.89.0 || >=4.6.0", *muster])):
+                       ("agent-manager", ["--set", "components.agent-manager.versionRange=>=5.89.0 || >=4.6.0", *muster])):
         refused(f"|| range of {what} below its floor", "admits a release below", *LINE, *DEFAULT_AGENT, *args)
 META = META_ORIG
 

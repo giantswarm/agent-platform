@@ -58,7 +58,7 @@ FLEET_APIS = [
 ]
 # Makefile.custom.mk's VM: the ingress guard satisfied, the Harness's
 # snapshot store set, the fleet's API groups served.
-VM = ["--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", *FLEET_APIS]
+VM = ["--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", *FLEET_APIS]
 ENGINE_OFF = ["--set", "components.flux.enabled=false"]
 # The installation's Dex, a platform input every slice is layered over: the
 # runtime slice's kagent controller (the kagent-extensions binary) identifies
@@ -78,7 +78,7 @@ KNOB_KEY = ["--set", "gitops.target.kubeConfig.secretRef.key=value"]
 CONN_FULL = [
     *VM,
     "--set", "components.agentgateway.enabled=true",
-    "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "components.substrate.enabled=true",
+    "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "components.substrate.enabled=true",
     "--set", "components.substrate-crds.enabled=true", "--set", "networkPolicy.musterInClusterMcpPorts[0]=8080",
 ]
 # Makefile.custom.mk's WIRING_BACKSTAGE: the portal on, whose CSP carries the avatars host.
@@ -134,10 +134,12 @@ def targeted(doc: str) -> str:
     skill-manager's Service that agent-manager is pointed at (skillManager.url
     and, on the connectivity release, agentManager.skillManager.namespace), and
     muster's in-cluster address its consumers are given (muster.url, muster.mcpUrl,
-    muster.bindingsUrl, kagent's actor JWT provider hostname), and agent-manager's
+    muster.bindingsUrl, Substrate's muster credential provider address), and agent-manager's
     namespace muster's session bindings and approval binder name
     (muster.credentialProvider.sessionBindings.allowedFrom,
-    rbac.approvalBinder.subjects, networkPolicy.musterSessionBindingsNamespace)."""
+    rbac.approvalBinder.subjects, networkPolicy.musterSessionBindingsNamespace),
+    and the substrate release the substrate-atelet release reads its shared
+    resources from (substrateReleaseName)."""
     out, section, backends, skills, agentManagerNs = [], "", -1, -1, -1
     for line in doc.split("\n"):
         if re.match(r"^  \S", line):
@@ -165,6 +167,10 @@ def targeted(doc: str) -> str:
             line = line.replace(".default.svc.", ".agent-platform.svc.", 1)
         elif section == "values:" and re.match(r"^ +(url|mcpUrl|bindingsUrl): http://muster\.default\.svc\.cluster\.local:|^ +hostname: muster\.default\.svc\.cluster\.local$", line):
             line = line.replace(".default.svc.", ".agent-platform.svc.", 1)
+        elif section == "values:" and re.match(r"^ +- address: muster\.default\.svc:\d+$", line):
+            line = line.replace(".default.svc:", ".agent-platform.svc:", 1)
+        elif section == "values:" and line == "    substrateReleaseName: substrate":
+            line = "    substrateReleaseName: t-substrate"
         if re.match(r"^  name: ", line) and section.startswith("name:"):
             line = line.replace("name: ", "name: t-", 1)
         elif section in ("chartRef:", "dependsOn:") and re.match(r"^    (- )?name: ", line):
@@ -508,20 +514,21 @@ def check_placement(meta: str) -> None:
 
 
 def check_muster_url(meta: str) -> None:
-    """muster's in-cluster MCP URL, which agent-manager, the default agent, kagent's
-    actor JWT provider and toolchain-manager are given, names the namespace muster
+    """muster's in-cluster address, which agent-manager, the default agent,
+    toolchain-manager and Substrate's egress (muster's credential provider,
+    atenetEgress.extraCredentialProviders) are given, names the namespace muster
     lands in on the target, never the release's org namespace on the installation;
     muster's own namespace (components.muster.targetNamespace) wins."""
     base = ["--namespace", "org-acme", "-f", f"{meta}/ci/ci-values.yaml", *ENGINE_OFF, *KNOB, *PLATFORM,
             "--set", "global.identity.clientId=agent-platform", "--set", "gitops.targetNamespace=ai",
             "--set", "components.kagent.enabled=true", "--set", "kagent.harness.snapshotLocation=s3://ci/kagent",
-            "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+            "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
             "--set", "muster.muster.oauth.server.enabled=true", "--set", "muster.muster.oauth.server.baseUrl=https://muster.ci.example.com",
             "--set", "components.toolchain-manager.enabled=true"]
     consumers = {
         "t-agent-manager": "      url: http://muster.{ns}.svc.cluster.local:8090/mcp",
         "t-default-agent": "      url: http://muster.{ns}.svc.cluster.local:8090/mcp",
-        "t-kagent": "            hostname: muster.{ns}.svc.cluster.local",
+        "t-substrate": "      - address: muster.{ns}.svc:50051",
         "t-toolchain-manager": "      mcpUrl: http://muster.{ns}.svc.cluster.local:8090/mcp",
     }
     for ns, extra in (("ai", []), ("mcp", ["--set", "components.muster.targetNamespace=mcp"])):
@@ -535,7 +542,7 @@ def check_muster_url(meta: str) -> None:
                 sys.exit(f"FAIL: HelmRelease {release} does not name muster in {ns}: `{line.format(ns=ns).strip()}` missing")
         if "muster.org-acme.svc" in out:
             sys.exit("FAIL: a targeted release names muster in its own org namespace")
-    ok("a targeted release gives agent-manager, the default agent, kagent and toolchain-manager muster's address in its namespace: gitops.targetNamespace, or components.muster.targetNamespace")
+    ok("a targeted release gives agent-manager, the default agent, toolchain-manager and Substrate's egress muster's address in its namespace: gitops.targetNamespace, or components.muster.targetNamespace")
 
 def main(meta: str, connectivity: str) -> int:
     check_knob(meta)

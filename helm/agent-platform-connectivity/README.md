@@ -211,11 +211,12 @@ On the installation, after the cutover:
   codex agents a model whose calls take the listener's Responses route
   (`/v1/responses`): priced by the gateway's catalog, in the GenAI usage
   metrics, under `llmRouting.rateLimits`.
-- **codex on a ChatGPT subscription**: an `OpenAI` ModelConfig with
-  `openAI.credentialType: chatgptOAuth` stays off the listener: the policy
-  skips it and the hook takes a listener URL it wrote off again, because the
-  listener's OpenAI route serves the OpenAI API, not the ChatGPT Codex backend,
-  and a subscription has no per-token price. Its turns are not in the GenAI
+- **codex on a ChatGPT subscription**: an `OpenAI` ModelConfig whose
+  `openAI.baseUrl` is the ChatGPT Codex backend stays off the listener: the
+  policy leaves a ModelConfig that names its own `baseUrl` untouched, because
+  the listener's OpenAI route serves the OpenAI API, not the ChatGPT Codex
+  backend, and a subscription has no per-token price. The chart renders the
+  EgressPolicy `chatgpt` (`kagent.chatgptLogin`) its agents name. Its turns are not in the GenAI
   usage metrics. What a person connects and what the meta chart derives:
   [docs/chatgpt-login.md](../../docs/chatgpt-login.md).
 - The policy writes the `baseUrl` under the CRD's block for the ModelConfig's
@@ -1566,12 +1567,12 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | kagent.controllerRoute.hostname | string | `""` |  |
 | kagent.controllerRoute.parentRef.name | string | `"giantswarm-default"` |  |
 | kagent.controllerRoute.parentRef.namespace | string | `"envoy-gateway-system"` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.AgentService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.AgentTemplateService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.HarnessService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.ModelService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.SessionService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.SystemService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.AgentService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.AgentTemplateService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.HarnessService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.ModelService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.SessionService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.SystemService" | list | `[]` |  |
 | kagent.controllerRoute.grpc.services."lf.a2a.v1.A2AService" | list | `[]` |  |
 | kagent.controllerRoute.mcp.enabled | bool | `true` |  |
 | kagent.controllerRoute.mcp.pathPrefix | string | `"/kagent/mcp"` |  |
@@ -1579,10 +1580,19 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | kagent.controllerRoute.mcp.displayName | string | `"Kagent"` |  |
 | kagent.controllerRoute.mcp.description | string | `"Your agent sessions on this installation, as the signed-in person: list them, send one a message, and checkpoint or fork them"` |  |
 | kagent.controllerRoute.mcp.approval.rule | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.list_agents | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.list_sessions | string | `"Allow"` |  |
-| kagent.controllerRoute.mcp.approval.tools.invoke_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.create_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.get_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.rename_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.delete_session | string | `"Ask"` |  |
+| kagent.controllerRoute.mcp.approval.tools.invoke_agent | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.list_tasks | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.get_task | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.create_session_checkpoint | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.list_session_checkpoints | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.get_session_checkpoint | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.delete_session_checkpoint | string | `"Ask"` |  |
 | kagent.controllerRoute.mcp.approval.tools.fork_session | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.list_sandbox_templates | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.create_sandbox | string | `"Allow"` |  |
@@ -1661,6 +1671,8 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | postgres.backup.schedule | string | `"0 0 2 * * *"` |  |
 | postgres.backup.immediate | bool | `true` |  |
 | postgres.backup.suspend | bool | `false` |  |
+| postgres.backup.kagentUpgradeGate.enabled | bool | `true` |  |
+| postgres.backup.kagentUpgradeGate.timeoutSeconds | int | `3600` |  |
 | postgres.backup.serverName | string | `""` |  |
 | postgres.backup.objectStore.existingName | string | `""` |  |
 | postgres.backup.objectStore.destinationPath | string | `""` |  |
@@ -1866,7 +1878,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentManager.migration.enabled | bool | `true` |  |
 | agentManager.migration.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentManager.migration.image.repository | string | `"giantswarm/agent-manager"` |  |
-| agentManager.migration.image.tag | string | `"4.6.0"` |  |
+| agentManager.migration.image.tag | string | `"5.0.0-rc.68"` |  |
 | agentManager.migration.dryRun | bool | `false` | dry-run: the report and the diffs, nothing written — a rehearsal of one installation's cut-over before the real run. |
 | agentManager.migration.preflightSemver | string | `""` |  |
 | agentManager.migration.cutover | bool | `false` |  |

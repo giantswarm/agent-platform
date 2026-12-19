@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""helm, with the charts of VERIFY_LOCAL_CHARTS (tests/localcharts.py).
+
+Runs VERIFY_REAL_HELM with the same arguments, except that a chart reference
+oci://gsoci.azurecr.io/<path> whose --version only the local registry serves
+is replaced by the local registry's, with --plain-http. Any other call passes
+through unchanged.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import localcharts  # noqa: E402
+
+REAL = os.environ.get("VERIFY_REAL_HELM") or sys.exit("VERIFY_REAL_HELM is not set: the helm binary this wrapper runs")
+if os.path.realpath(REAL) == os.path.realpath(__file__):
+    sys.exit(f"VERIFY_REAL_HELM ({REAL}) is this wrapper, not a helm binary: it would run itself forever")
+
+
+def version(args: list[str]) -> str:
+    for i, a in enumerate(args):
+        if a == "--version" and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith("--version="):
+            return a.split("=", 1)[1]
+    return ""
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    wanted = version(args)
+    routed = False
+    if wanted:
+        for i, a in enumerate(args):
+            if a.startswith(f"oci://{localcharts.REMOTE}/") and localcharts.holds(a, wanted):
+                args[i] = localcharts.local_url(a)
+                routed = True
+    if routed and "--plain-http" not in args:
+        args.append("--plain-http")
+    os.execv(REAL, [REAL, *args])
+
+
+if __name__ == "__main__":
+    main()

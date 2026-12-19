@@ -3,14 +3,16 @@
 {{- $controllerPort := "8083" }}
 {{- $clusterName := .Values.postgres.clusterName }}
 {{- /* The controller's metrics port, opened only when the kagent chart renders
-     its metrics server (kagent.controller.metrics): the port of bindAddress,
-     which the chart also uses as the containerPort. */}}
+     its metrics Service (kagent.controller.metrics.enabled): the port of
+     kagent.config.metrics.bindAddress, which the chart also uses as the
+     containerPort. */}}
 {{- $metrics := dig "controller" "metrics" dict (.Values.kagent | default dict) }}
+{{- $bind := dig "config" "metrics" "bindAddress" ":8080" (.Values.kagent | default dict) }}
 {{- $metricsPort := "" }}
 {{- if dig "enabled" false $metrics }}
-{{- $metricsPort = dig "bindAddress" ":8080" $metrics | splitList ":" | last }}
+{{- $metricsPort = $bind | splitList ":" | last }}
 {{- if not (regexMatch "^[0-9]+$" $metricsPort) }}
-{{- fail (printf "kagent.controller.metrics.bindAddress: expected [host]:port, got %q" (dig "bindAddress" "" $metrics)) }}
+{{- fail (printf "kagent.config.metrics.bindAddress: expected [host]:port, got %q" $bind) }}
 {{- end }}
 {{- end }}
 
@@ -144,7 +146,7 @@ spec:
             io.kubernetes.pod.namespace: {{ include "agent-platform.substrate.namespace" . }}
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "8443"
               protocol: TCP
     {{- end }}
     {{- with (include "agent-platform.kagent.authenticationJwks" . | fromJson) }}

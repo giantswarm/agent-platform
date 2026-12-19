@@ -140,6 +140,14 @@ Usage: include "agent-platform.tenants.sharedSkillsCredential" . | fromJson
 {{- end -}}
 {{- end -}}
 
+{{- define "agent-platform.tenants.modelProviderRefsVariable" -}}
+- name: modelProviderRefs
+  expression: >-
+    request.resource.resource == 'modelproviderconfigs' ?
+    [string(variables.spec.?discoveryAuth.?secretRef.?name.orValue('')),
+     string(variables.spec.?modelConfigTemplate.?auth.?secretRef.?name.orValue(''))].filter(n, n != '') : dyn([])
+{{- end -}}
+
 {{/*
 The Secrets a muster MCPServer names, as the CEL variable musterRefs in YAML
 (it reads variables.spec): its headersFrom Secrets (valueFrom.type Secret, or

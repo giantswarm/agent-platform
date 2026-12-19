@@ -948,7 +948,9 @@ agent-platform.llmBaseUrl plus the path the provider's client expects in its
 base URL. The OpenAI clients (the kagent runtime's and codex's) append
 `/responses` or `/chat/completions` to a base that ends in its version, as
 https://api.openai.com/v1 does, so an OpenAI ModelConfig takes `/v1`; the
-Anthropic client appends `/v1/messages` to the bare origin.
+Anthropic client appends `/v1/messages` and the Gemini client
+`/v1beta/models/<model>:generateContent` to the bare origin, paths the
+listener's model router classifies.
 */}}
 {{- define "agent-platform.llmListenerUrl" -}}
 {{- $root := .root -}}
@@ -1035,24 +1037,26 @@ Usage: include "agent-platform.metricLabels" . | fromYamlArray
 {{/*
 In-cluster URL of the LLM listener on the data-plane Gateway. The host is
 gateway.name: the agentgateway controller provisions the data-plane Service
-under the Gateway's own name.
+under the Gateway's own name. It is the fully qualified name: a Substrate 2.x
+sandbox resolves only the names its egress policy lists and expands no search
+domain (kagent helm/README.md).
 */}}
 {{- define "agent-platform.llmBaseUrl" -}}
-{{- printf "http://%s.%s.svc:%d" .Values.gateway.name .Release.Namespace (.Values.llmRouting.listener.port | int) -}}
+{{- printf "http://%s.%s.svc.cluster.local:%d" .Values.gateway.name .Release.Namespace (.Values.llmRouting.listener.port | int) -}}
 {{- end -}}
 
 {{/*
 Key of the ModelConfigSpec provider block that carries baseUrl, for a
 spec.provider value in any case (the CRD's spelling from a catalog entry, the
 lower-cased provider of agent-platform.llmRouting.provider). The key is not
-the lower-cased provider name (openAI, sapAICore), and only four of the eleven
-providers have a baseUrl at all — Ollama names its host, AzureOpenAI and Foundry
-an endpoint, the rest a region or a project: a block the CRD does not know is
+the lower-cased provider name (openAI, sapAICore), and only five of the eleven
+providers have a baseUrl at all: Ollama names its host, AzureOpenAI and Foundry
+an endpoint, the rest a region or a project. A block the CRD does not know is
 pruned at admission and the model would keep the direct path in silence.
 Emits nothing for every other provider (empty string = falsy).
 */}}
 {{- define "agent-platform.modelConfigBaseUrlKey" -}}
-{{- $keys := dict "anthropic" "anthropic" "mistral" "mistral" "openai" "openAI" "sapaicore" "sapAICore" -}}
+{{- $keys := dict "anthropic" "anthropic" "gemini" "gemini" "mistral" "mistral" "openai" "openAI" "sapaicore" "sapAICore" -}}
 {{- if hasKey $keys (lower .) -}}{{- index $keys (lower .) -}}{{- end -}}
 {{- end -}}
 
@@ -1798,6 +1802,34 @@ the Cluster renders AND postgres.backup.enabled is set.
 {{- if and .Values.postgres.enabled .Values.postgres.backup.enabled -}}true{{- end -}}
 {{- end -}}
 
+{{/*
+The kagent 2.0 upgrade backup (templates/postgres/kagent-upgrade-backup.yaml):
+a JSON object {namespace, cluster, method, deployment, timeout} while
+backups, postgres.backup.kagentUpgradeGate, kagent and its kagent-v2 database
+are on, else empty. postgres.namespace is the kagent namespace
+(templates/kagent/validate.yaml), so the Cluster and the controller Deployment
+share it.
+*/}}
+{{- define "agent-platform.postgres.kagentUpgradeGate" -}}
+{{- $b := .Values.postgres.backup -}}
+{{- if and (include "agent-platform.postgres.backupEnabled" .) (dig "kagentUpgradeGate" "enabled" false $b) (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) -}}
+{{- $kagentDb := false -}}
+{{- range include "agent-platform.postgres.databases" . | fromJsonArray -}}
+{{- if eq .key "kagent-v2" -}}{{- $kagentDb = true -}}{{- end -}}
+{{- end -}}
+{{- if $kagentDb -}}
+{{- $kagent := .Values.kagent | default dict -}}
+{{- dict
+      "namespace" (.Values.postgres.namespace | default .Release.Namespace)
+      "cluster" .Values.postgres.clusterName
+      "method" $b.method
+      "deployment" (printf "%s-controller" ($kagent.fullnameOverride | default "kagent"))
+      "timeout" (int (dig "kagentUpgradeGate" "timeoutSeconds" 3600 $b))
+    | toJson -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* "aws" or "azure" while postgres.backup.crossplane renders the store, else "". */}}
 {{- define "agent-platform.postgres.crossplane" -}}
 {{- $b := .Values.postgres.backup -}}
@@ -2058,7 +2090,7 @@ snapshotLocation agreeing with the derived one.
 {{- $mode := include "agent-platform.substrateStore.mode" . -}}
 {{- if $xp.enabled -}}
 {{- if not (has $xp.provider (list "aws" "capz")) -}}
-{{- fail (printf "kagent.harness.snapshotStore.crossplane.provider=%s is not supported; the chart provisions the snapshot store on aws (S3 + IRSA) and capz (Azure Blob behind the s3proxy façade, Workload Identity) — elsewhere name the store in kagent.harness.snapshotLocation and its access in substrate.atelet.extraEnv / substrate.ateApiServer.extraEnv, or front an Azure Blob account provisioned by hand with kagent.harness.snapshotStore.s3proxy" $xp.provider) -}}
+{{- fail (printf "kagent.harness.snapshotStore.crossplane.provider=%s is not supported; the chart provisions the snapshot store on aws (S3 + IRSA) and capz (Azure Blob behind the s3proxy façade, Workload Identity) — elsewhere name the store in kagent.harness.snapshotLocation and its access in substrate.objectStorePlugin.extraEnv, or front an Azure Blob account provisioned by hand with kagent.harness.snapshotStore.s3proxy" $xp.provider) -}}
 {{- end -}}
 {{- range $k := list "providerConfigRef" "region" -}}
 {{- if not (index $xp $k) -}}
@@ -2299,32 +2331,26 @@ Truthy when the platform runs Agent Substrate: the substrate component is on
 {{- end -}}
 
 {{/*
-Where Substrate's control-plane database lives: "bundled" (the substrate chart's
-StatefulSet — substrate.postgres.enabled true, or `auto` while neither of the
-other two applies), "external" (an explicit substrate.postgres.readWriteConnectionString,
-or connectionStringSecretRef naming the Secret that holds one),
-"cnpg" (the platform's CNPG Cluster, through the postgres.databases entry
-postgres.substrateDatabase names and its derived Secret), or "" for none — the meta chart refuses the last and resolves
-`auto` to the boolean the substrate chart takes; this chart's guard says the
-same on its own render.
+Where Substrate's control-plane database lives: "cnpg" (the platform's CNPG
+Cluster, through the postgres.databases entry postgres.substrateDatabase names
+and its derived Secret), "external" (substrate.postgres
+.readWriteConnectionStringSecretRef names a Secret), or "" for none, which the
+meta chart refuses and this chart's guard refuses on its own render.
 */}}
 {{- define "agent-platform.substrate.postgresMode" -}}
 {{- $sub := .Values.substrate | default dict -}}
-{{- $bundled := dig "postgres" "enabled" "auto" $sub | toString -}}
-{{- if dig "postgres" "connectionString" "" $sub -}}
-{{- fail "substrate.postgres.connectionString is gone from the Substrate chart since 1.6.0, which reads substrate.postgres.readWriteConnectionString (and ownerConnectionString, defaulting to it): rename the key" -}}
+{{- $pg := dig "postgres" dict $sub | default dict -}}
+{{- if eq (toString (dig "enabled" "" $pg)) "true" -}}
+{{- fail "substrate.postgres.enabled is true, but the Substrate chart deploys no PostgreSQL: run Substrate on the platform's CloudNativePG database (postgres.enabled with the postgres.databases entry postgres.substrateDatabase names), or name an external database in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef" -}}
 {{- end -}}
-{{- $conn := dig "postgres" "readWriteConnectionString" "" $sub -}}
-{{- $ref := dig "postgres" "connectionStringSecretRef" dict $sub -}}
-{{- $refOn := or (dig "enabled" false $ref) (dig "name" "" $ref) -}}
+{{- range $k := list "connectionString" "readWriteConnectionString" "connectionStringSecretRef" -}}
+{{- if dig $k "" $pg -}}
+{{- fail (printf "substrate.postgres.%s is gone from the Substrate chart, which reads each login's connection string from a Secret: name them in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef ({name, key})" $k) -}}
+{{- end -}}
+{{- end -}}
 {{- $cnpg := and .Values.postgres.enabled (ne (dig "databases" (include "agent-platform.substrate.databaseKey" .) "enabled" true .Values.postgres) false) -}}
-{{- if not (has $bundled (list "auto" "true" "false")) -}}
-{{- fail (printf "substrate.postgres.enabled must be one of auto, true, false (got %s)" $bundled) -}}
-{{- end -}}
-{{- if or (eq $bundled "true") (and (eq $bundled "auto") (not $conn) (not $cnpg) (not $refOn)) -}}bundled
-{{- else if $conn -}}external
-{{- else if $cnpg -}}cnpg
-{{- else if $refOn -}}external
+{{- if $cnpg -}}cnpg
+{{- else if dig "name" "" (get $pg "readWriteConnectionStringSecretRef" | default dict) -}}external
 {{- end -}}
 {{- end -}}
 

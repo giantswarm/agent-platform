@@ -322,7 +322,8 @@ def check_platform_tenant_refs(docs: list, namespace: str) -> None:
     if "deletionTimestamp" in cond:
         fail(f"{name} admits a spec change to an object being deleted: {cond}")
     cel = " ".join(v["expression"] for v in spec.get("variables", []) + spec["validations"])
-    for want in ("credentialRef", "h.valueFrom.type == 'Secret'", "d.authentication.secretKeyRef", "apiKeySecret", "variables.spec.secretRef.name",
+    for want in ("credentialRef", "h.valueFrom.type == 'Secret'", "d.authentication.secretKeyRef", "apiKeySecret",
+                 "variables.spec.?discoveryAuth.?secretRef.?name", "variables.spec.?modelConfigTemplate.?auth.?secretRef.?name",
                  "authorizer.group('').resource('secrets').namespace(request.namespace).name(n).check('get').allowed()"):
         if want not in cel:
             fail(f"{name} does not hold {want}: {cel}")

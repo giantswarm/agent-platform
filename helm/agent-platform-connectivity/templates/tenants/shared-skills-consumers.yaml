@@ -41,12 +41,14 @@ spec:
     - name: template
       expression: >-
         request.resource.resource == 'agents' ?
-        ('template' in variables.spec ? dyn(variables.spec.template) : dyn({})) : variables.spec
+        ('template' in variables.spec && 'inline' in dyn(variables.spec.template) ?
+        dyn(variables.spec.template.inline) : dyn({})) : variables.spec
     - name: sources
       expression: >-
         request.resource.resource in ['agents', 'agenttemplates'] ?
         ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +
         ('plugins' in variables.template ? dyn(variables.template.plugins) : dyn([])) : dyn([])
+    {{- include "agent-platform.tenants.modelProviderRefsVariable" . | nindent 4 }}
     {{- include "agent-platform.tenants.musterRefsVariable" . | nindent 4 }}
     - name: refs
       expression: >-
@@ -57,8 +59,7 @@ spec:
         dyn(variables.spec.destinations).filter(d, has(d.authentication) && has(d.authentication.secretKeyRef) && has(d.authentication.secretKeyRef.name))
         .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
         (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.spec ? [string(variables.spec.apiKeySecret)] : dyn([])) +
-        (request.resource.resource == 'modelproviderconfigs' && 'secretRef' in variables.spec && has(variables.spec.secretRef.name) ?
-        [string(variables.spec.secretRef.name)] : dyn([])) +
+        variables.modelProviderRefs +
         (request.resource.resource == 'mcpservers' ? variables.musterRefs : dyn([]))
   validations:
     - expression: >-

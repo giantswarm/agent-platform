@@ -11,7 +11,7 @@
   agents/default-agent/values.yaml with the derived muster.url, iconUrl,
   displayName and description (defaultAgent; the display name also in the
   system message), toolset, labels and modelConfig.name. The range's floor is
-  at least 2.6.0, the agent chart whose empty modelConfig.name renders no model.
+  at least 2.8.0, the agent chart that renders the Agent of kagent 2 (kagent.version).
 - The model: defaultAgent.modelConfig as modelConfig.name; unset,
   modelConfig.name "" (no follow label), and agent-manager gets
   defaultAgentModel.agent default-agent from
@@ -63,8 +63,8 @@ HELM = os.environ.get("HELM") or "helm"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NAME = "default-agent"
 LABEL = {"agent-platform.giantswarm.io/managed-by": "agent-platform", "agent-platform.giantswarm.io/default": "true"}
-# The agent chart release whose empty modelConfig.name renders no model (giantswarm/agent#130).
-AGENT_CHART_FLOOR = (2, 6, 0)
+# The agent chart release that renders the Agent of kagent 2 (kagent.version, giantswarm/agent#164).
+AGENT_CHART_FLOOR = (2, 8, 0)
 PLATFORM = "https://github.com/giantswarm/agent-platform"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 BASE = [
@@ -76,7 +76,7 @@ BASE = [
     "--set", "global.gatewayApi.parentRefs[0].name=giantswarm-default",
     "--set", "model-manager.ollama.endpoint=http://ollama.example.com:11434",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "postgres.enabled=true",
 ]
 ON = ["--set", "components.kagent.enabled=true", "--set", "components.agent-manager.enabled=true"]
@@ -88,6 +88,8 @@ BELOW = ["--set", "components.agent-manager.versionRange=>=2.23.0 <3.0.0"]
 SM_OFF = ["--set", "components.skill-manager.enabled=false"]
 SM_URL = "http://skill-manager.agent-platform.svc.cluster.local:8080"
 PORTAL = ["--set", "components.backstage.enabled=true"]
+# A portal below agent-platform.backstage.skillSourcesFloor (the default range is above it).
+PORTAL_BELOW = ["--set", "components.backstage.versionRange=>=3.30.0 <3.31.0"]
 
 
 def fail(msg: str) -> None:
@@ -150,7 +152,7 @@ if values["components"][NAME]["versionRange"] != semver:
     fail(f"components.{NAME}.versionRange {values['components'][NAME]['versionRange']!r} is not agent-manager.agentChart.semver {semver!r}: the default agent runs the agent chart line agent-manager composes")
 floor = tuple(int(x) for x in semver.split()[0].lstrip(">=").split("-")[0].split("."))
 if not semver.startswith(">=") or floor < AGENT_CHART_FLOOR or not semver.endswith("<3.0.0"):
-    fail(f"agent-manager.agentChart.semver {semver!r}: want a 2.x range from {'.'.join(map(str, AGENT_CHART_FLOOR))}, whose empty modelConfig.name renders no model")
+    fail(f"agent-manager.agentChart.semver {semver!r}: want a 2.x range from {'.'.join(map(str, AGENT_CHART_FLOOR))}, the first that renders the Agent of kagent 2")
 helpers = (pathlib.Path(META) / "templates/_helpers.tpl").read_text()
 derived = helpers[helpers.index('{{- define "agent-platform.defaultAgent.derived" -}}'):]
 derived = derived[:derived.index("\n{{/*")]
@@ -193,6 +195,7 @@ checks = {
     "systemMessage carries no installation name": ("this installation is" in v["agent"]["systemMessage"], False),
     "muster.url": (v["muster"]["url"], "http://muster.agent-platform.svc.cluster.local:8090/mcp"),
     "modelConfig (unset: none, agent-manager sets it)": (v.get("modelConfig"), {"name": ""}),
+    "kagent.version (the Agent of kagent 2)": (v.get("kagent"), {"version": "2"}),
     "skills (the working tree is unstamped)": (v["skills"], []),
     "no global": ("global" in v, False),
 }
@@ -376,7 +379,7 @@ print("ok: skill-manager follows agent-manager, after muster, nothing waits for 
 # One skill source value: the skill-manager and the portal.
 # The working tree is no published release (appVersion is not its version): no ref, as on a pre-release.
 own = {"url": PLATFORM, "path": "skills", "readOnly": True}
-sm, conn = repos(render(META, *ON, *PORTAL))
+sm, conn = repos(render(META, *ON, *PORTAL, *PORTAL_BELOW))
 if sm != [own, *installation] or conn != installation:
     fail(f"below the portal's object-form floor: skill-manager {sm!r}, portal {conn!r}; want the platform source, then skillManager.sources, and the portal URLs only")
 sm, conn = repos(render(META, *ON, *PORTAL, *LIST_FLOORS))

@@ -34,6 +34,175 @@ Update any installation BOM pin to `0.7.0`. Remove
 When OAuth is enabled, callers of `POST /v1/resolve` authenticate with the
 person's bearer token. Private repositories also require their GitHub grant.
 
+## \<current\> → \<next\> (kagent 2.0 and Substrate 2.0)
+
+kagent moves to its 2.0 line (kagent v1.0.x, upstream's GA line) and Agent Substrate to its 2.0 line (kagent-dev/substrate v1.0.1). Substrate is now four charts: the two new components `substrate-podcert` (the pod certificate signer) and `substrate-atelet` (the node agent) follow `components.kagent` like the other Substrate entries.
+
+| Component | Before | After |
+|---|---|---|
+| kagent | `>=1.34.0 <1.35.0` | `>=2.0.0 <2.1.0` |
+| kagent-crds | `>=1.34.0 <1.35.0` | `>=2.0.0 <2.1.0` |
+| substrate | `>=1.18.0 <1.19.0` | `>=2.0.0 <2.1.0` |
+| substrate-crds | `>=1.18.0 <1.19.0` | `>=2.0.0 <2.1.0` |
+| substrate-podcert | none | `>=2.0.0 <2.1.0` |
+| substrate-atelet | none | `>=2.0.0 <2.1.0` |
+| agent-manager | `>=4.6.0 <5.0.0` | `>=5.0.0-rc.52 <6.0.0-0` |
+| muster | `>=5.78.0 <6.0.0` | `>=5.81.0-0 <6.0.0-0` |
+| klaus-gateway | `>=4.23.0 <5.0.0` | `>=5.0.0-0 <6.0.0-0` |
+| agent-platform-operator | `>=0.8.0 <0.10.0` | `>=0.10.0-0 <0.11.0-0` |
+| backstage | `>=2.68.0 <4.0.0` | `>=3.68.0-0 <4.0.0-0` |
+| agent chart (`agent-manager.agentChart.semver`, `components.default-agent.versionRange`) | `>=2.6.0 <3.0.0` | `>=2.8.0 <3.0.0` |
+
+kagent 2.0 serves only `kagent.api.v1`, so every component that calls kagent moves to the line that speaks it in the same release (agent-manager, klaus-gateway, agent-platform-operator, the Dev Portal), and muster to the line that admits agent-manager's session bindings without a provider list. An own `versionRange` of one of them below its new floor leaves it calling an API kagent no longer serves. workspace-manager 0.19 still lists Sessions on `kagent.api.v1alpha1` for its session-directory cleanup, which fails against kagent 2.0 until giantswarm/workspace-manager#281 is released.
+
+The move is one way. The kagent chart's migration job converts the 1.x database in place (migration `giantswarm/000003`), and there is no way back to 1.x without restoring the database from a backup taken before the upgrade. The kagent-crds chart's conversion rewrites every `api.kagent.dev` object to the 2.0 shape and keeps the 1.x objects in Secrets.
+
+### Before the upgrade
+
+- **Take the agent-platform 4.x release that admits Substrate's conversion Job first** (giantswarm/agent-platform#1711, agent-platform `<4.x version, filled at release>`). Step 5 and step 8 run `ate-convert crds prepare` and `crds restore` as the ServiceAccount `ate-system:ate-convert`, which deletes and re-creates every WorkerPool. On an older 4.x release the WorkerPool policies of the organization namespaces and of `public-agents` (`agent-platform-organization-workers`, `agent-platform-public-agents-workers`, `agent-platform-organization-copies`) refuse it, also for a cluster-admin. The connectivity release stays on that 4.x release until step 8 restores the WorkerPools.
+- **Be on kagent 1.34 first.** Take the release before this one (kagent `>=1.34.0 <1.35.0`) and let every installation reconcile it, so the 1.x controller has written everything the conversion reads. The migration job refuses a database last migrated by a 1.x release older than v1.23.0 before it changes anything, with an error that says to upgrade to kagent 1.34 first.
+- **The kagent database is backed up for you when `postgres.backup` is on.** While the kagent controller still runs a 1.x chart, a `pre-upgrade` hook of the connectivity release, `<release>-kagent-upgrade-backup`, creates an on-demand CNPG `Backup` of the Cluster with `postgres.backup.method` and waits until its `status.phase` is `completed`. A failed backup, or one that takes longer than `postgres.backup.kagentUpgradeGate.timeoutSeconds` (3600 by default), fails the connectivity upgrade, and the kagent release, which depends on it, does not move. The meta chart raises the connectivity release's timeout to cover the wait. Read the hook with `kubectl -n <release namespace> logs job/<release>-kagent-upgrade-backup`, and the backup with `kubectl -n <postgres.namespace> get backups -l agent-platform.giantswarm.io/purpose=kagent-upgrade-backup`.
+- **Back up the kagent database yourself when the hook is off** (`postgres.backup` off, or `postgres.backup.kagentUpgradeGate.enabled: false`). With `postgres.backup` on, create an on-demand CNPG `Backup` of the Cluster (`kubectl cnpg backup <postgres.clusterName> -n <postgres.namespace>`) and wait until its `status.phase` is `completed`. Without it, dump the `kagent` database (`pg_dump`) to a place outside the cluster.
+- **Back up the Substrate database the same way.** The Substrate 2.0 control plane migrates its schema on start.
+- **A bundled Substrate PostgreSQL is not supported any more.** The Substrate 2.0 chart deploys no PostgreSQL. Run Substrate on the platform's CNPG Cluster (`postgres.enabled`), or name an external database in `substrate.postgres.readWriteConnectionStringSecretRef` and `ownerConnectionStringSecretRef`. `substrate.postgres.enabled: true`, `readWriteConnectionString` and `connectionStringSecretRef` fail the render.
+- **Move the bundled Substrate PostgreSQL's data before the upgrade**, if your 1.x release runs it (`postgres.enabled` off and no `substrate.postgres.connectionStringSecretRef`; its pod is `app: postgres` in Substrate's namespace). Without the move every Session's actor, snapshot reference and golden is gone and no suspended Session resumes. On the 1.x release: scale `ate-api-server` to 0, dump the `atepg` database (`pg_dump -Fc --no-owner`), restore it into the database 2.0 will use (`pg_restore --no-owner --role=<ownerRole>`), then upgrade with `substrate.postgres.readWriteConnectionStringSecretRef` and `ownerConnectionStringSecretRef` naming that database. The restored database then goes through the same conversion as any other (the `ate-convert` step of the Substrate runbook below). The fleet runs the CNPG Cluster everywhere kagent runs, so this is for installations outside it.
+- **List the Harnesses this chart does not render that run a 1.x kagent image.** A Harness written by hand or by another tool that pins a `giantswarm/kagent/*` image of the 1.x line crashes on 2.0 (the 1.x runtimes need `KAGENT_API_URL`, which 2.0 does not set). The chart's Harnesses and the operator's copies move with the upgrade. List the others:
+  ```sh
+  kubectl get harnesses.api.kagent.dev -A -o json | jq -r '.items[]
+    | select(.metadata.labels["app.kubernetes.io/managed-by"] != "Helm")
+    | select(.metadata.labels["agent-platform.giantswarm.io/organization-object"] == null)
+    | select([.. | strings | select(test("giantswarm/kagent/"))] | length > 0)
+    | "\(.metadata.namespace)/\(.metadata.name)"'
+  ```
+  Move each one to a 2.0 image before the step, or delete it. A `runtime: byo` Harness on the 1.x `omp-harness` image (graveler: `kagent/omp` and `public-agents/omp`) needs the 2.0 BYO image of giantswarm/giantswarm#39850 first.
+- **Plan for downtime of the agents.** The Substrate move stops every actor (below), so no Session runs a turn during the upgrade.
+
+### What changes in the values
+
+- **kagent's controller settings moved to `kagent.config`**, the 2.0 chart's controller configuration file. Durations are seconds: `kagent.controller.sessionIdleTTL: 336h` is now `kagent.config.sessions.idleTtl: 1209600s`, and an own `sessionIdleTTL` fails the render. `kagent.controller.substrate`, `kagent.controller.agentImage`, `kagent.controller.metrics.bindAddress` and `secureServing`, and `kagent.database.postgres.vectorEnabled` and `vectorSchema` moved to `kagent.config.substrate`, `kagent.config.metrics` and `kagent.config.database`. An own `kagent.controller.session.admission.jwt` moves to `kagent.config.sessions.admission.jwt` with the keys `jwksUrl` and `allowHttp`.
+- **The kagent-extensions settings are a file.** The controller reads `/etc/kagent-extensions/extensions.yaml` from the ConfigMap `kagent-controller-extensions`, which the connectivity release renders in the kagent namespace, and restarts when it changes (`checksum/kagent-extensions`). The `KAGENT_EXTENSIONS_*` variables are not read any more: move an own `kagent.controller.env` entry of that name to the matching key of `kagent.controller.extensionsConfig` (lowerCamelCase, as in the [kagent-extensions README](https://github.com/giantswarm/kagent-extensions#configuration)), where it wins over the derived value, and delete the entry. An own `KAGENT_EXTENSIONS_OIDC_ISSUERS` becomes `extensionsConfig.oidcIssuers`, a list rather than a JSON string.
+- **A crashed agent runtime recovers on the next message** (`kagent.config.sessions.automaticRecovery: true`).
+- **kagent's database logins come from Secrets.** With the CNPG Cluster the chart derives both `kagent.database.postgres.readWriteConnectionStringSecretRef` and `ownerConnectionStringSecretRef` (the Secret `<postgres.clusterName>-kagent-v2-app`, key `uri`) and both roles. An own database names them; `urlFile` and `connectionStringSecretRef` are not read any more.
+- **The kagent UI is gone.** `kagent.ui.enabled` is `false`, and `kagent.uiRoute.enabled` or `kagent.oauth2-proxy.enabled` with it fails the render. Remove the UI's DNS record and its Dex client.
+- **Harnesses.** `kagent.harness` still configures the platform Harness `kagent`, and the meta chart writes it to the 2.0 chart's `harnesses` map. The first `claude` and the first `codex` entry of `kagent.harnesses` become the chart's built-in Harnesses under the entry's name; further entries become `harnesses.additional`. A `runtime: byo` entry (omp) fails the render: the 2.0 chart renders no BYO Harness.
+- **Agents of the agent chart.** kagent 2.0 refuses the Agent the agent chart renders for kagent 1 (the template under `spec.template`, `spec.egress`). Agent chart 2.8.0 renders the kagent 2 shape when `kagent.version` is `"2"`: the template under `spec.template.inline`, and `agent.egress` as the EgressPolicy `<agent>-egress`, which the kagent CR conversion already created for a converted Agent and the release adopts. agent-manager 5.x sets `kagent.version: "2"` on every agent it creates and adds it to an agent it wrote earlier on that agent's next change; the default agent carries it in `agents/default-agent/values.yaml`. Until a release has it, its next reconcile fails (`spec.template.modelConfig` unknown) while its converted Agent keeps running. An agent chart release of your own (GitOps) sets `kagent.version: "2"` after the upgrade, not before: kagent 1 refuses the kagent 2 shape. List the agent chart releases without it:
+  ```sh
+  kubectl get helmreleases -A -o json | jq -r '.items[]
+    | select(.status.history[0].chartName == "agent")
+    | select(.spec.values.kagent.version == null)
+    | "\(.metadata.namespace)/\(.metadata.name)"'
+  ```
+  An `Agent` applied as a raw manifest (not through the agent chart) is rewritten by hand: its template moves under `spec.template.inline`, and its `spec.egress` origins into an EgressPolicy named in `spec.egressPolicyRefs`.
+- **muster's audience on every agent.** kagent 2.0 has no controller-wide actor-JWT provider list: the muster RemoteMCPServer of each agent names the audience Substrate's egress gateway mints the Actor's JWT for (agent chart `muster.actorJwt.audiences`, 2.7.0 and later). The chart derives `agent-manager.muster.resourceIdentifier` (muster's `actorBearer.audience`, else its `oauth.server.baseUrl`) from agent-manager 5.0.0-rc.68 on; agent-manager writes it into every agent it creates or changes, and its migrate run into the agents it wrote earlier. An agent without it reaches muster unauthenticated and gets no muster tools. An agent chart release of your own sets `muster.actorJwt.audiences` to that value after the upgrade.
+- **ChatGPT logins.** `openAI.credentialType: chatgptOAuth` is gone from the ModelConfig CRD. Declare the subscription model as a keyless OpenAI ModelConfig with `openAI.baseUrl: https://chatgpt.com/backend-api/codex` and `apiFormat: responses`, and name the EgressPolicy `chatgpt` in the `spec.egressPolicyRefs` of every Agent on it ([docs/chatgpt-login.md](docs/chatgpt-login.md)).
+- **kagent's MCP server tools.** `invoke_session` is now `invoke_agent`. Rename it in any own `kagent.controllerRoute.mcp.approval.tools` entry and in agent settings that name `x_kagent_invoke_session`. `delete_session` and `delete_session_checkpoint` ask the person.
+- **The controller route** matches the `kagent.api.v1` gRPC services. An own `kagent.controllerRoute.grpc.services` renames its `kagent.api.v1alpha1.*` keys.
+- **Substrate values.** `substrate.ateApiServer` is `substrate.ateApi`. `substrate.credentialProvider.additionalProviders` (`uriAuthority`, `host`) is `substrate.atenetEgress.extraCredentialProviders` (`name`, `address`). The S3 environment of an S3-compatible store goes into `substrate.objectStorePlugin.extraEnv`; `atelet.extraEnv` no longer reaches it. `substrate.atenetEgress.resources`, `extProc` and `drainSignal` are `substrate.atenetEgress.agentgateway.resources`. `substrate.atelet.priorityClass` is gone (the chart's `system-cluster-critical` preempts). `substrate.atelet.imagePullSecrets` is `substrate.atelet.registryCredentialSecrets`. `substrate.images.postgres` and `pause` are gone. `substrate.ateController.gvisorWorker.followRelease` is gone and fails the render: the workers run the WorkerPool's `workerImage`, `ateworker-gvisor` at the floor of `components.substrate.versionRange`.
+
+### During the upgrade
+
+Substrate 1.x moves to 2.0 only with its state converted while it is stopped (the Substrate runbook, giantswarm/substrate `docs/guides/upgrade.md`, "Giant Swarm line: the 1.x to 2.0 step"). Flux cannot order that, so the upgrade is an operator procedure: hold the releases, convert, then let Flux continue. Below, `<ns>` is the release namespace (`agent-platform`), `<owner>` is `postgres.applicationDatabase.owner` and `<cluster>` is `postgres.clusterName` in `postgres.namespace`.
+
+1. **Hold the releases.** On the 1.x release, suspend the HelmReleases that must not move or scale back up: `flux -n <ns> suspend helmrelease kagent kagent-crds agent-platform-connectivity substrate substrate-crds`. With `agentPlatformOrganizations.enabled`, also suspend `agent-platform-operator` and scale it to 0 (`kubectl -n <ns> scale deployment agent-platform-operator --replicas=0`) until step 8: it writes its WorkerPool copies at `ate.dev/v1alpha1` and would re-create the copies step 5 deletes. The two new releases `substrate-podcert` and `substrate-atelet` do not exist yet, so they cannot be suspended: they install when the chart moves in step 8 (below).
+2. **Stop kagent and Substrate.** Scale `kagent/kagent-controller` to 0. Suspend every running actor and wait until none is in transition (`kubectl ate get actors -A`). Then scale `ate-api-server`, `ate-controller` and `atenet-egress` in `ate-system` to 0 and delete the `atelet` DaemonSet's pods by scaling it off the nodes (`kubectl -n ate-system patch daemonset atelet -p '{"spec":{"template":{"spec":{"nodeSelector":{"agent-platform.giantswarm.io/upgrade":"hold"}}}}}'`; the 2.0 `substrate-atelet` release renders it again).
+3. **Create the 2.x schema.** On the CNPG Cluster both Substrate roles are `<owner>`: `kubectl cnpg psql <cluster> -n <postgres.namespace> -- -d substrate -c 'CREATE SCHEMA IF NOT EXISTS substrate AUTHORIZATION <owner>'`. An external database runs the 2.x `pkg/postgressetup/setup.sql` instead.
+4. **Convert the database and the snapshots.** Kyverno's restricted policies refuse the Job's pod, so add this PolicyException first (in `kyvernoPolicies.policyExceptionNamespace`, `kube-system` by default; delete it after step 8). It names the rules the chart's own exception for the gVisor worker pods names that this security context breaks:
+   ```yaml
+   apiVersion: kyverno.io/v2
+   kind: PolicyException
+   metadata:
+     name: ate-convert
+     namespace: kube-system
+   spec:
+     exceptions:
+       - policyName: disallow-capabilities
+         ruleNames: [adding-capabilities, autogen-adding-capabilities]
+       - policyName: disallow-capabilities-strict
+         ruleNames: [adding-capabilities-strict, autogen-adding-capabilities-strict]
+       - policyName: require-run-as-nonroot
+         ruleNames: [run-as-non-root, autogen-run-as-non-root]
+       - policyName: require-run-as-non-root-user
+         ruleNames: [run-as-non-root-user, autogen-run-as-non-root-user]
+       - policyName: restrict-seccomp
+         ruleNames: [check-seccomp, autogen-check-seccomp]
+       - policyName: restrict-seccomp-strict
+         ruleNames: [check-seccomp-strict, autogen-check-seccomp-strict]
+       - policyName: restrict-apparmor-profiles
+         ruleNames: [app-armor, autogen-app-armor]
+     match:
+       any:
+         - resources:
+             kinds: [Pod, Job]
+             namespaces: [ate-system]
+             selector:
+               matchLabels:
+                 app: ate-convert
+   ```
+   An installation that enforces Kyverno's CEL policies instead adds the same exception as `policies.kyverno.io/v1` (`policyRefs` of these `ValidatingPolicy` names, `matchConditions` on the namespace and the label), like the chart's `substrate-workers`.
+
+   Run the image `gsoci.azurecr.io/giantswarm/substrate/ate-convert:<2.0 version>` as a Job in `ate-system` with `ATE_CONVERT_SOURCE_DSN` from the Secret `<cluster>-substrate-app` (key `uri`), the object store environment the 1.x `ate-api-server` writes snapshots with (`ATE_STORAGE_BACKEND`, `AWS_*`), and the worker's security context (root, `SYS_ADMIN` among the gVisor worker capabilities, seccomp and AppArmor `Unconfined`): the snapshot step restores each snapshot in runsc. Arguments: `--target-role=<owner> --worker-binary=/opt/ate-convert/ateworker-gvisor --runsc=/opt/ate-convert/gvisor/runsc --runsc-flags=/opt/ate-convert/internal_flags.json --work-dir=<scratch volume, twice the largest snapshot>`, plus `--sandbox-asset-url` and `--sandbox-asset-sha256` of the default SandboxConfig version's amd64 asset (in the `substrate` chart's `sandboxconfig-gvisor.yaml`). Add `--volume-owner=65532:65532`: every kagent 2.0 runtime runs as 65532, while the 1.x claude Harness ran as root, so without it a converted claude Session cannot write its own `/data` and crashes on every resume. Run it with `--dry-run` first, then without, then with `--verify`. Schema `public` is read only. Label the Job's pod `app: ate-convert` and run it as the ServiceAccount `ate-convert` in `ate-system`, the identity the 4.x release admits for the WorkerPools (it gets, lists, deletes and creates WorkerPools, SandboxConfigs and CSIDriverConfigs and updates the three CRDs' status). Neither chart renders that identity or the claim steps 5 and 8 share; create them before the Job:
+   ```yaml
+   apiVersion: v1
+   kind: ServiceAccount
+   metadata: {name: ate-convert, namespace: ate-system}
+   ---
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: ClusterRole
+   metadata: {name: ate-convert}
+   rules:
+     - apiGroups: [ate.dev]
+       resources: [workerpools, sandboxconfigs, csidriverconfigs]
+       verbs: [get, list, delete, create]
+     - apiGroups: [apiextensions.k8s.io]
+       resources: [customresourcedefinitions, customresourcedefinitions/status]
+       verbs: [get, list, update, patch]
+   ---
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: ClusterRoleBinding
+   metadata: {name: ate-convert}
+   roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ate-convert}
+   subjects: [{kind: ServiceAccount, name: ate-convert, namespace: ate-system}]
+   ---
+   apiVersion: v1
+   kind: PersistentVolumeClaim
+   metadata: {name: ate-convert-state, namespace: ate-system}
+   spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+   ```
+   `crds prepare` updates the CRDs themselves as well as their status. Delete the ClusterRole, its binding and the ServiceAccount after step 8; keep the claim until the rollback window closes.
+5. **Move the Substrate objects to `ate.dev/v1`.** `ate-convert crds prepare --state-dir=<dir kept until step 8> --worker-image=gsoci.azurecr.io/giantswarm/substrate/ateworker-gvisor:<2.0 version>` exports every WorkerPool, SandboxConfig and CSIDriverConfig, deletes them and sets each CRD's stored version to `v1`. Run it as the same Job as step 4 (image, ServiceAccount, security context) with a PersistentVolumeClaim mounted at the state directory, and keep the claim: step 8's `crds restore` runs the same way on the same claim, and reads only what this step exported there.
+6. **Re-point the Helm release manifests.** The stored manifests of three releases name `ate.dev/v1alpha1` (connectivity: `CSIDriverConfig`; kagent: `WorkerPool`; substrate: `SandboxConfig`), and Helm cannot read them once 2.0 stops serving it (`unable to build kubernetes objects from current release manifest`). Re-point them with [helm-mapkubeapis](https://github.com/helm/helm-mapkubeapis) and this map file:
+   ```yaml
+   mappings:
+     - deprecatedAPI: "apiVersion: ate.dev/v1alpha1\nkind: CSIDriverConfig\n"
+       newAPI: "apiVersion: ate.dev/v1\nkind: CSIDriverConfig\n"
+       removedInVersion: "v1.0"
+     - deprecatedAPI: "apiVersion: ate.dev/v1alpha1\nkind: WorkerPool\n"
+       newAPI: "apiVersion: ate.dev/v1\nkind: WorkerPool\n"
+       removedInVersion: "v1.0"
+     - deprecatedAPI: "apiVersion: ate.dev/v1alpha1\nkind: SandboxConfig\n"
+       newAPI: "apiVersion: ate.dev/v1\nkind: SandboxConfig\n"
+       removedInVersion: "v1.0"
+   ```
+   `helm mapkubeapis <release> --namespace <release's storage namespace> --mapfile ate-v1.yaml` for `agent-platform-connectivity`, `kagent` and `substrate` (`--dry-run` first).
+7. **Wipe the image cache** (`/var/lib/ate/image-cache`) on every node that ran atelet: the 2.0 cache layout differs.
+8. **Upgrade.** First check that the Namespace `podcertificate-controller-system` keeps its Helm resource policy: `kubectl get ns podcertificate-controller-system -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}'` prints `keep`. Without it the `substrate` upgrade deletes the Namespace with its CA pools (service DNS, pod identity, PostgreSQL), and every retry of a failed upgrade deletes it again; annotate it with `helm.sh/resource-policy=keep` first. Save the CA pools as well, whatever the annotation says: `kubectl -n podcertificate-controller-system get secret service-dns-ca-pool pod-identity-ca-pool -o yaml > ca-pools.yaml` (`postgres-ca-pool` does not exist yet on 1.x; the connectivity release issues it in this step). Both Helm and helm-controller write the Namespace under the field manager `helm-controller`: an apply that leaves out the annotation drops it, the substrate upgrade then deletes the Namespace, and connectivity's bootstrap issues new roots that no running pod trusts. The `substrate-podcert` release renders the Namespace with `keep` itself (`substrate-podcert.createNamespace`, on by default); an override that turns it off brings that back. If the pools are missing after the step, apply the saved file (strip `resourceVersion`, `uid` and `creationTimestamp`) before any Substrate pod restarts, and restart `podcertificate-controller` once. Move the chart to this release: `substrate-podcert` and `substrate-atelet` install at once (they are new, and Flux reads the suspended releases they depend on as Ready); atelet stays off the nodes by step 2's nodeSelector. `substrate-podcert` takes over the 1.x podcertificate-controller, whose new pod waits for `postgres-ca-pool`, which only the connectivity release issues, and muster, which the hold does not cover, cannot roll out without pod certificates while connectivity waits for muster. When its install times out, Flux's install remediation uninstalls it and deletes the podcertificate-controller it took over, so no pod certificate is issued any more. If `kubectl -n podcertificate-controller-system get deployment podcertificate-controller` finds nothing, re-apply the 1.x podcertificate-controller from the substrate release's stored manifest: `helm -n <substrate storage namespace> get manifest substrate`, the Deployment `podcertificate-controller`, the ClusterRole and ClusterRoleBinding `podcert-ate-dev-signer`, the Role `coordinator` and the RoleBinding `podcertificate-controller-is-a-coordinator` (`kubectl apply --server-side --field-manager=<yours>`). It issues muster's certificates, muster and then the connectivity release reconcile (`flux -n <ns> reconcile helmrelease muster --force`), and `substrate-podcert` installs on its next try. Resume `substrate-crds` alone. Once it is Ready, run `ate-convert crds restore --state-dir=<dir>` as the step 5 Job on its claim, then resume the other releases and `agent-platform-operator`, and scale the operator back up. Flux applies them in dependency order: kagent-crds, the connectivity release, `substrate-podcert`, `substrate`, `substrate-atelet`, then `kagent`.
+   - **kagent-crds** runs its CR conversion Job: it saves every `api.kagent.dev` object in Secrets named `kagent-cr-backup-<n>` in the kagent namespace and rewrites them (an Agent's `spec.egress` becomes the EgressPolicy `<agent>-egress`).
+   - **The connectivity release** issues the new CA pool `postgres-ca-pool` in `podcertificate-controller-system` beside the other two, labels the kagent namespace `ate.dev/api-access: "true"`, and grants the kagent controller its TokenReviews and SubjectAccessReviews. Its post-upgrade hook moves every ModelConfig whose `baseUrl` the chart wrote, in the platform namespaces and in every organization namespace, to the LLM listener's cluster-domain URL (`http://agentgateway.<ns>.svc.cluster.local:<port>`): Substrate 2.0 sandboxes resolve no short Service name. While it renders the EgressPolicy `chatgpt`, a second post-upgrade hook adds `{name: chatgpt}` to the `spec.egressPolicyRefs` of every Agent in the kagent namespace whose template names a ModelConfig on the ChatGPT Codex backend, which the converted Agents do not name. The kagent release must resume only after this release is Ready: the 2.0 controller moves each converted Session onto its agent's revision once, with the URL the ModelConfig has then. A ModelConfig with an explicit short `baseUrl` the chart did not write is changed by hand before kagent resumes.
+   - **Substrate.** The `substrate` release removes the podcertificate-controller and the atelet DaemonSet it rendered on 1.x; `substrate-podcert` and `substrate-atelet` render them again (with drift detection, which recreates an object the substrate release removed after they took it over). Drift detection runs only at the release's next reconcile (every 10 minutes), and pod certificates are not issued until then: once the `substrate` upgrade starts, run `flux -n <ns> reconcile helmrelease substrate-podcert`. Delete the Job `rustfs-bucket-init` in `ate-system` if it exists. The atenet router now admits only mTLS clients; the chart lists the kagent controller (`substrate.atenetRouter.ingressAllowedSPIFFEIDs`). A client of the router other than the kagent controller is added there.
+   - **kagent.** The migration Job (a pre-upgrade hook on the image `giantswarm/kagent/controller`) converts the database and logs a report of it before and after. Then the 2.0 controller starts, and every converted actor resumes once at `VOLUMES` fidelity: its durable directories come back, its process memory does not.
+
+### After the upgrade
+
+- Check that every Agent is `Ready` and that a Session answers a message.
+- Converted Sessions move onto their agent's current revision on the controller's sweep; until then the WorkerPool carries the label `kagent.dev/worker-pool: kagent-default` that the converted templates select.
+- Delete the `kagent-cr-backup-<n>` Secrets once you no longer need a way back. They hold every converted object.
+
+### Rolling back
+
+There is no rollback of the database: migration `giantswarm/000003` does not run backwards. To go back to 1.x, suspend the kagent and kagent-crds HelmReleases, restore the backup you took before the upgrade into a new Cluster or database, restore the CRs from the `kagent-cr-backup-<n>` Secrets, and pin the 1.x ranges again.
+
+Substrate goes back by its runbook: reinstall the 1.x release against schema `public` (never written), copy each snapshot's `manifest.fork.json` back over `manifest.json`, and reverse step 5 (re-create the exported objects at `ate.dev/v1alpha1` and re-point the three release manifests back). Anything done on 2.0 after the cut-over is lost.
+
 ## \<current\> → \<next\> (skill-manager 0.6)
 
 The default of `components.skill-manager.versionRange` moves to the 0.6 line. skill-manager 0.6 renders through helm-mcp-lib, muster signs in at its own authorization server instead of forwarding the person's ID token, and it keeps people's GitHub grants in its OAuth storage. The chart derives the new values: its OAuth on helm-mcp-lib's layout with its own Dex client and a trusted issuer for the ID tokens agent-manager and the portal forward, `networkPolicy.ingress`, `observability.metrics.serviceMonitor`, and its host `skill-manager.<global.domain>` on the data plane. The service token for agent-manager's migrate run is gone (the Secret `skill-manager-service-token` and `skill-manager.serviceToken`): only the 0.x to 1.x hop pinned skills, and this chart runs 1.x to 2.x.

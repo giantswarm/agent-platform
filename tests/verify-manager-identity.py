@@ -81,7 +81,7 @@ LOGIN = sets(
 ALL_ON = sets(
     "components.agentgateway.enabled=true",
     "components.kagent.enabled=true",
-    "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "components.agent-manager.enabled=true",
     "components.vm-manager.enabled=true",
     "components.cluster-manager.enabled=true",
@@ -609,7 +609,7 @@ def main() -> None:
 
     print("--> model-manager's values layout satisfies the absence guard, and the provider falls back to global.identity.type")
     absent = sets("muster.muster.oauth.server.dex.clientId=", "muster.muster.oauth.server.existingSecret=", "global.domain=")
-    flags = [*base, *LOGIN, *absent, *sets("components.kagent.enabled=true", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "components.agentgateway.enabled=true")]
+    flags = [*base, *LOGIN, *absent, *sets("components.kagent.enabled=true", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "components.agentgateway.enabled=true")]
     rels = releases(meta, flags)
     values = copy.deepcopy(rels["agent-platform-connectivity"])
     merge(values["model-manager"]["oauth"], {"authorizationServer": {"issuer": "https://mm.example.com", "openIDProvider": {"client": {"id": CLIENT, "secretKeyRef": {"name": SECRET}}}}})
@@ -635,7 +635,7 @@ def main() -> None:
         ("no client", sets("muster.muster.oauth.server.dex.clientId="), ("model-manager.oauth.authorizationServer.openIDProvider.client.id is empty", "set muster.muster.oauth.server.dex.clientId")),
         ("no base URL (no domain)", sets("global.domain="), ("model-manager.oauth.authorizationServer.issuer is empty", "set global.domain")),
     ):
-        flags = [*base, *LOGIN, *sets("components.kagent.enabled=true", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "global.domain=ci.example.com", "components.agentgateway.enabled=true"), *extra]
+        flags = [*base, *LOGIN, *sets("components.kagent.enabled=true", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "global.domain=ci.example.com", "components.agentgateway.enabled=true"), *extra]
         rels = releases(meta, flags)
         result = connectivity(conn, rels["agent-platform-connectivity"], base)
         if result.returncode == 0 or not all(f in result.stderr for f in fragments):
@@ -664,7 +664,7 @@ def main() -> None:
     print("ok: absent, skill-manager, no issuer (no domain)")
 
     print("--> no login named (muster's issuer unset): nothing filled, the guard stays silent")
-    rels = releases(meta, [*base, *sets("components.kagent.enabled=true", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    rels = releases(meta, [*base, *sets("components.kagent.enabled=true", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
                                         "kagent.controller.image.repository=giantswarm/kagent/controller")])
     expect("model-manager oauth.dex", oauth(rels, "model-manager").get("dex") or {}, {})
     result = connectivity(conn, rels["agent-platform-connectivity"], base)

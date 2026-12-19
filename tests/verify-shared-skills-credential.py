@@ -38,6 +38,7 @@ run (the envtest binaries). HELM selects the binary.
 Usage: verify-shared-skills-credential.py META_CHART CONNECTIVITY_CHART
 """
 
+import importlib.util
 import json
 import os
 import re
@@ -47,8 +48,13 @@ import tempfile
 
 import yaml
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 from apiserver import APIServer  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("components_charts", os.path.join(HERE, "verify-components-charts.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
 
 HELM = os.environ.get("HELM", "helm")
 REFS = "agent-platform-tenant-credential-refs"
@@ -119,8 +125,9 @@ def kagent_crds(meta):
 
 def muster_crd(meta):
     component = yaml.safe_load(open(os.path.join(meta, "values.yaml")))["components"]["muster"]
-    floor = re.match(r"^>=\s*(\S+)", component["versionRange"]).group(1)
-    r = subprocess.run([HELM, "show", "crds", f"{component['repository']}/muster", "--version", floor],
+    url = f"{component['repository']}/{component['chart']}"
+    floor = cc.floor_chart("muster", url, component["versionRange"])
+    r = subprocess.run([HELM, "show", "crds", url, "--version", floor],
                        capture_output=True, text=True)
     if r.returncode != 0:
         fail(f"helm show crds muster {floor}:\n{r.stderr}")
@@ -140,14 +147,16 @@ def chart_agent(meta):
     private = {"name": "private", "source": {"path": "s", **source(LISTED, SHARED)}}
     public = {"name": "public", "source": {"path": "s", "git": {
         "url": "https://github.com/giantswarm/agent-skills", "commit": "0" * 40}}}
-    values = {"agent": {"description": "Shared private skill with a public source"},
+    # kagent.version "2": the Agent of kagent 2.0's CRDs, as the default agent renders it.
+    values = {"kagent": {"version": "2"}, "agent": {"description": "Shared private skill with a public source"},
               "extraAgentSpec": {"skills": [private, public], "plugins": [{"source": source(LISTED, SHARED)}]}}
     r = subprocess.run([HELM, "template", "shared-test", f"{component['repository']}/agent", "--version", floor,
                         "--namespace", ORG_NS, "-f", "-"], input=yaml.safe_dump(values), capture_output=True, text=True)
     if r.returncode != 0:
         fail(f"helm template agent {floor}:\n{r.stderr}")
     obj = next(d for d in yaml.safe_load_all(r.stdout) if d and d.get("kind") == "Agent")
-    skills = obj["spec"]["template"]["skills"]
+    template = obj["spec"]["template"]
+    skills = template.get("inline", template)["skills"]
     results.append(("credentialRef" not in skills[1]["source"]["git"], "the rendered public source has no shared credential"))
     return obj
 
@@ -286,7 +295,7 @@ def agent(url, credential=SHARED, ns=ORG_NS, plugin=False):
     else:
         template["skills"] = [{"name": "s", "source": {"path": "s", **source(url, credential)}}]
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "Agent", "metadata": {"name": "a", "namespace": ns},
-            "spec": {"harnessRef": {"name": "kagent"}, "template": template}}
+            "spec": {"harnessRef": {"name": "kagent"}, "template": {"inline": template}}}
 
 
 def agent_template(url, credential=SHARED):
@@ -361,7 +370,8 @@ def prove(rendered_agent):
         ("EgressPolicy", {"destinations": [{"origin": "https://example.invalid", "authentication": {
             "header": "Authorization", "secretKeyRef": {"name": SHARED, "key": "token"}}}]}),
         ("ModelConfig", {"provider": "OpenAI", "model": "test-model", "apiKeySecret": SHARED, "apiKeySecretKey": "token"}),
-        ("ModelProviderConfig", {"type": "OpenAI", "secretRef": {"name": SHARED}}),
+        ("ModelProviderConfig", {"type": "OpenAI", "discoveryAuth": {"secretRef": {"name": SHARED, "key": "token"}}}),
+        ("ModelProviderConfig", {"type": "OpenAI", "modelConfigTemplate": {"auth": {"secretRef": {"name": SHARED, "key": "token"}}}}),
     ):
         for ns in (ORG_NS, KAGENT):
             case(kind + " cannot use the shared credential in " + ns,
@@ -379,7 +389,7 @@ def prove(rendered_agent):
         case("muster cannot use the shared credential for " + next(iter(spec)),
              create(obj, as_="root", groups=("system:masters",)), refused_by=CONSUMERS)
     wrong_key = agent(LISTED)
-    wrong_key["spec"]["template"]["skills"][0]["source"]["git"]["credentialRef"]["key"] = "history.json"
+    wrong_key["spec"]["template"]["inline"]["skills"][0]["source"]["git"]["credentialRef"]["key"] = "history.json"
     case("the protected retirement history cannot be an artifact credential", create(wrong_key), refused_by=SHARED_REFUSAL)
     case("the shared credential is refused outside Organization namespaces",
          create(agent(LISTED, ns=KAGENT), as_="root", groups=("system:masters",)), refused_by=CONSUMERS)
@@ -490,7 +500,7 @@ def prove_removed_source_cleanup(chart, objs):
              kubectl(["patch", *args, "--type=merge", "-p", '{"metadata":{"annotations":{"test":"before"}}}'],
                      as_=EDITOR, groups=()), refused_by=SHARED_REFUSAL)
         must(kubectl(["delete", *args, "--wait=false"], as_=EDITOR, groups=()), "start " + kind + " deletion")
-        changed = {"spec": {"template": {"description": "changed"}}} if kind == "Agent" else {"spec": {"description": "changed"}}
+        changed = {"spec": {"template": {"inline": {"description": "changed"}}}} if kind == "Agent" else {"spec": {"description": "changed"}}
         case(kind + " cannot change spec while terminating with a removed source",
              kubectl(["patch", *args, "--type=merge", "-p", json.dumps(changed)], as_=EDITOR, groups=()),
              refused_by=SHARED_REFUSAL)

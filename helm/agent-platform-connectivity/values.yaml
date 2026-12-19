@@ -1307,26 +1307,12 @@ agent-platform-mcps:  # @schema skipProperties: true; additionalProperties: true
 # The kagent.dev + kmcp CRDs ship with the kagent app chart itself (app-owned
 # CRDs), so enabling kagent installs them too.
 #
-# When postgres.enabled is true, configure the CNPG DSN wiring below so kagent
-# uses the platform Postgres instead of its bundled instance. The controller's
-# database is kagent_v2 (postgres.databases); this chart derives its
-# connection Secret `kagent-pg-kagent-v2-app` in the kagent namespace from the
-# Cluster's bootstrap Secret. Mount its `uri` key:
-#
-#   kagent:
-#     database:
-#       postgres:
-#         urlFile: /etc/cnpg/uri       # POSTGRES_DATABASE_URL_FILE
-#         vectorEnabled: true          # mirror of postgres.vector.enabled
-#         bundled: { enabled: false }  # disable bundled postgres:18.3-alpine
-#     controller:
-#       volumes:
-#         - name: cnpg-dsn
-#           secret:
-#             secretName: kagent-pg-kagent-v2-app
-#             items: [{ key: uri, path: uri }]
-#       volumeMounts:
-#         - { name: cnpg-dsn, mountPath: /etc/cnpg, readOnly: true }
+# With postgres.enabled the controller's database is kagent_v2
+# (postgres.databases): this chart derives its connection Secret
+# `kagent-pg-kagent-v2-app` in the kagent namespace from the Cluster's bootstrap
+# Secret, and the meta chart names its `uri` key in
+# kagent.database.postgres.readWriteConnectionStringSecretRef and
+# ownerConnectionStringSecretRef.
 # kagent is forwarded verbatim to the kagent component release (an upstream
 # chart with many more keys than mirrored here), so unknown keys must stay
 # allowed.
@@ -1815,7 +1801,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # Expose the kagent controller API through agentgateway: an AgentgatewayBackend
   # (h2c to the controller) and a GRPCRoute in the release namespace, matched by
   # gRPC service (controllerRoute.grpc.services) —
-  # kagent.api.v1alpha1.{AgentService, AgentTemplateService, HarnessService,
+  # kagent.api.v1.{AgentService, AgentTemplateService, HarnessService,
   # ModelService, SessionService, SystemService} and lf.a2a.v1.A2AService — never by path prefix (the
   # controller has no REST). Native gRPC over HTTP/2 from the public hostname
   # and from the in-cluster agentgateway Service
@@ -1844,16 +1830,16 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # controller before 2.1.1 translated a service-only match into an exact
       # path no request has). Either shape outranks the MCP catch-all route.
       services:
-        kagent.api.v1alpha1.AgentService: []
-        kagent.api.v1alpha1.AgentTemplateService: []
-        kagent.api.v1alpha1.HarnessService: []
-        kagent.api.v1alpha1.ModelService: []
-        kagent.api.v1alpha1.SessionService: []
-        kagent.api.v1alpha1.SystemService: []
+        kagent.api.v1.AgentService: []
+        kagent.api.v1.AgentTemplateService: []
+        kagent.api.v1.HarnessService: []
+        kagent.api.v1.ModelService: []
+        kagent.api.v1.SessionService: []
+        kagent.api.v1.SystemService: []
         lf.a2a.v1.A2AService: []
-    # kagent's MCP server (the controller's /mcp: list_sessions, the
-    # ready sessions the caller may see, invoke_session, a message to
-    # one of them through the A2A gateway, and the checkpoint and fork tools)
+    # kagent's MCP server (the controller's /mcp: list_agents, the session
+    # and task tools, invoke_agent, a message to one of the caller's sessions
+    # through the A2A gateway, and the checkpoint, fork and sandbox tools)
     # registered with muster as
     # MCPServer kagent in the agent-platform tool group, so every session with
     # the agent-platform toolset preset lists and messages the person's other
@@ -1866,7 +1852,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       enabled: true
       pathPrefix: /kagent/mcp
       # Seconds muster waits for one call (MCPServer spec.timeout, 1-300).
-      # invoke_session answers when the receiving session's turn ends,
+      # invoke_agent answers when the receiving session's turn ends,
       # so the default is the CRD's maximum; a longer turn runs through the
       # MCP Tasks extension.
       timeout: 300
@@ -1890,10 +1876,21 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       approval:
         rule: Allow
         tools:
+          list_agents: Allow
           list_sessions: Allow
-          invoke_session: Allow
+          create_session: Allow
+          get_session: Allow
+          rename_session: Allow
+          # Deleting a Session deletes its history and its workspace
+          # directory: the person confirms it.
+          delete_session: Ask
+          invoke_agent: Allow
+          list_tasks: Allow
+          get_task: Allow
           create_session_checkpoint: Allow
           list_session_checkpoints: Allow
+          get_session_checkpoint: Allow
+          delete_session_checkpoint: Ask
           fork_session: Allow
           list_sandbox_templates: Allow
           create_sandbox: Allow
@@ -2173,9 +2170,9 @@ postgres:
     # (giantswarm/agent-platform#346): the new controller refuses the 0.10
     # schema (goose against the 0.10 schema_migrations table) and no
     # conversation history is migrated, so it starts on a fresh database on
-    # the same Cluster — the kagent controller mounts
-    # <clusterName>-kagent-v2-app's `uri` as database.postgres.urlFile (the
-    # fleet template's secretName). The 0.10 database `kagent` stays untouched
+    # the same Cluster — the kagent controller reads
+    # <clusterName>-kagent-v2-app's `uri` through its connection Secret
+    # references. The 0.10 database `kagent` stays untouched
     # for 30 days, then is dropped (UPGRADE.md).
     kagent-v2:
       enabled: true
@@ -2204,6 +2201,16 @@ postgres:
     # Take the first backup as soon as the ScheduledBackup exists.
     immediate: true
     suspend: false
+    # The backup taken before kagent 2.0 migrates its database in place, which
+    # has no way back without one: while the kagent controller Deployment still
+    # runs a 1.x kagent chart, a pre-upgrade hook Job of the connectivity release
+    # (which the kagent release depends on) creates an on-demand Backup of the
+    # Cluster with method, waits until its phase is completed and fails the
+    # upgrade when it fails or outlasts timeoutSeconds. Off, the backup is the
+    # operator's (UPGRADE.md).
+    kagentUpgradeGate:
+      enabled: true
+      timeoutSeconds: 3600  # @schema minimum: 60
     # The Barman server name, the folder under destinationPath. Defaults to
     # postgres.clusterName. Give a cluster restored from this store a new name
     # when it archives back into the same store, so the two histories stay apart.
@@ -3104,7 +3111,7 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agent-manager
-      tag: 4.6.0
+      tag: 5.0.0-rc.68
     # --dry-run: the report and the diffs, nothing written — a rehearsal of
     # one installation's cut-over before the real run.
     dryRun: false

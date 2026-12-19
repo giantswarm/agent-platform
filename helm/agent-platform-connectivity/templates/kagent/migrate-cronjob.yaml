@@ -133,6 +133,14 @@ to the current one. */ -}}
 {{- with $skillsAuth.previous }}
 {{- $env = append $env (dict "name" "AGENT_MANAGER_SKILLS_GIT_AUTH_PREVIOUS_SECRET_NAMES" "value" (join "," .)) }}
 {{- end }}
+{{- /* muster's resource identifier, the audience of the Actor's JWT, which
+agent-manager composes into new agents (agent-manager.muster.resourceIdentifier, derived by the meta
+chart): the run writes it into every existing release as
+muster.actorJwt.audiences, so agents composed before it carry the Actor's JWT
+to muster too. An agent-manager without it ignores the variable. */ -}}
+{{- with dig "muster" "resourceIdentifier" "" $am }}
+{{- $env = append $env (dict "name" "AGENT_MANAGER_MUSTER_RESOURCE_IDENTIFIER" "value" .) }}
+{{- end }}
 {{- /* The platform Harness every migrated Agent names. agent-manager's own
 default and the Harness the kagent chart renders are both `kagent`, so it is
 written here, not read from kagent.harness. */ -}}

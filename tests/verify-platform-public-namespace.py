@@ -63,7 +63,7 @@ that overlap). The two renders must say:
   verify-tenant-modelconfigs');
 - the meta chart derives public-agents into kagent's
   authorization.includeNamespaces and into the controller-extensions'
-  KAGENT_EXTENSIONS_INCLUDE_NAMESPACE alike, after the kagent namespace or
+  includeNamespaces (extensions.yaml) alike, after the kagent namespace or
   after an own list; into agent-manager's kagent.additionalNamespaces, after an
   own list (Substrate's credential grants are verify-tenant-credentials', the
   Secret readers' namespaces verify-secret-readers');
@@ -242,17 +242,16 @@ def values(m, name):
 
 def check_derived(chart, conn, m):
     def kagent_include(m_):
-        controller = values(m_, "kagent")["controller"]
-        env = next((e["value"] for e in controller.get("env", []) if e["name"] == "KAGENT_EXTENSIONS_INCLUDE_NAMESPACE"), None)
-        return controller["authorization"].get("includeNamespaces"), env
+        extensions = ((values(m_, "agent-platform-connectivity").get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {}
+        return extensions.get("includeNamespaces")
 
     kagent_ns = values(m, "agent-platform-operator")["platformNamespace"]
     got = kagent_include(m)
-    check(got == ([kagent_ns, PUBLIC], f"{kagent_ns},{PUBLIC}"),
-          f"kagent's includeNamespaces and the extensions' KAGENT_EXTENSIONS_INCLUDE_NAMESPACE are {kagent_ns} and {PUBLIC} ({got})")
+    check(got == [kagent_ns, PUBLIC],
+          f"the extensions binary's includeNamespaces is {kagent_ns} and {PUBLIC} ({got})")
     own, _ = renders(chart, conn, "--set-json", 'kagent.controller.authorization.includeNamespaces=["kagent","team-a"]')
     got = kagent_include(own)
-    check(got == (["kagent", "team-a", PUBLIC], f"kagent,team-a,{PUBLIC}"), f"an own includeNamespaces keeps its list and adds {PUBLIC}, in both ({got})")
+    check(got == ["kagent", "team-a", PUBLIC], f"an own includeNamespaces keeps its list and adds {PUBLIC} ({got})")
 
     got = values(m, "agent-manager")["kagent"].get("additionalNamespaces")
     check(got == [PUBLIC], f"agent-manager manages {PUBLIC} beside the kagent namespace (kagent.additionalNamespaces {got})")
@@ -295,7 +294,7 @@ def check_platform_names(chart, conn):
     serves public-agents and it is not muster's own namespace,
     muster's release gets platformNamespaces [public-agents]: the connectors there
     keep the names they had in muster's namespace (x_slack_<tool>); the chart's
-    default range is at the floor. Below it and with the organizations off it gets
+    default range is above the floor. Below it and with the organizations off it gets
     none; an own muster.muster.platformNamespaces fails the render where it
     differs, or where the chart derives none (muster's chart below the floor has
     a closed schema)."""
@@ -306,7 +305,7 @@ def check_platform_names(chart, conn):
         ("muster >=5.78.0-rc.1 <6.0.0-0 with its own matching platformNamespaces",
          [*MUSTER_NAMES_AT, "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'], True, [PUBLIC]),
         ("the muster list floor >=5.75.0-rc.1 <6.0.0-0", MUSTER_AT, True, None),
-        ("the default muster range (>=5.78.0 <6.0.0)", [], True, [PUBLIC]),
+        ("the default muster range (>=5.81.0-0 <6.0.0-0)", [], True, [PUBLIC]),
         ("muster >=5.68.0 <6.0.0", ["--set", "components.muster.versionRange=>=5.68.0 <6.0.0"], True, None),
         ("the organizations off at the platformNamespaces floor", MUSTER_NAMES_AT, False, None),
         # The 6.0.0 release candidates before giantswarm/muster#2142 refuse the key.
