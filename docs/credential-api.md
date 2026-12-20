@@ -65,6 +65,12 @@ A connector is a muster `MCPServer`. Its key is a Secret it names in `headersFro
 
 connector-manager opens credential-api operations for a connector's new key. It is a component of this chart (`components.connector-manager`, off by default), and the operator binds it to `credential-api:manager` in every organization namespace (above), but this chart derives none of its credential-api settings (`connector-manager.credentials.apiURL` stays empty unless you set it) and binds it in no other namespace, so it takes no key for a connector of muster's own namespace, nor, after the change-over, for a new Public connector in `public-agents`. With `credentials.apiURL`, connector-manager also needs its own key, which seals the credential page's requestState: the connector-manager chart generates it from 0.2.0-rc.10 (giantswarm/connector-manager#74), and an own `connector-manager.oauth.encryptionKey.secretKeyRef` (a Secret with a 32-byte key) stands. An earlier release candidate needs that own Secret. This chart derives no key.
 
+## Key names
+
+A key is shared only by objects of one kind: models, egress policies or connectors (giantswarm/giantswarm#40002). The managers name a new key after its kind, `tenant-credential-model-`, `tenant-credential-egresspolicy-` or `tenant-credential-connector-` (agent-manager still writes `modelconfig-` and `remotemcpserver-`). Keys written before that, `tenant-credential-<name>`, do not say which kind uses them.
+
+In an organization namespace `agent-platform-tenant-credential-kind-names` refuses a ModelConfig, EgressPolicy, RemoteMCPServer or muster MCPServer that starts to use such a key, created with it or updated to it. An object that already used it keeps working, and every write of it gets a warning from `agent-platform-tenant-credential-kind-names-warn`, which also lands in the audit log. Before the release that ships agent-manager 5, which refuses them altogether, point each object that uses one at a new key entered through its manager. Replacing the value of a key keeps its name, except in model-manager, which always writes a new key. Flux recreating such an object, after its namespace was deleted for example, is refused too.
+
 ## Network permissions
 
 While the component is on, the agent-manager and agentgateway data-plane egress policies allow traffic to credential-api's pods in the selected namespace on TCP 8080, in both policy flavors. The Valkey policy admits credential-api as a client.
