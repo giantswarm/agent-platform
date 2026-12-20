@@ -1544,6 +1544,7 @@ components:  # @schema additionalProperties: true
     # the component is on (see components.yaml, gatedRoster): with it off the
     # connectivity release's values are exactly those of a chart that
     # predates it.
+    gatedValues: [toolchainManager]
     gatedRoster: true
   connector-manager:  # @schema additionalProperties: true
     chart: connector-manager
@@ -1988,6 +1989,7 @@ components:  # @schema additionalProperties: true
     releasedWithChart: true
     versionRange: ""
     forwardAllValues: true
+    omitEmptyKeys: [toolchainManager]
     # helm-controller does not wait for a Job of this release to complete.
     # The agent-manager migrate run (agentManager.migration) is no Job of the
     # release: a post-upgrade hook creates it from a suspended CronJob, so its
@@ -7316,6 +7318,10 @@ workspace-manager:  # @schema skipProperties: true; additionalProperties: true
     # Platform.
     labels:
       observability.giantswarm.io/tenant: giantswarm
+
+# The connectivity settings for toolchain-manager's browser routes.
+# The chart derives connectRoute from the OAuth issuer when GitHub is configured.
+toolchainManager: {}  # @schema skipProperties: true; additionalProperties: true
 
 # The wiring the connectivity chart renders for the workspace-manager
 # component (it reads this block, not the chart's). Inert while

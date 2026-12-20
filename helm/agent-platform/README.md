@@ -712,6 +712,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.toolchain-manager.dependsOn[0] | string | `"muster"` |  |
 | components.toolchain-manager.omitKeys[0] | string | `"additionalSources"` |  |
 | components.toolchain-manager.omitKeys[1] | string | `"registryPullSecret"` |  |
+| components.toolchain-manager.gatedValues[0] | string | `"toolchainManager"` |  |
 | components.toolchain-manager.gatedRoster | bool | `true` |  |
 | components.connector-manager.chart | string | `"connector-manager"` |  |
 | components.connector-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
@@ -811,6 +812,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.releasedWithChart | bool | `true` |  |
 | components.agent-platform-connectivity.versionRange | string | `""` |  |
 | components.agent-platform-connectivity.forwardAllValues | bool | `true` |  |
+| components.agent-platform-connectivity.omitEmptyKeys[0] | string | `"toolchainManager"` |  |
 | components.agent-platform-connectivity.disableWaitForJobs | bool | `true` |  |
 | components.agent-platform-connectivity.omitKeys[0] | string | `"flux-engine"` |  |
 | components.agent-platform-connectivity.omitKeys[1] | string | `"governance"` |  |
@@ -1797,6 +1799,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | workspace-manager.serviceMonitor.enabled | string | `"auto"` |  |
 | workspace-manager.serviceMonitor.interval | string | `"60s"` |  |
 | workspace-manager.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
+| toolchainManager | object | `{}` |  |
 | workspaceManager.route.enabled | bool | `true` |  |
 | workspaceManager.route.parentRefs | list | `[]` |  |
 | workspaceManager.grantKey.create | bool | `true` |  |
