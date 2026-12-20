@@ -2601,6 +2601,12 @@ Usage: include "agent-platform.toolchainManager.derived" . | fromJson
 {{- $out := dict -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "toolchain-manager") -}}
 {{- $tm := index .Values "toolchain-manager" | default dict -}}
+{{- $range := toString (dig "toolchain-manager" "versionRange" "" .Values.components) -}}
+{{- with include "agent-platform.semverRangeFloor" $range -}}
+{{- if lt ((semver .).Compare (semver (include "agent-platform.toolchainManager.layoutFloor" $))) 0 -}}
+{{- fail (printf "components.toolchain-manager.versionRange %q admits toolchain-manager %s, whose values schema refuses the helm-mcp-lib layout this chart renders (github.oauth, observability.metrics.serviceMonitor): raise its floor to %s or later" $range . (include "agent-platform.toolchainManager.layoutFloor" $)) -}}
+{{- end -}}
+{{- end -}}
 {{- if hasKey $tm "auth" -}}
 {{- fail "toolchain-manager.auth is the layout of toolchain-manager before 0.8.0, which 0.8.0 refuses: remove it. The chart derives oauth.resourceServer.trustedIssuers from the platform's login; name another issuer or audience in an own toolchain-manager.oauth.resourceServer.trustedIssuers list" -}}
 {{- end -}}
@@ -6814,6 +6820,12 @@ The first release of the workspace-manager line whose token store is
 oauth.storage; its values schema refuses oauth.authorizationServer.storage.
 */}}
 {{- define "agent-platform.workspaceManager.oauthStorageFloor" -}}0.20.0-rc.6{{- end -}}
+
+{{/*
+The first release of the toolchain-manager line whose values schema takes the
+helm-mcp-lib layout agent-platform.toolchainManager.derived renders.
+*/}}
+{{- define "agent-platform.toolchainManager.layoutFloor" -}}0.8.0-rc.6{{- end -}}
 
 {{/*
 agent-manager's organization values, as JSON. tenants.enabled follows the
