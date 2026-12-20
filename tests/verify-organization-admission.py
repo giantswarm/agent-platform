@@ -1956,7 +1956,7 @@ def prove_platform_public_namespace():
         for n, by in ((PLATFORM_PUBLIC, scope), (ORG, None)):
             o = {**obj, "metadata": {**obj["metadata"], "namespace": n}}
             case(f"the operator writes {'no ' + what.split(' ', 1)[1] if by else what} in {n}", create(o, as_=OP), by,
-                 f"in {PLATFORM_PUBLIC} only harnesses, workerpools, networkpolicies, ciliumnetworkpolicies, ocirepositories" if by else None)
+                 f"in {PLATFORM_PUBLIC} only harnesses, egresspolicies, workerpools, networkpolicies, ciliumnetworkpolicies, ocirepositories" if by else None)
 
     # Its objects: the WorkerPool's ServiceAccount by name, no other, no RoleBinding.
     case("the operator copies the WorkerPool's ServiceAccount into public-agents", create(sa(POOL, PLATFORM_PUBLIC, uid=False), as_=OP))

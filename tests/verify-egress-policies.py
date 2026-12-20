@@ -14,7 +14,8 @@ namespace. This test asserts:
     each naming the key;
   - models keeps its own checks on the shared validation;
   - the connectivity chart renders each object entry in the kagent namespace,
-    nothing for false, and nothing with kagent off.
+    labelled curated (agent-platform-operator copies it into every
+    organization namespace), nothing for false, and nothing with kagent off.
 """
 
 import json
@@ -135,11 +136,13 @@ def main(chart: str) -> int:
         doc = rendered[name]
         if doc["metadata"]["namespace"] != "kagent" or doc["spec"] != spec or doc["apiVersion"] != "api.kagent.dev/v1alpha3":
             fail(f"the EgressPolicy {name} is not its entry's spec in the kagent namespace:\n{yaml.safe_dump(doc)}")
+        if doc["metadata"].get("labels", {}).get("agent-platform.giantswarm.io/curated") != "true":
+            fail(f"the EgressPolicy {name} is not curated: agent-platform-operator copies no other into organization namespaces")
     off = run([HELM, "template", "t", CONN_DIR, "-f", f"{CONN_DIR}/ci/ci-values.yaml", "--set", "components.kagent.enabled=false",
                *own({"registry": REGISTRY})])
     if policies_of(off):
         fail("with kagent off the connectivity chart renders an EgressPolicy")
-    ok("one EgressPolicy per object entry in the kagent namespace, none for false, none with kagent off")
+    ok("one curated EgressPolicy per object entry in the kagent namespace, none for false, none with kagent off")
     return 0
 
 

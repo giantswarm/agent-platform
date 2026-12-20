@@ -1,8 +1,10 @@
 {{- /*
 The platform's EgressPolicies (egressPolicies, derived by the meta chart:
 agent-platform.egressPolicies), each in the kagent namespace, the namespace of
-the curated sources agent-platform-operator copies. An Agent names one in
-spec.egressPolicyRefs; a credentialProvider entry is served for the Session's
+the curated sources agent-platform-operator copies. Each is curated: an Agent
+names only an EgressPolicy of its own namespace in spec.egressPolicyRefs, so
+the operator copies each into every organization namespace, for the
+organization's own Agents too (agent-platform-operator docs/curated-copies.md). a credentialProvider entry is served for the Session's
 person (the ChatGPT login: chatgpt). An entry that is no object, the false
 that removes a derived policy, renders nothing.
 */ -}}
@@ -17,6 +19,7 @@ metadata:
   namespace: {{ $.Values.kagent.namespaceOverride | default $.Release.Namespace }}
   labels:
     {{- include "labels.common" $ | nindent 4 }}
+    {{ include "agent-platform.organizations.curatedLabel" $ }}: "true"
 spec:
   {{- toYaml $spec | nindent 2 }}
 {{- end }}

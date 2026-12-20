@@ -951,6 +951,12 @@ def prove_operator_scope():
         for ns in ("kube-system", "ate-system", TENANT_NS):
             case(f"the operator writes {what} in {ns}", create(obj(ns), as_=op), "agent-platform-organization-operator-scope")
     case("the operator writes a WorkerPool in the kagent namespace", create(workerpool("kagent"), as_=op), "agent-platform-organization-operator-scope")
+    egress = lambda ns: {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "EgressPolicy", "metadata": {"name": "chatgpt", "namespace": ns},
+                         "spec": {"destinations": [{"origin": "https://chatgpt.com"}]}}
+    for ns in (ORG_NS, PUBLIC_NS):
+        case(f"the operator writes its copy of a curated EgressPolicy in {ns}", create(egress(ns), as_=op))
+    for ns in ("kagent", "kube-system", TENANT_NS):
+        case(f"the operator writes an EgressPolicy in {ns}", create(egress(ns), as_=op), "agent-platform-organization-operator-scope")
     case("a person's NetworkPolicy in kube-system is not the operator's policy's business", create(netpol("kube-system"), as_=PERSON))
     agent = lambda ns: {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "Agent", "metadata": {"name": "probe", "namespace": ns},
                         "spec": {"template": {"ref": {"name": "t"}}, "harnessRef": {"name": "kagent"}}}
