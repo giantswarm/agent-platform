@@ -219,33 +219,25 @@ def main(meta: str, connectivity: str) -> int:
     must_lack(vals, ("authorizationServer:",), "the release values with workspaces")
     ok("with workspaces on the registration receives the workspace-manager's github provider App (github.grantApp), never a pin")
 
-    # The workspace-manager's own pin (auth.provider), deprecated, still pins both.
+    # A legacy workspace-manager registration does not configure toolchain-manager.
     _, vals, _ = release(meta, [*ON, *IDENTITY, *WORKSPACES, "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=github"])
-    must_have(vals, (
-        "    auth:\n"
-        "      authorizationServer:\n"
-        "        authorizationEndpoint: https://github.com/login/oauth/authorize\n"
-        "        clientCredentialsSecretRef:\n"
-        "          clientIdKey: client-id\n"
-        "          clientSecretKey: client-secret\n"
-        "          name: workspace-github\n"
-        "          namespace: default\n"
-        "        expectedIssuer: https://github.com/login/oauth\n"
-        "        issuer: https://github.com/apps/ci-agents\n"
-        "        tokenEndpoint: https://github.com/login/oauth/access_token\n",
-    ), "the release values with the workspace-manager's own pin")
-    must_lack(vals, ("grantApp:",), "the release values with the workspace-manager's own pin")
-    ok("the workspace-manager's own pin (auth.provider) pins the registration to its App, as before")
+    must_lack(vals, ("authorizationServer:", "grantApp:", "workspace-github"), "the release values with the workspace-manager's own pin")
+    ok("the workspace-manager's legacy registration is not copied to toolchain-manager")
 
     # --- own values stand ------------------------------------------------------
     _, vals, _ = release(meta, [*ON, *IDENTITY, *WORKSPACES,
                                 "--set-json", 'toolchain-manager.oauth.resourceServer.trustedIssuers=[{"issuer":"https://own.example.com","audiences":["own"]}]',
-                                "--set", "toolchain-manager.muster.mcpServer.auth.authorizationServer.issuer=https://github.com/apps/own",
                                 "--set", "toolchain-manager.muster.mcpServer.enabled=false"])
     must_have(vals, ("    trustedIssuers:\n    - audiences:\n      - own\n      issuer: https://own.example.com\n",
-                     "        issuer: https://github.com/apps/own\n", "    enabled: false\n"), "the release values with own keys")
+                     "    enabled: false\n"), "the release values with own keys")
     must_lack(vals, ("ci-agents", "dex.ci.example.com/keys"), "the release values with own keys")
-    ok("own trusted issuers, pin and registration switch stand")
+    ok("own trusted issuers and registration switch stand")
+
+    for path in ("auth.authorizationServer", "authorizationServer"):
+        error = helm(meta, [*ON, *IDENTITY, "--set",
+                            f"toolchain-manager.muster.mcpServer.{path}.issuer=https://github.com/apps/own"], expect_fail=True)
+        if "remove the pin" not in error:
+            fail(f"the guard for {path} failed for the wrong reason")
 
     for audiences, expected, trusted in (
         ('["portal"]', "      requiredAudiences:\n      - portal\n", "      audiences:\n      - platform\n      - portal\n      issuer:"),

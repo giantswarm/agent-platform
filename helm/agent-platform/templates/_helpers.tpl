@@ -2584,12 +2584,6 @@ block sets stands:
   App of kind github (agent-platform.workspaceManager.providerApps), so muster
   attaches the person's grant of the installation's agents GitHub App in
   X-Muster-Grant-<instance> and one grant serves both registrations;
-- muster.mcpServer.auth.authorizationServer, deprecated: the registration
-  pinned to that App while the workspace-manager's own is
-  (agent-platform.workspaceManager.musterPin): its issuer, GitHub's endpoints
-  on the instance's url (default https://github.com) and, on github.com, the
-  iss GitHub names (https://github.com/login/oauth), and the App's client
-  Secret (client-id, client-secret) in the workspace-manager's namespace;
 - sources: the block's sources followed by additionalSources, while
   additionalSources names any; a repository named twice fails the render;
 - klausGateway.url, klaus-gateway's Service, and klausGateway.audience, its
@@ -2615,6 +2609,9 @@ Usage: include "agent-platform.toolchainManager.derived" . | fromJson
 {{- end -}}
 {{- $identity := dig "identity" dict (.Values.global | default dict) -}}
 {{- $ownMcp := dig "muster" "mcpServer" dict $tm | default dict -}}
+{{- if or $ownMcp.authorizationServer (dig "auth" "authorizationServer" dict $ownMcp) -}}
+{{- fail "toolchain-manager no longer accepts a GitHub App pinned in muster.mcpServer.auth.authorizationServer: remove the pin and set toolchain-manager.github.oauth.client, or use a Muster GitHub provider App during migration" -}}
+{{- end -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
 {{- $issuer := toString ($identity.issuerUrl | default ($login.issuerURL | default "")) -}}
 {{- if not (dig "oauth" "resourceServer" "trustedIssuers" list $tm) -}}
@@ -2660,19 +2657,6 @@ Usage: include "agent-platform.toolchainManager.derived" . | fromJson
 {{- $_ := set $mcp "enabled" false -}}
 {{- else if not (hasKey $ownMcp "enabled") -}}
 {{- $_ := set $mcp "enabled" true -}}
-{{- end -}}
-{{- if and $musterOn (not (dig "auth" "authorizationServer" dict $ownMcp)) (not $ownMcp.authorizationServer) (dig "enabled" false (.Values.workspaces | default dict)) -}}
-{{- $pin := include "agent-platform.workspaceManager.musterPin" . | fromJson -}}
-{{- if and $pin.provider $pin.secretName $pin.issuer -}}
-{{- $url := "https://github.com" -}}
-{{- range (index .Values "workspace-manager" | default dict).providers -}}
-{{- if eq (toString .name) $pin.provider -}}{{- $url = trimSuffix "/" (toString ((.values | default dict).url | default $url)) -}}{{- end -}}
-{{- end -}}
-{{- $ns := dig "workspace-manager" "targetNamespace" "" .Values.components | default (include "agent-platform.targetNamespace" .) -}}
-{{- $as := dict "issuer" $pin.issuer "authorizationEndpoint" (printf "%s/login/oauth/authorize" $url) "tokenEndpoint" (printf "%s/login/oauth/access_token" $url) "clientCredentialsSecretRef" (dict "name" $pin.secretName "namespace" $ns "clientIdKey" "client-id" "clientSecretKey" "client-secret") -}}
-{{- if eq $url "https://github.com" -}}{{- $_ := set $as "expectedIssuer" "https://github.com/login/oauth" -}}{{- end -}}
-{{- $_ := set $mcp "auth" (dict "authorizationServer" $as) -}}
-{{- end -}}
 {{- end -}}
 {{- if and $musterOn (dig "enabled" false (.Values.workspaces | default dict)) (not (dig "github" "grantApp" "" $tm)) -}}
 {{- $names := (include "agent-platform.workspaceManager.providerApps" . | fromJson).names | default list -}}
