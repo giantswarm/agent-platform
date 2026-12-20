@@ -282,6 +282,18 @@ agent-platform.openIDProviderHosts names from the provider alone) and when neith
 {{- end -}}
 
 {{/*
+Where model-manager's authorization server fetches muster's Client ID Metadata
+Document: muster's public URL (muster.muster.oauth.server.baseUrl), the
+document's host, split by agent-platform.modelManager.endpointTarget, as JSON.
+Empty without a baseUrl.
+*/}}
+{{- define "agent-platform.modelManager.musterClientMetadataTarget" -}}
+{{- with dig "muster" "oauth" "server" "baseUrl" "" (.Values.muster | default dict) -}}
+{{- include "agent-platform.modelManager.endpointTarget" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Labels of every object the umbrella renders for the component.
 */}}
 {{- define "agent-platform.modelManager.labels" -}}

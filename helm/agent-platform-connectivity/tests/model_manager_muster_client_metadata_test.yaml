@@ -1,0 +1,97 @@
+suite: model-manager egress to muster's Client ID Metadata Document
+templates:
+  - model-manager/netpol.yaml
+set:
+  networkPolicy.enabled: true
+  networkPolicy.flavor: cilium
+  model-manager.oauth.enabled: true
+  model-manager.backend: ollama
+  model-manager.ollama.endpoint: http://[fd00::10]:11434
+  global.identity.issuerUrl: https://dex.example.gigantic.io
+  muster.muster.oauth.server.baseUrl: https://muster.example.gigantic.io
+tests:
+  - it: admits muster's host on 443 by name
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity-model-manager-egress
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            toFQDNs:
+              - matchName: muster.example.gigantic.io
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+  - it: admits the port of muster's URL
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity-model-manager-egress
+    set:
+      muster.muster.oauth.server.baseUrl: https://muster.example.gigantic.io:8443
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            toFQDNs:
+              - matchName: muster.example.gigantic.io
+            toPorts:
+              - ports:
+                  - port: "8443"
+                    protocol: TCP
+  - it: admits muster by address when its URL is an IP literal
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity-model-manager-egress
+    set:
+      muster.muster.oauth.server.baseUrl: https://10.0.0.7
+    asserts:
+      - contains:
+          path: spec.egress
+          content:
+            toCIDR:
+              - 10.0.0.7/32
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+  - it: names no muster host without its URL
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity-model-manager-egress
+    set:
+      muster.muster.oauth.server.baseUrl: ""
+    asserts:
+      - notContains:
+          path: spec.egress
+          content:
+            toFQDNs:
+              - matchName: muster.example.gigantic.io
+          any: true
+  - it: names no muster host while model-manager's OAuth is off
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity-model-manager-egress
+    set:
+      model-manager.oauth.enabled: false
+    asserts:
+      - notContains:
+          path: spec.egress
+          content:
+            toFQDNs:
+              - matchName: muster.example.gigantic.io
+          any: true
+  - it: names no muster host while muster is off
+    documentSelector:
+      path: metadata.name
+      value: agent-platform-connectivity-model-manager-egress
+    set:
+      components.muster.enabled: false
+    asserts:
+      - notContains:
+          path: spec.egress
+          content:
+            toFQDNs:
+              - matchName: muster.example.gigantic.io
+          any: true

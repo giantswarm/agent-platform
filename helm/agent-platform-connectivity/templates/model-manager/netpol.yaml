@@ -103,8 +103,9 @@ spec:
 # selectors below resolve), the Kubernetes API (ModelConfig wiring,
 # InferenceServices, download Jobs — as the caller), the identity provider
 # (model-manager.oauth: the discovery, JWKS, userinfo and token endpoints — the
-# Dex issuer by name, or the three Google hosts for the google provider) and
-# the hosts of model-manager.oauth.resourceServer.trustedIssuers, for
+# Dex issuer by name, or the three Google hosts for the google provider),
+# the hosts of model-manager.oauth.resourceServer.trustedIssuers and, with
+# muster on, muster's host (its Client ID Metadata Document), for
 # every ollama, lemonade and lmstudio backend its host model server's endpoint, for the
 # kserve backend the Hugging Face Hub and the model registry, with commit mode
 # (model-manager.github) GitHub's API, and the names and blocks of
@@ -143,6 +144,24 @@ spec:
     {{- if $oauthOn }}
     {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
     {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "model-manager" "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | nindent 4 }}
+    {{- $musterDocument := include "agent-platform.modelManager.musterClientMetadataTarget" . }}
+    {{- if and $mcpOn $musterDocument }}
+    {{- with $musterDocument | fromJson }}
+    # muster's Client ID Metadata Document, fetched on sign-in: muster's
+    # client_id is its URL (muster.muster.oauth.server.baseUrl).
+    {{- if .isIP }}
+    - toCIDR:
+        - {{ .cidr }}
+    {{- else }}
+    - toFQDNs:
+        - matchName: {{ .host }}
+    {{- end }}
+      toPorts:
+        - ports:
+            - port: {{ .port | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- end }}
     {{- end }}
     {{- if $kserveOn }}
     {{- with $hf.fqdns }}
