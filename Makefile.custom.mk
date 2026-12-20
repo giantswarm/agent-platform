@@ -231,7 +231,10 @@ WIRING_PG_GOLDEN_DROP += $(CREDENTIAL_DESTINATIONS)
 # agent-platform-tenant-flux (giantswarm/agent-platform#1268) is new with kagent on: the
 # connectivity chart renders it now that agent-manager's tenant reconciler is gone;
 # verify-organization-namespaces asserts it. Drop it once GOLDEN_REF carries it.
-GOLDEN_EXCLUDE := kagent-declarative-seccomp agent-platform-connectivity-kagent-controller-ingress kagent $(DASHBOARDS_GOLDEN_DROP) $(TENANT_RBAC_ALL) $(TENANT_EGRESS_ADMISSION) $(TENANT_SECRET_DELETES) $(CREDENTIAL_DESTINATIONS) agent-platform-tenant-flux
+# agent-platform-tenant-credential-kind-names and its -warn twin (giantswarm/giantswarm#40002)
+# are new with kagent on; verify-tenant-credential-kind-names asserts them. Drop them once
+# GOLDEN_REF carries them.
+GOLDEN_EXCLUDE := kagent-declarative-seccomp agent-platform-connectivity-kagent-controller-ingress kagent $(DASHBOARDS_GOLDEN_DROP) $(TENANT_RBAC_ALL) $(TENANT_EGRESS_ADMISSION) $(TENANT_SECRET_DELETES) $(CREDENTIAL_DESTINATIONS) agent-platform-tenant-flux agent-platform-tenant-credential-kind-names agent-platform-tenant-credential-kind-names-warn
 # Any reference is enough: the assertions read the rendered exception, not the image.
 PGVECTOR_IMG := gsoci.azurecr.io/giantswarm/pgvector:0.8.2-18-bookworm
 
@@ -4783,6 +4786,13 @@ verify-platform-tenant-credential-refs: ## Assert agent-platform-platform-tenant
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
 	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
 	@HELM="$(HELM)" python3 tests/verify-platform-tenant-credential-refs.py $(CHART_DIR) $(CONNECTIVITY_DIR)
+	@echo "ok: $@"
+
+.PHONY: verify-tenant-credential-kind-names
+verify-tenant-credential-kind-names: ## Assert agent-platform-tenant-credential-kind-names and its -warn twin (giantswarm/giantswarm#40002), with server-side dry runs on a local API server (tests/apiserver.py: envtest's etcd and kube-apiserver, kagent's ModelConfig, EgressPolicy and RemoteMCPServer CRDs at the floor of components.kagent-crds.versionRange, muster's MCPServer CRD at the floor of components.muster.versionRange): in an organization namespace a ModelConfig, EgressPolicy, RemoteMCPServer or muster MCPServer created naming a key whose name does not say its kind (tenant-credential-<name>, not tenant-credential-<kind>-) is refused, one naming a key of its kind admitted without a warning; a RemoteMCPServer header from a ConfigMap is not a key; an object written before the policy keeps its key with the -warn policy's warning, and an update that moves to such a key is refused; a namespace no organization owns is not held. Every refusal is the policy's own message, never an evaluation error. Needs PyYAML and openssl. HELM selects the binary. Network: gsoci.azurecr.io (kagent-crds, muster), github.com (the envtest binaries, cached in .bin/).
+	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
+	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
+	@HELM="$(HELM)" python3 tests/verify-tenant-credential-kind-names.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 	@echo "ok: $@"
 
 .PHONY: verify-remotemcpserver-target
