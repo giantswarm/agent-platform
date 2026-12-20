@@ -4101,6 +4101,10 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "coAuthorEmail": {
+                    "type": "string",
+                    "pattern": "^([A-Za-z0-9._+-]+(\\[bot\\])?@[A-Za-z0-9.-]+)?$"
+                },
                 "enabled": {
                     "type": "boolean"
                 },
