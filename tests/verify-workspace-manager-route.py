@@ -37,6 +37,8 @@ import subprocess
 import sys
 import tempfile
 
+import yaml
+
 HELM = os.environ.get("HELM", "helm")
 NAME = "workspace-manager"
 FIXTURE = "tests/fixtures/workspaces-values.yaml"
@@ -309,6 +311,16 @@ def main(meta: str, connectivity: str) -> int:
                  "app.kubernetes.io/name: workspace-manager"):
         if line not in valkey:
             fail(f"Valkey HelmRelease lacks {line!r}:\n{valkey}")
+    def oauth_of(hr: str) -> dict:
+        return (yaml.safe_load(hr)["spec"]["values"] or {}).get("oauth") or {}
+
+    for pin, at_root in (("0.20.0-rc.5", False), ("0.20.0-rc.6", True), (">=0.20.0-rc.9 <0.21.0", True)):
+        oauth = oauth_of(documents(helm(meta, [*META, *github, *storage, "--set", f"components.{NAME}.versionRange={pin}"]))[("HelmRelease", NAME)])
+        root, nested = oauth.get("storage"), (oauth.get("authorizationServer") or {}).get("storage")
+        found = root if at_root else nested
+        if (found or {}).get("type") != "valkey" or (nested if at_root else root):
+            fail(f"{pin}: the token store must be only at oauth.{'storage' if at_root else 'authorizationServer.storage'}:\n{oauth}")
+    ok("the token store is oauth.storage from workspace-manager 0.20.0-rc.6, oauth.authorizationServer.storage below it")
     must_fail(meta, [*META, *github, *storage, "--set", f"components.{NAME}.versionRange=0.19.7"],
               "githubOAuth requires a workspace-manager version range", "GitHub authorization on a pre-0.20 release")
     ok("workspace-manager OAuth routes are exact; Valkey uses a dedicated ACL user and a matching prefix")
