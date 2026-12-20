@@ -2,10 +2,6 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
-## \<current\> → \<next\> (toolchain-manager stays on 0.7.x)
-
-If you override `components.toolchain-manager.versionRange`, select `>=0.7.1 <0.8.0` or pin the BOM version `0.7.1`. Toolchain-manager 0.8.0 rejects the platform's `auth` and `muster.mcpServer.requiredAudiences` settings. The default range now excludes 0.8.0 and its release candidates.
-
 ## \<current\> → \<next\> (connector-manager declares Dex trust explicitly)
 
 The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` for the platform's Dex login. The current connector-manager chart accepts the same ID tokens with that entry. This prepares the platform for helm-mcp-lib 0.10, which requires an explicit list. [helm-mcp-lib#57](https://github.com/giantswarm/helm-mcp-lib/pull/57)
@@ -13,6 +9,28 @@ The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` 
 - **For the default Dex trust**, leave `trustedIssuers` unset. The chart fills the issuer, keys endpoint, client and Kubernetes audiences, and CA Secret reference.
 - **For a custom trust list**, keep it set. The chart forwards it as written. If your installation qualifies for default Dex trust and sets `[]` to use helm-mcp-lib's old derivation, remove the empty list to use the meta chart's default. With other providers, configure an explicit trust list before moving to helm-mcp-lib 0.10.
 - **For `components.connector-manager.valuesFromRefs` that can change OAuth inputs**, add an explicit trust list before moving to helm-mcp-lib 0.10. The meta chart still supplies default trust when every reference uses `literal: true` and targets a dotted path, including list indexes and qualified keys, outside the settings that affect OAuth trust, such as the issuer, client ID, CA, or audiences. Examples include `image.name`, `registry.domain`, or `muster.mcpServer.description`. Connector-manager 0.5.0 accepts `image.name`. A literal `image.repository` reference also preserves Dex trust when the selected chart supports that key.
+
+## \<current\> → \<next\> (toolchain-manager 0.8)
+
+`components.toolchain-manager.versionRange` selects `>=0.8.0 <0.9.0`, the
+first toolchain-manager on helm-mcp-lib's values layout. Update installation
+BOM pins to `0.8.0`. The chart derives `oauth.resourceServer.trustedIssuers`
+from the platform's login in place of `auth.*`, and fails the render while an
+installation sets `toolchain-manager.auth` or
+`toolchain-manager.muster.mcpServer.requiredAudiences`: name another issuer in
+`toolchain-manager.oauth.resourceServer.trustedIssuers` and the audiences in
+`toolchain-manager.muster.mcpServer.auth.requiredAudiences`. Move an own
+`toolchain-manager.serviceMonitor` to
+`toolchain-manager.observability.metrics.serviceMonitor`. Remove any
+`toolchain-manager.muster.mcpServer.auth.authorizationServer` GitHub App pin.
+To let the manager
+hold each person's GitHub App grant itself, set
+`toolchain-manager.github.oauth.client`, register the Dex client
+`toolchain-manager` (Secret `toolchain-manager-dex-client`, redirect URI
+`<issuer>/oauth/callback`), the App's callback
+`<issuer>/connect/github/callback`, and declare
+`valkey.valkey.auth.aclUsers.toolchain-manager`; the chart derives the rest
+(docs/reference.md).
 
 ## \<current\> → \<next\> (workspace-manager 0.19)
 

@@ -3779,6 +3779,23 @@ skillManager:  # @schema skipProperties: true; additionalProperties: true
     port: 8080
     name: ""
 
+# The toolchain-manager's GitHub App connect flow on its own host, which the
+# meta chart derives from its OAuth issuer while it holds its people's GitHub
+# grants (toolchain-manager.github.oauth.client): the data plane's route to
+# <issuer>/connect/github and <issuer>/oauth/callback on its Service, and the
+# edge's route to the data plane when the data plane is not the edge
+# (templates/toolchain-manager/route.yaml). Empty hostname: no route.
+toolchainManager:  # @schema skipProperties: true; additionalProperties: true
+  connectRoute:
+    hostname: ""
+    pathPrefixes: []
+    namespace: ""
+    # The toolchain-manager's Service and its port, and its pods'
+    # app.kubernetes.io/name, which the data plane's egress selects.
+    service: ""
+    port: 8080
+    name: ""
+
 # The wiring the connectivity chart renders for the workspace-manager
 # component (it reads this block, not the chart's). Inert while
 # workspaces.enabled is false. The tools reach muster in-cluster; only the

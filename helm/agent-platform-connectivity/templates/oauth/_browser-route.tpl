@@ -25,9 +25,11 @@ spec:
     - {{ . | quote }}
   rules:
     - matches:
+        {{- range $route.pathPrefixes | default (list ($route.pathPrefix | default "/")) }}
         - path:
             type: PathPrefix
-            value: {{ if $route.pathPrefix }}{{ $route.pathPrefix | quote }}{{ else }}/{{ end }}
+            value: {{ . | quote }}
+        {{- end }}
       {{- with (include "agent-platform.routeTimeouts" $root) }}
       {{- . | nindent 6 }}
       {{- end }}
@@ -73,9 +75,11 @@ spec:
     - {{ . | quote }}
   rules:
     - matches:
+        {{- range $route.pathPrefixes | default (list ($route.pathPrefix | default "/")) }}
         - path:
             type: PathPrefix
-            value: {{ if $route.pathPrefix }}{{ $route.pathPrefix | quote }}{{ else }}/{{ end }}
+            value: {{ . | quote }}
+        {{- end }}
       {{- with (include "agent-platform.routeTimeouts" $root) }}
       {{- . | nindent 6 }}
       {{- end }}
