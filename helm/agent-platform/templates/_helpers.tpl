@@ -3625,8 +3625,8 @@ Usage: include "agent-platform.egressPolicies" . | fromJson
 {{- define "agent-platform.egressPolicies" -}}
 {{- $policies := dict -}}
 {{- with (include "agent-platform.chatgpt.personalLogin" . | fromJson).egress -}}
-{{- $codex := dict "pathPrefix" .pathPrefix "header" "Authorization" "prefix" "Bearer " "credentialProvider" (dict "name" .authority "path" .path) -}}
-{{- $_ := set $policies "chatgpt" (dict "destinations" (list (dict "origin" .origin "pathAuthentications" (list $codex)))) -}}
+{{- $codex := dict "match" (dict "path" (dict "prefix" .pathPrefix)) "authentication" (dict "header" "Authorization" "prefix" "Bearer " "credentialProvider" (dict "name" .authority "path" .path)) -}}
+{{- $_ := set $policies "chatgpt" (dict "destinations" (list (dict "origin" .origin "overrides" (list $codex)))) -}}
 {{- end -}}
 {{- $own := dict -}}
 {{- range $name, $spec := (.Values.egressPolicies | default dict) -}}
