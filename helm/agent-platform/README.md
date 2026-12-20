@@ -856,14 +856,17 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[11] | string | `"skillManager"` |  |
 | components.agent-platform-connectivity.omitKeys[12] | string | `"skill-manager"` |  |
 | components.agent-platform-connectivity.omitKeys[13] | string | `"defaultAgent"` |  |
-| components.agent-platform-connectivity.omitKeys[14] | string | `"agent-platform-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[15] | string | `"platformPublicNamespace"` |  |
-| components.agent-platform-connectivity.omitKeys[16] | string | `"agentPlatformOrganizations.operator"` |  |
-| components.agent-platform-connectivity.omitKeys[17] | string | `"agentPlatformOrganizations.approvalReader"` |  |
-| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
-| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
-| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
-| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[14] | string | `"default"` |  |
+| components.agent-platform-connectivity.omitKeys[15] | string | `"models"` |  |
+| components.agent-platform-connectivity.omitKeys[16] | string | `"egressPolicies"` |  |
+| components.agent-platform-connectivity.omitKeys[17] | string | `"agent-platform-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[18] | string | `"platformPublicNamespace"` |  |
+| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.approvalReader"` |  |
+| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
+| components.agent-platform-connectivity.omitKeys[22] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
+| components.agent-platform-connectivity.omitKeys[23] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
+| components.agent-platform-connectivity.omitKeys[24] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1680,6 +1683,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | skill-manager.oauth.enabled | bool | `true` |  |
 | skill-manager.muster.mcpServer.enabled | bool | `true` |  |
 | models | object | `{}` |  |
+| egressPolicies | object | `{}` |  |
 | default.model.name | string | `""` |  |
 | default.agent.modelName | string | `""` |  |
 | defaultAgent.displayName | string | `"General Assistant"` |  |

@@ -26,6 +26,8 @@ import subprocess
 import sys
 import tempfile
 
+import yaml
+
 HELM = os.environ.get("HELM", "helm")
 CI = ["--set", "components.flux.enabled=false"]
 ON = ["-f", "tests/fixtures/workspaces-values.yaml", "-f", "tests/fixtures/workspaces-agents-values.yaml",
@@ -126,10 +128,12 @@ def main(chart: str) -> int:
     if not apps.endswith(APP.format(i="      ")):
         fail(f"the muster release's providerApps do not end with the chatgpt App:\n{apps}")
     policy = egress_policy(on)
-    for want in ("namespace: kagent", 'origin: "https://chatgpt.com"', "header: Authorization", 'prefix: "Bearer "',
-                 'pathPrefix: "/backend-api/codex/"', 'name: "muster.giantswarm.io"', 'path: "chatgpt/api"'):
-        if want not in policy:
-            fail(f"the EgressPolicy chatgpt lacks {want!r}:\n{policy}")
+    parsed = yaml.safe_load(policy) if policy else {}
+    want = {"destinations": [{"origin": "https://chatgpt.com", "authentication": {
+        "header": "Authorization", "prefix": "Bearer ", "pathPrefix": "/backend-api/codex/",
+        "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}}]}
+    if parsed.get("metadata", {}).get("namespace") != "kagent" or parsed.get("spec") != want:
+        fail(f"the EgressPolicy chatgpt is not the ChatGPT login's in the kagent namespace:\n{policy}")
     if "chatgpt" in values(on, "kagent"):
         fail(f"the kagent release carries the ChatGPT login; the EgressPolicy is the connectivity release's:\n{values(on, 'kagent')}")
     ok("the platform's prerequisites derive muster's App chatgpt and the connectivity release's EgressPolicy chatgpt")
@@ -156,7 +160,7 @@ def main(chart: str) -> int:
         (["--set", "components.muster.versionRange=>=5.50.0 <6.0.0"], "the muster floor"),
     ):
         off = meta(chart, [*ON, *flags])
-        if "chatgptDeviceCode" in off or "chatgptLogin" in off:
+        if "chatgptDeviceCode" in off or "egressPolicies" in off:
             fail(f"{case}: the person's App or EgressPolicy is still derived")
     ok("without token encryption, muster's OAuth client, kagent or the muster floor nothing is derived")
 

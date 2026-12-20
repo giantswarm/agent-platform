@@ -267,6 +267,9 @@ knowledge:
 {{- if and .Values.models (not (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent"))) -}}
 {{- fail "models requires the kagent component" -}}
 {{- end -}}
+{{- if and .Values.egressPolicies (not (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent"))) -}}
+{{- fail "egressPolicies requires the kagent component" -}}
+{{- end -}}
 {{- include "agent-platform.validateMusterRoute" . -}}
 {{- include "agent-platform.validateKagentCrds" . -}}
 {{- include "agent-platform.validateKagentSubcharts" . -}}
@@ -486,21 +489,13 @@ in. false wins over the chart's map in coalescing and fails its
 {{- $namespace := include "agent-platform.platformNamespace" $root }}
 {{- $defaults := $root.Values.default | default dict }}
 {{- $defaultModel := dig "model" "name" "" $defaults }}
+{{- include "agent-platform.validateObjectMap" (dict "key" "models" "kind" "ModelConfig" "map" .) }}
 {{- range $name, $spec := . }}
-{{- if or (gt (len $name) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $name)) }}
-{{- fail (printf "models key %q must be a valid ModelConfig name" $name) }}
-{{- end }}
-{{- if not (kindIs "map" $spec) }}
-{{- fail (printf "models.%s must be an object" $name) }}
-{{- end }}
 {{- range $field := list "provider" "model" }}
 {{- $value := get $spec $field }}
 {{- if or (not (kindIs "string" $value)) (not $value) }}
 {{- fail (printf "models.%s.%s is required and must be a string" $name $field) }}
 {{- end }}
-{{- end }}
-{{- if contains "{{" (toJson $spec) }}
-{{- fail (printf "models.%s must contain literal values" $name) }}
 {{- end }}
 {{- $metadata := dict "name" $name "namespace" $namespace "labels" (dict "app.kubernetes.io/managed-by" "Helm") }}
 {{- if eq $name $defaultModel }}

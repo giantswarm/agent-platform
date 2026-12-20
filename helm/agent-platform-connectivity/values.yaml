@@ -1060,6 +1060,13 @@ hooks:
 #         valkey-password: REPLACE_ME
 extraObjects: []
 
+# The platform's EgressPolicies, keyed by EgressPolicy name, each value kagent's
+# EgressPolicy spec, rendered in the kagent namespace while kagent is on
+# (kagent/egresspolicies.yaml). The meta chart derives this map
+# (agent-platform.egressPolicies) from its own egressPolicies and the policies it
+# derives, chatgpt among them.
+egressPolicies: {}  # @schema type:object;additionalProperties:true
+
 # === The platform's own Grafana boards ===
 # One ConfigMap per JSON under the chart's dashboards/ directory
 # (templates/dashboards/configmap.yaml), discovered by observability-operator

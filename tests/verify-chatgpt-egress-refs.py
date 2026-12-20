@@ -5,10 +5,10 @@ An Agent on a person's ChatGPT login (a ModelConfig whose openAI.baseUrl is
 the Codex backend) names the EgressPolicy chatgpt in spec.egressPolicyRefs;
 one converted from kagent 1.x does not. The hook <release>-chatgpt-egress-refs
 adds it. This test asserts:
-  - with kagent.chatgptLogin the hook renders post-install and post-upgrade,
+  - with egressPolicies.chatgpt the hook renders post-install and post-upgrade,
     and the hook identity gets a Role in the kagent namespace with get and
     list on modelconfigs and agenttemplates and get, list and patch on agents,
-    and no api.kagent.dev rule in its ClusterRole; without kagent.chatgptLogin
+    and no api.kagent.dev rule in its ClusterRole; without egressPolicies.chatgpt
     or with kagent off neither the EgressPolicy, the hook nor the Role
     renders;
   - the script, run against a stub kubectl over a fixture namespace, patches
@@ -39,8 +39,9 @@ KAGENT = "kagent"
 HOOK = "t-chatgpt-egress-refs"
 ROLE = "t-hooks-chatgpt-egress-refs"
 CODEX = "https://chatgpt.com/backend-api/codex"
-LOGIN = json.dumps({"origin": "https://chatgpt.com", "pathPrefix": "/backend-api/codex/",
-                    "authority": "muster.giantswarm.io", "path": "chatgpt/api"})
+LOGIN = json.dumps({"chatgpt": {"destinations": [{"origin": "https://chatgpt.com", "authentication": {
+    "header": "Authorization", "prefix": "Bearer ", "pathPrefix": "/backend-api/codex/",
+    "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}}]}})
 BASE = ["--set", "components.kagent.enabled=true", "--set", f"kagent.namespaceOverride={KAGENT}",
         "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
         "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db",
@@ -146,8 +147,8 @@ def run_hook(script, agents, api=True):
 def main():
     chart = sys.argv[1]
 
-    print("--> the hook and its Role render with kagent.chatgptLogin, nothing without")
-    on = render(chart, "--set-json", f"kagent.chatgptLogin={LOGIN}")
+    print("--> the hook and its Role render with egressPolicies.chatgpt, nothing without")
+    on = render(chart, "--set-json", f"egressPolicies={LOGIN}")
     job = find(on, "Job", HOOK)
     if not job or job["metadata"]["annotations"]["helm.sh/hook"] != "post-install,post-upgrade":
         fail(f"no post-install,post-upgrade hook Job {HOOK}")
@@ -167,8 +168,8 @@ def main():
         fail("the hook identity is not created at post-install")
     if any("agents" in r["resources"] for r in cluster_role["rules"]):
         fail(f"the hook identity's ClusterRole carries agents: {cluster_role['rules']}")
-    for args, why in (([], "without kagent.chatgptLogin"),
-                      (["--set-json", f"kagent.chatgptLogin={LOGIN}", "--set", "components.kagent.enabled=false"], "with kagent off")):
+    for args, why in (([], "without egressPolicies.chatgpt"),
+                      (["--set-json", f"egressPolicies={LOGIN}", "--set", "components.kagent.enabled=false"], "with kagent off")):
         docs = render(chart, *args)
         for kind, name in (("Job", HOOK), ("Role", ROLE), ("EgressPolicy", "chatgpt")):
             if find(docs, kind, name):

@@ -1524,8 +1524,15 @@ verify-chatgpt-personal-login: ## Assert the wiring of a person's own ChatGPT lo
 	@python3 tests/verify-chatgpt-personal-login.py $(CHART_DIR)
 	@echo "ChatGPT personal login verified."
 
+.PHONY: verify-egress-policies
+verify-egress-policies: ## Assert the platform's EgressPolicies (egressPolicies): the meta chart derives chatgpt while the ChatGPT login is on, an installation's entry replaces the derived one of its name whole, an own name is added and false removes a derived one; only the derived map reaches the connectivity release (omitKeys); true, a key that is no object name, a value that is no object, a template expression and egressPolicies with kagent off fail naming the key; models keeps its checks on the shared validation (agent-platform.validateObjectMap); the connectivity chart renders one EgressPolicy per object entry in the kagent namespace, none for false and none with kagent off. Needs PyYAML. HELM selects the binary.
+	@echo "====> $@ ($(CHART_DIR))"
+	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
+	@HELM=$(HELM) python3 tests/verify-egress-policies.py $(CHART_DIR)
+	@echo "EgressPolicies verified."
+
 .PHONY: verify-chatgpt-egress-refs
-verify-chatgpt-egress-refs: ## Assert the ChatGPT login refs hook: with kagent.chatgptLogin the post-install/post-upgrade hook <release>-chatgpt-egress-refs renders and the hook identity gets a Role in the kagent namespace with get and list on modelconfigs and agenttemplates and get, list and patch on agents, nothing of it without kagent.chatgptLogin or with kagent off; run against a stub kubectl, it appends {name: chatgpt} to the egressPolicyRefs of every Agent whose AgentTemplate or inline template names a ModelConfig of the kagent namespace on the Codex backend, keeps the refs it has, leaves every other Agent, changes nothing on a second run and exits 0 without api.kagent.dev/v1alpha3; agent-platform-platform-tenant-credential-refs skips an Agent update of egressPolicyRefs alone. Needs PyYAML and jq. HELM selects the binary.
+verify-chatgpt-egress-refs: ## Assert the ChatGPT login refs hook: with egressPolicies.chatgpt the post-install/post-upgrade hook <release>-chatgpt-egress-refs renders and the hook identity gets a Role in the kagent namespace with get and list on modelconfigs and agenttemplates and get, list and patch on agents, nothing of it without egressPolicies.chatgpt or with kagent off; run against a stub kubectl, it appends {name: chatgpt} to the egressPolicyRefs of every Agent whose AgentTemplate or inline template names a ModelConfig of the kagent namespace on the Codex backend, keeps the refs it has, leaves every other Agent, changes nothing on a second run and exits 0 without api.kagent.dev/v1alpha3; agent-platform-platform-tenant-credential-refs skips an Agent update of egressPolicyRefs alone. Needs PyYAML and jq. HELM selects the binary.
 	@echo "====> $@ ($(CONNECTIVITY_DIR))"
 	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
 	@command -v jq >/dev/null || { echo "FAIL: jq is not installed; the hook script runs it"; exit 1; }

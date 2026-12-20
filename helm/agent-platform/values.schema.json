@@ -1811,6 +1811,10 @@
             "type": "object",
             "additionalProperties": true
         },
+        "egressPolicies": {
+            "type": "object",
+            "additionalProperties": true
+        },
         "externalDNSIP": {
             "type": "string"
         },

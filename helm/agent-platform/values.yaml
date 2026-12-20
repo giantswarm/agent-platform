@@ -2073,8 +2073,9 @@ components:  # @schema additionalProperties: true
       - defaultAgent
       - default
       - models
-      # git configures the Harnesses of the kagent release only.
-      - git
+      # The installation's EgressPolicies: the connectivity release gets the
+      # derived map (agent-platform.egressPolicies), never this input.
+      - egressPolicies
       # agent-platform-operator's values (components.agent-platform-operator);
       # the connectivity chart reads agentPlatformOrganizations, never this
       # block.
@@ -6130,6 +6131,14 @@ skill-manager:  # @schema skipProperties: true; additionalProperties: true
 # Each entry takes model and provider settings and references existing credentials.
 # Organization models are managed separately.
 models: {}  # @schema type:object;additionalProperties:true
+
+# Platform EgressPolicies installed by Helm, keyed by EgressPolicy name: each
+# value is kagent's EgressPolicy spec, which an Agent in the kagent namespace
+# names in spec.egressPolicyRefs (agent-platform-operator copies them into the
+# platform public namespace and the organization namespaces). The chart derives
+# chatgpt while the ChatGPT login is on (agent-platform.chatgpt.personalLogin);
+# an entry here replaces the derived one of its name, and false removes it.
+egressPolicies: {}  # @schema type:object;additionalProperties:true
 
 # === Platform defaults ===
 default:

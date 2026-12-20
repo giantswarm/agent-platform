@@ -1383,11 +1383,10 @@ agent-manager sets it, from the same release. */ -}}
 {{- with (include "agent-platform.kagent.authentication" .root | fromJson).auth -}}
 {{- $_ := set $derived "kagent" (dict "controller" (dict "auth" (dict "audiences" .audiences))) -}}
 {{- end -}}
-{{- /* The ChatGPT login's EgressPolicy (agent-platform.chatgpt.personalLogin). */ -}}
-{{- with (include "agent-platform.chatgpt.personalLogin" .root | fromJson).egress -}}
-{{- $kagent := get $derived "kagent" | default dict -}}
-{{- $_ := set $kagent "chatgptLogin" . -}}
-{{- $_ := set $derived "kagent" $kagent -}}
+{{- /* The platform's EgressPolicies, derived ones included
+(agent-platform.egressPolicies). */ -}}
+{{- with (include "agent-platform.egressPolicies" .root | fromJson) -}}
+{{- $_ := set $derived "egressPolicies" . -}}
 {{- end -}}
 {{- /* The controller's ingress peers, which the connectivity release's
 NetworkPolicy admits to the API port (kagent/controller-authorization.yaml). */ -}}
@@ -3553,8 +3552,8 @@ this chart derives:
   client), which keeps each person's login as their grant, refreshes it as its
   only refresher and releases its access token to the egress gateway for a
   Session bound to that person;
-- the connectivity release's EgressPolicy `chatgpt` in the kagent namespace
-  (kagent.chatgptLogin, kagent/chatgpt-egresspolicy.yaml): https://chatgpt.com
+- the EgressPolicy `chatgpt` in the kagent namespace (agent-platform.egressPolicies,
+  rendered by the connectivity release's kagent/egresspolicies.yaml): https://chatgpt.com
   with the Authorization header served by muster's credential provider
   (credentialProvider muster's authority, path chatgpt/api) under
   /backend-api/codex/ only, which an Agent on the model names in its
@@ -3592,6 +3591,59 @@ Usage: include "agent-platform.chatgpt.personalLogin" . | fromJson
 {{- else -}}
 {}
 {{- end -}}
+{{- end -}}
+
+{{/*
+Fails the render unless a map of kagent objects keyed by object name (models,
+egressPolicies) has a valid object name for every key and an object of literal
+values for every value.
+Usage: include "agent-platform.validateObjectMap" (dict "key" "models" "kind" "ModelConfig" "map" .Values.models)
+*/}}
+{{- define "agent-platform.validateObjectMap" -}}
+{{- range $name, $spec := .map -}}
+{{- if or (gt (len $name) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $name)) -}}
+{{- fail (printf "%s key %q must be a valid %s name" $.key $name $.kind) -}}
+{{- end -}}
+{{- if not (kindIs "map" $spec) -}}
+{{- fail (printf "%s.%s must be an object" $.key $name) -}}
+{{- end -}}
+{{- if contains "{{" (toJson $spec) -}}
+{{- fail (printf "%s.%s must contain literal values" $.key $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The platform's EgressPolicies, keyed by name, each value kagent's EgressPolicy
+spec: the derived ones under the installation's egressPolicies, where an entry
+replaces the derived one of its name and false removes it. Derived: chatgpt,
+https://chatgpt.com with the Authorization header served by muster's credential
+provider under the Codex backend's path (agent-platform.chatgpt.personalLogin).
+Emits JSON {<name>: <spec>}.
+Usage: include "agent-platform.egressPolicies" . | fromJson
+*/}}
+{{- define "agent-platform.egressPolicies" -}}
+{{- $policies := dict -}}
+{{- with (include "agent-platform.chatgpt.personalLogin" . | fromJson).egress -}}
+{{- $auth := dict "header" "Authorization" "prefix" "Bearer " "pathPrefix" .pathPrefix "credentialProvider" (dict "name" .authority "path" .path) -}}
+{{- $_ := set $policies "chatgpt" (dict "destinations" (list (dict "origin" .origin "authentication" $auth))) -}}
+{{- end -}}
+{{- $own := dict -}}
+{{- range $name, $spec := (.Values.egressPolicies | default dict) -}}
+{{- if kindIs "bool" $spec -}}
+{{- if $spec -}}
+{{- fail (printf "egressPolicies.%s is true, which is no EgressPolicy spec: set its spec, or false to remove the derived policy" $name) -}}
+{{- end -}}
+{{- $_ := unset $policies $name -}}
+{{- else -}}
+{{- $_ := set $own $name $spec -}}
+{{- end -}}
+{{- end -}}
+{{- include "agent-platform.validateObjectMap" (dict "key" "egressPolicies" "kind" "EgressPolicy" "map" $own) -}}
+{{- range $name, $spec := $own -}}
+{{- $_ := set $policies $name $spec -}}
+{{- end -}}
+{{- toJson $policies -}}
 {{- end -}}
 
 {{/*

@@ -35,7 +35,7 @@ spec:
 Wherever the platform carries the login (kagent and muster on, muster's credential provider, which runs with Substrate, muster's token encryption and OAuth client role, muster 5.52.5 or later), the meta chart derives:
 
 - muster's provider App `chatgpt` (OpenAI's device-code sign-in). muster keeps each person's login as their grant in its encrypted token store and is its only refresher;
-- the connectivity release's EgressPolicy `chatgpt` in the kagent namespace: `https://chatgpt.com`, with the `Authorization` header served by muster's credential provider (`credentialProvider` with muster's authority and the path `chatgpt/api`), on requests under `/backend-api/codex/` only.
+- the EgressPolicy `chatgpt` in the kagent namespace, an entry of the platform's [`egressPolicies`](reference.md) (`chatgpt: false` removes it): `https://chatgpt.com`, with the `Authorization` header served by muster's credential provider (`credentialProvider` with muster's authority and the path `chatgpt/api`), on requests under `/backend-api/codex/` only.
 
 The ModelConfig needs no Secret: the codex compiler sends a placeholder as the key, and Substrate's egress gateway replaces it on the Codex backend's path with the access token muster releases for the Session's person. The refresh token never leaves muster, and the sandbox never sees a token.
 
