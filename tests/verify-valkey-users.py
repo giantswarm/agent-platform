@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Assert the platform Valkey's own ACL users for klaus-gateway and the bundled mcp-kubernetes
-(giantswarm/agent-platform#1452).
+"""Assert the platform Valkey's own ACL users for klaus-gateway, the bundled mcp-kubernetes and
+muster (giantswarm/agent-platform#1452).
 
 An installation declares valkey.valkey.auth.aclUsers.<client> with its passwordKey, the key of
 its password in the Valkey's users Secret. The chart then:
@@ -12,8 +12,11 @@ its password in the Valkey's users Secret. The chart then:
   storage commands; no channels for either;
 - has the client log in as that user from the same Secret, an own value standing;
 - leaves both on the default user while nothing is declared;
-- refuses a klaus-gateway routing prefix that does not end in route:, and an mcp-kubernetes
-  range below 1.18.0, the first that logs in as a named user.
+- gives muster its key prefix, its one channel (<prefix>approval:{a}:completed) and the commands
+  muster's installation guide lists;
+- refuses a klaus-gateway routing prefix that does not end in route:, an mcp-kubernetes range
+  below 1.18.0 and a muster range below 5.80.0-rc.8, the first of each that logs in as a named
+  user.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
 """
@@ -44,6 +47,16 @@ USERS = [
 ]
 GATEWAY_ACL = ("resetchannels -@all ~klaus-gateway:* +hello +client|setname +client|setinfo +ping"
                " +get +set +del +mget +scan +eval +evalsha +pexpireat")
+MUSTER = [
+    "--set-string", "components.muster.versionRange=>=5.80.0-rc.8 <6.0.0",
+    "--set", "valkey.valkey.auth.usersExistingSecret=valkey-credentials",
+    "--set", "valkey.valkey.auth.aclUsers.muster.passwordKey=muster-password",
+]
+MUSTER_ACL = ("resetchannels &muster:approval:{a}:completed -@all ~muster:* +hello +client|setinfo +ping +info"
+              " +get +set +del +exists +getdel +incr +expire +pexpire +pttl +persist +scan"
+              " +hget +hset +hdel +hexists +hgetall +hkeys +hlen"
+              " +sadd +srem +smembers +sismember +zadd +zrem +zrange +zcard +zremrangebyscore"
+              " +eval +evalsha +publish +subscribe +unsubscribe +punsubscribe +sunsubscribe +discard")
 KUBERNETES_ACL = ("resetchannels -@all ~t:mcp-kubernetes:* +hello +client|setinfo +ping +info +get +set"
                   " +del +exists +expire +pexpire +persist +pttl +incr +scan +sadd +srem +sismember"
                   " +smembers +zadd +zcard +zrange +zrem +zremrangebyscore +eval")
@@ -151,6 +164,28 @@ def main(meta: str) -> int:
         if needle not in helm(meta, flags, expect_fail=True):
             fail(f"the guard for {what} failed for the wrong reason")
         ok(f"guard: {what}")
+    muster = helm(meta, [*IDENTITY, *MUSTER])
+    got = acl_user(values(muster, "valkey"), "muster")
+    if got != ("muster-password", MUSTER_ACL):
+        fail(f"the Valkey's user muster is {got}, not {('muster-password', MUSTER_ACL)}")
+    must_have(values(muster, "muster"), (
+        "          existingSecret: valkey-credentials\n",
+        "          secretKeyPassword: muster-password\n",
+        "          username: muster\n",
+    ), "the muster release values")
+    ok("muster's user is limited to its keys, its approval channel and its commands, and muster logs in as it")
+
+    own = helm(meta, [*IDENTITY, *MUSTER, "--set", "muster.muster.oauth.server.storage.valkey.username=own"])
+    must_have(values(own, "muster"), ("          username: own\n",), "the muster release values with an own username")
+    must_lack(values(own, "muster"), ("secretKeyPassword: muster-password",), "the muster release values with an own username")
+    ok("muster: an own username stands")
+
+    must_lack(values(plain, "muster"), ("username:",), "the muster release values without its user")
+    ok("nothing declared: muster stays on the default user")
+
+    if "needs muster 5.80.0-rc.8" not in helm(meta, [*IDENTITY, *MUSTER, "--set-string", "components.muster.versionRange=>=5.78.0 <6.0.0"], expect_fail=True):
+        fail("the guard for muster below 5.80.0-rc.8 failed for the wrong reason")
+    ok("guard: muster below 5.80.0-rc.8")
     return 0
 
 

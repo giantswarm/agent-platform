@@ -772,7 +772,17 @@ mcp-kubernetes's user reaches only its OAuth store's prefix
 (`<namespace>:mcp-kubernetes:`) and needs mcp-kubernetes 1.18.0 or later.
 Neither user gets pub/sub channels. Add the password to the Secret before
 declaring the user: Valkey does not start with a user whose password is
-missing. muster and the metrics exporter still use the default user.
+missing.
+
+muster moves the same way: declare `valkey.valkey.auth.aclUsers.muster` with
+its `passwordKey`, and muster logs in as `muster` from the same Secret
+(`muster.muster.oauth.server.storage.valkey.username`, `existingSecret` and
+`secretKeyPassword`; an own username stands). Its user reaches the keys under
+its `keyPrefix` (default `muster:`), the one channel
+`<keyPrefix>approval:{a}:completed` and the commands muster's installation
+guide lists. It applies while muster's store is the platform Valkey, and needs
+muster 5.80.0-rc.8 or later in `components.muster.versionRange`. The metrics
+exporter still uses the default user.
 
 For direct GitHub authorization, set `model-manager.github.oauth.client.id` and
 `model-manager.github.oauth.client.secretKeyRef.name`.

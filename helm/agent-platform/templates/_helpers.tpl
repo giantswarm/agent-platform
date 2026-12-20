@@ -1995,6 +1995,14 @@ sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "muster" -}}
+{{- /* muster logs in to the platform Valkey as its own user while the
+installation declares it (agent-platform.muster.valkey), with the password the
+Valkey reads for that user; an own username stands. */ -}}
+{{- with include "agent-platform.muster.valkey" .root | fromJson -}}
+{{- if not (dig "muster" "oauth" "server" "storage" "valkey" "username" "" ($.root.Values.muster | default dict)) -}}
+{{- $_ := set $derived "muster" (mergeOverwrite (get $derived "muster" | default dict) (dict "oauth" (dict "server" (dict "storage" (dict "valkey" (dict "username" .username "existingSecret" .secret "secretKeyPassword" .passwordKey)))))) -}}
+{{- end -}}
+{{- end -}}
 {{- if and (not (dig "muster" "writesAsCaller" "kubernetesAudience" "" (.root.Values.muster | default dict))) (dig "identity" "kubernetes" "audiences" list (.root.Values.global | default dict)) -}}
 {{- $_ := set $derived "muster" (mergeOverwrite (get $derived "muster" | default dict) (dict "writesAsCaller" (dict "kubernetesAudience" (include "agent-platform.muster.kubernetesAudience" .root)))) -}}
 {{- end -}}
@@ -8567,16 +8575,43 @@ Usage: include "agent-platform.mcpKubernetes.valkey" $root | fromJson
 {{- end -}}
 
 {{/*
+muster's user on the platform Valkey (agent-platform.managerValkey), while its
+OAuth store is the platform Valkey (muster.muster.oauth.server.storage.type
+valkey at agent-platform.valkeyAddress) and the installation declares
+valkey.valkey.auth.aclUsers.muster; {} otherwise. Its keys are its store's
+prefix (storage.valkey.keyPrefix, default muster:), its one channel
+<prefix>approval:{a}:completed, its commands those muster's installation guide
+lists (+select on a db other than 0). A components.muster.versionRange below
+5.80.0-rc.8, which has no named user, fails the render.
+Usage: include "agent-platform.muster.valkey" $root | fromJson
+*/}}
+{{- define "agent-platform.muster.valkey" -}}
+{{- $server := dig "muster" "oauth" "server" dict (.Values.muster | default dict) -}}
+{{- $store := dig "storage" "valkey" dict $server -}}
+{{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
+{{- if and (hasKey $users "muster") $server.enabled (eq (dig "storage" "type" "" $server) "valkey") (has ($store.url | default "") (list "" (include "agent-platform.valkeyAddress" .))) -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "muster" "versionRange" "" .Values.components) | default "0.0.0" -}}
+{{- if lt ((semver $floor).Compare (semver "5.80.0-rc.8")) 0 -}}
+{{- fail "valkey.valkey.auth.aclUsers.muster needs muster 5.80.0-rc.8 or later, the first that logs in as a named Valkey user: raise components.muster.versionRange" -}}
+{{- end -}}
+{{- $prefix := $store.keyPrefix | default "muster:" -}}
+{{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "getdel" "incr" "expire" "pexpire" "pttl" "persist" "scan" "hget" "hset" "hdel" "hexists" "hgetall" "hkeys" "hlen" "sadd" "srem" "smembers" "sismember" "zadd" "zrem" "zrange" "zcard" "zremrangebyscore" "eval" "evalsha" "publish" "subscribe" "unsubscribe" "punsubscribe" "sunsubscribe" "discard" -}}
+{{- if $store.db -}}{{- $commands = append $commands "select" -}}{{- end -}}
+{{- include "agent-platform.managerValkey" (dict "root" . "name" "muster" "prefix" $prefix "commands" $commands "channels" (list (printf "%sapproval:{a}:completed" $prefix))) -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{/*
 The platform Valkey's clients that log in as their own ACL user, as JSON
 {"list": [...]}: each one's agent-platform.managerValkey while it is in use
 (skill-manager, workspace-manager, model-manager, toolchain-manager,
-klaus-gateway, the bundled mcp-kubernetes). The Valkey release declares their permissions and admits
+klaus-gateway, the bundled mcp-kubernetes, muster). The Valkey release declares their permissions and admits
 their pods.
 Usage: (include "agent-platform.managerValkeyUsers" $root | fromJson).list
 */}}
 {{- define "agent-platform.managerValkeyUsers" -}}
 {{- $users := list -}}
-{{- range $helper := list "skillManager" "workspaceManager" "modelManager" "toolchainManager" "klausGateway" "mcpKubernetes" -}}
+{{- range $helper := list "skillManager" "workspaceManager" "modelManager" "toolchainManager" "klausGateway" "mcpKubernetes" "muster" -}}
 {{- with include (printf "agent-platform.%s.valkey" $helper) $ | fromJson -}}{{- $users = append $users . -}}{{- end -}}
 {{- end -}}
 {{- toJson (dict "list" $users) -}}
@@ -8650,7 +8685,9 @@ Usage: include "agent-platform.toolchainManager.connectRoute" $root | fromJson
 {{- end -}}
 {{- $prefix := $.prefix | default (printf "%s:%s:" $ns $name) -}}
 {{- $commands := $.commands | default (list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval") -}}
-{{- $permissions := printf "resetchannels -@all ~%s* +%s" $prefix (join " +" $commands) -}}
+{{- $channels := "" -}}
+{{- range $.channels -}}{{- $channels = printf "%s &%s" $channels . -}}{{- end -}}
+{{- $permissions := printf "resetchannels%s -@all ~%s* +%s" $channels $prefix (join " +" $commands) -}}
 {{- $v := .Values.valkey | default dict -}}
 {{- $podName := dig "nameOverride" "" (index .Values $name | default dict) | default $name | trunc 63 | trimSuffix "-" -}}
 {{- $out = dict "username" $name "passwordKey" $passwordKey "secret" $secret "address" (include "agent-platform.valkeyAddress" .) "port" (dig "valkey" "service" "port" 6379 $v) "namespace" $valkeyNs "clientNamespace" $ns "name" $podName "keyPrefix" $prefix "permissions" $permissions -}}
