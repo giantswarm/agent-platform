@@ -6,7 +6,8 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 
 `components.toolchain-manager.versionRange` selects `>=0.8.0 <0.9.0`, the
 first toolchain-manager on helm-mcp-lib's values layout. Update installation
-BOM pins to `0.8.0`. The chart derives `oauth.resourceServer.trustedIssuers`
+BOM pins to `0.8.0`. An installation's own range or pin with a floor below
+`0.8.0-rc.6` fails the render: raise it to `>=0.8.0 <0.9.0`. The chart derives `oauth.resourceServer.trustedIssuers`
 from the platform's login in place of `auth.*`, and fails the render while an
 installation sets `toolchain-manager.auth` or
 `toolchain-manager.muster.mcpServer.requiredAudiences`: name another issuer in
