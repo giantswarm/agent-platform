@@ -2053,6 +2053,8 @@ components:  # @schema additionalProperties: true
       - defaultAgent
       - default
       - models
+      # git configures the Harnesses of the kagent release only.
+      - git
       # agent-platform-operator's values (components.agent-platform-operator);
       # the connectivity chart reads agentPlatformOrganizations, never this
       # block.
@@ -7141,15 +7143,26 @@ workspaces:
   # (workspace-manager.rbac.create, which the render keeps on). No member and no group is bound to anything, and
   # nothing is granted cluster-wide.
   organizations: []  # @schema item: object; itemRequired: [name]; itemProperties: {"name": {"type": "string"}, "memberGroups": {"type": "array", "items": {"type": "string"}}, "memberEmails": {"type": "array", "items": {"type": "string"}}, "memberDomains": {"type": "array", "items": {"type": "string"}}}
-  # The email of the GitHub App's bot account the Sessions push through, for
-  # the Co-authored-by trailer the commit-msg hook adds to every commit a
-  # Session makes: <bot user id>+<app slug>[bot]@users.noreply.github.com,
-  # where the id is the bot user's (GET /users/<app slug>[bot]), not the App's.
-  # GitHub shows that account as the commit's co-author; the trailer names the
-  # agent (<namespace>/<name>) where the runtime sets KAGENT_NAME, else
-  # "agent". Empty adds no Co-authored-by. The hook adds Agent-Session: <id>
-  # either way (docs/cli-environment.md).
-  coAuthorEmail: ""  # @schema pattern: ^([A-Za-z0-9._+-]+(\[bot\])?@[A-Za-z0-9.-]+)?$
+
+# git configures git in every agent Session the platform renders Harnesses for
+# (with workspaces.enabled: the forge CLI defaults of docs/cli-environment.md).
+git:
+  # trailers configures the commit-msg hook, defined in git configuration
+  # (git 2.54 or later; older git ignores it), that adds trailers to every
+  # commit a Session makes.
+  trailers:
+    # enabled adds the hook. It writes Agent-Session: <Session id>, read from
+    # the actor name kagent projects at /run/kagent/identity/name, and changes
+    # nothing outside a Session.
+    enabled: true
+    # coAuthorEmail is the email of the GitHub App's bot account the Sessions
+    # push through: <bot user id>+<app slug>[bot]@users.noreply.github.com,
+    # the bot user's id (GET /users/<app slug>[bot]), not the App's. Set, the
+    # hook also writes Co-authored-by: <namespace>/<name> <coAuthorEmail>, the
+    # agent named where the runtime sets KAGENT_NAMESPACE and KAGENT_NAME,
+    # else "agent"; GitHub shows the App as the commit's co-author. Empty
+    # writes no Co-authored-by.
+    coAuthorEmail: ""  # @schema pattern: ^([A-Za-z0-9._+-]+(\[bot\])?@[A-Za-z0-9.-]+)?$
 
 # Values forwarded verbatim to the workspace-manager component release
 # (giantswarm/workspace-manager), MCP only: tools appear as

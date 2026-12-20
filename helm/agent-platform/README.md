@@ -1780,7 +1780,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | workspaces.substrate.csiCompanion.cloudIdentity.aws.roleARN | string | `""` |  |
 | workspaces.substrate.csiCompanion.cloudIdentity.azure.workloadIdentityClientID | string | `""` |  |
 | workspaces.organizations | list | `[]` |  |
-| workspaces.coAuthorEmail | string | `""` |  |
+| git.trailers.enabled | bool | `true` |  |
+| git.trailers.coAuthorEmail | string | `""` |  |
 | workspace-manager.fullnameOverride | string | `"workspace-manager"` |  |
 | workspace-manager.observability.otel.endpoint | string | `"auto"` |  |
 | workspace-manager.observability.otel.protocol | string | `"auto"` |  |
