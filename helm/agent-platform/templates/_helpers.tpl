@@ -8719,16 +8719,16 @@ Whether connector-manager's range admits only releases that take
 namespaces.flux: "true", else empty. The floor is read as Flux reads it
 (agent-platform.componentRef: gitops.prereleases widens >=0.5.0 to >=0.5.0-0)
 and compared with its prerelease, unlike componentFloorAtLeast: a floor of
-0.5.0-0 or 0.5.0-rc.N admits release candidates before 0.5.0. A branch
-build's floor (X.Y.Z-r<branch-hash>t<time>h<sha>) says nothing about the
-values its chart takes, and its prerelease sorts by the hash: none counts, as
-for agent-manager's fluxNamespace floor (agent-platform.agentManager.organizations).
+0.5.0-0 or 0.5.0-rc.N admits release candidates before 0.5.0. The threshold is a
+release, so every prerelease of 0.5.0, a branch build's
+(X.Y.Z-r<branch-hash>t<time>h<sha>) included, sorts below it, and a branch
+build of a later version (0.5.1-r…) above it, as its code follows 0.5.0.
 Usage: include "agent-platform.connectorManager.takesFluxNamespace" .
 */}}
 {{- define "agent-platform.connectorManager.takesFluxNamespace" -}}
 {{- $range := (include "agent-platform.componentRef" (dict "root" . "key" "connector-manager") | fromJson).range -}}
 {{- $floor := include "agent-platform.semverRangeFloor" $range -}}
-{{- if and $floor (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $floor).Prerelease))) (ge ((semver $floor).Compare (semver (include "agent-platform.connectorManager.fluxNamespaceFloor" .))) 0) -}}true{{- end -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver (include "agent-platform.connectorManager.fluxNamespaceFloor" .))) 0) -}}true{{- end -}}
 {{- end -}}
 
 {{/*

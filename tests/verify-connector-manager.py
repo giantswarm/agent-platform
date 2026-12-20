@@ -247,7 +247,13 @@ def test_flux_namespace(meta: str) -> None:
     at_floor = ["--set", f"components.{NAME}.versionRange=>=0.5.0 <0.6.0"]
     spec = flux_values(meta, at_floor)
     expect(spec["values"]["namespaces"].get("flux"), flux, "the organizations on, fluxNamespace set, floor 0.5.0: namespaces.flux")
-    ok("namespaces.flux is agentPlatformOrganizations.fluxNamespace with the organizations on, no remote target and connector-manager 0.5.0")
+    # Floors above 0.5.0 by SemVer: a later release, a later version's release candidate, a branch
+    # build of a later version (its prerelease sorts after 0.5.0 whatever the hash).
+    for floor in (">=0.5.1 <0.6.0", ">=0.6.0-rc.1 <0.7.0", "0.5.1-rabc123t20261220120000h1234567"):
+        ns = flux_values(meta, ["--set", f"components.{NAME}.versionRange={floor}"])["values"]["namespaces"]
+        expect(ns.get("flux"), flux, f"connector-manager range {floor!r}: namespaces.flux")
+    ok("namespaces.flux is agentPlatformOrganizations.fluxNamespace with the organizations on, no remote target and a connector-manager floor "
+       "of 0.5.0 or later (a later release, release candidate or branch build)")
 
     remote = ["--set", "gitops.target.kubeConfig.secretRef.name=wc-kubeconfig", "--set", "gitops.target.name=wc"]
     for what, extra, prefix in (
@@ -266,6 +272,7 @@ def test_flux_namespace(meta: str) -> None:
         (">=0.4.2 <0.5.0", ["--set", f"components.{NAME}.versionRange=>=0.4.2 <0.5.0"]),
         (">=0.5.0-0 <0.6.0", ["--set", f"components.{NAME}.versionRange=>=0.5.0-0 <0.6.0"]),
         (">=0.5.0-rc.1 <0.6.0", ["--set", f"components.{NAME}.versionRange=>=0.5.0-rc.1 <0.6.0"]),
+        ("a branch build of 0.5.0", ["--set", f"components.{NAME}.versionRange=0.5.0-rabc123t20261220120000h1234567"]),
         (">=0.5.0 <0.6.0 widened by gitops.prereleases", [*at_floor, "--set", "gitops.prereleases=true"]),
     ):
         ns = flux_values(meta, extra)["values"]["namespaces"]
