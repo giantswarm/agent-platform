@@ -2074,6 +2074,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | mcp-kubernetes.mcpServer.managementCluster | string | `""` |  |
 | mcp-kubernetes.mcpServer.displayName | string | `"Kubernetes"` |  |
 | mcp-kubernetes.mcpServer.description | string | `"Resources, events and pod logs of this installation's cluster, and the health of its workload clusters"` |  |
+| mcp-kubernetes.mcpServer.url | string | `""` |  |
 | mcp-kubernetes.mcpServer.auth.grantScope | string | `"subject"` |  |
 | mcp-kubernetes.mcpServer.auth.authorizationServer | object | `{}` |  |
 | mcp-kubernetes.mcpServer.approval.rule | string | `"Ask"` |  |

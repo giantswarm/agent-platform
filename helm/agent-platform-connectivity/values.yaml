@@ -4051,18 +4051,25 @@ mcp-kubernetes:  # @schema skipProperties: true; additionalProperties: true
     # What the Dev Portal shows under the name (the MCPServer's
     # spec.description), at most 500 characters. Empty renders none.
     description: "Resources, events and pod logs of this installation's cluster, and the health of its workload clusters"
+    # The URL muster calls the server on (spec.url), rendered as written.
+    # Empty: the in-cluster Service URL. With the server's OAuth on, set it to
+    # the server's public endpoint, mcp-kubernetes' mcpKubernetes.oauth.baseURL
+    # followed by /mcp: muster then discovers the resource and the
+    # authorization server from the server's own RFC 9728 metadata on that
+    # origin, sends that resource (RFC 8707, an https URL) in the sign-in, and
+    # gives a subject-scoped grant to every session of the person. On the
+    # in-cluster URL the sign-in carries an http resource the server refuses,
+    # and the grant serves only the session that signed in. muster reaches the
+    # public endpoint through the edge.
+    url: ""
     # The MCPServer's OAuth settings beside its sign-in at the server's own
     # authorization server (spec.auth, with the server's OAuth on), named as an
     # agent-platform-mcps entry names them. grantScope subject files a person's
     # sign-in under the person, so every session of theirs uses it, their
     # agents' Sessions included, which reach muster on a session of their own
     # with the Actor's JWT (giantswarm/giantswarm#39102). authorizationServer
-    # pins the issuer the grant is filed under (issuer: the server's public
-    # URL, mcp-kubernetes' mcpKubernetes.oauth.baseURL; grantScope: subject),
-    # rendered as written: muster reaches the server on its in-cluster Service
-    # URL, and gives a discovered subject-scoped grant to another session only
-    # when its resource is on that URL's origin. Unset, nothing is pinned and
-    # the grant serves the session that signed in.
+    # is rendered as written, for an authorization server muster cannot
+    # discover; with url on the public endpoint mcp-kubernetes needs none.
     auth:
       grantScope: subject
       authorizationServer: {}
