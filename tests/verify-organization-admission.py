@@ -93,7 +93,8 @@ policy holds:
   credential-api:manager, each by its own RoleBinding, connector-manager
   with credential-api:manager in the same RoleBinding as agent-manager and
   with no subject of another ClusterRole (credentialApi.managers, which the
-  meta chart derives with credential-api on), and muster with its Secret reader
+  meta chart derives with credential-api on), credential-api's ServiceAccount
+  with credential-api:writer alone, and muster with its Secret reader
   (agentPlatformOrganizations.musterSecretReader, which the meta chart
   derives with muster on); a cluster-admin binds
   none of them there, nor does an organization admin, whom RBAC lets bind
@@ -220,6 +221,11 @@ CREDENTIAL_API_MANAGERS = ["--set-json", "credentialApi.managers=" + json.dumps(
 # muster's Secret reader, as the meta chart derives it with muster on
 # (agent-platform.operator.musterSecretReader): muster reads the key a
 # connector of the organization names.
+# credential-api's ServiceAccount, which the meta chart binds to
+# credential-api:writer beside the managers (credentialApi.serviceAccountName
+# in credentialApi.namespace, their defaults here): it writes the Secret of a
+# manager's operation by impersonating the person.
+CREDENTIAL_API_NS, CREDENTIAL_API, CREDENTIAL_API_WRITER = "agent-platform-credential-api", "credential-api", "credential-api:writer"
 MUSTER, MUSTER_READER = "muster", "muster-secret-reader"
 MUSTER_READER_PAIR = ["--set-json", "agentPlatformOrganizations.musterSecretReader=" + json.dumps(
     {"clusterRole": MUSTER_READER, "serviceAccount": {"namespace": RELEASE_NS, "name": MUSTER}})]
@@ -992,10 +998,25 @@ def prove_operator():
     case("the operator binds connector-manager to nothing but credential-api:manager",
          create(rb(AM_READER, ORG, role=AM_READER, subjects=cm), as_=OP),
          "agent-platform-organization-operator-objects", "to one of its own ClusterRoles")
+    writer = [{"kind": "ServiceAccount", "name": CREDENTIAL_API, "namespace": CREDENTIAL_API_NS}]
+    case("the operator binds credential-api to credential-api:writer by a RoleBinding named after it",
+         create(rb(CREDENTIAL_API_WRITER, ORG, role=CREDENTIAL_API_WRITER, subjects=writer), as_=OP))
+    case("the operator binds credential-api to nothing but credential-api:writer",
+         create(rb(CREDENTIAL_API_MANAGER, ORG, role=CREDENTIAL_API_MANAGER, subjects=writer), as_=OP),
+         "agent-platform-organization-operator-objects", "to one of its own ClusterRoles")
+    case("the operator binds no manager to credential-api:writer",
+         create(rb(CREDENTIAL_API_WRITER, ORG, role=CREDENTIAL_API_WRITER, subjects=am), as_=OP),
+         "agent-platform-organization-operator-objects", "to one of its own ClusterRoles")
+    case("the operator binds credential-api to credential-api:writer with no manager beside it",
+         create(rb(CREDENTIAL_API_WRITER, ORG, role=CREDENTIAL_API_WRITER, subjects=writer + cm), as_=OP),
+         "agent-platform-organization-operator-objects", f"refused: {ORG}/{CREDENTIAL_API_WRITER} to ClusterRole {CREDENTIAL_API_WRITER}")
+    case("an organization admin, whom RBAC lets bind the release reader, binds no credential-api ServiceAccount",
+         create(rb(AM_READER, ORG, role=AM_READER, subjects=writer), *ADMIN),
+         "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {CREDENTIAL_API_NS}/{CREDENTIAL_API}")
     case("an organization admin, whom RBAC lets bind the release reader, binds no connector-manager ServiceAccount",
          create(rb(AM_READER, ORG, role=AM_READER, subjects=cm), *ADMIN),
          "agent-platform-organization-rolebinding-subjects", f"ServiceAccount {RELEASE_NS}/{CONNECTOR_MANAGER}")
-    for role in (READER, AM_READER, CREDENTIAL_API_MANAGER, MUSTER_READER):
+    for role in (READER, AM_READER, CREDENTIAL_API_MANAGER, CREDENTIAL_API_WRITER, MUSTER_READER):
         case(f"the operator binds {role} to no other subject",
              create(rb(role, ORG, role=role), as_=OP),
              "agent-platform-organization-operator-objects", f"to its own ServiceAccounts only; refused: {ORG}/{role}")

@@ -255,7 +255,10 @@ connectivity chart's admission policies admit these pairs and no other
   - agent-manager, connector-manager and model-manager, with credential-api:manager, each
     while it and credential-api are on (agent-platform.operator.credentialApiManagers):
     they open credential-api operations for the organization's models,
-    egress policies and connectors.
+    egress policies and connectors; and credential-api's ServiceAccount
+    with credential-api:writer beside them, which writes the Secret of such
+    an operation by impersonating the person (Secret create and update, as a
+    person only).
 Empty while the operator keeps no bindings (agent-platform.operator.keepsBindings).
 Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray
 */}}
@@ -277,6 +280,8 @@ Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArra
 {{- $subjects = append $subjects (dict "kind" "ServiceAccount" "namespace" .namespace "name" .name) -}}
 {{- end -}}
 {{- $out = append $out (dict "clusterRoleName" "credential-api:manager" "subjects" $subjects) -}}
+{{- $writer := include "agent-platform.credentialApi.serviceAccount" $ | fromJson -}}
+{{- $out = append $out (dict "clusterRoleName" "credential-api:writer" "subjects" (list (dict "kind" "ServiceAccount" "namespace" $writer.namespace "name" $writer.name))) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -669,6 +674,32 @@ proven on a target); then agent-manager, connector-manager and model-manager
 while each is on.
 Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 */}}
+{{/*
+credential-api's ServiceAccount, as JSON {namespace, name}: bound to
+credential-api:writer wherever a manager is bound to credential-api:manager.
+Usage: include "agent-platform.credentialApi.serviceAccount" . | fromJson
+*/}}
+{{- define "agent-platform.credentialApi.serviceAccount" -}}
+{{- dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .Values.components) "name" (dig "serviceAccount" "name" "credential-api" (index .Values "credential-api" | default dict)) | toJson -}}
+{{- end -}}
+
+{{/*
+How the installation's API server maps a person's ID token to a Kubernetes
+user, as a structured authentication issuer's claimMappings: the username
+claim is kagent.controller.auth.userIdClaim (email on Giant Swarm
+installations), the username and groups prefixes and the groups claim
+kagent.controller.authorization's usernamePrefix, groupsClaim and
+groupsPrefix, the values kagent-extensions maps people with.
+Usage: include "agent-platform.apiServerClaimMappings" . | fromJson
+*/}}
+{{- define "agent-platform.apiServerClaimMappings" -}}
+{{- $kagent := .Values.kagent | default dict -}}
+{{- $authz := dig "controller" "authorization" dict $kagent | default dict -}}
+{{- dict
+  "username" (dict "claim" (dig "controller" "auth" "userIdClaim" "email" $kagent) "prefix" (toString (dig "usernamePrefix" "" $authz)))
+  "groups" (dict "claim" (toString (dig "groupsClaim" "groups" $authz)) "prefix" (toString (dig "groupsPrefix" "" $authz))) | toJson -}}
+{{- end -}}
+
 {{- define "agent-platform.operator.credentialApiManagers" -}}
 {{- $out := list -}}
 {{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (not (include "agent-platform.targetSecretName" .)) -}}
@@ -891,7 +922,7 @@ overwrite would hide a values file that still spells the old key.
     controller.sessionToolImageRepositories comes from
     agent-platform.kagent.sessionToolImages.
   connector-manager: the login (oauth.resourceServer.authorizationServers,
-    and oauth.authorizationServer.openIDProvider where global.identity
+    oauth.resourceServer.trustedIssuers, and oauth.authorizationServer.openIDProvider where global.identity
     leaves it unset), muster's namespace and the
     namespaces muster serves, muster's public URL and callback path, the
     musterPeers and commit mode from muster's token broker
@@ -945,7 +976,7 @@ overwrite would hide a values file that still spells the old key.
     atelet.imageCache.pinnedImages is NOT derived here: the kagent release's
     ConfigMap kagent-images feeds it through the HelmRelease's valuesFrom
     (components.substrate.valuesFromRefs), so no copy of a digest lives here.
-Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key) | fromJson
+Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson
 */}}
 {{- define "agent-platform.componentDerivedValues" -}}
 {{- $derived := dict -}}
@@ -958,9 +989,13 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- $issuer := dig "global" "identity" "issuerUrl" "" $configuration | default $login.issuerURL -}}
 {{- $oauth := dict -}}
 {{- if not (dig "oauth" "issuer" "" $values) }}{{ $_ := set $oauth "issuer" $issuer }}{{ end -}}
-{{- $audiences := dig "global" "identity" "kubernetes" "audiences" list $configuration -}}
-{{- if and $audiences (not (dig "oauth" "kubernetesAudience" "" $values)) }}{{ $_ := set $oauth "kubernetesAudience" (first $audiences) }}{{ end -}}
 {{- $_ := set $derived "oauth" $oauth -}}
+{{- if dig "oauth" "kubernetesAudience" "" $values -}}
+{{- fail "credential-api.oauth.kubernetesAudience is gone: credential-api's sign-in token is for credential-api alone, and it writes a person's Secret by impersonating the person (credential-api.claimMappings, derived from kagent.controller.auth.userIdClaim and kagent.controller.authorization); see docs/credential-api.md" -}}
+{{- end -}}
+{{- if not (hasKey $values "claimMappings") -}}
+{{- $_ := set $derived "claimMappings" (include "agent-platform.apiServerClaimMappings" .root | fromJson) -}}
+{{- end -}}
 {{- range $removed := list "managers" "tenancy" "platformNamespace" "ownerLabels" "listingAccess" "namespaceSelector" "destinationList" "auditCapacity" "auditRetention" -}}
 {{- if hasKey $values $removed -}}
 {{- fail (printf "credential-api.%s is gone: credential-api takes credential values only, and Kubernetes RBAC decides where a manager may open operations (ClusterRole credential-api:manager, bound per namespace); see docs/credential-api.md" $removed) -}}
@@ -1274,7 +1309,8 @@ the connectivity chart's admission policies admit that binding from this list. *
 {{- $managers = append $managers $modelManager -}}
 {{- end -}}
 {{- end -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" $managers) -}}
+{{- $writer := include "agent-platform.credentialApi.serviceAccount" .root | fromJson -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" $writer.namespace "serviceAccountName" $writer.name "managers" $managers) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -1483,7 +1519,7 @@ own entry of that name would declare it twice: the render fails. */ -}}
 {{- $derived = include "agent-platform.toolchainManager.derived" .root | fromJson -}}
 {{- end -}}
 {{- if eq .name "connector-manager" -}}
-{{- $derived = include "agent-platform.connectorManager.derived" .root | fromJson -}}
+{{- $derived = include "agent-platform.connectorManager.derived" . | fromJson -}}
 {{- end -}}
 {{- if eq .name "skill-manager" -}}
 {{- /* The skill sources: the platform's first, then skillManager.sources
@@ -2803,17 +2839,23 @@ the manager's it is no pod of the namespace the entry admits. */ -}}
 {{/*
 The issuer the connector-manager validates ID tokens of, while its OAuth is on
 (oauth.enabled, the chart's default): its own
-oauth.authorizationServer.openIDProvider.issuer, else
-global.identity.issuerUrl, else muster's login
-(agent-platform.identity.musterLogin). Empty with its OAuth off or no issuer
-named.
+oauth.authorizationServer.openIDProvider.issuer, else the forwarded global
+identity (the component's issuer overrides the platform's). Without a platform
+issuer, the Dex provider gets muster's login directly, ahead of global values.
+Empty with its OAuth off or no issuer named.
 Usage: include "agent-platform.connectorManager.issuer" .
 */}}
 {{- define "agent-platform.connectorManager.issuer" -}}
 {{- $cm := index .Values "connector-manager" | default dict -}}
 {{- if dig "oauth" "enabled" true $cm -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
-{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
+{{- $identity := dig "identity" dict (.Values.global | default dict) -}}
+{{- $provider := dig "oauth" "authorizationServer" "openIDProvider" dict $cm | default dict -}}
+{{- $issuer := dig "global" "identity" "issuerUrl" "" $cm | default $identity.issuerUrl -}}
+{{- if and (not $identity.issuerUrl) $login.issuerURL (eq ($provider.type | default ($identity.type | default "dex")) "dex") -}}
+{{- $issuer = $login.issuerURL -}}
+{{- end -}}
+{{- $provider.issuer | default $issuer | default ($login.issuerURL | default "") -}}
 {{- end -}}
 {{- end -}}
 
@@ -2860,15 +2902,16 @@ chart's default):
   trailing slash, as ID tokens name it], unless the block lists its own:
   helm-mcp-lib requires it while oauth.authorizationServer.enabled is false,
   connector-manager's default;
+- oauth.resourceServer.trustedIssuers: the Dex issuer, keys endpoint, token
+  headers, audiences and CA needed to accept the person's ID token. An
+  installation's own list stands, including an empty one;
 - oauth.authorizationServer.openIDProvider.issuer and .client.id from muster's
   login (agent-platform.identity.musterLogin), each only where the block and
   global.identity leave it unset and for the dex provider (the block's
   openIDProvider.type, else global.identity.type, else dex), as
   agent-platform.identity.applyLayout fills model-manager's. connector-manager
   is a resource server only: no client Secret, no authorization server
-  issuer. The chart reads global.identity itself, the issuer's CA
-  (global.identity.ca) included, and derives the trusted issuer's audiences
-  from the client and global.identity.kubernetes.audiences;
+  issuer. The chart reads global.identity itself;
   muster.mcpServer.auth.requiredAudiences comes from
   agent-platform.identity.defaults. Nothing derives oauth.encryptionKey or
   credentials.apiURL: connector-manager's chart generates its own key from
@@ -2928,12 +2971,13 @@ chart's default):
   the manager fails the render, as do more than one audience and another
   secret key. With OAuth off, or without the client, commit mode stays off.
 Emits JSON, {} while the component is off.
-Usage: include "agent-platform.connectorManager.derived" . | fromJson
+Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values" $vals) | fromJson
 */}}
 {{- define "agent-platform.connectorManager.derived" -}}
 {{- $out := dict -}}
+{{- $cm := .values -}}
+{{- with .root -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
-{{- $cm := index .Values "connector-manager" | default dict -}}
 {{- $identity := dig "identity" dict (.Values.global | default dict) -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
 {{- $oauthOn := dig "oauth" "enabled" true $cm -}}
@@ -2946,13 +2990,16 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- if not $issuer -}}
 {{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.authorizationServer.openIDProvider.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
 {{- end -}}
-{{- $oauth := dict -}}
-{{- if not (dig "resourceServer" "authorizationServers" list $ownOauth) -}}
-{{- $_ := set $oauth "resourceServer" (dict "authorizationServers" (list (trimSuffix "/" $issuer))) -}}
+{{- $issuer = trimSuffix "/" $issuer -}}
+{{- $resourceServer := dict -}}
+{{- $ownResourceServer := dig "resourceServer" dict $ownOauth | default dict -}}
+{{- if not $ownResourceServer.authorizationServers -}}
+{{- $_ := set $resourceServer "authorizationServers" (list $issuer) -}}
 {{- end -}}
 {{- $ownProvider := dig "authorizationServer" "openIDProvider" dict $ownOauth | default dict -}}
+{{- $isDex := eq (toString ($ownProvider.type | default ($identity.type | default "dex"))) "dex" -}}
 {{- $provider := dict -}}
-{{- if and $login (eq (toString ($ownProvider.type | default ($identity.type | default "dex"))) "dex") -}}
+{{- if and $login $isDex -}}
 {{- if and $login.issuerURL (not $ownProvider.issuer) (not $identity.issuerUrl) -}}
 {{- $_ := set $provider "issuer" $login.issuerURL -}}
 {{- end -}}
@@ -2960,6 +3007,72 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $_ := set $provider "client" (dict "id" $login.clientID) -}}
 {{- end -}}
 {{- end -}}
+{{- $effectiveIdentity := dig "global" "identity" dict $cm -}}
+{{- $effectiveType := $ownProvider.type | default ($effectiveIdentity.type | default "dex") -}}
+{{- $mayOverrideTrust := false -}}
+{{- $trustInputs := list "oauth.enabled" "oauth.authorizationServer.enabled"
+      "oauth.authorizationServer.openIDProvider.type" "oauth.authorizationServer.openIDProvider.issuer"
+      "oauth.authorizationServer.openIDProvider.client.id" "oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef"
+      "oauth.resourceServer.trustedIssuers" "oauth.resourceServer.requireResourceAccessTokens"
+      "global.identity.type" "global.identity.issuerUrl" "global.identity.clientId"
+      "global.identity.ca.secretName" "global.identity.ca.key" "global.identity.kubernetes.audiences"
+      "muster.mcpServer.auth.requiredAudiences" -}}
+{{- range (dig "valuesFromRefs" list (index .Values.components "connector-manager")) -}}
+{{- /* Flux resolves references later. Nonliteral data can assign additional
+     keys through Helm's parser. Escaped dots are part of a key, so treat
+     them like slashes here. Strip indexes before comparing each path with
+     the trust inputs and their ancestors. */ -}}
+{{- $path := replace "\\." "/" (.targetPath | default "") -}}
+{{- $segment := "[A-Za-z0-9_/-]+([[][0-9]{1,5}[]])*" -}}
+{{- if not (and (eq .literal true) (regexMatch (printf "^%s([.]%s)*$" $segment $segment) $path)) -}}
+{{- $mayOverrideTrust = true -}}
+{{- end -}}
+{{- $path = regexReplaceAll "[[][0-9]{1,5}[]]" $path "" -}}
+{{- range $input := $trustInputs -}}
+{{- if or (hasPrefix (printf "%s." $input) (printf "%s." $path)) (hasPrefix (printf "%s." $path) (printf "%s." $input)) -}}
+{{- $mayOverrideTrust = true -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if and (not $mayOverrideTrust) (eq $effectiveType "dex") (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}
+{{- /* helm-mcp-lib 0.10 requires explicit trust. Preserve the Dex ID tokens
+     that its earlier OpenID Provider fallback accepts. */ -}}
+{{- $effectiveProvider := mergeOverwrite (deepCopy $ownProvider) $provider -}}
+{{- $trustedIssuer := $effectiveProvider.issuer | default ($effectiveIdentity.issuerUrl | default "") | trimSuffix "/" -}}
+{{- $clientID := dig "client" "id" "" $effectiveProvider | default ($effectiveIdentity.clientId | default "") -}}
+{{- $kubeAudiences := dig "kubernetes" "audiences" list $effectiveIdentity -}}
+{{- $audienceCandidates := concat (list $clientID) $kubeAudiences -}}
+{{- $audiences := $audienceCandidates | compact | uniq -}}
+{{- if not $audiences -}}
+{{- fail "connector-manager's derived Dex trust needs a client ID or Kubernetes audiences: set global.identity.clientId or global.identity.kubernetes.audiences" -}}
+{{- end -}}
+{{- /* connector-manager checks this only for an implicit issuer. Keep the
+     registration's requested audiences within the trust derived here. */ -}}
+{{- range (dig "muster" "mcpServer" "auth" "requiredAudiences" list $cm | default $kubeAudiences) -}}
+{{- if not (has . $audienceCandidates) -}}
+{{- fail (printf "connector-manager.muster.mcpServer.auth.requiredAudiences names %s, which the derived Dex issuer does not accept (it accepts %s): set connector-manager.oauth.resourceServer.trustedIssuers with every required audience" . (toJson $audiences)) -}}
+{{- end -}}
+{{- end -}}
+{{- if $trustedIssuer -}}
+{{- if not $ownResourceServer.authorizationServers -}}
+{{- $_ := set $resourceServer "authorizationServers" (list $trustedIssuer) -}}
+{{- end -}}
+{{- /* The old library trims a trailing slash for the keys URI after
+     connector-manager has normalized the token issuer. */ -}}
+{{- $entry := dict "issuer" $trustedIssuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $trustedIssuer)) "openIDProvider" true "audiences" $audiences
+      "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $trustedIssuer).hostname) -}}
+{{- $ca := dig "certificateAuthority" "secretKeyRef" dict $ownProvider | default dict -}}
+{{- if $ca.name -}}
+{{- $key := required "connector-manager.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.key is required with its name" (dig "key" "ca.crt" $ca) -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $ca.name "key" $key)) -}}
+{{- else if dig "ca" "secretName" "" $effectiveIdentity -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $effectiveIdentity.ca.secretName "key" ($effectiveIdentity.ca.key | default "ca.crt"))) -}}
+{{- end -}}
+{{- $_ := set $resourceServer "trustedIssuers" (list $entry) -}}
+{{- end -}}
+{{- end -}}
+{{- $oauth := dict -}}
+{{- with $resourceServer -}}{{- $_ := set $oauth "resourceServer" . -}}{{- end -}}
 {{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
 {{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
@@ -3055,6 +3168,7 @@ the release unchanged, and nothing is derived without muster. */ -}}
 {{- $_ := set $x "existingSecret" (toString $ref.name) -}}
 {{- end -}}
 {{- with $x -}}{{- $_ := set $out "github" (dict "tokenExchange" .) -}}{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
