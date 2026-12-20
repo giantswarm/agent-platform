@@ -30,6 +30,16 @@ case below pins one property of that:
   takes it), and absent otherwise: the organizations off or on, and the change-over with
   muster below 5.75.0-rc.1;
   namespaces.default follows muster.muster.namespace and inKagentNamespace;
+- namespaces.flux, the namespace whose organization Kustomizations connector-manager follows
+  to commit an organization's connector (giantswarm/connector-manager#86), is
+  agentPlatformOrganizations.fluxNamespace with the organizations on, no remote target and a
+  connector-manager floor of 0.5.0; absent with fluxNamespace empty, the organizations off, a
+  remote target, or a floor below 0.5.0, a 0.5.0 prerelease and gitops.prereleases' widening
+  included (the render passes); an own equal value renders, an own empty one is dropped, one
+  that differs fails naming the key, with muster off too; the connector-manager chart the
+  default range selects renders, from the forwarded values, a Role in that namespace that lists
+  Kustomizations and its RoleBinding to the ServiceAccount its Deployment runs as (this pulls
+  the chart);
 - the governance entry muster gets for connector-manager: the reads list_connectors and
   get_connector are safe, and get_info, which 0.3.0 removed, is not;
 - muster.url and muster.oauthCallbackPath from muster's mcpClient while it is on;
@@ -204,6 +214,118 @@ def test_connector_manager_default_and_bom(meta: str) -> None:
     ok("the connector-manager source renders its 0.5 range and BOM pin, with namespaces.flux unset by default")
 
 
+def flux_values(meta: str, flags: list, prefix: str = "") -> dict:
+    """connector-manager's release values with the organizations' Flux namespace set (a remote
+    target prefixes the child names)."""
+    d = documents(helm(meta, [*ON, *IDENTITY, *ORGANIZATIONS, *flags]))
+    hr = d.get(("HelmRelease", f"{prefix}{NAME}"))
+    if not hr:
+        fail(f"no HelmRelease {prefix}{NAME} with {' '.join(flags)}")
+    return hr["spec"]
+
+
+def component_render(spec: dict, version: str) -> list:
+    """The connector-manager chart at version (a range selects its newest release), rendered with
+    the values the meta chart's HelmRelease forwards, as its documents."""
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(f"{tmp}/values.yaml", "w", encoding="utf-8") as f:
+            yaml.safe_dump(spec["values"], f)
+        r = subprocess.run([HELM, "pull", f"{REPOSITORY}/{NAME}", "--version", version, "--untar", "-d", tmp], capture_output=True, text=True)
+        if r.returncode != 0:
+            fail(f"helm pull {NAME} {version!r}: {r.stderr}")
+        r = subprocess.run([HELM, "template", spec["releaseName"], f"{tmp}/{NAME}", "-n", NS, "-f", f"{tmp}/values.yaml"],
+                           capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f"the {NAME} chart {version!r} refuses the forwarded values:\n{r.stderr}")
+    return [d for d in yaml.safe_load_all(r.stdout) if d and "kind" in d]
+
+
+def test_flux_namespace(meta: str) -> None:
+    """namespaces.flux, the organizations' Flux namespace connector-manager follows their
+    Kustomizations in (commit mode, connector-manager 0.5.0 and later)."""
+    flux = "flux-giantswarm"
+    at_floor = ["--set", f"components.{NAME}.versionRange=>=0.5.0 <0.6.0"]
+    spec = flux_values(meta, at_floor)
+    expect(spec["values"]["namespaces"].get("flux"), flux, "the organizations on, fluxNamespace set, floor 0.5.0: namespaces.flux")
+    # Floors above 0.5.0 by SemVer: a later release, a later version's release candidate, a branch
+    # build of a later version (its prerelease sorts after 0.5.0 whatever the hash).
+    for floor in (">=0.5.1 <0.6.0", ">=0.6.0-rc.1 <0.7.0", "0.5.1-rabc123t20261220120000h1234567"):
+        ns = flux_values(meta, ["--set", f"components.{NAME}.versionRange={floor}"])["values"]["namespaces"]
+        expect(ns.get("flux"), flux, f"connector-manager range {floor!r}: namespaces.flux")
+    ok("namespaces.flux is agentPlatformOrganizations.fluxNamespace with the organizations on, no remote target and a connector-manager floor "
+       "of 0.5.0 or later (a later release, release candidate or branch build)")
+
+    remote = ["--set", "gitops.target.kubeConfig.secretRef.name=wc-kubeconfig", "--set", "gitops.target.name=wc"]
+    for what, extra, prefix in (
+        ("fluxNamespace empty", ["--set", "agentPlatformOrganizations.fluxNamespace="], ""),
+        ("the organizations off", ["--set", "agentPlatformOrganizations.enabled=false"], ""),
+        ("a remote target", remote, "wc-"),
+    ):
+        ns = flux_values(meta, [*at_floor, *extra], prefix)["values"]["namespaces"]
+        expect("flux" in ns, False, f"{what}: namespaces.flux is absent ({ns})")
+    ok("no namespaces.flux with fluxNamespace empty, the organizations off, or a remote target")
+
+    # Floors below 0.5.0, prereleases of 0.5.0 included (they admit release candidates that may not
+    # take the key), and 0.5.0 widened by gitops.prereleases to 0.5.0-0.
+    for what, extra in (
+        (">=0.4.0 <0.6.0", ["--set", f"components.{NAME}.versionRange=>=0.4.0 <0.6.0"]),
+        (">=0.4.2 <0.5.0", ["--set", f"components.{NAME}.versionRange=>=0.4.2 <0.5.0"]),
+        (">=0.5.0-0 <0.6.0", ["--set", f"components.{NAME}.versionRange=>=0.5.0-0 <0.6.0"]),
+        (">=0.5.0-rc.1 <0.6.0", ["--set", f"components.{NAME}.versionRange=>=0.5.0-rc.1 <0.6.0"]),
+        ("a branch build of 0.5.0", ["--set", f"components.{NAME}.versionRange=0.5.0-rabc123t20261220120000h1234567"]),
+        (">=0.5.0 <0.6.0 widened by gitops.prereleases", [*at_floor, "--set", "gitops.prereleases=true"]),
+    ):
+        ns = flux_values(meta, extra)["values"]["namespaces"]
+        expect("flux" in ns, False, f"connector-manager range {what}, fluxNamespace set: namespaces.flux is absent ({ns})")
+    ok("below connector-manager 0.5.0, its release candidates included, nothing is derived and the render passes")
+
+    own = flux_values(meta, [*at_floor, "--set", f"{NAME}.namespaces.flux={flux}"])
+    expect(own["values"]["namespaces"].get("flux"), flux, "an own namespaces.flux equal to the derived one")
+    # An own empty value is unset: it renders, and nothing empty reaches the release.
+    for what, extra in (
+        ("fluxNamespace set", []),
+        ("fluxNamespace empty", ["--set", "agentPlatformOrganizations.fluxNamespace="]),
+        ("muster off", ["--set", "components.muster.enabled=false"]),
+    ):
+        vals = flux_values(meta, [*at_floor, "--set", f"{NAME}.namespaces.flux=", *extra])["values"]
+        want = flux if not extra else None
+        expect((vals.get("namespaces") or {}).get("flux"), want, f"an own empty namespaces.flux, {what}: namespaces.flux")
+    for what, extra in (
+        ("another namespace", ["--set", f"{NAME}.namespaces.flux=elsewhere"]),
+        ("one without fluxNamespace", ["--set", f"{NAME}.namespaces.flux={flux}", "--set", "agentPlatformOrganizations.fluxNamespace="]),
+        ("one below connector-manager 0.5.0", ["--set", f"{NAME}.namespaces.flux={flux}", "--set", f"components.{NAME}.versionRange=>=0.4.0 <0.6.0"]),
+        ("one at a 0.5.0 prerelease floor", ["--set", f"{NAME}.namespaces.flux={flux}", "--set", f"components.{NAME}.versionRange=>=0.5.0-0 <0.6.0"]),
+        ("one with muster off", ["--set", f"{NAME}.namespaces.flux={flux}", "--set", "components.muster.enabled=false"]),
+    ):
+        err = helm(meta, [*ON, *IDENTITY, *ORGANIZATIONS, *at_floor, *extra], expect_fail=True)
+        if "connector-manager.namespaces.flux" not in err or "differs" not in err:
+            fail(f"an own namespaces.flux, {what}, failed for the wrong reason:\n{err}")
+    ok("an own namespaces.flux equal to the derived one renders, an empty one is dropped; one that differs fails naming "
+       "connector-manager.namespaces.flux, with muster off too")
+
+    # The chart the default range selects, with the values the release forwards.
+    default = flux_values(meta, [])
+    rng = documents(helm(meta, [*ON, *IDENTITY, *ORGANIZATIONS]))[("OCIRepository", NAME)]["spec"]["ref"]["semver"]
+    docs = component_render(default, rng)
+    # The account the workload runs as, not merely a ServiceAccount object of the chart.
+    pods = [d["spec"]["template"]["spec"] for d in docs if d["kind"] == "Deployment"]
+    if len(pods) != 1:
+        fail(f"the {NAME} chart {rng!r} renders {len(pods)} Deployments, want one")
+    sa = [pods[0].get("serviceAccountName") or "default"]
+    if sa[0] == "default" or not any(d["kind"] == "ServiceAccount" and d["metadata"]["name"] == sa[0] for d in docs):
+        fail(f"the {NAME} Deployment runs as {sa[0]!r}, not a ServiceAccount the chart renders")
+    roles = [d for d in docs if d["kind"] == "Role" and d["metadata"].get("namespace") == flux
+             and any("kustomize.toolkit.fluxcd.io" in r.get("apiGroups", []) and "kustomizations" in r.get("resources", [])
+                     and "list" in r.get("verbs", []) for r in d.get("rules") or [])]
+    if len(roles) != 1:
+        fail(f"the {NAME} chart {rng!r} renders {len(roles)} Roles in {flux} that list Kustomizations, want one")
+    bindings = [d for d in docs if d["kind"] == "RoleBinding" and d["metadata"].get("namespace") == flux
+                and d["roleRef"] == {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": roles[0]["metadata"]["name"]}]
+    expect([b["subjects"] for b in bindings], [[{"kind": "ServiceAccount", "name": sa[0], "namespace": NS}]],
+           f"the RoleBinding in {flux} of that Role, to connector-manager's ServiceAccount")
+    ok(f"the {NAME} chart {rng!r} renders a Role in {flux} that lists Kustomizations and its RoleBinding to {NS}/{sa[0]}")
+
+
 def main(meta: str) -> int:
     test_approval_skill_uses_etag()
     test_connector_manager_default_and_bom(meta)
@@ -311,7 +433,6 @@ def main(meta: str) -> int:
         ns = rel[NAME]["values"]["namespaces"]
         expect((ns.get("selector"), ns.get("public")), (org, want_public),
                f"{what}: connector-manager's namespaces.selector (the organization selector) and namespaces.public")
-        expect("flux" in ns, False, f"{what}: connector-manager must not derive namespaces.flux")
     rel = releases(meta, [*IDENTITY, "--set", "components.muster.inKagentNamespace=true", "--set", "components.kagent.enabled=true", "--set", "kagent.namespaceOverride=kagent"])
     expect(rel[NAME]["values"]["namespaces"], {"default": "kagent"}, "with muster in the kagent namespace, namespaces")
     expect(rel[NAME]["values"]["networkPolicy"]["musterPeers"][0]["namespaceSelector"], {"matchLabels": {"kubernetes.io/metadata.name": "kagent"}},
@@ -321,6 +442,8 @@ def main(meta: str) -> int:
     ok("namespaces.selector is muster's own (none, the organizations', after the change-over, an installation's), the organizations' while muster "
        "serves public-agents beside them, namespaces.public public-agents only after the change-over with muster serving it, "
        "namespaces.default muster's namespace")
+
+    test_flux_namespace(meta)
 
     # --- muster's public URL and callback ----------------------------------------
     vals = values(meta, [*IDENTITY, "--set", "muster.muster.oauth.mcpClient.enabled=true", "--set", "muster.muster.oauth.mcpClient.publicUrl=https://muster.ci.example.com",

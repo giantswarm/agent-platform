@@ -149,6 +149,19 @@ are not connectors: it neither lists, shows nor writes them. It has no `get_info
 `permissions.deleteConnector`, and `list_connectors` gives `permissions.createConnectors` for the
 place the call names: what you may do, asked as you. A missing key means not known, not no.
 
+An organization admin can commit an organization's connector (connector-manager 0.5.0 and later):
+`x_connector-manager_create_connector` (or `update_connector`, `delete_connector`) with
+`organization`, `public: true` for its public namespace, and `mode: commit`. The pull request goes
+to the organization's own path, the one its Flux Kustomization (`agents-<name>` or
+`public-agents-<name>`) applies; `dryRun` shows it first. This needs an installation with the
+organizations in commit mode (`agentPlatformOrganizations.fluxNamespace`, which the platform passes
+to connector-manager) and connector-manager's commit mode (its `github.tokenExchange`). Without the
+first an organization namespace has no commit target and the commit is refused, naming the cause;
+without the second there is no commit mode. Then use `mode: apply` where the answer offers it, or
+report it to the platform operator. The first commit answers `auth_required` naming the GitHub App:
+give the person the link and call again once they granted it. A connector's new key goes into the
+pull request as a SOPS-encrypted Secret, never in plain text.
+
 Where connector-manager is installed (`x_connector-manager_create_connector`, `update_connector`), a connector's
 key is a Secret reference in its spec: `headersFrom` (a header muster sends) or
 `auth.authorizationServer.clientCredentialsSecretRef` (an OAuth client registered with the server).

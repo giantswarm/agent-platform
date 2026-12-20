@@ -2870,10 +2870,28 @@ chart's default):
   change-over is on (agent-platform.changeOver) and muster serves it
   (agent-platform.muster.servesPlatformPublic), absent otherwise: new
   Public connectors then go there, except one that forwards the person's
-  identity, and without it they stay in muster's namespace. An own value
-  that differs fails the render (an own empty namespaces.default or
-  namespaces.public is unset): the manager would write connectors muster
-  does not serve, or the change-over's connectors in the wrong place;
+  identity, and without it they stay in muster's namespace;
+  namespaces.flux, agentPlatformOrganizations.fluxNamespace, the namespace
+  whose Flux Kustomizations (agent-platform-operator's agents-<name> and
+  public-agents-<name>) connector-manager follows into an organization
+  namespace by spec.targetNamespace to commit an organization's connector
+  (commit mode, giantswarm/connector-manager#86), while the organizations
+  are on (agent-platform.organizations.on), fluxNamespace is set, there is
+  no remote target (agent-platform.targetSecretName, as for agent-manager's
+  Kustomization reader, agent-platform.agentManager.kustomizationReader)
+  and the floor of components.connector-manager.versionRange, as Flux reads
+  it and with its prerelease (agent-platform.connectorManager.takesFluxNamespace),
+  is agent-platform.connectorManager.fluxNamespaceFloor or later; absent
+  otherwise, and an organization namespace then has no commit target. An
+  own namespaces.flux is checked with muster off too, and an own empty one
+  is dropped (components.connector-manager.omitEmptyKeys).
+  connector-manager's own release renders the Role (list on Kustomizations)
+  and RoleBinding in that namespace, as the same tenant identity the
+  connectivity release renders agent-manager's reader there with. An own
+  value that differs fails the render (an own empty namespaces.default,
+  namespaces.public or namespaces.flux is unset): the manager would write
+  connectors muster does not serve, the change-over's connectors in the
+  wrong place, or follow Kustomizations the organizations do not have;
 - muster.url and muster.oauthCallbackPath, muster's
   oauth.mcpClient.publicUrl and callbackPath, while mcpClient is on: the
   redirect URI a connector's OAuth client registers;
@@ -2927,7 +2945,21 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
 {{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
-{{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- /* namespaces.flux, checked with muster off too: an own value then reaches
+the release unchanged, and nothing is derived without muster. */ -}}
+{{- $musterOn := include "agent-platform.componentEnabled" (dict "root" . "name" "muster") -}}
+{{- $flux := "" -}}
+{{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) | default "" | toString -}}
+{{- if and $musterOn (include "agent-platform.organizations.on" .) $fluxNs (not (include "agent-platform.targetSecretName" .)) (include "agent-platform.connectorManager.takesFluxNamespace" .) -}}
+{{- $flux = $fluxNs -}}
+{{- end -}}
+{{- $ownFlux := "" -}}
+{{- $ownFluxRaw := dig "namespaces" "flux" nil $cm -}}
+{{- if not (kindIs "invalid" $ownFluxRaw) -}}{{- $ownFlux = toString $ownFluxRaw -}}{{- end -}}
+{{- if and $ownFlux (ne $ownFlux $flux) -}}
+{{- fail (printf "connector-manager.namespaces.flux (%s) differs from the Flux namespace the chart derives (%q: agentPlatformOrganizations.fluxNamespace while muster and the organizations are on, without a remote target and with a connector-manager range whose floor is %s or later, its prerelease included, else none): leave connector-manager.namespaces.flux unset" $ownFlux $flux (include "agent-platform.connectorManager.fluxNamespaceFloor" .)) -}}
+{{- end -}}
+{{- if not $musterOn -}}
 {{- $_ := set $out "muster" (dict "mcpServer" (dict "enabled" false)) -}}
 {{- else -}}
 {{- $m := dig "muster" dict (.Values.muster | default dict) | default dict -}}
@@ -2954,6 +2986,7 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- if and $ownPublic (ne $ownPublic $public) -}}
 {{- fail (printf "connector-manager.namespaces.public (%s) differs from the place the chart derives for new Public connectors (%q: public-agents while platformPublicNamespace.changeOver is on and muster serves public-agents, else none, and they stay in muster's namespace): leave connector-manager.namespaces.public unset" $ownPublic $public) -}}
 {{- end -}}
+{{- with $flux -}}{{- $_ := set $namespaces "flux" . -}}{{- end -}}
 {{- $_ := set $out "namespaces" $namespaces -}}
 {{- $client := dig "oauth" "mcpClient" dict $m | default dict -}}
 {{- $ownMuster := dig "muster" dict $cm | default dict -}}
@@ -8672,6 +8705,31 @@ agent-platform-tenant-flux to the connectivity chart
 needs (agent-platform.agentManager.organizations).
 */}}
 {{- define "agent-platform.agentManager.organizationsFloor" -}}2.20.0{{- end -}}
+
+{{/*
+The first connector-manager release whose chart takes namespaces.flux (the
+flag --flux-namespace and its Role on Kustomizations there,
+giantswarm/connector-manager#86), from which the chart derives it
+(agent-platform.connectorManager.derived).
+*/}}
+{{- define "agent-platform.connectorManager.fluxNamespaceFloor" -}}0.5.0{{- end -}}
+
+{{/*
+Whether connector-manager's range admits only releases that take
+namespaces.flux: "true", else empty. The floor is read as Flux reads it
+(agent-platform.componentRef: gitops.prereleases widens >=0.5.0 to >=0.5.0-0)
+and compared with its prerelease, unlike componentFloorAtLeast: a floor of
+0.5.0-0 or 0.5.0-rc.N admits release candidates before 0.5.0. The threshold is a
+release, so every prerelease of 0.5.0, a branch build's
+(X.Y.Z-r<branch-hash>t<time>h<sha>) included, sorts below it, and a branch
+build of a later version (0.5.1-r…) above it, as its code follows 0.5.0.
+Usage: include "agent-platform.connectorManager.takesFluxNamespace" .
+*/}}
+{{- define "agent-platform.connectorManager.takesFluxNamespace" -}}
+{{- $range := (include "agent-platform.componentRef" (dict "root" . "key" "connector-manager") | fromJson).range -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $range -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver (include "agent-platform.connectorManager.fluxNamespaceFloor" .))) 0) -}}true{{- end -}}
+{{- end -}}
 
 {{/*
 The first agent-manager release whose chart takes tenants.fluxNamespace (the
