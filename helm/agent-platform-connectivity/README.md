@@ -1178,6 +1178,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 |-----|------|---------|-------------|
 | credentialApi.namespace | string | `"agent-platform-credential-api"` |  |
 | credentialApi.managers | list | `[]` | The managers agent-platform-operator binds to credential-api:manager in every organization namespace, as ServiceAccounts {namespace, name}: the meta chart derives them (agent-platform.operator.credentialApiManagers there). An entry with installationNamespace also gets a binding in that namespace. With the organizations on, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Empty: no binding is admitted. Never set it yourself. |
+| credentialApi.serviceAccountName | string | `"credential-api"` | credential-api's ServiceAccount in credentialApi.namespace. Wherever a manager may open operations (credential-api:manager), it is bound to credential-api:writer: credential-api writes a person's Secret there by impersonating the person, and only Secret create and update. The meta chart derives it from credential-api.serviceAccount.name. Never set it yourself. |
 | global.registry | string | `"gsoci.azurecr.io"` |  |
 | global.imagePullSecrets | list | `[]` |  |
 | global.domain | string | `""` |  |
