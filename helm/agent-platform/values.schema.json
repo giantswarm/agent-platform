@@ -2150,6 +2150,25 @@
         "gcpProject": {
             "type": "string"
         },
+        "git": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "trailers": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "coAuthorEmail": {
+                            "type": "string",
+                            "pattern": "^([A-Za-z0-9._+-]+(\\[bot\\])?@[A-Za-z0-9.-]+)?$"
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        }
+                    }
+                }
+            }
+        },
         "gitops": {
             "type": "object",
             "additionalProperties": false,
@@ -4101,10 +4120,6 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
-                "coAuthorEmail": {
-                    "type": "string",
-                    "pattern": "^([A-Za-z0-9._+-]+(\\[bot\\])?@[A-Za-z0-9.-]+)?$"
-                },
                 "enabled": {
                     "type": "boolean"
                 },

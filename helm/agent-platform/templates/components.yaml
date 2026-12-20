@@ -516,7 +516,7 @@ providers above, so no merge rule decides between a 0 and an own 4. */ -}}
 {{- $_ := set $vals "substrateWorkerPool" (set (deepCopy (get $vals "substrateWorkerPool" | default dict)) "replicas" 0) }}
 {{- end }}
 {{- if (dig "enabled" false ($root.Values.workspaces | default dict)) }}
-{{- include "agent-platform.kagent.cliEnvironment" (dict "values" $vals "providers" (dig "providers" (list) (index $root.Values "workspace-manager" | default dict)) "coAuthorEmail" (dig "coAuthorEmail" "" ($root.Values.workspaces | default dict))) }}
+{{- include "agent-platform.kagent.cliEnvironment" (dict "values" $vals "providers" (dig "providers" (list) (index $root.Values "workspace-manager" | default dict)) "trailers" (dig "trailers" dict ($root.Values.git | default dict))) }}
 {{- end }}
 {{- end }}
 {{- end }}
