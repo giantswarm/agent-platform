@@ -7167,8 +7167,9 @@ git:
     # push through: <bot user id>+<app slug>[bot]@users.noreply.github.com,
     # the bot user's id (GET /users/<app slug>[bot]), not the App's. Set, the
     # hook also writes Co-authored-by: <namespace>/<name> <coAuthorEmail>, the
-    # agent named where the runtime sets KAGENT_NAMESPACE and KAGENT_NAME,
-    # else "agent"; GitHub shows the App as the commit's co-author. Empty
+    # agent named where the runtime sets KAGENT_AGENT_NAMESPACE and
+    # KAGENT_AGENT_NAME, else the Harness the hook runs in; GitHub shows the
+    # App as the commit's co-author. Empty
     # writes no Co-authored-by.
     coAuthorEmail: ""  # @schema pattern: ^([A-Za-z0-9._+-]+(\[bot\])?@[A-Za-z0-9.-]+)?$
 

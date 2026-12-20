@@ -38,8 +38,8 @@ nothing. With `git.trailers.coAuthorEmail` set to the email of the GitHub App's
 bot account (`<bot user id>+<app slug>[bot]@users.noreply.github.com`, the bot
 user's id from `GET /users/<app slug>[bot]`) it also adds
 `Co-authored-by: <namespace>/<name> <email>`, the agent named from
-`KAGENT_NAMESPACE` and `KAGENT_NAME` where the runtime sets them, else `agent`;
-GitHub shows the App as the commit's co-author. The person stays the commit's
+`KAGENT_AGENT_NAMESPACE` and `KAGENT_AGENT_NAME` where the runtime sets them,
+else the Harness the hook runs in (`Co-authored-by: claude <email>`); GitHub shows the App as the commit's co-author. The person stays the commit's
 author. `git commit --no-verify` skips the hook; `git.trailers.enabled: false`
 renders no hook.
 
