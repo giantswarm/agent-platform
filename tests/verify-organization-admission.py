@@ -1876,6 +1876,8 @@ def prove_muster_credential_refs():
          create(mcpserver("r-foreign", ORG, auth=oauth({"name": "tenant-credential-gh", "namespace": ORG2})), as_=PERSON), REFS, message)
     case("a token exchange client Secret outside the prefix is refused",
          create(mcpserver("r-exchange", ORG, auth=exchange({"name": "exchange-client"})), as_=PERSON), REFS, message)
+    case("a token exchange client Secret of another namespace is refused",
+         create(mcpserver("r-exchange-foreign", ORG, auth=exchange({"name": "tenant-credential-gh", "namespace": ORG2})), as_=PERSON), REFS, message)
     case("an MCPServer outside the organization namespaces is not held",
          create(mcpserver("plain", PLAIN, ["platform-token"]), as_=PERSON))
 
