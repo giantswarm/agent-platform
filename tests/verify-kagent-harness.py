@@ -193,7 +193,7 @@ def main(connectivity: str, meta: str) -> int:
     workspace_args = [*base, "-f", "tests/fixtures/workspaces-values.yaml", "-f", coding]
     workspace_values = kagent_values(render(meta, workspace_args))
     harnesses = [workspace_values["harness"], *workspace_values["harnesses"]]
-    required = {"GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GITLAB_HOST", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"}
+    required = {"GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GITLAB_HOST", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2"}
     for harness in harnesses:
         environment = {entry["name"]: entry["value"] for entry in harness["env"]}
         if len(environment) != len(harness["env"]) or not required <= environment.keys():
@@ -204,6 +204,10 @@ def main(connectivity: str, meta: str) -> int:
             fail("workspace glab must clone through HTTPS")
         if environment["GIT_CONFIG_KEY_0"] != "credential.helper" or "password=kagent-credential-injected" not in environment["GIT_CONFIG_VALUE_0"]:
             fail("workspace git lacks an inert credential helper")
+        if environment["GIT_CONFIG_COUNT"] != "3" or (environment["GIT_CONFIG_KEY_1"], environment["GIT_CONFIG_VALUE_1"], environment["GIT_CONFIG_KEY_2"]) != ("hook.agent-trailers.event", "commit-msg", "hook.agent-trailers.command"):
+            fail("workspace git lacks the agent-trailers commit-msg hook")
+        if "Agent-Session: $s" not in environment["GIT_CONFIG_VALUE_2"] or "Co-authored-by" in environment["GIT_CONFIG_VALUE_2"]:
+            fail("without workspaces.coAuthorEmail the hook writes Agent-Session and no Co-authored-by")
         if not environment["GH_TOKEN"].startswith("ghu_") or environment["GITLAB_TOKEN"] != "kagent-credential-injected":
             fail("workspace CLI defaults must contain inert literals")
     providers = yaml.safe_load(pathlib.Path("tests/fixtures/workspaces-values.yaml").read_text())["workspace-manager"]["providers"]
@@ -259,7 +263,17 @@ def main(connectivity: str, meta: str) -> int:
         environment = {entry["name"]: entry["value"] for entry in harness["env"]}
         if environment.get("GITLAB_HOST") != "gitlab.example.com:8080" or environment.get("GLAB_API_PROTOCOL") != "http":
             fail("an HTTP GitLab host must select glab's HTTP API protocol")
-    print("ok: workspace CLI configuration reaches all four Harnesses; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol")
+    email = "41898282+ci-agents[bot]@users.noreply.github.com"
+    attributed = kagent_values(render(meta, [*workspace_args, "--set", f"workspaces.coAuthorEmail={email}"]))
+    for harness in [attributed["harness"], *attributed["harnesses"]]:
+        command = {entry["name"]: entry["value"] for entry in harness["env"]}["GIT_CONFIG_VALUE_2"]
+        if f"Co-authored-by: $a <{email}>" not in command or "Agent-Session: $s" not in command:
+            fail("workspaces.coAuthorEmail must reach every Harness's commit-msg hook as the Co-authored-by email")
+    for bad in ['a"b@example.com', "a$(id)@example.com", "a b@example.com"]:
+        refused = subprocess.run(["helm", "template", "t", meta, *workspace_args, "--skip-schema-validation", "--set", f"workspaces.coAuthorEmail={bad}"], capture_output=True, text=True)
+        if refused.returncode == 0 or "workspaces.coAuthorEmail" not in refused.stderr:
+            fail(f"workspaces.coAuthorEmail {bad!r} must fail the render: the hook runs it in a shell")
+    print("ok: workspace CLI configuration reaches all four Harnesses; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol; the commit-msg hook writes Agent-Session, and Co-authored-by with workspaces.coAuthorEmail, which must be an email")
 
     am_on = ["--set", "components.agent-manager.enabled=true"]
     egress = yaml.safe_load(open(coding))["agent-manager"]["harness"]["egress"]
