@@ -147,6 +147,11 @@ def connectivity_ingress(meta: str, flags: list) -> list:
     """The ingress of the connectivity chart's Cilium policy for the connector-manager's pods,
     rendered from the values the meta chart gives the connectivity release."""
     conn = releases(meta, [*IDENTITY, "--set", "networkPolicy.flavor=cilium", *flags])["agent-platform-connectivity"]
+    return connectivity_policy(meta, conn, "")["ingress"]
+
+
+def connectivity_policy(meta: str, conn: dict, suffix: str) -> dict:
+    name = f"agent-platform-connectivity-mcp-backend-{NAME}{suffix}"
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         yaml.safe_dump(conn["values"], f)
     try:
@@ -163,15 +168,14 @@ def connectivity_ingress(meta: str, flags: list) -> list:
     finally:
         os.unlink(f.name)
     if r.returncode != 0:
-        fail(f"the connectivity render failed: {' '.join(flags)}\n{r.stderr}")
-    name = f"agent-platform-connectivity-mcp-backend-{NAME}"
+        fail(f"the connectivity render failed: {name}\n{r.stderr}")
     pols = [d for d in yaml.safe_load_all(r.stdout) if d and d.get("kind") == "CiliumNetworkPolicy" and d["metadata"]["name"] == name]
     if len(pols) != 1:
-        fail(f"{' '.join(flags)}: {len(pols)} CiliumNetworkPolicies {name} render, want one")
+        fail(f"{len(pols)} CiliumNetworkPolicies {name} render, want one")
     pol = pols[0]
     expect((pol["metadata"]["namespace"], pol["spec"]["endpointSelector"]), (NS, {"matchLabels": {"app.kubernetes.io/name": NAME}}),
-           f"{' '.join(flags)}: the namespace and pods {name} selects")
-    return pol["spec"]["ingress"]
+           f"the namespace and pods {name} selects")
+    return pol["spec"]
 
 
 def refused(meta: str, flags: list, needle: str, what: str) -> None:
@@ -439,19 +443,28 @@ def test_google_trusted_issuer(meta: str, legacy: Path) -> None:
 
 def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: dict) -> None:
     platform_ca = ["--set", "global.identity.ca.secretName=dex-ca", "--set", "global.identity.ca.key=roots.pem"]
+    component = releases(meta, [*IDENTITY, *platform_ca,
+                                "--set", f"{NAME}.global.identity.issuerUrl=https://component-dex.ci.example.com/dex//",
+                                "--set", f"{NAME}.global.identity.clientId=component-client",
+                                "--set-json", f'{NAME}.global.identity.kubernetes.audiences=["component-audience"]',
+                                "--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["component-audience"]',
+                                "--set", f"{NAME}.global.identity.ca.secretName=component-ca",
+                                "--set", f"{NAME}.global.identity.ca.key=component.pem",
+                                "--set", "networkPolicy.flavor=cilium"])
+    conn = component["agent-platform-connectivity"]
+    entry = conn["values"]["networkPolicy"]["mcpBackends"][NAME]
+    expect(entry["identityProvider"], {"provider": "dex", "issuerUrl": "https://component-dex.ci.example.com/dex//"},
+           "connectivity uses the component issuer")
+    policy = connectivity_policy(meta, conn, "-idp-egress")
+    hosts = [fqdn["matchName"] for rule in policy["egress"] for fqdn in rule.get("toFQDNs", [])]
+    expect(hosts, ["component-dex.ci.example.com"], "Cilium permits the component JWKS host")
     cases = (
         (release, {"name": "dex-ca", "key": "ca.crt"}, ["platform", "dex-k8s-authenticator"]),
         (releases(meta, [*IDENTITY, *platform_ca,
                          "--set-json", 'global.identity.kubernetes.audiences=["dex-k8s-authenticator",""]',
                          "--set", f"{NAME}.muster.mcpServer.enabled=false"])[NAME],
          {"name": "dex-ca", "key": "roots.pem"}, ["platform", "dex-k8s-authenticator"]),
-        (releases(meta, [*IDENTITY, *platform_ca,
-                         "--set", f"{NAME}.global.identity.issuerUrl=https://component-dex.ci.example.com/dex//",
-                         "--set", f"{NAME}.global.identity.clientId=component-client",
-                         "--set-json", f'{NAME}.global.identity.kubernetes.audiences=["component-audience"]',
-                         "--set-json", f'{NAME}.muster.mcpServer.auth.requiredAudiences=["component-audience"]',
-                         "--set", f"{NAME}.global.identity.ca.secretName=component-ca",
-                         "--set", f"{NAME}.global.identity.ca.key=component.pem"])[NAME],
+        (component[NAME],
          {"name": "component-ca", "key": "component.pem"}, ["component-client", "component-audience"]),
         (releases(meta, [*IDENTITY, *platform_ca,
                          "--set", f"{NAME}.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.name=provider-ca",
@@ -550,6 +563,11 @@ def main(meta: str) -> int:
     login = [*NO_ISSUER, "--set", "global.identity.clientId=",
              "--set", "muster.muster.oauth.server.dex.issuerUrl=https://login.ci.example.com/",
              "--set", "muster.muster.oauth.server.dex.clientId=muster-client", "--set", "muster.muster.oauth.server.existingSecret=muster-login"]
+    fallback = releases(meta, [*login, "--set", f"{NAME}.global.identity.issuerUrl=https://component.example.com"])
+    expect(fallback["agent-platform-connectivity"]["values"]["networkPolicy"]["mcpBackends"][NAME]["identityProvider"],
+           {"provider": "dex", "issuerUrl": "https://login.ci.example.com/"}, "egress follows the provider derived from muster")
+    expect(trusted_issuers(fallback[NAME]["values"])[0]["issuer"], "https://login.ci.example.com",
+           "the provider derived from muster takes precedence over component global values")
     vals = values(meta, login)
     expect(vals["oauth"], {"resourceServer": dex_resource_server("login.ci.example.com", "muster-client"),
                            "authorizationServer": {"openIDProvider": {"issuer": "https://login.ci.example.com/", "client": {"id": "muster-client"}}}},
@@ -665,7 +683,7 @@ def main(meta: str) -> int:
                                               "clientID": "own-client"}},
            "the own exchange")
     issuer = ["--set", f"{NAME}.oauth.authorizationServer.openIDProvider.issuer=https://own.example.com"]
-    rel = releases(meta, [*IDENTITY, *issuer])
+    rel = releases(meta, [*IDENTITY, "--set", f"{NAME}.global.identity.issuerUrl=https://component.example.com", *issuer])
     expect(rel[NAME]["values"]["oauth"]["resourceServer"], dex_resource_server("own.example.com", "platform"),
            "the authorization servers advertised for the own issuer")
     expect(rel["agent-platform-connectivity"]["values"]["networkPolicy"]["mcpBackends"][NAME]["identityProvider"],

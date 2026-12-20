@@ -942,7 +942,7 @@ overwrite would hide a values file that still spells the old key.
     atelet.imageCache.pinnedImages is NOT derived here: the kagent release's
     ConfigMap kagent-images feeds it through the HelmRelease's valuesFrom
     (components.substrate.valuesFromRefs), so no copy of a digest lives here.
-Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key) | fromJson
+Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson
 */}}
 {{- define "agent-platform.componentDerivedValues" -}}
 {{- $derived := dict -}}
@@ -2785,17 +2785,23 @@ the manager's it is no pod of the namespace the entry admits. */ -}}
 {{/*
 The issuer the connector-manager validates ID tokens of, while its OAuth is on
 (oauth.enabled, the chart's default): its own
-oauth.authorizationServer.openIDProvider.issuer, else
-global.identity.issuerUrl, else muster's login
-(agent-platform.identity.musterLogin). Empty with its OAuth off or no issuer
-named.
+oauth.authorizationServer.openIDProvider.issuer, else the forwarded global
+identity (the component's issuer overrides the platform's). Without a platform
+issuer, the Dex provider gets muster's login directly, ahead of global values.
+Empty with its OAuth off or no issuer named.
 Usage: include "agent-platform.connectorManager.issuer" .
 */}}
 {{- define "agent-platform.connectorManager.issuer" -}}
 {{- $cm := index .Values "connector-manager" | default dict -}}
 {{- if dig "oauth" "enabled" true $cm -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
-{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
+{{- $identity := dig "identity" dict (.Values.global | default dict) -}}
+{{- $provider := dig "oauth" "authorizationServer" "openIDProvider" dict $cm | default dict -}}
+{{- $issuer := dig "global" "identity" "issuerUrl" "" $cm | default $identity.issuerUrl -}}
+{{- if and (not $identity.issuerUrl) $login.issuerURL (eq ($provider.type | default ($identity.type | default "dex")) "dex") -}}
+{{- $issuer = $login.issuerURL -}}
+{{- end -}}
+{{- $provider.issuer | default $issuer | default ($login.issuerURL | default "") -}}
 {{- end -}}
 {{- end -}}
 
