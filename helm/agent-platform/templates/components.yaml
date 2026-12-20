@@ -450,6 +450,19 @@ render when the two disagree). */ -}}
 {{- $_ := unset $auth "provider" }}
 {{- $_ := unset $auth "authorizationServer" }}
 {{- end }}
+{{- /* From 0.20.0-rc.6 the token store is oauth.storage (helm-mcp-lib) and the
+schema refuses oauth.authorizationServer.storage; earlier releases refuse
+oauth.storage. The prerelease counts, so a hold on an earlier candidate keeps
+the old key. */}}
+{{- $fullFloor := include "agent-platform.semverRangeFloor" $c.versionRange | default "0.0.0" }}
+{{- if ge ((semver $fullFloor).Compare (semver (include "agent-platform.workspaceManager.oauthStorageFloor" $root))) 0 }}
+{{- $oauth := dig "oauth" dict $vals }}
+{{- $as := dig "authorizationServer" dict $oauth }}
+{{- with $as.storage }}
+{{- if not $oauth.storage }}{{- $_ := set $oauth "storage" . }}{{- end }}
+{{- $_ := unset $as "storage" }}
+{{- end }}
+{{- end }}
 {{- end }}
 {{- if eq $key "model-manager" }}
 {{- $release := deepCopy $root.Release }}
