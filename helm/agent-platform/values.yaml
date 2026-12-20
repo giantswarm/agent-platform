@@ -5429,6 +5429,10 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
 
 credentialApi:
   namespace: ""
+  # -- Derived: credential-api's ServiceAccount, which the connectivity chart
+  # binds to the writer role (agent-platform.credentialApi.serviceAccount).
+  # Leave unset.
+  serviceAccountName: ""
   # -- Derived: the managers agent-platform-operator binds to
   # credential-api:manager in every organization namespace
   # (agent-platform.operator.credentialApiManagers). A manager with
