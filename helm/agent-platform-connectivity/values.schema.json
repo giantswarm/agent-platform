@@ -573,9 +573,15 @@
                 "namespace": {
                     "type": "string"
                 },
-                "serviceAccountName": {
-                    "type": "string",
-                    "description": "credential-api's ServiceAccount in credentialApi.namespace. Wherever a manager may open operations (credential-api:manager), it is bound to credential-api:writer: credential-api writes a person's Secret there by impersonating the person, and only Secret create and update. The meta chart derives it from credential-api.serviceAccount.name. Never set it yourself."
+                "serviceAccount": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "credential-api's ServiceAccount in credentialApi.namespace. Wherever a manager may open operations (credential-api:manager), it is bound to credential-api:writer: credential-api writes a person's Secret there by impersonating the person, and only Secret create and update. The meta chart derives it from credential-api.serviceAccount.name. Never set it yourself."
+                        }
+                    }
                 }
             }
         },

@@ -490,7 +490,7 @@ Usage: include "agent-platform.credentialApi.writer" . | fromJson
 {{- define "agent-platform.credentialApi.writer" -}}
 {{- $api := .Values.credentialApi | default dict -}}
 {{- if $api.managers -}}
-{{- dict "namespace" $api.namespace "name" ($api.serviceAccountName | default "credential-api") | toJson -}}
+{{- dict "namespace" $api.namespace "name" (dig "serviceAccount" "name" "" $api | default "credential-api") | toJson -}}
 {{- else -}}
 {}
 {{- end -}}

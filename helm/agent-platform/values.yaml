@@ -5383,6 +5383,12 @@ credentialApi:
   # (agent-platform.operator.credentialApiManagers). A manager with
   # installationNamespace also gets a binding in that namespace. Leave unset.
   managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}, "installationNamespace": {"type": "string", "minLength": 1}}
+  serviceAccount:
+    # -- Derived: credential-api's ServiceAccount, bound to
+    # credential-api:writer beside the managers
+    # (agent-platform.credentialApi.serviceAccount, from
+    # credential-api.serviceAccount.name). Leave unset.
+    name: ""
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release

@@ -222,7 +222,7 @@ CREDENTIAL_API_MANAGERS = ["--set-json", "credentialApi.managers=" + json.dumps(
 # (agent-platform.operator.musterSecretReader): muster reads the key a
 # connector of the organization names.
 # credential-api's ServiceAccount, which the meta chart binds to
-# credential-api:writer beside the managers (credentialApi.serviceAccountName
+# credential-api:writer beside the managers (credentialApi.serviceAccount.name
 # in credentialApi.namespace, their defaults here): it writes the Secret of a
 # manager's operation by impersonating the person.
 CREDENTIAL_API_NS, CREDENTIAL_API, CREDENTIAL_API_WRITER = "agent-platform-credential-api", "credential-api", "credential-api:writer"
