@@ -3143,7 +3143,7 @@ muster:  # @schema skipProperties: true; additionalProperties: true
         include:
           - label: agent-platform.giantswarm.io/tool-group=infrastructure
       agent-platform:
-        description: The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager and kagent's session tools; not muster's core tools.
+        description: The platform's own servers — its managers (agents, connectors, models, skills, toolchains, workspaces, VMs, clusters) and kagent's session tools; not muster's core tools.
         include:
           - label: agent-platform.giantswarm.io/tool-group=agent-platform
     # Prometheus metrics for the GS Observability Platform. The
@@ -6285,13 +6285,10 @@ clusterManager:  # @schema skipProperties: true; additionalProperties: true
 # Sessions for the session directories' cleanup, which no tenant role grants.
 # === Governance mode (Governing tool calls) ===
 # -- The platform's governance (mode and role floors). `governed` (default)
-# asks a person
-# before an agent runs any tool of a governed server (governedServers) that is
-# not on its safe list, and any muster tool but its reads; `trusted` lets
-# agents run what the connectors' settings allow. Governed is the default
-# because agent chart 4.0 gives every agent the platform's tools
-# (preset:agent-platform): their writes ask. In both modes
-# muster's built-in floors ask before an agent adds or repoints a connector,
+# asks a person before an agent runs any tool of a governed server
+# (governedServers) that is not on its safe list, and any muster tool but its
+# reads; `trusted` lets agents run what the connectors' settings allow. In
+# both modes muster's built-in floors ask before an agent adds or repoints a connector,
 # changes approval settings, grants access, adds a model, egress origin,
 # credential or backend, approves an action or toolchain source, or changes
 # muster's configuration. Rendered as muster.governance from

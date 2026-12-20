@@ -7631,9 +7631,9 @@ Usage: include "agent-platform.muster.governance" $root | fromJson
 {{- end -}}
 {{- if and (ne $mode "trusted") (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- if not $floor -}}
-{{- fail (printf "governance.mode %s: no muster release this chart knows reads the governance configuration yet (agent-platform.muster.governanceFloor is unset until one is released and pinned), so nothing would ask agents; keep governance.mode trusted" $mode) -}}
+{{- fail (printf "governance.mode %s: no muster release this chart knows reads the governance configuration yet (agent-platform.muster.governanceFloor is unset until one is released and pinned), so nothing would ask agents; or set governance.mode trusted" $mode) -}}
 {{- end -}}
-{{- fail (printf "governance.mode %s needs muster %s or later (the first release that reads the governance configuration), but components.muster.versionRange %q allows earlier releases: below it nothing would ask agents. Move components.muster.versionRange to >=%s, or keep governance.mode trusted" $mode $floor (dig "muster" "versionRange" "" .Values.components) $floor) -}}
+{{- fail (printf "governance.mode %s needs muster %s or later (the first release that reads the governance configuration), but components.muster.versionRange %q allows earlier releases: below it nothing would ask agents. Move components.muster.versionRange to >=%s, or set governance.mode trusted" $mode $floor (dig "muster" "versionRange" "" .Values.components) $floor) -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}

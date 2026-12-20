@@ -29,7 +29,7 @@ muster:
         include:
           - label: agent-platform.giantswarm.io/tool-group=infrastructure
       agent-platform:
-        description: The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager and kagent's session tools; not muster's core tools.
+        description: The platform's own servers — its managers (agents, connectors, models, skills, toolchains, workspaces, VMs, clusters) and kagent's session tools; not muster's core tools.
         include:
           - label: agent-platform.giantswarm.io/tool-group=agent-platform
 ```
