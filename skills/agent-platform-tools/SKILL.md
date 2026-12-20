@@ -168,8 +168,15 @@ key is a Secret reference in its spec: `headersFrom` (a header muster sends) or
 A reference with a `name` uses that Secret. A reference without a `name` asks for a new key: the
 answer is a URL elicitation of credential-api's page, where the person enters the value; repeat the
 call after the save and the connector is written naming the new Secret. Never put a value in a call
-or a plain `headers` entry. connector-manager does not change a key's value (that is the keys page,
-for every model, egress and connector key), and deleting a connector leaves its key Secret.
+or a plain `headers` entry. Deleting a connector leaves its key Secret.
+
+Where `x_connector-manager_replace_connector_credential` is available, organization admins can
+replace a managed connector Secret from Customize › Credentials or from the tool. Use
+`list_connectors` to find the Secret in `credentialReferences` and name it in the tool's `name`
+argument, with the organization and `public: true` for its public namespace. Enter the replacement
+on credential-api's page. All connectors using the Secret keep their references. In commit mode,
+review the PR that updates the encrypted Secret. Flux applies the replacement after merge.
+Connected servers load the replacement on reconnect.
 
 An organization's connector with a credential (`x_agent-manager_set_organization_connector`,
 organization admin): create it with a credential field — `credentialHeader` (default
@@ -243,6 +250,7 @@ Muster decides every call by its tool's setting, whoever calls (an agent, the po
   platform, *Recommended* on a governed one. The platform's management servers arrive on *Allow all*,
   its infrastructure servers (Kubernetes, Prometheus, Cluster API) on *Recommended*, with
   Kubernetes' `exec` and `port_forward` blocked.
+- Model Manager's `add_backend` and `add_serving_backend` ask agents for approval in both governance modes.
 - **When a call asks**, you get an approval link (or an `approval_required` text with the URL). Give
   the person the link as is, wait, then call the tool again with the same arguments **as the same
   client** (any MCP session of it): approved, it runs once; declined, accept it and never retry
@@ -281,12 +289,22 @@ description. A workflow whose steps are all read-only is itself read-only and pa
 
 ## model-manager
 
-model-manager is the platform's MCP server for the models an installation serves itself: serving
-backends and their inventory; pulling, loading, unloading and deleting models; wiring a served model
-into a kagent `ModelConfig` agents can run on. It is on by default with no backend; a backend is
-registered at runtime. Its tools: `filter_tools {"pattern": "x_model-manager_*"}`, then `describe_tool`.
-An empty result means it is not deployed here or you are not signed in to it. The model configs
-agents can use: `x_agent-manager_list_model_configs`. Bringing a model:
+model-manager manages the models an installation hosts. Find its tools with
+`filter_tools {"pattern": "x_model-manager_*"}`, then `describe_tool`. With the 2.1 hosting tools, use
+`list_serving_backends` to find a backend, `download_model` to download weights,
+`serve_model` to start serving, and `stop_serving_model` to stop. Use
+`list_downloaded_models` for the weights inventory and `list_served_models` for
+running models. `wire_model` registers a served model as an Agent Platform model. The server
+is on by default, and serving backends are registered at runtime.
+If `filter_tools` reports Model Manager under `servers_requiring_auth`, use
+`core_auth_login` for `model-manager` and retry after the caller signs in.
+With commit mode and the direct GitHub App enabled, `wire_model` and
+`unwire_model` can open a pull request as the caller. If the tool returns a
+GitHub URL elicitation, let the caller open it with their MCP client. Retry
+after they finish browser authorization. A client without URL mode receives
+an authorization refusal. Keep the connect URL out of chat and tool arguments.
+An empty result means it is not deployed here or you are not signed in to it. List Agent Platform
+models with `x_agent-manager_list_model_configs`. Bringing a model:
 https://docs.giantswarm.io/tutorials/agent-platform/bring-your-own-model/.
 
 ## Confidential OAuth clients

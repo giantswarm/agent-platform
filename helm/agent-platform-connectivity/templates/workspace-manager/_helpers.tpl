@@ -84,7 +84,7 @@ workspace-manager.oauth.dex.issuerURL, else global.identity.issuerUrl.
 {{- define "agent-platform.workspaceManager.openIDProviderIssuer" -}}
 {{- $chart := include "agent-platform.workspaceManager.chartValues" . | fromJson -}}
 {{- if eq (include "agent-platform.workspaceManager.openIDProviderType" .) "dex" -}}
-{{- dig "oauth" "dex" "issuerURL" "" $chart | default .Values.global.identity.issuerUrl -}}
+{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $chart | default (dig "oauth" "dex" "issuerURL" "" $chart) | default .Values.global.identity.issuerUrl -}}
 {{- end -}}
 {{- end -}}
 
@@ -149,6 +149,12 @@ pair once, in instance order.
 {{- if not (has $entry $out) }}{{ $out = append $out $entry }}{{ end -}}
 {{- end -}}
 {{- end -}}
+{{- if or (dig "github" "oauth" "client" "providerName" "" $chart) (dig "githubOAuth" "provider" "" $chart) -}}
+{{- range list "github.com" "api.github.com" -}}
+{{- $entry := dict "host" . "port" "443" -}}
+{{- if not (has $entry $out) }}{{ $out = append $out $entry }}{{ end -}}
+{{- end -}}
+{{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
 
@@ -161,6 +167,9 @@ set.
 {{- define "agent-platform.workspaceManager.baseURL" -}}
 {{- $chart := include "agent-platform.workspaceManager.chartValues" . | fromJson -}}
 {{- $url := dig "oauth" "baseURL" "" $chart -}}
+{{- if or (dig "github" "oauth" "client" "providerName" "" $chart) (dig "githubOAuth" "provider" "" $chart) -}}
+{{- $url = dig "oauth" "authorizationServer" "issuer" "" $chart | default $url -}}
+{{- end -}}
 {{- if and (not $url) .Values.global.domain -}}
 {{- $url = printf "https://%s.%s" (include "agent-platform.workspaceManager.fullname" .) .Values.global.domain -}}
 {{- end -}}

@@ -1,15 +1,21 @@
-{{- /*
-The grants' key set, the workspace-manager's only public surface. The grants
-the manager signs name the base URL as their issuer, so the key set that
-verifies them, <baseURL>/.well-known/jwks.json, is served on its host: a key set
-is public by design. That path, and only it, is routed on the base URL's host;
-MCP and the manager's own OAuth server (its /.well-known/oauth-* metadata
-included) are not, and stay reachable in-cluster only. Without a host (no
-workspace-manager.oauth.baseURL and no global.domain) nothing renders: a route
-without hostnames would take the path on every host of the Gateway.
-*/ -}}
+{{- /* Route the public grant key set and the configured browser authorization endpoints. */ -}}
 {{- $host := include "agent-platform.workspaceManager.routeHost" . }}
 {{- if $host }}
+{{- $chart := include "agent-platform.workspaceManager.chartValues" . | fromJson }}
+{{- $github := dig "githubOAuth" dict $chart }}
+{{- $client := "" }}
+{{- $provider := "" }}
+{{- $oauth := dig "github" "oauth" "client" dict $chart }}
+{{- if or $oauth.providerName $github.provider }}
+{{- $provider = $oauth.providerName | default $github.provider }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $provider) }}
+{{- fail "workspace-manager.github.oauth.client.providerName must be a DNS label" }}
+{{- end }}
+{{- $client = required "workspace-manager.github.oauth.client.id is required" ($oauth.id | default $github.clientID) }}
+{{- if not (regexMatch "^[A-Za-z0-9._-]+$" $client) }}
+{{- fail "workspace-manager.github.oauth.client.id must be one URL path segment" }}
+{{- end }}
+{{- end }}
 # Proxies straight to the manager's Service: the key set carries no JWT for the
 # agentgateway policy and is public.
 apiVersion: gateway.networking.k8s.io/v1
@@ -29,6 +35,25 @@ spec:
         - path:
             type: Exact
             value: /.well-known/jwks.json
+        {{- if $client }}
+        {{- /* The connect flow is served under the provider instance's name;
+        workspace-manager up to 0.20.0-rc.5 serves it under github-<client ID>. */}}
+        - path:
+            type: Exact
+            value: {{ printf "/connect/%s" $provider | quote }}
+        - path:
+            type: Exact
+            value: {{ printf "/connect/%s/callback" $provider | quote }}
+        - path:
+            type: Exact
+            value: {{ printf "/connect/github-%s" $client | quote }}
+        - path:
+            type: Exact
+            value: {{ printf "/connect/github-%s/callback" $client | quote }}
+        - path:
+            type: Exact
+            value: /oauth/callback
+        {{- end }}
       {{- with (include "agent-platform.routeTimeouts" .) }}
       {{- . | nindent 6 }}
       {{- end }}

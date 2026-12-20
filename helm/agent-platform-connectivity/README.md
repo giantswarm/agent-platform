@@ -1177,7 +1177,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | credentialApi.namespace | string | `"agent-platform-credential-api"` |  |
-| credentialApi.managers | list | `[]` | The managers agent-platform-operator binds to credential-api:manager in every organization namespace, as ServiceAccounts {namespace, name}: the meta chart derives them (agent-platform.operator.credentialApiManagers there), agent-manager and connector-manager while each is on. With the organizations on, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Empty: no binding is admitted. Never set it yourself. |
+| credentialApi.managers | list | `[]` | The managers agent-platform-operator binds to credential-api:manager in every organization namespace, as ServiceAccounts {namespace, name}: the meta chart derives them (agent-platform.operator.credentialApiManagers there). An entry with installationNamespace also gets a binding in that namespace. With the organizations on, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Empty: no binding is admitted. Never set it yourself. |
 | global.registry | string | `"gsoci.azurecr.io"` |  |
 | global.imagePullSecrets | list | `[]` |  |
 | global.domain | string | `""` |  |
@@ -2012,6 +2012,12 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | skillManager.route.service | string | `""` |  |
 | skillManager.route.port | int | `8080` |  |
 | skillManager.route.name | string | `""` |  |
+| toolchainManager.connectRoute.hostname | string | `""` |  |
+| toolchainManager.connectRoute.pathPrefixes | list | `[]` |  |
+| toolchainManager.connectRoute.namespace | string | `""` |  |
+| toolchainManager.connectRoute.service | string | `""` |  |
+| toolchainManager.connectRoute.port | int | `8080` |  |
+| toolchainManager.connectRoute.name | string | `""` |  |
 | workspaceManager.route.enabled | bool | `true` |  |
 | workspaceManager.route.parentRefs | list | `[]` |  |
 | workspaceManager.grantKey.create | bool | `true` |  |
@@ -2046,7 +2052,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | backstage.configReload.enabled | bool | `true` |  |
 | backstage.configReload.image.registry | string | `"gsoci.azurecr.io"` |  |
 | backstage.configReload.image.name | string | `"giantswarm/kubectl"` |  |
-| backstage.configReload.image.version | string | `"v1.37.4"` |  |
+| backstage.configReload.image.version | string | `"v1.38.0"` |  |
 | mcp-kubernetes.fullnameOverride | string | `"mcp-kubernetes"` |  |
 | mcp-kubernetes.mcpKubernetes.oauth.enabled | bool | `true` |  |
 | mcp-kubernetes.kubernetesAudience | string | `"dex-k8s-authenticator"` |  |
@@ -2054,6 +2060,8 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | mcp-kubernetes.mcpServer.managementCluster | string | `""` |  |
 | mcp-kubernetes.mcpServer.displayName | string | `"Kubernetes"` |  |
 | mcp-kubernetes.mcpServer.description | string | `"Resources, events and pod logs of this installation's cluster, and the health of its workload clusters"` |  |
+| mcp-kubernetes.mcpServer.auth.grantScope | string | `"subject"` |  |
+| mcp-kubernetes.mcpServer.auth.authorizationServer | object | `{}` |  |
 | mcp-kubernetes.mcpServer.approval.rule | string | `"Ask"` |  |
 | mcp-kubernetes.mcpServer.approval.tools.get | string | `"Allow"` |  |
 | mcp-kubernetes.mcpServer.approval.tools.list | string | `"Allow"` |  |

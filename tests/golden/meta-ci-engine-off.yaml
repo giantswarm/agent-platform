@@ -379,7 +379,7 @@ spec:
         image:
           name: giantswarm/kubectl
           registry: gsoci.azurecr.io
-          version: v1.37.4
+          version: v1.38.0
       disabledExtensions:
       - page:gs/clusters
       - nav-item:gs/clusters
@@ -2828,6 +2828,15 @@ spec:
           - list_nodes
           - list_jobs
           - get_job
+          - get_serving_backend
+          - list_serving_backends
+          - list_downloaded_models
+          - get_downloaded_model
+          - list_served_models
+          - list_serving_presets
+          - search_model_catalog
+          - check_model_fit
+          - list_serving_nodes
           server: model-manager
         - role: skillManager
           safe:
@@ -2851,6 +2860,9 @@ spec:
           - get_vm_attestation
           server: vm-manager
         mode: trusted
+        roleFloors:
+          modelManager:
+          - add_serving_backend
       oauth:
         server:
           baseUrl: ""
@@ -3555,7 +3567,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.15.0 <0.16.0"
+    semver: ">=0.18.0 <0.19.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3830,7 +3842,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.6.0 <0.7.0"
+    semver: ">=0.7.0 <0.8.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1

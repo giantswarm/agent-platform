@@ -40,7 +40,7 @@ components:
   muster:                        { versionRange: "5.78.0" }
   agentgateway:                  { versionRange: "2.8.25" }
   valkey:                        { versionRange: "0.4.22" }
-  agent-platform-mcps:         { versionRange: "0.15.0" }
+  agent-platform-mcps:         { versionRange: "0.18.0" }
   kagent:                        { versionRange: "1.34.0" }
   kagent-crds:                   { versionRange: "1.34.0" }
   substrate:                     { versionRange: "1.18.0" }
@@ -59,13 +59,13 @@ components:
   cluster-manager:               { versionRange: "0.40.0" }
   # The workspace surface (components.workspace-manager, follows
   # workspaces.enabled, off by default).
-  workspace-manager:             { versionRange: "0.18.0" }
+  workspace-manager:             { versionRange: "0.19.6" }
   # The toolchain surface (components.toolchain-manager, off by default).
-  toolchain-manager:             { versionRange: "0.6.0" }
+  toolchain-manager:             { versionRange: "0.8.0" }
   # The connector surface (components.connector-manager, off by default).
   connector-manager:             { versionRange: "0.5.0" }
   # The skill sources (components.skill-manager, follows agent-manager).
-  skill-manager:                 { versionRange: "0.6.0" }
+  skill-manager:                 { versionRange: "0.7.0" }
   # The organizations' operator (components.agent-platform-operator, follows
   # agentPlatformOrganizations.enabled, off by default).
   agent-platform-operator:       { versionRange: "0.8.0" }

@@ -148,7 +148,7 @@ def main(chart: str) -> int:
     for flags, case in (
         (["--set", "muster.muster.oauth.server.encryptionKey=false"], "token encryption off"),
         # The workspace on the deprecated pin, whose sign-in needs no OAuth client role.
-        (["--set", "muster.muster.oauth.mcpClient.enabled=false", "--set", "workspace-manager.muster.mcpServer.auth.provider=github"], "muster's OAuth client off"),
+        (["--set", "muster.muster.oauth.mcpClient.enabled=false", "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=github"], "muster's OAuth client off"),
         (["--set", "workspaces.enabled=false"], "the credential provider off"),
         (["--set", "components.kagent-crds.versionRange=>=1.23.0 <1.25.0", "--set", "kagent.controller.image.repository=giantswarm/kagent/controller",
           "--set", "kagent.controller.auth.mode=insecure"], "the kagent-crds floor"),

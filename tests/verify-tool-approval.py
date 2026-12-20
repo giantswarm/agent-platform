@@ -54,8 +54,8 @@
 - role floors: governance.roleFloors renders muster.governance.roleFloors (a
   role an installation declares for its own server, usable in
   governedServers); malformed values and a second definition in
-  muster.muster.governance.roleFloors fail; the default ships no server or
-  role outside the platform's own components.
+  muster.muster.governance.roleFloors fail. Both modes ship a floor for
+  Model Manager's add_serving_backend while it registers an MCPServer.
 - muster-approval-binder: the muster release binds muster's Role
   muster-approval-binder (in muster's namespace, the muster chart's) to
   agent-manager's ServiceAccount and nothing else
@@ -189,7 +189,7 @@ def governed_entries(gov: str) -> dict[str, dict]:
     out: dict[str, dict] = {}
     cur: dict = {}
     field = ""
-    for line in gov.split("\n"):
+    for line in block(gov, "        governedServers:").splitlines():
         st = line.strip()
         if st.startswith("- role: ") or st.startswith("- safe:") or st.startswith("- server: "):
             cur = {"role": "", "safe": [], "server": ""}
@@ -240,6 +240,13 @@ def check_governance() -> None:
     if "cluster-tools" in mixed or any(mixed.get(key, {}).get("role") != "infrastructure"
                                         for key in ["monitoring/remote-tools", "separate/remote-tools"]):
         fail("governance must match the effective MCPServer group and namespace across both input formats")
+    canonical = {server["name"]: {key: value for key, value in server.items() if key != "name"}
+                 for server in legacy_servers}
+    mapped = governed_entries(governance(named_args + [
+        "--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(canonical),
+    ]))
+    if mapped != mixed:
+        fail("mcpServers maps and lists must govern the same effective registrations")
     family_entries = governed_entries(governance(named_args + [
         "--set-json", "agent-platform-mcps.mcpServers=" + json.dumps(legacy_servers),
         "--set", "governedServers.mcp-kubernetes.family=",
@@ -257,12 +264,14 @@ def check_governance() -> None:
     roles = {e.get("role") for e in entries.values()}
     if not roles <= {"agentManager", "sessionManager", "modelManager", "clusterManager", "vmManager", "toolchainManager", "workspaceManager", "skillManager", "infrastructure"}:
         fail(f"the default governs only the platform's own components: {sorted(roles)}")
-    if "roleFloors" in trusted:
-        fail(f"the default declares no role floors:\n{trusted}")
+    model_alias_floor = "        roleFloors:\n          modelManager:\n          - add_serving_backend"
+    if block(trusted, "        roleFloors:").rstrip() != model_alias_floor:
+        fail(f"the default must add only the Model Manager alias floor:\n{trusted}")
     # An installation's own server and role.
     own_role = governance(["--set", FLOOR_RANGE, "--set-json", 'governance.roleFloors={"exampleManager":["approve_change","merge_change"]}',
                            "--set", "governedServers.example-manager.role=exampleManager", "--set", "governedServers.example-manager.safe[0]=get_info"])
-    if "roleFloors:\n          exampleManager:\n          - approve_change\n          - merge_change" not in own_role:
+    if ("roleFloors:\n          exampleManager:\n          - approve_change\n          - merge_change\n"
+            "          modelManager:\n          - add_serving_backend") not in own_role:
         fail(f"governance.roleFloors must render as muster.governance.roleFloors:\n{own_role}")
     if governed_entries(own_role).get("example-manager", {}).get("role") != "exampleManager":
         fail(f"an installation's own server key governs with its declared role:\n{own_role}")
@@ -279,8 +288,21 @@ def check_governance() -> None:
     am = governed.get("agents")
     if not am or am["role"] != "agentManager" or "list_agents" not in am["safe"] or "update_agent" in am["safe"]:
         fail(f"governed with a renamed agent-manager server: want agents as agentManager with its reads safe, got {governed}")
-    if "mode: governed" not in governance(["--set", FLOOR_RANGE, "--set", "governance.mode=governed"]):
-        fail("governance.mode=governed must render mode governed")
+    governed_policy = governance(["--set", FLOOR_RANGE, "--set", "governance.mode=governed"])
+    if "mode: governed" not in governed_policy or block(governed_policy, "        roleFloors:").rstrip() != model_alias_floor:
+        fail(f"governed must carry the Model Manager alias floor:\n{governed_policy}")
+    for key, tools in (
+        ("governance.roleFloors", ["remove_backend"]),
+        ("muster.muster.governance.roleFloors", ["remove_backend", "add_serving_backend"]),
+    ):
+        custom = governance(["--set", FLOOR_RANGE, "--set-json", key + "=" + json.dumps({"modelManager": tools})])
+        if block(custom, "        roleFloors:").rstrip() != (
+            "        roleFloors:\n          modelManager:\n          - remove_backend\n          - add_serving_backend"
+        ):
+            fail(f"{key} must keep the custom floor and publish the alias once:\n{custom}")
+    disabled = governance(["--set", FLOOR_RANGE, "--set", "model-manager.muster.mcpServer.enabled=false"])
+    if "roleFloors:" in disabled:
+        fail(f"without a Model Manager MCPServer the chart adds no alias floor:\n{disabled}")
     apart = governed_entries(governance(["--set", FLOOR_RANGE, "--set", "components.muster.targetNamespace=muster", "--set", "components.vm-manager.enabled=true"]))
     if not any(k.endswith("/vm-manager") for k in apart):
         fail(f"a server outside muster's namespace is keyed namespace/name: {sorted(apart)}")
@@ -334,7 +356,7 @@ FLOORS = {
     "agentManager": {"set_agent_approval", "set_organization_connector", "add_organization_member", "set_organization_model", "set_organization_egress_policy", "replace_organization_credential"},
     "connectorManager": {"create_connector", "update_connector", "set_connector_approval"},
     "toolchainManager": {"approve_source"},
-    "modelManager": {"add_backend"},
+    "modelManager": {"add_backend", "add_serving_backend"},
 }
 MANAGERS = ["agent-manager", "model-manager", "vm-manager", "cluster-manager", "workspace-manager", "toolchain-manager", "skill-manager", "connector-manager"]
 

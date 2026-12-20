@@ -2,7 +2,7 @@
 name: agent-platform-overview
 description: Use when someone asks what the Agent Platform is, how it is built or works — components, connectors, how people reach agents (Dev Portal, Slack, IDE), identity, how an agent runs, what the default agent is, or how to look at the live platform or yourself.
 metadata:
-  version: "3.3.0"
+  version: "3.4.0"
 ---
 
 # The Agent Platform
@@ -51,7 +51,9 @@ a person. Groups, states and sign-in: the `agent-platform-tools` skill; the live
 - **Dev Portal**: the rail has **New session**, **Search**, **Sessions**, **Customize** (Agents,
   Skills, Connectors, Models, Workflows, Workspaces, Toolchains, Network policies) and **Usage**; on a
   phone, where it installs as an app, a bottom bar (`agent-platform-portal`). Sessions are private to
-  the signed-in person; a session's page is `/sessions/<installation>/<session id>`.
+  the signed-in person; a session's page is `/sessions/<installation>/<session id>`. Where the
+  portal has the Platform section, **Platform** → **Environments** says on which installations the
+  Agent Platform is available to the person (`agent-platform-portal`).
 - **Slack**, where the installation runs klaus-gateway: one thread is one session, opened
   through the agent picker, which preselects the default agent unless the platform setting
   `klausGateway.a2a.defaultAgent` names another (`agent-platform-slack`).

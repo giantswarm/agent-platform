@@ -170,6 +170,30 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
+        "default": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "agent": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "modelName": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "model": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
         "agent-manager": {
             "type": "object",
             "additionalProperties": true
@@ -468,6 +492,12 @@
                         },
                         "forwardAllValues": {
                             "type": "boolean"
+                        },
+                        "omitEmptyKeys": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
                         },
                         "omitKeys": {
                             "type": "array",
@@ -1451,6 +1481,12 @@
                         "gatedRoster": {
                             "type": "boolean"
                         },
+                        "gatedValues": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
                         "omitKeys": {
                             "type": "array",
                             "items": {
@@ -1583,11 +1619,15 @@
             "properties": {
                 "managers": {
                     "type": "array",
-                    "description": "Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers): agent-manager and connector-manager, each while it is on. Declared for the connectivity chart's schema only; an own value fails the render. Leave it unset.",
+                    "description": "Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers). A manager with installationNamespace also gets a binding in that namespace. Leave unset.",
                     "items": {
                         "type": "object",
                         "additionalProperties": false,
                         "properties": {
+                            "installationNamespace": {
+                                "type": "string",
+                                "minLength": 1
+                            },
                             "name": {
                                 "type": "string",
                                 "minLength": 1
@@ -3038,6 +3078,10 @@
             "type": "object",
             "additionalProperties": true
         },
+        "models": {
+            "type": "object",
+            "additionalProperties": true
+        },
         "muster": {
             "type": "object",
             "additionalProperties": true
@@ -4026,6 +4070,10 @@
             }
         },
         "toolchain-manager": {
+            "type": "object",
+            "additionalProperties": true
+        },
+        "toolchainManager": {
             "type": "object",
             "additionalProperties": true
         },

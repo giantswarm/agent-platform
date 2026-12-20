@@ -3,11 +3,11 @@ credentialApi:
   # -- The managers agent-platform-operator binds to credential-api:manager in
   # every organization namespace, as ServiceAccounts {namespace, name}: the
   # meta chart derives them (agent-platform.operator.credentialApiManagers
-  # there), agent-manager and connector-manager while each is on. With the
+  # there). An entry with installationNamespace also gets a binding in that namespace. With the
   # organizations on, this chart's admission policies admit that binding by
   # the operator alone; credential-api's chart renders the ClusterRole. Empty:
   # no binding is admitted. Never set it yourself.
-  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}}
+  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}, "installationNamespace": {"type": "string", "minLength": 1}}
 
 global:
   registry: gsoci.azurecr.io
@@ -2740,7 +2740,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       ports: [443]
     # The workload clusters' API servers the kserve backend calls as the caller:
     # a backend cluster-manager registers targets a workload cluster's apiserver
-    # (list_backends, loads and fits all go there). Same shape as
+    # (list_serving_backends, serve_model and check_model_fit use it). Same shape as
     # clusterManager.networkPolicy.workloadClusters (fqdns: Cilium FQDN
     # selectors; cidrs: IP blocks, in the kubernetes flavor these blocks or else
     # every public destination; ports: default 443 and 6443). Empty, the
@@ -2764,7 +2764,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       cidrs: []
     # Egress to backends registered at runtime. model-manager starts with no
     # backend; a backend — an in-cluster Ollama, an LM Studio on a node, a
-    # Lemonade Server — is registered while it runs (the add_backend tool, the
+    # Lemonade Server — is registered while it runs (the add_serving_backend tool, the
     # portal's Serving page, cluster-manager for a GPU node pool) as a
     # labelled ConfigMap the chart never sees, so nothing above opens its
     # endpoint: under an enforcing policy the registration succeeds and every
@@ -3779,6 +3779,23 @@ skillManager:  # @schema skipProperties: true; additionalProperties: true
     port: 8080
     name: ""
 
+# The toolchain-manager's GitHub App connect flow on its own host, which the
+# meta chart derives from its OAuth issuer while it holds its people's GitHub
+# grants (toolchain-manager.github.oauth.client): the data plane's route to
+# <issuer>/connect/github and <issuer>/oauth/callback on its Service, and the
+# edge's route to the data plane when the data plane is not the edge
+# (templates/toolchain-manager/route.yaml). Empty hostname: no route.
+toolchainManager:  # @schema skipProperties: true; additionalProperties: true
+  connectRoute:
+    hostname: ""
+    pathPrefixes: []
+    namespace: ""
+    # The toolchain-manager's Service and its port, and its pods'
+    # app.kubernetes.io/name, which the data plane's egress selects.
+    service: ""
+    port: 8080
+    name: ""
+
 # The wiring the connectivity chart renders for the workspace-manager
 # component (it reads this block, not the chart's). Inert while
 # workspaces.enabled is false. The tools reach muster in-cluster; only the
@@ -3961,7 +3978,7 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
       # The registry tags this image `v1.33.5`, `v1.37.0`, ...: the `v` is part
       # of the tag, Renovate bumps the digits after it.
       # registry: gsoci.azurecr.io/giantswarm/kubectl
-      version: "v1.37.4"
+      version: "v1.38.0"
 
 # === Kubernetes MCP server (mcp-kubernetes) ===
 # The mcp-kubernetes chart's own values are forwarded verbatim by the meta
@@ -4013,6 +4030,21 @@ mcp-kubernetes:  # @schema skipProperties: true; additionalProperties: true
     # What the Dev Portal shows under the name (the MCPServer's
     # spec.description), at most 500 characters. Empty renders none.
     description: "Resources, events and pod logs of this installation's cluster, and the health of its workload clusters"
+    # The MCPServer's OAuth settings beside its sign-in at the server's own
+    # authorization server (spec.auth, with the server's OAuth on), named as an
+    # agent-platform-mcps entry names them. grantScope subject files a person's
+    # sign-in under the person, so every session of theirs uses it, their
+    # agents' Sessions included, which reach muster on a session of their own
+    # with the Actor's JWT (giantswarm/giantswarm#39102). authorizationServer
+    # pins the issuer the grant is filed under (issuer: the server's public
+    # URL, mcp-kubernetes' mcpKubernetes.oauth.baseURL; grantScope: subject),
+    # rendered as written: muster reaches the server on its in-cluster Service
+    # URL, and gives a discovered subject-scoped grant to another session only
+    # when its resource is on that URL's origin. Unset, nothing is pinned and
+    # the grant serves the session that signed in.
+    auth:
+      grantScope: subject
+      authorizationServer: {}
     # The connector's tool approval (spec.approval; see
     # https://github.com/giantswarm/agent-platform/blob/main/docs/tool-approval.md):
     # `rule` (Allow | Ask | Block) for a tool without its own entry, new ones
