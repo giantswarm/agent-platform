@@ -141,7 +141,7 @@ def main(meta: str, connectivity: str) -> int:
     must_lack(oci, ("semverFilter:",), "the stable OCIRepository")
     rc_docs = documents(helm(meta, [*ON, *IDENTITY, "--set", "gitops.prereleases=true"]))
     rc_oci = rc_docs[("OCIRepository", NAME)]
-    must_have(rc_oci, ('semver: ">=0.7.1-0 <0.9.0-0"', "(-rc"), "the RC OCIRepository")
+    must_have(rc_oci, ('semver: ">=0.7.1-0 <0.8.0-0"', "(-rc"), "the RC OCIRepository")
     must_have(hr, ("  releaseName: toolchain-manager\n", "  dependsOn:\n    - name: muster\n"), "the HelmRelease")
     vals = values(hr)
     must_have(vals, (

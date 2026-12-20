@@ -2,6 +2,10 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (toolchain-manager stays on 0.7.x)
+
+If you override `components.toolchain-manager.versionRange`, select `>=0.7.1 <0.8.0` or pin the BOM version `0.7.1`. Toolchain-manager 0.8.0 rejects the platform's `auth` and `muster.mcpServer.requiredAudiences` settings. The default range now excludes 0.8.0 and its release candidates.
+
 ## \<current\> → \<next\> (connector-manager declares Dex trust explicitly)
 
 The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` for the platform's Dex login. The current connector-manager chart accepts the same ID tokens with that entry. This prepares the platform for helm-mcp-lib 0.10, which requires an explicit list. [helm-mcp-lib#57](https://github.com/giantswarm/helm-mcp-lib/pull/57)

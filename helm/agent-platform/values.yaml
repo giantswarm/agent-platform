@@ -1519,7 +1519,7 @@ components:  # @schema additionalProperties: true
     # (tools appear as x_toolchain-manager_<tool>). Off by default: toolchains
     # are an installation's opt-in.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The floor is 0.5.0: create_toolchain, toolchain_build_status,
+    # The floor is 0.7.1: create_toolchain, toolchain_build_status,
     # published[] per toolchain, deprecate_toolchain, which asks agent-manager
     # through muster which agents and Sessions use a toolchain (muster.mcpUrl
     # and muster.agentManagerToolsPrefix, derived), and update_toolchain, whose
@@ -1529,7 +1529,9 @@ components:  # @schema additionalProperties: true
     # and .audience, derived while klausGateway.reviews.enabled, which then
     # lists the manager's ServiceAccount in its allowedCallers). The range
     # includes stable releases and admits RCs where gitops.prereleases is set.
-    versionRange: ">=0.7.1 <0.9.0"
+    # 0.8.0 rejects the auth and muster.mcpServer.requiredAudiences values
+    # forwarded by the platform. Keep the range on 0.7 until we emit its OAuth settings.
+    versionRange: ">=0.7.1 <0.8.0"
     valuesFrom: toolchain-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
