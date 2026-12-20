@@ -6538,7 +6538,11 @@ agentPlatformOrganizations:
   # connector-manager follows the organizations' Kustomizations here into
   # an organization namespace to commit its connectors, and its own release
   # renders a Role here that lists Kustomizations, bound to its
-  # ServiceAccount; an own value that differs fails the render. Empty: the
+  # ServiceAccount; an own value that differs fails the render. The release
+  # identity (gitops.serviceAccountName, else agent-platform-flux or the
+  # installation's helm-controller) must then create Roles and RoleBindings
+  # here and itself list Kustomizations here, or the connector-manager
+  # release fails. Empty: the
   # operator writes no Kustomization and no ServiceAccount outside the
   # organization namespaces.
   fluxNamespace: ""
