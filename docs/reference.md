@@ -757,6 +757,21 @@ prefixes. An explicit
 `model-manager.oauth.authorizationServer.storage.type` takes precedence.
 When moving from memory storage, users need to sign in again.
 
+klaus-gateway and the bundled mcp-kubernetes move off Valkey's default user the
+same way: declare `valkey.valkey.auth.aclUsers.klaus-gateway` or
+`valkey.valkey.auth.aclUsers.mcp-kubernetes` with its `passwordKey` in
+`valkey.valkey.auth.usersExistingSecret`, and the client logs in as that user
+from the same Secret. klaus-gateway's user reaches only the keys under the base
+of its routing prefix (`klaus-gateway:` for the default `klaus-gateway:route:`),
+where its reviews, delivery records and Slack locks sit next to the routes, so
+an own `klausGateway.routing.valkey.keyPrefix` must end in `route:`. It applies
+while `klausGateway.routing.store` is `valkey` on the platform Valkey.
+mcp-kubernetes's user reaches only its OAuth store's prefix
+(`<namespace>:mcp-kubernetes:`) and needs mcp-kubernetes 1.18.0 or later.
+Neither user gets pub/sub channels. Add the password to the Secret before
+declaring the user: Valkey does not start with a user whose password is
+missing. muster and the metrics exporter still use the default user.
+
 For direct GitHub authorization, set `model-manager.github.oauth.client.id` and
 `model-manager.github.oauth.client.secretKeyRef.name`.
 The referenced Secret key defaults to `clientSecret`. Skill Manager and Workspace
