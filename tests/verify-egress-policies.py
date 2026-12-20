@@ -35,9 +35,9 @@ LOGIN_ON = ["-f", "tests/fixtures/workspaces-values.yaml", "-f", "tests/fixtures
             "--set", "muster.muster.oauth.server.existingSecret=platform-oauth"]
 CONN_DIR = "helm/agent-platform-connectivity"
 CONN_BASE = ["-f", f"{CONN_DIR}/ci/ci-values.yaml", "--set", "components.kagent.enabled=true"]
-CHATGPT = {"destinations": [{"origin": "https://chatgpt.com", "authentication": {
-    "header": "Authorization", "prefix": "Bearer ", "pathPrefix": "/backend-api/codex/",
-    "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}}]}
+CHATGPT = {"destinations": [{"origin": "https://chatgpt.com", "pathAuthentications": [{
+    "pathPrefix": "/backend-api/codex/", "header": "Authorization", "prefix": "Bearer ",
+    "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}]}]}
 REGISTRY = {"destinations": [{"origin": "https://registry.example.com"}]}
 
 

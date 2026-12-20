@@ -129,9 +129,9 @@ def main(chart: str) -> int:
         fail(f"the muster release's providerApps do not end with the chatgpt App:\n{apps}")
     policy = egress_policy(on)
     parsed = yaml.safe_load(policy) if policy else {}
-    want = {"destinations": [{"origin": "https://chatgpt.com", "authentication": {
-        "header": "Authorization", "prefix": "Bearer ", "pathPrefix": "/backend-api/codex/",
-        "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}}]}
+    want = {"destinations": [{"origin": "https://chatgpt.com", "pathAuthentications": [{
+        "pathPrefix": "/backend-api/codex/", "header": "Authorization", "prefix": "Bearer ",
+        "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}]}]}
     if parsed.get("metadata", {}).get("namespace") != "kagent" or parsed.get("spec") != want:
         fail(f"the EgressPolicy chatgpt is not the ChatGPT login's in the kagent namespace:\n{policy}")
     if "chatgpt" in values(on, "kagent"):

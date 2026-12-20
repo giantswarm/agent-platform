@@ -39,9 +39,9 @@ KAGENT = "kagent"
 HOOK = "t-chatgpt-egress-refs"
 ROLE = "t-hooks-chatgpt-egress-refs"
 CODEX = "https://chatgpt.com/backend-api/codex"
-LOGIN = json.dumps({"chatgpt": {"destinations": [{"origin": "https://chatgpt.com", "authentication": {
-    "header": "Authorization", "prefix": "Bearer ", "pathPrefix": "/backend-api/codex/",
-    "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}}]}})
+LOGIN = json.dumps({"chatgpt": {"destinations": [{"origin": "https://chatgpt.com", "pathAuthentications": [{
+    "pathPrefix": "/backend-api/codex/", "header": "Authorization", "prefix": "Bearer ",
+    "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}]}]}})
 BASE = ["--set", "components.kagent.enabled=true", "--set", f"kagent.namespaceOverride={KAGENT}",
         "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
         "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db",
