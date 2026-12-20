@@ -238,8 +238,13 @@ def check_meta(chart):
            and "agent-platform-operator-ate-api-ca" not in script,
            "the bootstrap hook publishes the signer's ClusterTrustBundle the operator projects, and copies no CA ConfigMap")
     conn_chart = f"{chart}/../agent-platform-connectivity"
-    expect(find(docs(connectivity(conn_chart)), "ClusterRole", "agent-platform-tenant-flux") is not None,
+    conn_docs = docs(connectivity(conn_chart))
+    tenant_flux = find(conn_docs, "ClusterRole", "agent-platform-tenant-flux")
+    expect(tenant_flux is not None,
            "on, the connectivity chart renders agent-platform-tenant-flux, which the operator binds")
+    agent_releases = find(conn_docs, "Role", "kagent-flux-agent-releases")
+    expect(agent_releases is not None and tenant_flux["rules"] == agent_releases["rules"],
+           "agent-platform-tenant-flux holds exactly the rules of the kagent namespace's kagent-flux-agent-releases Role: an organization's agent releases install the same kinds (the EgressPolicy of kagent 2 included)")
     expect(find(docs(connectivity(conn_chart, "kubernetes", "--set", "components.agent-manager.enabled=true", "--set", "agent-manager.oauth.enabled=false")),
                 "ClusterRole", "agent-platform-tenant-flux") is not None,
            "on with agent-manager on, the connectivity chart still renders agent-platform-tenant-flux: no other release takes it over")
