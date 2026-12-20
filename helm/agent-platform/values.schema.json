@@ -1641,6 +1641,10 @@
                 },
                 "namespace": {
                     "type": "string"
+                },
+                "serviceAccountName": {
+                    "type": "string",
+                    "description": "Derived: credential-api's ServiceAccount (credential-api.serviceAccount.name), bound to credential-api:writer wherever a manager is bound to credential-api:manager. Leave unset."
                 }
             }
         },
