@@ -4914,6 +4914,8 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
     #   url: ""             # default: <valkey.valkey.fullnameOverride>:6379
     #   existingSecret: ""  # default: valkey.valkey.auth.usersExistingSecret
     #   passwordKey: ""     # default: valkey.valkey.auth.aclUsers.default.passwordKey
+    #   username: ""        # default: klaus-gateway while valkey.valkey.auth.aclUsers.klaus-gateway
+    #                       # is declared, with that user's passwordKey (docs/reference.md#valkey)
 
   # Workspaces (klaus-gateway 4.3.0): the gateway calls the workspace-manager's
   # tools through muster as the person (it needs obo.enabled), by the name
