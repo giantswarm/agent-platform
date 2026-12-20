@@ -2,6 +2,15 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (commit trailers)
+
+With `workspaces.enabled`, every Harness's git configuration gains the
+`agent-trailers` commit-msg hook: `GIT_CONFIG_COUNT` is `3`. A Harness with its
+own `GIT_CONFIG_*` entries keeps them and gets no hook; add
+`hook.agent-trailers.event` and `hook.agent-trailers.command` to it to keep the
+trailers. Set `workspaces.coAuthorEmail` to the GitHub App bot account's email
+for the `Co-authored-by` trailer ([Workspace CLI configuration](docs/cli-environment.md)).
+
 ## \<current\> → \<next\> (toolchain-manager 0.8)
 
 `components.toolchain-manager.versionRange` selects `>=0.8.0 <0.9.0`, the
