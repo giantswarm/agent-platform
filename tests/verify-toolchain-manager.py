@@ -42,7 +42,7 @@ knows (agent-platform.toolchainManager.derived). Each case below pins one proper
   ServiceAccount in klaus-gateway's reviews.allowedCallers after the block's own callers (else
   the chart's default); none with reviews off or below the floor; own url and audience stand;
 - the guards: no issuer, no OAuth client, a repository named twice, the keys 0.8.0 refuses
-  (auth, muster.mcpServer.requiredAudiences);
+  (auth, muster.mcpServer.requiredAudiences), a versionRange whose floor is below 0.8.0-rc.6;
 - examples/customer-bom.yaml pins the exact version and the pin reaches the OCIRepository.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
@@ -359,7 +359,6 @@ def main(meta: str, connectivity: str) -> int:
     for flags, what in (
         ([*ON, *IDENTITY, *GATEWAY], "reviews off"),
         ([*ON, *IDENTITY, "--set", "klausGateway.reviews.enabled=true", "--set", "components.klaus-gateway.enabled=false"], "klaus-gateway off"),
-        ([*ON, *IDENTITY, *REVIEWS, "--set", "components.toolchain-manager.versionRange=>=0.3.0 <0.4.0"], "below the 0.4.0 floor"),
         ([*IDENTITY, *REVIEWS], "the component off"),
     ):
         d = documents(helm(meta, flags))
@@ -367,7 +366,7 @@ def main(meta: str, connectivity: str) -> int:
             must_lack(values(d[("HelmRelease", NAME)]), ("klausGateway",), f"the toolchain-manager release values with {what}")
         if ("HelmRelease", "klaus-gateway") in d:
             must_lack(values(d[("HelmRelease", "klaus-gateway")]), ("toolchain-manager",), f"the klaus-gateway release values with {what}")
-    ok("with klaus-gateway's reviews on, from toolchain-manager 0.4.0: klausGateway.url and .audience derived (own values stand) and the manager's ServiceAccount added to reviews.allowedCallers after the own callers, else the chart's default; nothing with reviews off, the gateway off, below the floor or the component off")
+    ok("with klaus-gateway's reviews on, from toolchain-manager 0.4.0: klausGateway.url and .audience derived (own values stand) and the manager's ServiceAccount added to reviews.allowedCallers after the own callers, else the chart's default; nothing with reviews off, the gateway off or the component off")
 
     # --- the manager's own GitHub grants ------------------------------------------
     for flags, what in (([*ON, *IDENTITY], "without the client"), ([*IDENTITY, *GRANTS, *VALKEY_USER], "the component off")):
@@ -434,6 +433,8 @@ def main(meta: str, connectivity: str) -> int:
           "--set", "toolchain-manager.additionalSources[0].registry=x"], "named twice", "a repository named twice"),
         ([*ON, *IDENTITY, "--set", "toolchain-manager.auth.trustedAudiences={own}"], "toolchain-manager.auth is the layout", "the auth block 0.8.0 refuses"),
         ([*ON, *IDENTITY, "--set", "toolchain-manager.muster.mcpServer.requiredAudiences={own}"], "muster.mcpServer.auth.requiredAudiences", "muster.mcpServer.requiredAudiences, which 0.8.0 refuses"),
+        ([*ON, *IDENTITY, "--set-string", f"components.{NAME}.versionRange=>=0.7.0 <0.8.0"], "raise its floor to 0.8.0-rc.6", "a range below the release that takes the helm-mcp-lib layout"),
+        ([*ON, *IDENTITY, "--set-string", f"components.{NAME}.versionRange=0.8.0-rc.5"], "raise its floor to 0.8.0-rc.6", "a pin on a candidate before that release"),
     ):
         if needle not in helm(meta, flags, expect_fail=True):
             fail(f"the guard for {what} failed for the wrong reason")
