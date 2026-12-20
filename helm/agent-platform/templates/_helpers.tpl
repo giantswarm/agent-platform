@@ -255,7 +255,10 @@ connectivity chart's admission policies admit these pairs and no other
   - agent-manager, connector-manager and model-manager, with credential-api:manager, each
     while it and credential-api are on (agent-platform.operator.credentialApiManagers):
     they open credential-api operations for the organization's models,
-    egress policies and connectors.
+    egress policies and connectors; and credential-api's ServiceAccount
+    with credential-api:writer beside them, which writes the Secret of such
+    an operation by impersonating the person (Secret create and update, as a
+    person only).
 Empty while the operator keeps no bindings (agent-platform.operator.keepsBindings).
 Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray
 */}}
@@ -277,6 +280,8 @@ Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArra
 {{- $subjects = append $subjects (dict "kind" "ServiceAccount" "namespace" .namespace "name" .name) -}}
 {{- end -}}
 {{- $out = append $out (dict "clusterRoleName" "credential-api:manager" "subjects" $subjects) -}}
+{{- $writer := include "agent-platform.credentialApi.serviceAccount" $ | fromJson -}}
+{{- $out = append $out (dict "clusterRoleName" "credential-api:writer" "subjects" (list (dict "kind" "ServiceAccount" "namespace" $writer.namespace "name" $writer.name))) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -669,6 +674,32 @@ proven on a target); then agent-manager, connector-manager and model-manager
 while each is on.
 Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 */}}
+{{/*
+credential-api's ServiceAccount, as JSON {namespace, name}: bound to
+credential-api:writer wherever a manager is bound to credential-api:manager.
+Usage: include "agent-platform.credentialApi.serviceAccount" . | fromJson
+*/}}
+{{- define "agent-platform.credentialApi.serviceAccount" -}}
+{{- dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .Values.components) "name" (dig "serviceAccount" "name" "credential-api" (index .Values "credential-api" | default dict)) | toJson -}}
+{{- end -}}
+
+{{/*
+How the installation's API server maps a person's ID token to a Kubernetes
+user, as a structured authentication issuer's claimMappings: the username
+claim is kagent.controller.auth.userIdClaim (email on Giant Swarm
+installations), the username and groups prefixes and the groups claim
+kagent.controller.authorization's usernamePrefix, groupsClaim and
+groupsPrefix, the values kagent-extensions maps people with.
+Usage: include "agent-platform.apiServerClaimMappings" . | fromJson
+*/}}
+{{- define "agent-platform.apiServerClaimMappings" -}}
+{{- $kagent := .Values.kagent | default dict -}}
+{{- $authz := dig "controller" "authorization" dict $kagent | default dict -}}
+{{- dict
+  "username" (dict "claim" (dig "controller" "auth" "userIdClaim" "email" $kagent) "prefix" (toString (dig "usernamePrefix" "" $authz)))
+  "groups" (dict "claim" (toString (dig "groupsClaim" "groups" $authz)) "prefix" (toString (dig "groupsPrefix" "" $authz))) | toJson -}}
+{{- end -}}
+
 {{- define "agent-platform.operator.credentialApiManagers" -}}
 {{- $out := list -}}
 {{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (not (include "agent-platform.targetSecretName" .)) -}}
@@ -958,9 +989,13 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- $issuer := dig "global" "identity" "issuerUrl" "" $configuration | default $login.issuerURL -}}
 {{- $oauth := dict -}}
 {{- if not (dig "oauth" "issuer" "" $values) }}{{ $_ := set $oauth "issuer" $issuer }}{{ end -}}
-{{- $audiences := dig "global" "identity" "kubernetes" "audiences" list $configuration -}}
-{{- if and $audiences (not (dig "oauth" "kubernetesAudience" "" $values)) }}{{ $_ := set $oauth "kubernetesAudience" (first $audiences) }}{{ end -}}
 {{- $_ := set $derived "oauth" $oauth -}}
+{{- if dig "oauth" "kubernetesAudience" "" $values -}}
+{{- fail "credential-api.oauth.kubernetesAudience is gone: credential-api's sign-in token is for credential-api alone, and it writes a person's Secret by impersonating the person (credential-api.claimMappings, derived from kagent.controller.auth.userIdClaim and kagent.controller.authorization); see docs/credential-api.md" -}}
+{{- end -}}
+{{- if not (hasKey $values "claimMappings") -}}
+{{- $_ := set $derived "claimMappings" (include "agent-platform.apiServerClaimMappings" .root | fromJson) -}}
+{{- end -}}
 {{- range $removed := list "managers" "tenancy" "platformNamespace" "ownerLabels" "listingAccess" "namespaceSelector" "destinationList" "auditCapacity" "auditRetention" -}}
 {{- if hasKey $values $removed -}}
 {{- fail (printf "credential-api.%s is gone: credential-api takes credential values only, and Kubernetes RBAC decides where a manager may open operations (ClusterRole credential-api:manager, bound per namespace); see docs/credential-api.md" $removed) -}}
@@ -1274,7 +1309,8 @@ the connectivity chart's admission policies admit that binding from this list. *
 {{- $managers = append $managers $modelManager -}}
 {{- end -}}
 {{- end -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" $managers) -}}
+{{- $writer := include "agent-platform.credentialApi.serviceAccount" .root | fromJson -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" $writer.namespace "serviceAccountName" $writer.name "managers" $managers) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
