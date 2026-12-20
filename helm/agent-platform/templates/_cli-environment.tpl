@@ -2,7 +2,10 @@
 CLI values are inert configuration. Session grants and destination-scoped
 gateway bindings own access. Explicit Harness entries, including empty values,
 override these defaults by name. Git's indexed configuration is one unit: any
-explicit GIT_CONFIG_* entry replaces all git defaults.
+explicit GIT_CONFIG_* entry replaces all git defaults. The commit-msg hook is
+defined in git configuration (git 2.54), on unless git.trailers.enabled is
+false, and writes its trailers only in a Session, whose actor name kagent
+projects at /run/kagent/identity/name.
 */}}
 {{- define "agent-platform.kagent.cliEnvironment" -}}
 {{- $hosts := list -}}
@@ -23,11 +26,32 @@ explicit GIT_CONFIG_* entry replaces all git defaults.
 {{- if eq (len $hosts) 1 -}}
 {{- $gitlabHost = first $hosts -}}
 {{- end -}}
+{{- $trailers := .trailers | default dict -}}
+{{- $hookOn := ne (toString $trailers.enabled) "false" -}}
+{{- $coAuthorEmail := $trailers.coAuthorEmail | default "" -}}
+{{- if not (regexMatch "^([A-Za-z0-9._+-]+(\\[bot\\])?@[A-Za-z0-9.-]+)?$" $coAuthorEmail) -}}
+{{- fail (printf "git.trailers.coAuthorEmail (%s) is not an email such as 41898282+agents[bot]@users.noreply.github.com" $coAuthorEmail) -}}
+{{- end -}}
+{{- $coAuthor := "" -}}
+{{- if $coAuthorEmail -}}
+{{- $coAuthor = printf "a=agent; [ -n \"$KAGENT_NAME\" ] && a=${KAGENT_NAMESPACE:+$KAGENT_NAMESPACE/}$KAGENT_NAME; set -- \"$1\" --if-exists addIfDifferent --trailer \"Co-authored-by: $a <%s>\"; " $coAuthorEmail -}}
+{{- else -}}
+{{- $coAuthor = "set -- \"$1\"; " -}}
+{{- end -}}
+{{- $hook := printf "f() { s=$(cat /run/kagent/identity/name 2>/dev/null) || return 0; s=${s#session-}; [ -n \"$s\" ] || return 0; %sm=$1; shift; git interpret-trailers --in-place \"$@\" --if-exists replace --trailer \"Agent-Session: $s\" \"$m\"; }; f" $coAuthor -}}
 {{- $git := list
-  (dict "name" "GIT_CONFIG_COUNT" "value" "1")
+  (dict "name" "GIT_CONFIG_COUNT" "value" (ternary "3" "1" $hookOn))
   (dict "name" "GIT_CONFIG_KEY_0" "value" "credential.helper")
   (dict "name" "GIT_CONFIG_VALUE_0" "value" "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=kagent-credential-injected\\n'; }; f")
 -}}
+{{- if $hookOn -}}
+{{- $git = concat $git (list
+  (dict "name" "GIT_CONFIG_KEY_1" "value" "hook.agent-trailers.event")
+  (dict "name" "GIT_CONFIG_VALUE_1" "value" "commit-msg")
+  (dict "name" "GIT_CONFIG_KEY_2" "value" "hook.agent-trailers.command")
+  (dict "name" "GIT_CONFIG_VALUE_2" "value" $hook)
+) -}}
+{{- end -}}
 {{- $defaults := list -}}
 {{- if hasKey $kinds "github" -}}
 {{- $defaults = append $defaults (dict "name" "GH_TOKEN" "value" "ghu_kagent-credential-injected") -}}

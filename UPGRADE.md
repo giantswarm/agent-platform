@@ -10,11 +10,24 @@ The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` 
 - **For a custom trust list**, keep it set. The chart forwards it as written. If your installation qualifies for default Dex trust and sets `[]` to use helm-mcp-lib's old derivation, remove the empty list to use the meta chart's default. With other providers, configure an explicit trust list before moving to helm-mcp-lib 0.10.
 - **For `components.connector-manager.valuesFromRefs` that can change OAuth inputs**, add an explicit trust list before moving to helm-mcp-lib 0.10. The meta chart still supplies default trust when every reference uses `literal: true` and targets a dotted path, including list indexes and qualified keys, outside the settings that affect OAuth trust, such as the issuer, client ID, CA, or audiences. Examples include `image.name`, `registry.domain`, or `muster.mcpServer.description`. Connector-manager 0.5.0 accepts `image.name`. A literal `image.repository` reference also preserves Dex trust when the selected chart supports that key.
 
+## \<current\> → \<next\> (commit trailers)
+
+With `workspaces.enabled`, every Harness's git configuration gains the
+`agent-trailers` commit-msg hook: `GIT_CONFIG_COUNT` is `3`. A Harness with its
+own `GIT_CONFIG_*` entries keeps them and gets no hook; add
+`hook.agent-trailers.event` and `hook.agent-trailers.command` to it to keep the
+trailers. Set `git.trailers.coAuthorEmail` to the GitHub App bot account's email
+for the `Co-authored-by` trailer, or `git.trailers.enabled: false` for no hook
+([Workspace CLI configuration](docs/cli-environment.md)). An installation that
+set `workspaces.coAuthorEmail` (4.208.0 release candidates only) moves it to
+`git.trailers.coAuthorEmail`; the render refuses the old key.
+
 ## \<current\> → \<next\> (toolchain-manager 0.8)
 
 `components.toolchain-manager.versionRange` selects `>=0.8.0 <0.9.0`, the
 first toolchain-manager on helm-mcp-lib's values layout. Update installation
-BOM pins to `0.8.0`. The chart derives `oauth.resourceServer.trustedIssuers`
+BOM pins to `0.8.0`. An installation's own range or pin with a floor below
+`0.8.0-rc.6` fails the render: raise it to `>=0.8.0 <0.9.0`. The chart derives `oauth.resourceServer.trustedIssuers`
 from the platform's login in place of `auth.*`, and fails the render while an
 installation sets `toolchain-manager.auth` or
 `toolchain-manager.muster.mcpServer.requiredAudiences`: name another issuer in

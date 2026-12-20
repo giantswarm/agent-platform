@@ -820,7 +820,10 @@ overwrite would hide a values file that still spells the old key.
     valkey release's Service (agent-platform.valkeyAddress), existingSecret and
     passwordKey from the Secret and key the valkey release authenticates its
     default user with (agent-platform.valkeySecretName / valkeyPasswordKey), so
-    the switch is one line. These are defaults, not the single-source rule
+    the switch is one line. While the installation declares
+    valkey.valkey.auth.aclUsers.klaus-gateway, the gateway logs in as that
+    user (username klaus-gateway, its passwordKey,
+    agent-platform.klausGateway.valkey). These are defaults, not the single-source rule
     above: an operator's own url (an out-of-band Valkey), Secret or key wins.
     And workspaces.toolsPrefix while workspaces are on: x_ and
     workspace-manager.muster.mcpServer.name and _ (x_workspace-manager_), the
@@ -1013,6 +1016,11 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- if not (get $own $key) -}}{{- $_ := set $valkey $key $value -}}{{- end -}}
 {{- end -}}
 {{- if $own.keyPrefix -}}{{- $_ := set $valkey "keyPrefix" $own.keyPrefix -}}{{- end -}}
+{{- with include "agent-platform.mcpKubernetes.valkey" .root | fromJson -}}
+{{- if not $own.username -}}{{- $_ := set $valkey "username" .username -}}{{- end -}}
+{{- if not $own.existingSecret -}}{{- $_ := set $valkey "existingSecret" .secret -}}{{- end -}}
+{{- if not $own.secretKeyPassword -}}{{- $_ := set $valkey "secretKeyPassword" .passwordKey -}}{{- end -}}
+{{- end -}}
 {{- if and (not $own.url) (ne (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) "true") -}}
 {{- fail "mcp-kubernetes OAuth needs shared storage: enable the platform Valkey or set mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.url" -}}
 {{- end -}}
@@ -1685,7 +1693,11 @@ value that differs fails the render. */ -}}
 {{- if and (eq (dig "routing" "store" "" $kg) "valkey") (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) -}}
 {{- $own := dig "routing" "valkey" dict $kg -}}
 {{- $valkey := dict -}}
-{{- range $k, $v := dict "url" (include "agent-platform.valkeyAddress" .root) "existingSecret" (include "agent-platform.valkeySecretName" .root) "passwordKey" (include "agent-platform.valkeyPasswordKey" .root) -}}
+{{- $login := dict "url" (include "agent-platform.valkeyAddress" .root) "existingSecret" (include "agent-platform.valkeySecretName" .root) "passwordKey" (include "agent-platform.valkeyPasswordKey" .root) -}}
+{{- with include "agent-platform.klausGateway.valkey" .root | fromJson -}}
+{{- $login = dict "url" .address "username" .username "existingSecret" .secret "passwordKey" .passwordKey -}}
+{{- end -}}
+{{- range $k, $v := $login -}}
 {{- if and $v (not (dig $k "" $own)) -}}{{- $_ := set $valkey $k $v -}}{{- end -}}
 {{- end -}}
 {{- if $valkey -}}{{- $_ := set $derived "routing" (dict "valkey" $valkey) -}}{{- end -}}
@@ -2601,6 +2613,12 @@ Usage: include "agent-platform.toolchainManager.derived" . | fromJson
 {{- $out := dict -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "toolchain-manager") -}}
 {{- $tm := index .Values "toolchain-manager" | default dict -}}
+{{- $range := toString (dig "toolchain-manager" "versionRange" "" .Values.components) -}}
+{{- with include "agent-platform.semverRangeFloor" $range -}}
+{{- if lt ((semver .).Compare (semver (include "agent-platform.toolchainManager.layoutFloor" $))) 0 -}}
+{{- fail (printf "components.toolchain-manager.versionRange %q admits toolchain-manager %s, whose values schema refuses the helm-mcp-lib layout this chart renders (github.oauth, observability.metrics.serviceMonitor): raise its floor to %s or later" $range . (include "agent-platform.toolchainManager.layoutFloor" $)) -}}
+{{- end -}}
+{{- end -}}
 {{- if hasKey $tm "auth" -}}
 {{- fail "toolchain-manager.auth is the layout of toolchain-manager before 0.8.0, which 0.8.0 refuses: remove it. The chart derives oauth.resourceServer.trustedIssuers from the platform's login; name another issuer or audience in an own toolchain-manager.oauth.resourceServer.trustedIssuers list" -}}
 {{- end -}}
@@ -2877,10 +2895,28 @@ chart's default):
   change-over is on (agent-platform.changeOver) and muster serves it
   (agent-platform.muster.servesPlatformPublic), absent otherwise: new
   Public connectors then go there, except one that forwards the person's
-  identity, and without it they stay in muster's namespace. An own value
-  that differs fails the render (an own empty namespaces.default or
-  namespaces.public is unset): the manager would write connectors muster
-  does not serve, or the change-over's connectors in the wrong place;
+  identity, and without it they stay in muster's namespace;
+  namespaces.flux, agentPlatformOrganizations.fluxNamespace, the namespace
+  whose Flux Kustomizations (agent-platform-operator's agents-<name> and
+  public-agents-<name>) connector-manager follows into an organization
+  namespace by spec.targetNamespace to commit an organization's connector
+  (commit mode, giantswarm/connector-manager#86), while the organizations
+  are on (agent-platform.organizations.on), fluxNamespace is set, there is
+  no remote target (agent-platform.targetSecretName, as for agent-manager's
+  Kustomization reader, agent-platform.agentManager.kustomizationReader)
+  and the floor of components.connector-manager.versionRange, as Flux reads
+  it and with its prerelease (agent-platform.connectorManager.takesFluxNamespace),
+  is agent-platform.connectorManager.fluxNamespaceFloor or later; absent
+  otherwise, and an organization namespace then has no commit target. An
+  own namespaces.flux is checked with muster off too, and an own empty one
+  is dropped (components.connector-manager.omitEmptyKeys).
+  connector-manager's own release renders the Role (list on Kustomizations)
+  and RoleBinding in that namespace, as the same tenant identity the
+  connectivity release renders agent-manager's reader there with. An own
+  value that differs fails the render (an own empty namespaces.default,
+  namespaces.public or namespaces.flux is unset): the manager would write
+  connectors muster does not serve, the change-over's connectors in the
+  wrong place, or follow Kustomizations the organizations do not have;
 - muster.url and muster.oauthCallbackPath, muster's
   oauth.mcpClient.publicUrl and callbackPath, while mcpClient is on: the
   redirect URI a connector's OAuth client registers;
@@ -3004,7 +3040,21 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
 {{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
-{{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- /* namespaces.flux, checked with muster off too: an own value then reaches
+the release unchanged, and nothing is derived without muster. */ -}}
+{{- $musterOn := include "agent-platform.componentEnabled" (dict "root" . "name" "muster") -}}
+{{- $flux := "" -}}
+{{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) | default "" | toString -}}
+{{- if and $musterOn (include "agent-platform.organizations.on" .) $fluxNs (not (include "agent-platform.targetSecretName" .)) (include "agent-platform.connectorManager.takesFluxNamespace" .) -}}
+{{- $flux = $fluxNs -}}
+{{- end -}}
+{{- $ownFlux := "" -}}
+{{- $ownFluxRaw := dig "namespaces" "flux" nil $cm -}}
+{{- if not (kindIs "invalid" $ownFluxRaw) -}}{{- $ownFlux = toString $ownFluxRaw -}}{{- end -}}
+{{- if and $ownFlux (ne $ownFlux $flux) -}}
+{{- fail (printf "connector-manager.namespaces.flux (%s) differs from the Flux namespace the chart derives (%q: agentPlatformOrganizations.fluxNamespace while muster and the organizations are on, without a remote target and with a connector-manager range whose floor is %s or later, its prerelease included, else none): leave connector-manager.namespaces.flux unset" $ownFlux $flux (include "agent-platform.connectorManager.fluxNamespaceFloor" .)) -}}
+{{- end -}}
+{{- if not $musterOn -}}
 {{- $_ := set $out "muster" (dict "mcpServer" (dict "enabled" false)) -}}
 {{- else -}}
 {{- $m := dig "muster" dict (.Values.muster | default dict) | default dict -}}
@@ -3031,6 +3081,7 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- if and $ownPublic (ne $ownPublic $public) -}}
 {{- fail (printf "connector-manager.namespaces.public (%s) differs from the place the chart derives for new Public connectors (%q: public-agents while platformPublicNamespace.changeOver is on and muster serves public-agents, else none, and they stay in muster's namespace): leave connector-manager.namespaces.public unset" $ownPublic $public) -}}
 {{- end -}}
+{{- with $flux -}}{{- $_ := set $namespaces "flux" . -}}{{- end -}}
 {{- $_ := set $out "namespaces" $namespaces -}}
 {{- $client := dig "oauth" "mcpClient" dict $m | default dict -}}
 {{- $ownMuster := dig "muster" dict $cm | default dict -}}
@@ -6861,6 +6912,12 @@ oauth.storage; its values schema refuses oauth.authorizationServer.storage.
 {{- define "agent-platform.workspaceManager.oauthStorageFloor" -}}0.20.0-rc.6{{- end -}}
 
 {{/*
+The first release of the toolchain-manager line whose values schema takes the
+helm-mcp-lib layout agent-platform.toolchainManager.derived renders.
+*/}}
+{{- define "agent-platform.toolchainManager.layoutFloor" -}}0.8.0-rc.6{{- end -}}
+
+{{/*
 agent-manager's organization values, as JSON. tenants.enabled follows the
 organization switch. The 2.20.0 floor keeps the connectivity chart as the
 only owner of agent-platform-tenant-flux. Credential UI URLs are explicit
@@ -8426,16 +8483,64 @@ Usage: include "agent-platform.managerValkeyStorage" $user | fromJson
 {{- end -}}
 
 {{/*
-The managers that keep their OAuth state on the platform Valkey as their own
-ACL user, as JSON {"list": [...]}: each one's agent-platform.managerValkey
-while it is in use (skill-manager, workspace-manager, model-manager,
-toolchain-manager). The Valkey release declares their permissions and admits
+klaus-gateway's user on the platform Valkey (agent-platform.managerValkey),
+while its routing store is the platform Valkey (klausGateway.routing.store
+valkey, no own routing.valkey.url) and the installation declares
+valkey.valkey.auth.aclUsers.klaus-gateway; {} otherwise. Its keys share the
+base of the routing prefix (routing.valkey.keyPrefix, default
+klaus-gateway:route:, without route:): routes, reviews, delivery dedup,
+elicitation and idempotency records and the Slack locks. A routing prefix that
+does not end in route: fails the render. Its commands: the handshake, GET,
+SET, DEL, MGET, SCAN, the compare-and-set script (EVAL) and the lock scripts
+(EVALSHA, PEXPIREAT).
+Usage: include "agent-platform.klausGateway.valkey" $root | fromJson
+*/}}
+{{- define "agent-platform.klausGateway.valkey" -}}
+{{- $kg := .Values.klausGateway | default dict -}}
+{{- if and (eq (dig "routing" "store" "" $kg) "valkey") (not (dig "routing" "valkey" "url" "" $kg)) -}}
+{{- $route := dig "routing" "valkey" "keyPrefix" "" $kg | default "klaus-gateway:route:" -}}
+{{- if not (hasSuffix "route:" $route) -}}
+{{- fail (printf "klausGateway.routing.valkey.keyPrefix %q must end in route:: klaus-gateway keeps its other keys next to the routes, under the prefix without route:" $route) -}}
+{{- end -}}
+{{- include "agent-platform.managerValkey" (dict "root" . "name" "klaus-gateway" "prefix" (trimSuffix "route:" $route) "commands" (list "hello" "client|setname" "client|setinfo" "ping" "get" "set" "del" "mget" "scan" "eval" "evalsha" "pexpireat")) -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{/*
+The bundled mcp-kubernetes's user on the platform Valkey
+(agent-platform.managerValkey), while its OAuth store is the platform Valkey
+and the installation declares valkey.valkey.auth.aclUsers.mcp-kubernetes; {}
+otherwise. Its keys are its store's prefix
+(mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.keyPrefix, default
+<namespace>:mcp-kubernetes:), its commands mcp-oauth's Valkey storage's. A
+components.mcp-kubernetes.versionRange below 1.18.0, which has no named user,
+fails the render.
+Usage: include "agent-platform.mcpKubernetes.valkey" $root | fromJson
+*/}}
+{{- define "agent-platform.mcpKubernetes.valkey" -}}
+{{- $oauth := dig "mcpKubernetes" "oauth" dict (index .Values "mcp-kubernetes" | default dict) -}}
+{{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
+{{- if and (hasKey $users "mcp-kubernetes") $oauth.enabled (eq (dig "storage" "type" "valkey" $oauth) "valkey") (not (dig "storage" "valkey" "url" "" $oauth)) -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "mcp-kubernetes" "versionRange" "" .Values.components) | default "0.0.0" -}}
+{{- if lt ((semver $floor).Compare (semver "1.18.0")) 0 -}}
+{{- fail "valkey.valkey.auth.aclUsers.mcp-kubernetes needs mcp-kubernetes 1.18.0 or later, the first that logs in as a named Valkey user: raise components.mcp-kubernetes.versionRange" -}}
+{{- end -}}
+{{- $prefix := dig "storage" "valkey" "keyPrefix" "" $oauth | default (printf "%s:mcp-kubernetes:" .Release.Namespace) -}}
+{{- include "agent-platform.managerValkey" (dict "root" . "name" "mcp-kubernetes" "prefix" $prefix) -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{/*
+The platform Valkey's clients that log in as their own ACL user, as JSON
+{"list": [...]}: each one's agent-platform.managerValkey while it is in use
+(skill-manager, workspace-manager, model-manager, toolchain-manager,
+klaus-gateway, the bundled mcp-kubernetes). The Valkey release declares their permissions and admits
 their pods.
 Usage: (include "agent-platform.managerValkeyUsers" $root | fromJson).list
 */}}
 {{- define "agent-platform.managerValkeyUsers" -}}
 {{- $users := list -}}
-{{- range $helper := list "skillManager" "workspaceManager" "modelManager" "toolchainManager" -}}
+{{- range $helper := list "skillManager" "workspaceManager" "modelManager" "toolchainManager" "klausGateway" "mcpKubernetes" -}}
 {{- with include (printf "agent-platform.%s.valkey" $helper) $ | fromJson -}}{{- $users = append $users . -}}{{- end -}}
 {{- end -}}
 {{- toJson (dict "list" $users) -}}
@@ -8507,8 +8612,8 @@ Usage: include "agent-platform.toolchainManager.connectRoute" $root | fromJson
 {{- if ne $ns $valkeyNs -}}
 {{- fail (printf "valkey.valkey.auth.aclUsers.%s: the %s (%s) and the Valkey (%s) are in different namespaces: install both in one namespace" $name $name $ns $valkeyNs) -}}
 {{- end -}}
-{{- $prefix := printf "%s:%s:" $ns $name -}}
-{{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval" -}}
+{{- $prefix := $.prefix | default (printf "%s:%s:" $ns $name) -}}
+{{- $commands := $.commands | default (list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval") -}}
 {{- $permissions := printf "resetchannels -@all ~%s* +%s" $prefix (join " +" $commands) -}}
 {{- $v := .Values.valkey | default dict -}}
 {{- $podName := dig "nameOverride" "" (index .Values $name | default dict) | default $name | trunc 63 | trimSuffix "-" -}}
@@ -8750,6 +8855,31 @@ agent-platform-tenant-flux to the connectivity chart
 needs (agent-platform.agentManager.organizations).
 */}}
 {{- define "agent-platform.agentManager.organizationsFloor" -}}2.20.0{{- end -}}
+
+{{/*
+The first connector-manager release whose chart takes namespaces.flux (the
+flag --flux-namespace and its Role on Kustomizations there,
+giantswarm/connector-manager#86), from which the chart derives it
+(agent-platform.connectorManager.derived).
+*/}}
+{{- define "agent-platform.connectorManager.fluxNamespaceFloor" -}}0.5.0{{- end -}}
+
+{{/*
+Whether connector-manager's range admits only releases that take
+namespaces.flux: "true", else empty. The floor is read as Flux reads it
+(agent-platform.componentRef: gitops.prereleases widens >=0.5.0 to >=0.5.0-0)
+and compared with its prerelease, unlike componentFloorAtLeast: a floor of
+0.5.0-0 or 0.5.0-rc.N admits release candidates before 0.5.0. The threshold is a
+release, so every prerelease of 0.5.0, a branch build's
+(X.Y.Z-r<branch-hash>t<time>h<sha>) included, sorts below it, and a branch
+build of a later version (0.5.1-r…) above it, as its code follows 0.5.0.
+Usage: include "agent-platform.connectorManager.takesFluxNamespace" .
+*/}}
+{{- define "agent-platform.connectorManager.takesFluxNamespace" -}}
+{{- $range := (include "agent-platform.componentRef" (dict "root" . "key" "connector-manager") | fromJson).range -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $range -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver (include "agent-platform.connectorManager.fluxNamespaceFloor" .))) 0) -}}true{{- end -}}
+{{- end -}}
 
 {{/*
 The first agent-manager release whose chart takes tenants.fluxNamespace (the

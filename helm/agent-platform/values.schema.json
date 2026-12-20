@@ -255,7 +255,7 @@
                 },
                 "fluxNamespace": {
                     "type": "string",
-                    "description": "The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get and list on every Kustomization and get on every GitRepository here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not, and, while the migrate run reads the organization namespaces (the 3.x preflight or cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get on every Kustomization and GitRepository here for the run's ServiceAccount. While that Role agent-manager-kustomization-reader renders and the floor of components.agent-manager.versionRange (after gitops.prereleases widens it) is 4.2.0-rc.20 or later, agent-manager.tenants.fluxNamespace is this namespace (derived): agent-manager then takes an organization's own Kustomization only here. Below that floor, and for a branch build's floor (X.Y.Z-r<hash>t<time>h<sha>), nothing is derived and an own agent-manager.tenants.fluxNamespace is refused: agent-manager takes it in the namespace that the release's namespace label names. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces."
+                    "description": "The namespace of the installation's Flux source, where the operator keeps a Kustomization and a Flux ServiceAccount for each organization namespace (commit mode: agents-<name> and public-agents-<name>), both named after that namespace, the Kustomization running as that ServiceAccount into that namespace, and the operator's erasure.fluxNamespace (derived); set, the ClusterRole agent-platform:organization-flux renders for the ServiceAccounts and, with agent-manager on and no remote target, the Role agent-manager-kustomization-reader in this namespace: get and list on every Kustomization and get on every GitRepository here for agent-manager's ServiceAccount (agentPlatformOrganizations.kustomizationReader), which reads an organization's own Kustomization for a member who may not, and, while the migrate run reads the organization namespaces (the 3.x preflight or cut-over), the Role <chart>-agent-manager-migrate-flux-reader here: get on every Kustomization and GitRepository here for the run's ServiceAccount. While that Role agent-manager-kustomization-reader renders and the floor of components.agent-manager.versionRange (after gitops.prereleases widens it) is 4.2.0-rc.20 or later, agent-manager.tenants.fluxNamespace is this namespace (derived): agent-manager then takes an organization's own Kustomization only here. Below that floor, and for a branch build's floor (X.Y.Z-r<hash>t<time>h<sha>), nothing is derived and an own agent-manager.tenants.fluxNamespace is refused: agent-manager takes it in the namespace that the release's namespace label names. With the organizations, connector-manager and muster on, no remote target and the floor of components.connector-manager.versionRange at 0.5.0 or later (after gitops.prereleases widens it, its prerelease included: 0.5.0-0 is below), connector-manager.namespaces.flux is this namespace (derived): connector-manager follows the organizations' Kustomizations here into an organization namespace to commit its connectors, and its own release renders a Role here that lists Kustomizations, bound to its ServiceAccount; an own value that differs fails the render. The release identity (gitops.serviceAccountName, else agent-platform-flux or the installation's helm-controller) must then create Roles and RoleBindings here and itself list Kustomizations here, or the connector-manager release fails. Empty: the operator writes no Kustomization and no ServiceAccount outside the organization namespaces."
                 },
                 "fluxPathPrefix": {
                     "type": "string",
@@ -745,6 +745,12 @@
                         },
                         "gatedRoster": {
                             "type": "boolean"
+                        },
+                        "omitEmptyKeys": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
                         },
                         "repository": {
                             "type": "string"
@@ -2143,6 +2149,25 @@
         },
         "gcpProject": {
             "type": "string"
+        },
+        "git": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "trailers": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "coAuthorEmail": {
+                            "type": "string",
+                            "pattern": "^([A-Za-z0-9._+-]+(\\[bot\\])?@[A-Za-z0-9.-]+)?$"
+                        },
+                        "enabled": {
+                            "type": "boolean"
+                        }
+                    }
+                }
+            }
         },
         "gitops": {
             "type": "object",

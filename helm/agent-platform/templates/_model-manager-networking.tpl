@@ -569,6 +569,24 @@ ciliumNetworkPolicy:
     {{- if $oauthOn }}
     {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
     {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "model-manager" "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | nindent 4 }}
+    {{- $musterUrl := dig "muster" "oauth" "server" "baseUrl" "" (.Values.muster | default dict) }}
+    {{- if and $musterUrl (eq (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) "true") }}
+    {{- with include "agent-platform.modelManager.endpointTarget" $musterUrl | fromJson }}
+    # muster's Client ID Metadata Document, fetched on sign-in: muster's
+    # client_id is its URL (muster.muster.oauth.server.baseUrl).
+    {{- if .isIP }}
+    - toCIDR:
+        - {{ .cidr }}
+    {{- else }}
+    - toFQDNs:
+        - matchName: {{ .host }}
+    {{- end }}
+      toPorts:
+        - ports:
+            - port: {{ .port | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- end }}
     {{- end }}
     {{- if $kserveOn }}
     {{- with $hf.fqdns }}

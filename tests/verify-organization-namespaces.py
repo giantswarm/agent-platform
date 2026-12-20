@@ -810,7 +810,7 @@ def selected(sel):
 
 
 def mc(name, ns, url):
-    spec = {"provider": "OpenAI", "model": "m", "apiKeySecret": "tenant-credential-key", "apiKeySecretKey": "API_KEY"}
+    spec = {"provider": "OpenAI", "model": "m", "apiKeySecret": "tenant-credential-model-key", "apiKeySecretKey": "API_KEY"}
     if url:
         spec["openAI"] = {"baseUrl": url}
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "ModelConfig", "metadata": {"name": name, "namespace": ns}, "spec": spec}
@@ -887,12 +887,12 @@ def prove_label(meta_chart, k8s):
     case(f"a Bedrock ModelConfig in {ORG_NS} (no listener serves it)", create(bedrock), "agent-platform-tenant-model-routing")
     for provider, block in (("AnthropicVertexAI", "anthropicVertexAI"), ("GeminiVertexAI", "geminiVertexAI")):
         vertex = {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "ModelConfig", "metadata": {"name": "vertex", "namespace": ORG_NS},
-                  "spec": {"provider": provider, "model": "model", "apiKeySecret": "tenant-credential-vertex", "apiKeySecretKey": "GOOGLE_APPLICATION_CREDENTIALS",
+                  "spec": {"provider": provider, "model": "model", "apiKeySecret": "tenant-credential-model-vertex", "apiKeySecretKey": "GOOGLE_APPLICATION_CREDENTIALS",
                            block: {"projectID": "vertex-test", "location": "global"}}}
         case(f"native {provider} with an organization credential", create(vertex))
         vertex["spec"]["apiKeySecret"] = "platform-credential"
         case(f"native {provider} with a platform credential", create(vertex), "agent-platform-tenant-model-credentials")
-        vertex["spec"]["apiKeySecret"] = "tenant-credential-vertex"
+        vertex["spec"]["apiKeySecret"] = "tenant-credential-model-vertex"
         for loc in ("eu", "us", "europe-west1"):
             vertex["spec"][block] = {"projectID": "vertex-test", "location": loc}
             case(f"native {provider} in location {loc}", create(vertex))
@@ -932,7 +932,7 @@ def prove_label(meta_chart, k8s):
          "agent-platform-tenant-credentials")
     for ns, by in ((ORG_NS, "agent-platform-tenant-egress-credentials"), (TENANT_NS, None)):
         case(f"an EgressPolicy naming a Secret outside tenant-credential-* in {ns}", create(egress_policy(ns, "platform-key")), by)
-    case(f"an EgressPolicy naming a tenant credential in {ORG_NS}", create(egress_policy(ORG_NS, "tenant-credential-key")))
+    case(f"an EgressPolicy naming a tenant credential in {ORG_NS}", create(egress_policy(ORG_NS, "tenant-credential-egresspolicy-key")))
     for ns, by in ((ORG_NS, "agent-platform-organization-workers"), (TENANT_NS, None)):
         case(f"a person writes a WorkerPool in {ns}", create(workerpool(ns), as_=PERSON), by)
 

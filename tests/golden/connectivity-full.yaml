@@ -14049,8 +14049,9 @@ spec:
 # selectors below resolve), the Kubernetes API (ModelConfig wiring,
 # InferenceServices, download Jobs — as the caller), the identity provider
 # (model-manager.oauth: the discovery, JWKS, userinfo and token endpoints — the
-# Dex issuer by name, or the three Google hosts for the google provider) and
-# the hosts of model-manager.oauth.resourceServer.trustedIssuers, for
+# Dex issuer by name, or the three Google hosts for the google provider),
+# the hosts of model-manager.oauth.resourceServer.trustedIssuers and, with
+# muster on, muster's host (its Client ID Metadata Document), for
 # every ollama, lemonade and lmstudio backend its host model server's endpoint, for the
 # kserve backend the Hugging Face Hub and the model registry, with commit mode
 # (model-manager.github) GitHub's API, and the names and blocks of
@@ -15650,6 +15651,179 @@ spec:
           matchLabels:
             app: k8s-credential-provider
 ---
+# Source: agent-platform-connectivity/templates/tenants/credential-kind-names-admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-tenant-credential-kind-names
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: agent-platform.giantswarm.io/organization
+          operator: Exists
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kagent"]
+    resourceRules:
+      - apiGroups: ["api.kagent.dev"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["modelconfigs", "egresspolicies", "remotemcpservers"]
+      - apiGroups: ["muster.giantswarm.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["mcpservers"]
+  # The objects read untyped: the policy matches every served version.
+  variables:
+    - name: spec
+      expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+    - name: oldSpec
+      expression: "request.operation == 'UPDATE' && has(oldObject.spec) ? dyn(oldObject.spec) : dyn({})"
+    - name: refs
+      expression: >-
+        (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.spec ?
+          dyn([string(variables.spec.apiKeySecret)]) : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.spec ?
+          dyn(variables.spec.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
+            'name' in d.authentication.secretKeyRef)
+          .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        (request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in variables.spec ?
+          dyn(variables.spec.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
+            ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))
+          .map(h, string(h.valueFrom.name)) : dyn([])) +
+        (request.resource.resource == 'mcpservers' && 'auth' in variables.spec ?
+          ['authorizationServer', 'tokenExchange'].filter(k, k in variables.spec.auth &&
+            'clientCredentialsSecretRef' in variables.spec.auth[k] && 'name' in variables.spec.auth[k].clientCredentialsSecretRef &&
+            (!('namespace' in variables.spec.auth[k].clientCredentialsSecretRef) ||
+              string(variables.spec.auth[k].clientCredentialsSecretRef.namespace) in ['', request.namespace]))
+          .map(k, string(variables.spec.auth[k].clientCredentialsSecretRef.name)) : dyn([]))
+    - name: oldRefs
+      expression: >-
+        (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.oldSpec ?
+          dyn([string(variables.oldSpec.apiKeySecret)]) : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.oldSpec ?
+          dyn(variables.oldSpec.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
+            'name' in d.authentication.secretKeyRef)
+          .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        (request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in variables.oldSpec ?
+          dyn(variables.oldSpec.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
+            ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))
+          .map(h, string(h.valueFrom.name)) : dyn([])) +
+        (request.resource.resource == 'mcpservers' && 'auth' in variables.oldSpec ?
+          ['authorizationServer', 'tokenExchange'].filter(k, k in variables.oldSpec.auth &&
+            'clientCredentialsSecretRef' in variables.oldSpec.auth[k] && 'name' in variables.oldSpec.auth[k].clientCredentialsSecretRef &&
+            (!('namespace' in variables.oldSpec.auth[k].clientCredentialsSecretRef) ||
+              string(variables.oldSpec.auth[k].clientCredentialsSecretRef.namespace) in ['', request.namespace]))
+          .map(k, string(variables.oldSpec.auth[k].clientCredentialsSecretRef.name)) : dyn([]))
+    - name: kindless
+      expression: >-
+        variables.refs.filter(n, n.startsWith('tenant-credential-') &&
+        !n.matches('^tenant-credential-(model|modelconfig|egresspolicy|connector|remotemcpserver)-'))
+    - name: added
+      expression: "variables.kindless.filter(n, !(n in variables.oldRefs))"
+  validations:
+    - expression: "size(variables.added) == 0"
+      reason: Forbidden
+      messageExpression: >-
+        request.kind.kind + ' ' + request.name + ' may not start using ' + variables.added.join(', ') +
+        ': a key whose name does not say which kind uses it. A key is shared only by models, only by egress policies or only by connectors. Point the object at a new key entered through its manager, which names it tenant-credential-<kind>-. Keys like this stop being accepted in a coming release, see giantswarm/giantswarm#40002'
+---
+# Source: agent-platform-connectivity/templates/tenants/credential-kind-names-admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-tenant-credential-kind-names-warn
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: agent-platform.giantswarm.io/organization
+          operator: Exists
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kagent"]
+    resourceRules:
+      - apiGroups: ["api.kagent.dev"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["modelconfigs", "egresspolicies", "remotemcpservers"]
+      - apiGroups: ["muster.giantswarm.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["mcpservers"]
+  # The objects read untyped: the policy matches every served version.
+  variables:
+    - name: spec
+      expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+    - name: oldSpec
+      expression: "request.operation == 'UPDATE' && has(oldObject.spec) ? dyn(oldObject.spec) : dyn({})"
+    - name: refs
+      expression: >-
+        (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.spec ?
+          dyn([string(variables.spec.apiKeySecret)]) : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.spec ?
+          dyn(variables.spec.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
+            'name' in d.authentication.secretKeyRef)
+          .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        (request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in variables.spec ?
+          dyn(variables.spec.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
+            ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))
+          .map(h, string(h.valueFrom.name)) : dyn([])) +
+        (request.resource.resource == 'mcpservers' && 'auth' in variables.spec ?
+          ['authorizationServer', 'tokenExchange'].filter(k, k in variables.spec.auth &&
+            'clientCredentialsSecretRef' in variables.spec.auth[k] && 'name' in variables.spec.auth[k].clientCredentialsSecretRef &&
+            (!('namespace' in variables.spec.auth[k].clientCredentialsSecretRef) ||
+              string(variables.spec.auth[k].clientCredentialsSecretRef.namespace) in ['', request.namespace]))
+          .map(k, string(variables.spec.auth[k].clientCredentialsSecretRef.name)) : dyn([]))
+    - name: oldRefs
+      expression: >-
+        (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.oldSpec ?
+          dyn([string(variables.oldSpec.apiKeySecret)]) : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.oldSpec ?
+          dyn(variables.oldSpec.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
+            'name' in d.authentication.secretKeyRef)
+          .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        (request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in variables.oldSpec ?
+          dyn(variables.oldSpec.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
+            ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))
+          .map(h, string(h.valueFrom.name)) : dyn([])) +
+        (request.resource.resource == 'mcpservers' && 'auth' in variables.oldSpec ?
+          ['authorizationServer', 'tokenExchange'].filter(k, k in variables.oldSpec.auth &&
+            'clientCredentialsSecretRef' in variables.oldSpec.auth[k] && 'name' in variables.oldSpec.auth[k].clientCredentialsSecretRef &&
+            (!('namespace' in variables.oldSpec.auth[k].clientCredentialsSecretRef) ||
+              string(variables.oldSpec.auth[k].clientCredentialsSecretRef.namespace) in ['', request.namespace]))
+          .map(k, string(variables.oldSpec.auth[k].clientCredentialsSecretRef.name)) : dyn([]))
+    - name: kindless
+      expression: >-
+        variables.refs.filter(n, n.startsWith('tenant-credential-') &&
+        !n.matches('^tenant-credential-(model|modelconfig|egresspolicy|connector|remotemcpserver)-'))
+    - name: added
+      expression: "variables.kindless.filter(n, !(n in variables.oldRefs))"
+  validations:
+    - expression: "size(variables.kindless) == 0"
+      messageExpression: >-
+        request.kind.kind + ' ' + request.name + ' uses ' + variables.kindless.join(', ') +
+        ': a key whose name does not say which kind uses it. A key is shared only by models, only by egress policies or only by connectors. Point the object at a new key entered through its manager, which names it tenant-credential-<kind>-. Keys like this stop being accepted in a coming release, see giantswarm/giantswarm#40002'
+---
 # Source: agent-platform-connectivity/templates/tenants/egress-policy-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -16103,6 +16277,40 @@ spec:
       messageExpression: >-
         'a delete answered with the Secret (Orphan or Foreground propagation, a finalizer on it, or a DeleteCollection) is made only by a requester that may read it (get, list, watch or patch); refused: ' +
         request.namespace + '/' + oldObject.metadata.name
+---
+# Source: agent-platform-connectivity/templates/tenants/credential-kind-names-admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-tenant-credential-kind-names
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  policyName: agent-platform-tenant-credential-kind-names
+  validationActions: ["Deny"]
+---
+# Source: agent-platform-connectivity/templates/tenants/credential-kind-names-admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-tenant-credential-kind-names-warn
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  policyName: agent-platform-tenant-credential-kind-names-warn
+  validationActions: ["Warn","Audit"]
 ---
 # Source: agent-platform-connectivity/templates/tenants/egress-policy-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1
