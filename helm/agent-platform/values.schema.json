@@ -493,6 +493,12 @@
                         "forwardAllValues": {
                             "type": "boolean"
                         },
+                        "omitEmptyKeys": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
                         "omitKeys": {
                             "type": "array",
                             "items": {
@@ -1468,6 +1474,12 @@
                         },
                         "gatedRoster": {
                             "type": "boolean"
+                        },
+                        "gatedValues": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
                         },
                         "omitKeys": {
                             "type": "array",
@@ -4052,6 +4064,10 @@
             }
         },
         "toolchain-manager": {
+            "type": "object",
+            "additionalProperties": true
+        },
+        "toolchainManager": {
             "type": "object",
             "additionalProperties": true
         },

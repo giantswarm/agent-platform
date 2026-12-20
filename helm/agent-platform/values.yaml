@@ -1519,17 +1519,19 @@ components:  # @schema additionalProperties: true
     # (tools appear as x_toolchain-manager_<tool>). Off by default: toolchains
     # are an installation's opt-in.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The floor is 0.5.0: create_toolchain, toolchain_build_status,
-    # published[] per toolchain, deprecate_toolchain, which asks agent-manager
-    # through muster which agents and Sessions use a toolchain (muster.mcpUrl
-    # and muster.agentManagerToolsPrefix, derived), and update_toolchain, whose
+    # The floor is 0.8.0, the first release on helm-mcp-lib's values layout
+    # (giantswarm/toolchain-manager#180): oauth.resourceServer.trustedIssuers
+    # in place of auth.*, muster.mcpServer.auth, observability.metrics; its
+    # schema refuses the earlier keys. create_toolchain, toolchain_build_status,
+    # published[] per toolchain, deprecate_toolchain (agent-manager's
+    # toolchain_users is called separately) and update_toolchain, whose
     # update is a pull request reviewed like any other: no approve_update, no
     # major-update ask. The outdated mark's notices go to a source's team
     # channel through klaus-gateway's team-review endpoint (klausGateway.url
     # and .audience, derived while klausGateway.reviews.enabled, which then
     # lists the manager's ServiceAccount in its allowedCallers). The range
     # includes stable releases and admits RCs where gitops.prereleases is set.
-    versionRange: ">=0.7.1 <0.9.0"
+    versionRange: ">=0.8.0 <0.9.0"
     valuesFrom: toolchain-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -1542,6 +1544,7 @@ components:  # @schema additionalProperties: true
     # the component is on (see components.yaml, gatedRoster): with it off the
     # connectivity release's values are exactly those of a chart that
     # predates it.
+    gatedValues: [toolchainManager]
     gatedRoster: true
   connector-manager:  # @schema additionalProperties: true
     chart: connector-manager
@@ -1986,6 +1989,7 @@ components:  # @schema additionalProperties: true
     releasedWithChart: true
     versionRange: ""
     forwardAllValues: true
+    omitEmptyKeys: [toolchainManager]
     # helm-controller does not wait for a Job of this release to complete.
     # The agent-manager migrate run (agentManager.migration) is no Job of the
     # release: a post-upgrade hook creates it from a suspended CronJob, so its
@@ -7315,6 +7319,10 @@ workspace-manager:  # @schema skipProperties: true; additionalProperties: true
     labels:
       observability.giantswarm.io/tenant: giantswarm
 
+# The connectivity settings for toolchain-manager's browser routes.
+# The chart derives connectRoute from the OAuth issuer when GitHub is configured.
+toolchainManager: {}  # @schema skipProperties: true; additionalProperties: true
+
 # The wiring the connectivity chart renders for the workspace-manager
 # component (it reads this block, not the chart's). Inert while
 # workspaces.enabled is false. The tools reach muster in-cluster; only the
@@ -7392,20 +7400,25 @@ workspaceManager:  # @schema skipProperties: true; additionalProperties: true
 # Values forwarded verbatim to the toolchain-manager component release
 # (giantswarm/toolchain-manager), MCP only: tools appear as
 # x_toolchain-manager_<tool> through the chart's own MCPServer CR. Inert while
-# components.toolchain-manager.enabled is false. What the platform already
-# knows is derived (agent-platform.toolchainManager.derived), each own key
-# standing:
-#   - auth.dex.issuerURL and auth.trustedAudiences from the platform's login
-#     (global.identity, else muster.muster.oauth.server.dex), auth.dex.caSecret
-#     from global.identity.ca — the render fails without an issuer: the chart
-#     would serve its tools to anyone who reaches the Service;
+# components.toolchain-manager.enabled is false. The chart renders through
+# helm-mcp-lib (oauth, muster.mcpServer, observability, networkPolicy). What
+# the platform already knows is derived (agent-platform.toolchainManager.derived),
+# each own key standing:
+#   - oauth.resourceServer.trustedIssuers: the platform's login (global.identity,
+#     else muster.muster.oauth.server.dex), its client and the cross-client
+#     audiences muster requests at login as the audiences, the issuer's CA from
+#     global.identity.ca — the render fails without an issuer or a client: the
+#     chart would serve its tools to anyone who reaches the Service;
+#   - muster.mcpServer.auth.requiredAudiences from
+#     global.identity.kubernetes.audiences;
 #   - muster.mcpServer.enabled while the muster component is on;
 #   - github.grantApp, the workspace-manager's github provider App
 #     (agent-platform.workspaceManager.providerApps), so a person grants the
 #     installation's agents GitHub App once for workspaces and toolchains and
 #     muster attaches it in X-Muster-Grant-<instance>; with the
 #     workspace-manager's own deprecated pin (auth.provider),
-#     muster.mcpServer.authorizationServer pins this registration the same way;
+#     muster.mcpServer.auth.authorizationServer pins this registration the
+#     same way;
 #   - sources: the block's sources followed by additionalSources;
 # and on the other side of a toolchain (agent-platform.toolchains.registries):
 #   - agent-manager.toolchains.repository, the first source's registry (an
@@ -7418,6 +7431,24 @@ workspaceManager:  # @schema skipProperties: true; additionalProperties: true
 #     (klausGateway.reviews.audience) while klaus-gateway is on with
 #     klausGateway.reviews.enabled, which then lists the manager's
 #     ServiceAccount in klausGateway.reviews.allowedCallers (own callers kept).
+# With github.oauth.client.id set (agent-platform.toolchainManager.ownGrants),
+# the manager holds its people's GitHub grants itself and the chart derives:
+#   - oauth.authorizationServer: enabled, the issuer
+#     https://<fullnameOverride, else toolchain-manager>.<global.domain>, and
+#     the platform's Dex (global.identity, else muster's login) as its
+#     openIDProvider with its own client, toolchain-manager, whose secret is
+#     in the Secret toolchain-manager-dex-client (key dex-client-secret) and
+#     whose redirect URI is <issuer>/oauth/callback; the installation
+#     registers the client at Dex;
+#   - oauth.storage: the platform Valkey as its own ACL user, while the
+#     installation declares valkey.valkey.auth.aclUsers.toolchain-manager
+#     (agent-platform.managerValkey), else the chart's memory store, which a
+#     restart or another replica loses (the chart's own policies, off by
+#     default, open their egress to the Valkey themselves);
+#   - the connectivity release's route to <issuer>/connect/github and
+#     <issuer>/oauth/callback (toolchainManager.connectRoute), the App's
+#     callback being <issuer>/connect/github/callback.
+# Without the client the manager takes muster's grant (github.grantApp).
 # The connectivity release admits muster to the manager's pods only
 # (networkPolicy.mcpBackends.toolchain-manager, derived while the component is
 # on).
@@ -7429,20 +7460,14 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
       endpoint: auto
       protocol: auto
       headers: auto
-  serviceMonitor:
-    enabled: auto  # auto | true | false
-    interval: 60s
-    # Routes the scrape to the right Mimir instance in the GS Observability
-    # Platform.
-    labels:
-      observability.giantswarm.io/tenant: giantswarm
-  muster:
-    mcpServer:
-      # Muster requests this cross-client audience at login. The manager's
-      # chart trusts it alongside auth.trustedAudiences so portal ID tokens
-      # are accepted when their Dex client differs from the platform's.
-      requiredAudiences:
-        - dex-k8s-authenticator
+    metrics:
+      serviceMonitor:
+        enabled: auto  # auto | true | false
+        interval: 60s
+        # Routes the scrape to the right Mimir instance in the GS
+        # Observability Platform.
+        labels:
+          observability.giantswarm.io/tenant: giantswarm
   # The installation's owners, who approve a source a person adds before its
   # toolchains are offered: Dex groups and verified emails. Without any, an
   # added source is never approved.
@@ -7476,6 +7501,15 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
     # App, https://github.com/apps/<slug>/installations/new; add_source names
     # it.
     appInstallURL: ""
+    # The toolchain-manager's GitHub App as an OAuth client: id, its client
+    # ID, and secretKeyRef, the Secret with its client secret in the
+    # manager's namespace. Set per installation; empty takes muster's grant.
+    oauth:
+      client:
+        id: ""
+        secretKeyRef:
+          name: ""
+          key: clientSecret
 
 # === connector-manager ===
 # Values forwarded to the connector-manager release
