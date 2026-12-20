@@ -283,7 +283,7 @@ for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
         if doc["metadata"]["name"] == "agent-platform-connectivity":
             api = values.get("credentialApi") or {}
             forwarded = [m["namespace"] + "/" + m["name"] for m in api.get("managers") or []]
-            writes = api.get("namespace", "") + "/" + api.get("serviceAccountName", "") if api else None
+            writes = api.get("namespace", "") + "/" + (api.get("serviceAccount") or {}).get("name", "") if api else None
 print(json.dumps({"bound": bound, "forwarded": forwarded}, sort_keys=True))
 if bound and writer != [["agent-platform-credential-api/credential-api"]]:
     sys.exit(f"the operator must bind credential-api's ServiceAccount to credential-api:writer beside the managers, got {writer}")
@@ -322,6 +322,11 @@ if out=$(meta_orgs --set components.credential-api.enabled=true --set-json 'cred
   exit 1
 fi
 grep -q 'credentialApi.managers is set' <<<"$out"
+if out=$(meta_orgs --set components.credential-api.enabled=true --set credentialApi.serviceAccount.name=other 2>&1); then
+  echo 'an own credentialApi.serviceAccount.name must fail the render' >&2
+  exit 1
+fi
+grep -q 'credentialApi.serviceAccount.name is set' <<<"$out"
 if out=$(meta_orgs --set components.credential-api.enabled=true --set components.connector-manager.enabled=true \
   --set connector-manager.serviceAccount.create=false 2>&1); then
   echo 'connector-manager.serviceAccount.create false without a name must fail the render' >&2
