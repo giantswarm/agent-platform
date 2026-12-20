@@ -412,3 +412,48 @@ a name would admit every release they write.
 request.name == {{ squote $name }} && ({{ join " || " (uniq $checks) }})
 {{- end -}}
 {{- end -}}
+
+{{/*
+The start of a key's name that says which kind uses it
+(giantswarm/giantswarm#40002), as a CEL regular expression: models
+(model-, and agent-manager's modelconfig-), egress policies and connectors
+(connector-, and agent-manager's remotemcpserver-).
+*/}}
+{{- define "agent-platform.tenants.credentialKindPattern" -}}
+^{{ include "agent-platform.tenants.credentialPrefix" . }}(model|modelconfig|egresspolicy|connector|remotemcpserver)-
+{{- end -}}
+
+{{/*
+What a person does about a key whose name does not say its kind, the end of
+agent-platform-tenant-credential-kind-names' messages.
+*/}}
+{{- define "agent-platform.tenants.credentialKindAdvice" -}}
+: a key whose name does not say which kind uses it. A key is shared only by models, only by egress policies or only by connectors. Point the object at a new key entered through its manager, which names it tenant-credential-<kind>-. Keys like this stop being accepted in a coming release, see giantswarm/giantswarm#40002
+{{- end -}}
+
+{{/*
+The Secrets an object names as its credential, as a CEL list expression of
+the spec variable given: a ModelConfig's apiKeySecret, an EgressPolicy's
+destinations' secretKeyRefs, a RemoteMCPServer's headersFrom Secrets, a muster
+MCPServer's headersFrom Secrets (valueFrom.type Secret, or none) and the
+clientCredentialsSecretRef of its authorization server and token exchange in
+its own namespace.
+*/}}
+{{- define "agent-platform.tenants.credentialRefsOf" -}}
+(request.resource.resource == 'modelconfigs' && 'apiKeySecret' in {{ . }} ?
+  dyn([string({{ . }}.apiKeySecret)]) : dyn([])) +
+(request.resource.resource == 'egresspolicies' && 'destinations' in {{ . }} ?
+  dyn({{ . }}.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
+    'name' in d.authentication.secretKeyRef)
+  .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+(request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in {{ . }} ?
+  dyn({{ . }}.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
+    ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))
+  .map(h, string(h.valueFrom.name)) : dyn([])) +
+(request.resource.resource == 'mcpservers' && 'auth' in {{ . }} ?
+  ['authorizationServer', 'tokenExchange'].filter(k, k in {{ . }}.auth &&
+    'clientCredentialsSecretRef' in {{ . }}.auth[k] && 'name' in {{ . }}.auth[k].clientCredentialsSecretRef &&
+    (!('namespace' in {{ . }}.auth[k].clientCredentialsSecretRef) ||
+      string({{ . }}.auth[k].clientCredentialsSecretRef.namespace) in ['', request.namespace]))
+  .map(k, string({{ . }}.auth[k].clientCredentialsSecretRef.name)) : dyn([]))
+{{- end -}}

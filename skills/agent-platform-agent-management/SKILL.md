@@ -338,7 +338,10 @@ stored credentials; do not replace it to repair a retry. See
   `credentialSecret` and `credentialKey`: names only, never a value. Pass them as `secret` and `key`
   to `x_agent-manager_replace_organization_credential`, or as `credentialSecret` and `credentialKey`
   to `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`,
-  with the same `organization` and `public` as the list; never ask the person for them. A change of a model's provider, or of a Vertex model's project,
+  with the same `organization` and `public` as the list; never ask the person for them. Reuse a
+  key only for the same kind: a model's key for models, an egress policy's for egress policies.
+  A key named `tenant-credential-<name>`, without its kind, cannot be taken up by anything new:
+  admission refuses it, so ask for a new key instead. A change of a model's provider, or of a Vertex model's project,
   needs a new `credentialSecret` that does not exist yet.
   A credential link belongs to the provider account's issuer and subject. The
   person can open a link prepared in an MCP client through the portal using
