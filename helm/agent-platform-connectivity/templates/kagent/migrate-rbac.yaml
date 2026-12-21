@@ -130,6 +130,11 @@ rules:
   - apiGroups: ["api.kagent.dev"]
     resources: ["agents"]
     verbs: ["get", "list"]
+  # The 2.x -> 3.x path moves an agent.egress origin a curated EgressPolicy
+  # of the namespace carries onto that policy (egressPolicyRefs).
+  - apiGroups: ["api.kagent.dev"]
+    resources: ["egresspolicies"]
+    verbs: ["list"]
   # The 1.x -> 2.x path lists the namespace's AgentTemplates: the
   # api.kagent.dev ones, to check that the templateRef of each sub-agent
   # resolves, and the kagent.dev leftovers of the 1.x line, which its
@@ -207,7 +212,7 @@ rules:
     resources: ["ocirepositories"]
     verbs: ["get", "list"]
   - apiGroups: ["api.kagent.dev"]
-    resources: ["agents"]
+    resources: ["agents", "egresspolicies"]
     verbs: ["list"]
   {{- end }}
   {{- if include "agent-platform.kagent.migration.organizationWrites" . }}
