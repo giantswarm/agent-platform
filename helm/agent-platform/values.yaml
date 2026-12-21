@@ -3113,6 +3113,8 @@ muster:  # @schema skipProperties: true; additionalProperties: true
             # of install namespace. Override for an out-of-band Valkey.
             url: valkey:6379
             secretKeyPassword: valkey-password
+            # username: ""  # default: muster while valkey.valkey.auth.aclUsers.muster
+            #               # is declared, with that user's passwordKey (docs/reference.md#valkey)
     # Toolset presets: the named tool selections an agent's toolset refers
     # to as `preset:<name>` — through the agent chart's `toolset` value, the
     # X-Muster-Toolset header, or agent-manager's `toolset` argument. muster
