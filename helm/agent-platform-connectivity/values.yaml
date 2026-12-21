@@ -8,6 +8,13 @@ credentialApi:
   # the operator alone; credential-api's chart renders the ClusterRole. Empty:
   # no binding is admitted. Never set it yourself.
   managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}, "installationNamespace": {"type": "string", "minLength": 1}}
+  # -- credential-api's ServiceAccount in credentialApi.namespace. Wherever a
+  # manager may open operations (credential-api:manager), it is bound to
+  # credential-api:writer: credential-api writes a person's Secret there by
+  # impersonating the person, and only Secret create and update. The meta
+  # chart derives it from credential-api.serviceAccount.name. Never set it
+  # yourself.
+  serviceAccountName: credential-api
 
 global:
   registry: gsoci.azurecr.io

@@ -23,8 +23,51 @@ grep -Eq 'targetNamespace: agent-platform-credential-api' "$test_directory/enabl
 grep -Eq 'credentialOrigin: https://credentials.platform.example.test' "$test_directory/enabled.yaml"
 grep -Eq 'issuer: https://dex.example.test' "$test_directory/enabled.yaml"
 grep -Eq 'clientId: credential-api' "$test_directory/enabled.yaml"
-grep -Eq 'kubernetesAudience: dex-k8s-authenticator' "$test_directory/enabled.yaml"
-grep -Eq 'semver: ">=0.9.0 <0.10.0"' "$test_directory/enabled.yaml"
+grep -Eq 'semver: ">=0.10.0 <0.11.0"' "$test_directory/enabled.yaml"
+# credential-api impersonates the user the API server maps a person's ID token to: the mapping kagent-extensions
+# uses (kagent.controller.auth.userIdClaim and kagent.controller.authorization), as claimMappings.
+claim_mappings() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "HelmRelease" and doc["metadata"]["name"] == "credential-api":
+        print(json.dumps(doc["spec"]["values"].get("claimMappings"), sort_keys=True))
+PY
+}
+# Its sign-in asks for no Kubernetes audience: oauth carries no kubernetesAudience.
+credential_api_oauth() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") == "HelmRelease" and doc["metadata"]["name"] == "credential-api":
+        print(json.dumps(sorted(doc["spec"]["values"].get("oauth") or {})))
+PY
+}
+want='{"groups": {"claim": "groups", "prefix": ""}, "username": {"claim": "email", "prefix": ""}}'
+if [ "$(claim_mappings "$test_directory/enabled.yaml")" != "$want" ] || [ "$(credential_api_oauth "$test_directory/enabled.yaml")" != '["clientId", "issuer"]' ]; then
+  echo "credential-api must get the installation's claim mapping, got $(claim_mappings "$test_directory/enabled.yaml")" >&2
+  exit 1
+fi
+"$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+  -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+  --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+  --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
+  --set kagent.controller.auth.userIdClaim=sub --set kagent.controller.authorization.usernamePrefix=oidc: \
+  --set kagent.controller.authorization.groupsPrefix=oidc: > "$test_directory/lab-mapping.yaml"
+want='{"groups": {"claim": "groups", "prefix": "oidc:"}, "username": {"claim": "sub", "prefix": "oidc:"}}'
+if [ "$(claim_mappings "$test_directory/lab-mapping.yaml")" != "$want" ]; then
+  echo "credential-api's claim mapping must follow kagent's, got $(claim_mappings "$test_directory/lab-mapping.yaml")" >&2
+  exit 1
+fi
+if out=$("$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+  -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
+  --set components.credential-api.enabled=true --set global.domain=platform.example.test \
+  --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
+  --set credential-api.oauth.kubernetesAudience=dex-k8s-authenticator 2>&1); then
+  echo 'an own credential-api.oauth.kubernetesAudience must fail the render' >&2
+  exit 1
+fi
+grep -q 'credential-api.oauth.kubernetesAudience is gone' <<<"$out"
 # The platform Valkey's full Service name: credential-api runs in its own namespace.
 grep -Eq 'address: valkey\.[a-z0-9-]+\.svc:6379' "$test_directory/enabled.yaml"
 "$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
@@ -199,6 +242,27 @@ if [ -n "$(manager_bindings "$test_directory/connectivity-off.yaml")" ]; then
   echo 'no credential-api:manager binding without credential-api' >&2
   exit 1
 fi
+# credential-api is bound to credential-api:writer where agent-manager is bound to credential-api:manager:
+# it writes the Secret of agent-manager's operation there by impersonating the person.
+writer_bindings() {
+  python3 -I - "$1" <<'PY'
+import json, sys, yaml
+for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
+    if doc and doc.get("kind") in ("RoleBinding", "ClusterRoleBinding") and doc["roleRef"]["name"] == "credential-api:writer":
+        print(json.dumps([doc["kind"], doc["metadata"].get("namespace"), doc["subjects"]], sort_keys=True))
+PY
+}
+for pair in "connectivity-on.yaml:kagent" "connectivity-orgs.yaml:public-agents"; do
+  want="[\"RoleBinding\", \"${pair#*:}\", [{\"kind\": \"ServiceAccount\", \"name\": \"credential-api\", \"namespace\": \"agent-platform-credential-api\"}]]"
+  if [ "$(writer_bindings "$test_directory/${pair%%:*}")" != "$want" ]; then
+    echo "credential-api must be bound to credential-api:writer in ${pair#*:} only, got $(writer_bindings "$test_directory/${pair%%:*}")" >&2
+    exit 1
+  fi
+done
+if [ -n "$(writer_bindings "$test_directory/connectivity-off.yaml")" ]; then
+  echo 'no credential-api:writer binding without credential-api' >&2
+  exit 1
+fi
 
 # With the organizations on, the meta chart binds the managers that run beside credential-api
 # (agent-manager, connector-manager) to credential-api:manager in the operator's additionalRoleBindings,
@@ -208,15 +272,25 @@ fi
 meta_managers() {
   python3 -I - "$1" <<'PY'
 import json, sys, yaml
-bound = forwarded = None
+bound = forwarded = writes = None
+writer = []
 for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
     if doc and doc.get("kind") == "HelmRelease":
         values = doc["spec"].get("values") or {}
         if doc["metadata"]["name"] == "agent-platform-operator":
             bound = [[s["name"] for s in b["subjects"]] for b in values.get("additionalRoleBindings") or [] if b["clusterRoleName"] == "credential-api:manager"]
+            writer = [[s["namespace"] + "/" + s["name"] for s in b["subjects"]] for b in values.get("additionalRoleBindings") or [] if b["clusterRoleName"] == "credential-api:writer"]
         if doc["metadata"]["name"] == "agent-platform-connectivity":
-            forwarded = [m["namespace"] + "/" + m["name"] for m in (values.get("credentialApi") or {}).get("managers") or []]
+            api = values.get("credentialApi") or {}
+            forwarded = [m["namespace"] + "/" + m["name"] for m in api.get("managers") or []]
+            writes = api.get("namespace", "") + "/" + api.get("serviceAccountName", "") if api else None
 print(json.dumps({"bound": bound, "forwarded": forwarded}, sort_keys=True))
+if bound and writer != [["agent-platform-credential-api/credential-api"]]:
+    sys.exit(f"the operator must bind credential-api's ServiceAccount to credential-api:writer beside the managers, got {writer}")
+if not bound and writer:
+    sys.exit(f"the operator binds credential-api:writer only beside managers, got {writer}")
+if bound and writes != "agent-platform-credential-api/credential-api":
+    sys.exit(f"the connectivity release must get credential-api's ServiceAccount, got {writes}")
 PY
 }
 meta_orgs() {
