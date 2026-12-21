@@ -37,9 +37,8 @@ and to its traces (`gen_ai.conversation.id`). Outside a Session it changes
 nothing. With `git.trailers.coAuthorEmail` set to the email of the GitHub App's
 bot account (`<bot user id>+<app slug>[bot]@users.noreply.github.com`, the bot
 user's id from `GET /users/<app slug>[bot]`) it also adds
-`Co-authored-by: <namespace>/<name> <email>`, the agent named from
-`KAGENT_NAMESPACE` and `KAGENT_NAME` where the runtime sets them, else `agent`;
-GitHub shows the App as the commit's co-author. The person stays the commit's
+`Co-authored-by: <Harness> <email>` (`Co-authored-by: claude <email>`); the
+`Agent-Session` trailer identifies the agent. GitHub shows the App as the commit's co-author. The person stays the commit's
 author. `git commit --no-verify` skips the hook; `git.trailers.enabled: false`
 renders no hook.
 
