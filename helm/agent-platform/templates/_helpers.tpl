@@ -3801,10 +3801,11 @@ agent chart 3.x line each make agent-manager bind settings muster refuses
 without them. A floor set while the governance floor is unset (a release that
 sets them in two steps) renders agent-manager against a muster wired for none
 of it: no Session starts. Fails naming the floor that is set and the one that
-is missing. Role floors (governance.roleFloors) need muster as a component of
-this release: with muster off (an external one) they would be dropped, so they
-fail. The mode alone (governed by default) renders nothing without muster: the
-installation whose muster the agents call governs them. Emits nothing.
+is missing. The governance values (governance.mode, governance.roleFloors)
+need muster as a component of this release: with muster off (an external one)
+they would be dropped, so setting either fails. Unset, the mode renders nothing
+without muster: the installation whose muster the agents call governs them.
+Emits nothing.
 */}}
 {{- define "agent-platform.validateReleaseFloors" -}}
 {{- if not (include "agent-platform.muster.governanceFloor" .) -}}
@@ -3816,6 +3817,9 @@ installation whose muster the agents call governs them. Emits nothing.
 {{- end -}}
 {{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- $_ := include "agent-platform.governance" . -}}
+{{- if dig "mode" nil (.Values.governance | default dict) -}}
+{{- fail (printf "governance.mode %s is set while muster is off (components.muster.enabled): the mode is muster's governance configuration, so nothing here would apply it; the installation whose muster the agents call governs them. Enable components.muster, or remove governance.mode" (toString .Values.governance.mode)) -}}
+{{- end -}}
 {{- if dig "roleFloors" nil (.Values.governance | default dict) -}}
 {{- fail "governance.roleFloors is set while muster is off (components.muster.enabled): the role floors are rendered into muster's governance configuration, so they would be dropped and the servers of those roles would not ask; enable components.muster, or remove governance.roleFloors" -}}
 {{- end -}}
@@ -7381,8 +7385,9 @@ forwards none of them. One line, no comment inside the define.
 {{- define "agent-platform.muster.governanceFloor" -}}5.67.0-rc.61{{- end -}}
 
 {{/*
-The platform's governance mode (top-level `governance`: governed, the default,
-or trusted), validated: anything else fails the render naming the key.
+The platform's governance mode (top-level `governance`: governed, the default
+when governance.mode is unset, or trusted), validated: anything else fails the
+render naming the key.
 Usage: include "agent-platform.governance" $root
 */}}
 {{- define "agent-platform.governance" -}}

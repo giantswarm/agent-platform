@@ -861,15 +861,17 @@ def check_floor_dependencies() -> None:
         os.makedirs(os.path.join(tmp, "ok"))
         chart = chart_with_floors(META_DIR, os.path.join(tmp, "ok"), values)
         render(chart, META_TRUSTED)
+        off = ["--set", "components.muster.enabled=false"]
         for args, want in (
-            (["--set", "components.muster.enabled=false", "--set-json", 'governance.roleFloors={"exampleManager":["approve_change"]}'], "governance.roleFloors is set while muster is off"),
+            ([*off, "--set-json", 'governance.roleFloors={"exampleManager":["approve_change"]}'], "governance.roleFloors is set while muster is off"),
+            ([*off, "--set", "governance.mode=trusted"], "governance.mode trusted is set while muster is off"),
+            ([*off, "--set", "governance.mode=governed"], "governance.mode governed is set while muster is off"),
         ):
-            err = render(chart, META_TRUSTED + args, expect_fail=True)
+            err = render(chart, META_DEFAULT + args, expect_fail=True)
             if want not in err:
                 fail(f"{args}: want {want!r}, got:\n{err}")
-        render(chart, META_TRUSTED + ["--set", "components.muster.enabled=false"])
-        render(chart, META_DEFAULT + ["--set", "components.muster.enabled=false"])
-    print("ok: a floor that needs the governance wiring fails the render while the governance floor is unset, naming both; role floors fail with muster off, either mode renders without muster")
+        render(chart, META_DEFAULT + off)
+    print("ok: a floor that needs the governance wiring fails the render while the governance floor is unset, naming both; a set mode or role floors fail with muster off, the unset mode renders")
 
 
 def check_default_governed() -> None:
