@@ -90,7 +90,11 @@ import tempfile
 
 HELM = os.environ.get("HELM", "helm")
 FLOOR_RANGE = ""  # set in main from agent-platform.muster.governanceFloor
-META = ["--set", "components.flux.enabled=false"]
+# The checks below name the mode they test; governed is the chart's default
+# (check_default_governed), trusted here so a render below a floor stays
+# renderable.
+META_DEFAULT = ["--set", "components.flux.enabled=false"]
+META_TRUSTED = META_DEFAULT + ["--set", "governance.mode=trusted"]
 CONN = [
     "--namespace", "agent-platform",
     "--set", "ingress.parentRefs[0].name=x",
@@ -177,7 +181,7 @@ def muster_release(args: list[str]) -> str:
 
 
 def render_meta(args: list[str]) -> str:
-    return render(META_DIR, META + args)
+    return render(META_DIR, META_TRUSTED + args)
 
 
 def governance(meta_args: list[str]) -> str:
@@ -279,7 +283,7 @@ def check_governance() -> None:
                        (["--set-json", 'governance.roleFloors={"exampleManager":"x"}', "--skip-schema-validation"], "governance.roleFloors.exampleManager: want a list"),
                        (["--set-json", 'governance.roleFloors={"exampleManager":["a b"]}', "--skip-schema-validation"], "is not a tool name"),
                        (["--set-json", 'governance.roleFloors={"exampleManager":["x"]}', "--set-json", 'muster.muster.governance.roleFloors={"exampleManager":["y"]}'], "are both set")):
-        err = render(META_DIR, META + ["--set", FLOOR_RANGE, *args], expect_fail=True)
+        err = render(META_DIR, META_TRUSTED + ["--set", FLOOR_RANGE, *args], expect_fail=True)
         if want not in err:
             fail(f"{args}: want {want!r}, got:\n{err}")
     if "agent-manager" in entries or "vm-manager" in entries:
@@ -318,31 +322,31 @@ def check_governance() -> None:
         fail("a source set to null governs nothing")
     if governance([]):
         fail("below the muster floor the muster release must carry no governance block")
-    err = render(META_DIR, META + ["--set", "governance.mode=governed"], expect_fail=True)
+    err = render(META_DIR, META_TRUSTED + ["--set", "governance.mode=governed"], expect_fail=True)
     if "governance.mode governed needs muster" not in err or "components.muster.versionRange" not in err:
         fail(f"governed below the floor must fail naming governance and components.muster.versionRange:\n{err}")
-    err = render(META_DIR, META + ["--set", "governance.mode=open"], expect_fail=True)
+    err = render(META_DIR, META_TRUSTED + ["--set", "governance.mode=open"], expect_fail=True)
     if "governance" not in err:
         fail(f"an unknown mode must fail in the schema naming governance:\n{err}")
-    err = render(META_DIR, META + ["--set", "governance.mode=open", "--skip-schema-validation"], expect_fail=True)
+    err = render(META_DIR, META_TRUSTED + ["--set", "governance.mode=open", "--skip-schema-validation"], expect_fail=True)
     if 'governance.mode "open": want trusted or governed' not in err:
         fail(f"an unknown mode must fail in the template naming governance:\n{err}")
     for args, want in ((["--set", "governance=governed"], "governance"),
                        (["--set", "governance=governed", "--skip-schema-validation"], "governance is a map mirroring muster's governance configuration"),
                        (["--set", "governance.policy=x", "--skip-schema-validation"], "governance.policy: unknown key")):
-        err = render(META_DIR, META + args, expect_fail=True)
+        err = render(META_DIR, META_TRUSTED + args, expect_fail=True)
         if want not in err:
             fail(f"{args}: want {want!r}, got:\n{err}")
-    err = render(META_DIR, META + ["--set", FLOOR_RANGE, "--set", "muster.muster.governance.mode=governed"], expect_fail=True)
+    err = render(META_DIR, META_TRUSTED + ["--set", FLOOR_RANGE, "--set", "muster.muster.governance.mode=governed"], expect_fail=True)
     if "muster.muster.governance.mode (governed) differs from governance.mode (trusted)" not in err:
         fail(f"an own mode that differs must fail naming both keys:\n{err}")
-    err = render(META_DIR, META + ["--set", FLOOR_RANGE, "--set", "muster.muster.governance.servers.agentManager[0]=am"], expect_fail=True)
+    err = render(META_DIR, META_TRUSTED + ["--set", FLOOR_RANGE, "--set", "muster.muster.governance.servers.agentManager[0]=am"], expect_fail=True)
     if "muster.muster.governance.servers is the earlier governance shape" not in err:
         fail(f"the earlier servers shape must fail:\n{err}")
-    err = render(META_DIR, META + ["--set", FLOOR_RANGE, "--set", "governedServers.model-manager.safe_list[0]=x"], expect_fail=True)
+    err = render(META_DIR, META_TRUSTED + ["--set", FLOOR_RANGE, "--set", "governedServers.model-manager.safe_list[0]=x"], expect_fail=True)
     if "governedServers" not in err or "safe_list" not in err:
         fail(f"an unknown key of a source must fail in the schema naming it:\n{err}")
-    err = render(META_DIR, META + ["--set", FLOOR_RANGE, "--set", "governedServers.model-manager.safe_list[0]=x", "--skip-schema-validation"], expect_fail=True)
+    err = render(META_DIR, META_TRUSTED + ["--set", FLOOR_RANGE, "--set", "governedServers.model-manager.safe_list[0]=x", "--skip-schema-validation"], expect_fail=True)
     if "governedServers.model-manager.safe_list: unknown key" not in err:
         fail(f"an unknown key of a source must fail naming it:\n{err}")
     connectivity = doc(render_meta([]), "HelmRelease", "agent-platform-connectivity")
@@ -594,7 +598,7 @@ def check_approval_config() -> None:
         (["--set", "backstage.publicPort=99999"], 'backstage.publicPort "99999"'),
         (["--set", "components.klaus-gateway.enabled=true", "--set", "klausGateway.obo.callbackBaseUrl=gw.ci.example.com"], 'klausGateway.obo.callbackBaseUrl "gw.ci.example.com": want an http(s) URL'),
     ):
-        err = render(META_DIR, META + ["--set", FLOOR_RANGE, "--set", "global.domain=ci.example.com", *mc, *portal, *args], expect_fail=True)
+        err = render(META_DIR, META_TRUSTED + ["--set", FLOOR_RANGE, "--set", "global.domain=ci.example.com", *mc, *portal, *args], expect_fail=True)
         if want not in err:
             fail(f"{args}: want {want!r}, got:\n{err}")
     below = muster_release(["--set", "global.domain=ci.example.com", *mc, *portal, *kg])
@@ -642,7 +646,7 @@ def check_binder() -> None:
     own = binder(on + ["--set", "muster.rbac.approvalBinder.subjects[0].kind=ServiceAccount", "--set", "muster.rbac.approvalBinder.subjects[0].name=other", "--set", "muster.rbac.approvalBinder.subjects[0].namespace=x"])
     if "name: other" not in own or "name: agent-manager" in own:
         fail(f"an own approvalBinder list must stand:\n{own}")
-    err = render(META_DIR, META + ["--set", FLOOR_RANGE, *on, "--set", "agent-manager.serviceAccount.create=false"], expect_fail=True)
+    err = render(META_DIR, META_TRUSTED + ["--set", FLOOR_RANGE, *on, "--set", "agent-manager.serviceAccount.create=false"], expect_fail=True)
     if "agent-manager.serviceAccount.create is false without agent-manager.serviceAccount.name" not in err:
         fail(f"a ServiceAccount the chart does not create must be named:\n{err}")
     if "name: am-sa" not in binder(on + ["--set", "agent-manager.serviceAccount.create=false", "--set", "agent-manager.serviceAccount.name=am-sa"]):
@@ -845,27 +849,42 @@ def check_floor_dependencies() -> None:
         for i, name in enumerate(dependent):
             os.makedirs(os.path.join(tmp, str(i)))
             chart = chart_with_floors(META_DIR, os.path.join(tmp, str(i)), {name: values[name]})
-            err = render(chart, META, expect_fail=True)
+            err = render(chart, META_TRUSTED, expect_fail=True)
             want = f"agent-platform.{name} is set while agent-platform.muster.governanceFloor is unset"
             if want not in err:
                 fail(f"floor {name} set with the governance floor unset must fail the render naming both:\n{err}")
         os.makedirs(os.path.join(tmp, "all"))
         chart = chart_with_floors(META_DIR, os.path.join(tmp, "all"), {n: v for n, v in values.items() if n != "muster.governanceFloor"})
-        err = render(chart, META, expect_fail=True)
+        err = render(chart, META_TRUSTED, expect_fail=True)
         if "agent-platform.muster.governanceFloor is unset" not in err:
             fail(f"every floor but the governance floor set must fail naming it:\n{err}")
         os.makedirs(os.path.join(tmp, "ok"))
         chart = chart_with_floors(META_DIR, os.path.join(tmp, "ok"), values)
-        render(chart, META)
+        render(chart, META_TRUSTED)
+        off = ["--set", "components.muster.enabled=false"]
         for args, want in (
-            (["--set", "components.muster.enabled=false", "--set", "governance.mode=governed"], "governance.mode governed needs muster as a component of this release"),
-            (["--set", "components.muster.enabled=false", "--set-json", 'governance.roleFloors={"exampleManager":["approve_change"]}'], "governance.roleFloors is set while muster is off"),
+            ([*off, "--set-json", 'governance.roleFloors={"exampleManager":["approve_change"]}'], "governance.roleFloors is set while muster is off"),
+            ([*off, "--set", "governance.mode=trusted"], "governance.mode trusted is set while muster is off"),
+            ([*off, "--set", "governance.mode=governed"], "governance.mode governed is set while muster is off"),
         ):
-            err = render(chart, META + args, expect_fail=True)
+            err = render(chart, META_DEFAULT + args, expect_fail=True)
             if want not in err:
                 fail(f"{args}: want {want!r}, got:\n{err}")
-        render(chart, META + ["--set", "components.muster.enabled=false"])
-    print("ok: a floor that needs the governance wiring fails the render while the governance floor is unset, naming both; governed mode and role floors fail with muster off, trusted renders")
+        render(chart, META_DEFAULT + off)
+    print("ok: a floor that needs the governance wiring fails the render while the governance floor is unset, naming both; a set mode or role floors fail with muster off, the unset mode renders")
+
+
+def check_default_governed() -> None:
+    """governed is the default: rendered as muster's mode at the floor, a
+    failed render below it, nothing without muster."""
+    out = block(doc(render(META_DIR, META_DEFAULT + ["--set", FLOOR_RANGE]), "HelmRelease", "muster") or "", "      governance:")
+    if "        mode: governed" not in out:
+        fail(f"default governance, want mode governed:\n{out}")
+    err = render(META_DIR, META_DEFAULT, expect_fail=True)
+    if "governance.mode governed needs muster" not in err or "components.muster.versionRange" not in err:
+        fail(f"the governed default below the floor must fail naming components.muster.versionRange:\n{err}")
+    render(META_DIR, META_DEFAULT + ["--set", "components.muster.enabled=false"])
+    print("ok: governed by default at the muster floor, refused below it, nothing rendered without muster")
 
 
 def check_unset_floors_keep_everything_off() -> None:
@@ -1084,7 +1103,7 @@ def check_handoff_clients() -> None:
     if clients(dedicated + ["--set-json", "muster.muster.approval.trustedClients=[]"]):
         fail("an own empty trustedClients list must stand (no trusted client)")
     for key in ("trustedClients", "handoffClients"):
-        err = render(META_DIR, META + ["--set", trusted, *PORTAL_CLIENT, "--set", f"muster.muster.approval.{key}[0]=platform"], expect_fail=True)
+        err = render(META_DIR, META_TRUSTED + ["--set", trusted, *PORTAL_CLIENT, "--set", f"muster.muster.approval.{key}[0]=platform"], expect_fail=True)
         if f'{key} lists "platform", the platform\'s shared OAuth client' not in err:
             fail(f"a {key} list naming the shared client must fail the render:\n{err}")
     # IA-06: only the portal's dedicated client may be trusted; any other id
@@ -1097,14 +1116,14 @@ def check_handoff_clients() -> None:
         (["--set", "muster.muster.approval.handoffClients[0]=muster-cli"], "muster-cli", "handoffClients"),
         (["--set", "muster.muster.approval.trustedClients[0]=other-portal"], "other-portal", "trustedClients"),
     ):
-        err = render(META_DIR, META + ["--set", trusted, *PORTAL_CLIENT, *args], expect_fail=True)
+        err = render(META_DIR, META_TRUSTED + ["--set", trusted, *PORTAL_CLIENT, *args], expect_fail=True)
         if f'{key} lists "{client}", which is not the portal\'s own OAuth client' not in err:
             fail(f"{args}: a {key} list naming {client} must fail the render:\n{err}")
     # Below the floor an explicit list fails too (it would trust a client of a
     # muster that issues handoff tickets without the workload review).
     for key in ("trustedClients", "handoffClients"):
         for floor in (handoff, FLOOR_RANGE):
-            err = render(META_DIR, META + ["--set", floor, *PORTAL_CLIENT, *dedicated, "--set", f"muster.muster.approval.{key}[0]=platform-portal"], expect_fail=True)
+            err = render(META_DIR, META_TRUSTED + ["--set", floor, *PORTAL_CLIENT, *dedicated, "--set", f"muster.muster.approval.{key}[0]=platform-portal"], expect_fail=True)
             if f"muster.muster.approval.{key} is set, but muster is below agent-platform.muster.trustedClientsFloor" not in err:
                 fail(f"an explicit {key} list below the trusted-clients floor must fail the render:\n{err}")
     if clients(dedicated + ["--set-json", "muster.muster.approval.trustedClients=[]"], handoff):
@@ -1228,7 +1247,7 @@ def check_portal_client_app_config() -> None:
 
 
 def render_meta_fail(args: list[str]) -> str:
-    return render(META_DIR, META + args, expect_fail=True)
+    return render(META_DIR, META_TRUSTED + args, expect_fail=True)
 
 
 if __name__ == "__main__":
@@ -1241,6 +1260,7 @@ if __name__ == "__main__":
     META_DIR = with_test_floors(META_DIR, _tmp)
     FLOOR_RANGE = f"components.muster.versionRange=>={governance_floor(META_DIR)} <6.0.0-0"
     check_governance()
+    check_default_governed()
     check_write_like()
     check_coverage()
     check_approval_config()

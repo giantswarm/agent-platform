@@ -2,6 +2,21 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (governed by default; `preset:agent-platform` without muster's core tools)
+
+Two defaults change, the first stage of the platform tools by default ([plan](https://github.com/giantswarm/bumblebee-plans/blob/main/platform-connector-defaults/PRD.md), giantswarm/giantswarm#39908). They ship before agent chart 4.0, which composes `preset:agent-platform` into every agent's tools, so that the platform's writes ask before agents get them:
+
+- `governance.mode` defaults to `governed`: an agent asks a person before every tool of a governed server (`governedServers`) that is not on its safe list, and before muster's own non-read tools. A person using a tool directly is not asked. With muster off (the runtime and serving slices) nothing renders for it, and a set `governance.mode` fails the render.
+- The `agent-platform` toolset preset loses `pattern: core_*`: it selects the platform's managers and kagent's session tools only. An agent that used `preset:agent-platform` for muster's core tools (`core_mcpserver_*`, `core_workflow_*`, ...) no longer sees them. The default agent keeps `preset:full`.
+
+### Operator action
+
+- Check the installation's muster: `governed` needs the muster release that reads the governance configuration (`agent-platform.muster.governanceFloor`); a `components.muster.versionRange` below it fails the render, naming the range. Approval also needs muster's OAuth server with Dex sign-in, Valkey and `muster.muster.oauth.mcpClient.publicUrl`; without them muster refuses every asking call with the reason, so agents' platform writes stop until they are set.
+- To keep today's behavior for a time, set `governance.mode: trusted` in the values of the release that runs muster.
+- Remove `governance.mode` from the values of a release without muster: it fails the render there.
+- List the agents that relied on `preset:agent-platform` for core tools: give them `tool:core_<name>` selectors, or `preset:full`; their writes ask under `governed`.
+- Agents that set `default: Allow` or `Allow` entries keep them for the connectors' settings; governance asks after them and is never lowered by an agent's setting or a grant.
+
 ## \<current\> → \<next\> (connector-manager declares Dex trust explicitly)
 
 The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` for the platform's Dex login. The current connector-manager chart accepts the same ID tokens with that entry. This prepares the platform for helm-mcp-lib 0.10, which requires an explicit list. [helm-mcp-lib#57](https://github.com/giantswarm/helm-mcp-lib/pull/57)
