@@ -1840,6 +1840,14 @@ password stops the Valkey, so nothing is declared here. */ -}}
 {{- with include "agent-platform.credentialApi.valkeyACLUser" .root | fromJson -}}
 {{- $_ := set $permissions .username .permissions -}}
 {{- end -}}
+{{- /* A declared user no client logs in as (its component off, or below the
+version that has a named user) is denied everything: the Valkey chart refuses a
+user without permissions. */ -}}
+{{- range $username, $user := dig "aclUsers" dict $auth -}}
+{{- if not (or (eq $username "default") (hasKey $permissions $username) (dig "permissions" "" ($user | default dict))) -}}
+{{- $_ := set $permissions $username "resetchannels -@all" -}}
+{{- end -}}
+{{- end -}}
 {{- range $username, $p := $permissions -}}
 {{- $users := get $out "aclUsers" | default dict -}}
 {{- $_ := set $users $username (dict "permissions" $p) -}}
@@ -8598,8 +8606,8 @@ otherwise. Its keys are its store's prefix
 (mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.keyPrefix, default
 <namespace>:mcp-kubernetes:), its commands mcp-oauth's Valkey storage's. A
 components.mcp-kubernetes.versionRange below 1.18.0, which has no named user,
-keeps mcp-kubernetes on the default user, and the declared user gets no
-permissions.
+keeps mcp-kubernetes on the default user, and the declared user is denied
+everything.
 Usage: include "agent-platform.mcpKubernetes.valkey" $root | fromJson
 */}}
 {{- define "agent-platform.mcpKubernetes.valkey" -}}
@@ -8621,7 +8629,7 @@ prefix (storage.valkey.keyPrefix, default muster:), its one channel
 <prefix>approval:{a}:completed, its commands those muster's installation guide
 lists (+select on a db other than 0). A components.muster.versionRange below
 5.80.0-rc.8, which has no named user, keeps muster on the default user, and the
-declared user gets no permissions.
+declared user is denied everything.
 Usage: include "agent-platform.muster.valkey" $root | fromJson
 */}}
 {{- define "agent-platform.muster.valkey" -}}
