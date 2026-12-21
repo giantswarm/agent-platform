@@ -18,6 +18,19 @@ Truthy when the agent-manager component is on (components.agent-manager.enabled)
 {{- end -}}
 
 {{/*
+The namespace agent-manager opens credential-api operations in for the
+installation's own Agents, where the chart binds it to credential-api:manager
+and credential-api to credential-api:writer: the platform public namespace
+with the organizations on, the kagent namespace without them. Empty unless
+agent-manager, credential-api and kagent are on.
+*/}}
+{{- define "agent-platform.agentManager.credentialApiNamespace" -}}
+{{- if and (include "agent-platform.agentManager.enabled" .) (include "agent-platform.optionalComponentEnabled" (dict "root" . "name" "credential-api")) (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) -}}
+{{- include "agent-platform.platformPublicNamespace" . | default (.Values.kagent.namespaceOverride | default .Release.Namespace) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 The component chart's values block, agent-manager (a dict; empty when unset).
 */}}
 {{- define "agent-platform.agentManager.chartValues" -}}
