@@ -183,6 +183,10 @@ def main(meta: str) -> int:
     must_lack(values(plain, "muster"), ("username:",), "the muster release values without its user")
     ok("nothing declared: muster stays on the default user")
 
+    default_range = helm(meta, [*IDENTITY, *MUSTER[2:]])
+    must_have(values(default_range, "muster"), ("secretKeyPassword: muster-password",), "the muster release values with the default muster range")
+    ok("muster's user with the chart's default muster range")
+
     if "needs muster 5.80.0-rc.8" not in helm(meta, [*IDENTITY, *MUSTER, "--set-string", "components.muster.versionRange=>=5.78.0 <6.0.0"], expect_fail=True):
         fail("the guard for muster below 5.80.0-rc.8 failed for the wrong reason")
     ok("guard: muster below 5.80.0-rc.8")

@@ -306,7 +306,7 @@ def check_platform_names(chart, conn):
         ("muster >=5.78.0-rc.1 <6.0.0-0 with its own matching platformNamespaces",
          [*MUSTER_NAMES_AT, "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'], True, [PUBLIC]),
         ("the muster list floor >=5.75.0-rc.1 <6.0.0-0", MUSTER_AT, True, None),
-        ("the default muster range (>=5.78.0 <6.0.0)", [], True, [PUBLIC]),
+        ("the default muster range (>=5.80.1 <6.0.0)", [], True, [PUBLIC]),
         ("muster >=5.68.0 <6.0.0", ["--set", "components.muster.versionRange=>=5.68.0 <6.0.0"], True, None),
         ("the organizations off at the platformNamespaces floor", MUSTER_NAMES_AT, False, None),
         # The 6.0.0 release candidates before giantswarm/muster#2142 refuse the key.
