@@ -2,6 +2,17 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (Valkey ACL users)
+
+The chart sets the permissions of every platform Valkey client's own user: skill-manager, workspace-manager, model-manager, toolchain-manager, klaus-gateway, the bundled mcp-kubernetes, muster and now credential-api, whose user gains `+hello +client|setinfo +ping`. An installation declares the user and its `passwordKey` only; `permissions` it sets on these users are replaced.
+
+A component held below the first version that logs in as a named user (muster 5.80.0-rc.8, mcp-kubernetes 1.18.0) now stays on the default user instead of failing the render, and its declared user gets no permissions.
+
+### Operator action
+
+- **None** for installations rendered by giantswarm-platform-manager.
+- **An installation that sets its own `permissions`** on one of these users loses them; tell us what the chart's set lacks.
+
 ## \<current\> → \<next\> (muster 5.80)
 
 The default of `components.muster.versionRange` moves to muster 5.80.1, the first published stable release that logs in to the platform Valkey as a named ACL user (giantswarm/muster#2205). With it an installation can declare `valkey.valkey.auth.aclUsers.muster` without a muster range of its own.
