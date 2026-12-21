@@ -777,8 +777,8 @@ an own `klausGateway.routing.valkey.keyPrefix` must end in `route:`. It applies
 while `klausGateway.routing.store` is `valkey` on the platform Valkey.
 mcp-kubernetes's user reaches only its OAuth store's prefix
 (`<namespace>:mcp-kubernetes:`). Below mcp-kubernetes 1.18.0, which has no
-named user, mcp-kubernetes stays on the default user and its declared user gets
-no permissions. Neither user gets pub/sub channels. Add the password to the
+named user, mcp-kubernetes stays on the default user and its declared user is
+denied everything. Neither user gets pub/sub channels. Add the password to the
 Secret before declaring the user: Valkey does not start with a user whose
 password is missing.
 
@@ -790,7 +790,7 @@ its `keyPrefix` (default `muster:`), the one channel
 `<keyPrefix>approval:{a}:completed` and the commands muster's installation
 guide lists. It applies while muster's store is the platform Valkey and
 `components.muster.versionRange` starts at 5.80.0-rc.8 or later; below it
-muster stays on the default user and its declared user gets no permissions.
+muster stays on the default user and its declared user is denied everything.
 
 credential-api's user is declared the same way,
 `valkey.valkey.auth.aclUsers.credential-api` with its `passwordKey`. It reaches
