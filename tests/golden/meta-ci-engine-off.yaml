@@ -2320,7 +2320,7 @@ spec:
         enabled: true
         env:
         - name: GIT_CONFIG_COUNT
-          value: "2"
+          value: "4"
         - name: GIT_CONFIG_KEY_0
           value: credential.helper
         - name: GIT_CONFIG_VALUE_0
@@ -2330,6 +2330,17 @@ spec:
           value: safe.directory
         - name: GIT_CONFIG_VALUE_1
           value: /mirrors/*
+        - name: GIT_CONFIG_KEY_2
+          value: hook.agent-trailers.event
+        - name: GIT_CONFIG_VALUE_2
+          value: commit-msg
+        - name: GIT_CONFIG_KEY_3
+          value: hook.agent-trailers.command
+        - name: GIT_CONFIG_VALUE_3
+          value: 'f() { s=$(cat /run/kagent/identity/name 2>/dev/null) || return 0; s=${s#session-};
+            [ -n "$s" ] || return 0; set -- "$1"; m=$1; shift; git interpret-trailers
+            --in-place "$@" --if-exists replace --trailer "Agent-Session: $s" "$m"; };
+            f'
         name: kagent
       snapshotLocation: s3://ci-agent-snapshots/agents
     kagent-tools:
