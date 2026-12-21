@@ -2019,6 +2019,7 @@ components:  # @schema additionalProperties: true
     # the live chart does not know would fail that release on every installation
     # until the chart caught up.
     omitKeys:
+      - connectorCutover
       # The flux-engine subchart's values are the engine's, not wiring: never
       # forwarded (Helm coalesces the subchart's defaults into this block).
       - flux-engine
@@ -2979,6 +2980,10 @@ scheduling:
 #         oauth-encryption-key: REPLACE_ME
 #         valkey-password: REPLACE_ME
 extraObjects: []
+
+# Route connector writes exclusively through connector-manager on this installation.
+connectorCutover:
+  enabled: false
 
 muster:  # @schema skipProperties: true; additionalProperties: true
   enabled: true

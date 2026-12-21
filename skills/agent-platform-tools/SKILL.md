@@ -162,7 +162,9 @@ report it to the platform operator. The first commit answers `auth_required` nam
 give the person the link and call again once they granted it. A connector's new key goes into the
 pull request as a SOPS-encrypted Secret, never in plain text.
 
-Where connector-manager is installed (`x_connector-manager_create_connector`, `update_connector`), a connector's
+Use `x_connector-manager_create_connector`, `update_connector`, and `delete_connector` for connector writes where Connector Manager is installed. Omit `organization` for Platform Public, pass `organization` for an organization's own connectors, and add `public: true` for that organization's public connectors. Check the tool's schema before calling. On a cutover installation, a refusal from Connector Manager ends the write.
+
+A Connector Manager connector's
 key is a Secret reference in its spec: `headersFrom` (a header muster sends) or
 `auth.authorizationServer.clientCredentialsSecretRef` (an OAuth client registered with the server).
 A reference with a `name` uses that Secret. A reference without a `name` asks for a new key: the
@@ -178,7 +180,7 @@ on credential-api's page. All connectors using the Secret keep their references.
 review the PR that updates the encrypted Secret. Flux applies the replacement after merge.
 Connected servers load the replacement on reconnect.
 
-An organization's connector with a credential (`x_agent-manager_set_organization_connector`,
+For an existing direct kagent connector on an installation that still advertises the legacy writer (`x_agent-manager_set_organization_connector`,
 organization admin): create it with a credential field — `credentialHeader` (default
 `Authorization`; Secret `tenant-credential-<name>`, key `token`). Without one it has no credential:
 `replaceCredential` on it does nothing and `x_agent-manager_replace_organization_credential` refuses

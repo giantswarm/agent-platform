@@ -978,6 +978,10 @@ overwrite would hide a values file that still spells the old key.
     (components.substrate.valuesFromRefs), so no copy of a digest lives here.
 Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson
 */}}
+{{- define "agent-platform.connectorCutover.guidance" -}}
+Use Connector Manager for connector writes (muster call x_connector-manager_create_connector).
+{{- end -}}
+
 {{- define "agent-platform.componentDerivedValues" -}}
 {{- $derived := dict -}}
 {{- if eq .name "credential-api" -}}
@@ -1087,6 +1091,11 @@ schema refuses the key. An installation's own rbac.namespaces stays. */ -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "agent-manager" -}}
+{{- if .root.Values.connectorCutover.enabled -}}
+{{- $arguments := dig "extraArgs" list .values -}}
+{{- $arguments = concat $arguments (list "--connectors-read-only=true" (printf "--connectors-read-only-message=%s" (include "agent-platform.connectorCutover.guidance" .root))) -}}
+{{- $_ := set $derived "extraArgs" $arguments -}}
+{{- end -}}
 {{- $sa := include "agent-platform.kagent.fluxServiceAccountName" .root -}}
 {{- $own := dig "flux" "helmReleaseServiceAccount" "" (index .root.Values "agent-manager" | default dict) -}}
 {{- if and $own (ne $own $sa) -}}
@@ -1996,6 +2005,20 @@ sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "muster" -}}
+{{- if .root.Values.connectorCutover.enabled -}}
+{{- if not (include "agent-platform.componentEnabled" (dict "root" .root "name" "connector-manager")) -}}
+{{- fail "connectorCutover.enabled requires components.connector-manager.enabled" -}}
+{{- end -}}
+{{- range $component, $constraint := dict "muster" ">=5.80.0-rc.9 <6.0.0-0 || >=6.0.0-rc.107" "connector-manager" ">=0.6.0-rc.2" -}}
+{{- $reference := include "agent-platform.componentRef" (dict "root" $.root "key" $component) | fromJson -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $reference.range -}}
+{{- if not (and $floor (semverCompare $constraint $floor)) -}}
+{{- fail (printf "connectorCutover.enabled requires %s version range starting at %s (got %q)" $component $constraint $reference.range) -}}
+{{- end -}}
+{{- end -}}
+{{- $readOnly := dict "readOnly" true "message" (include "agent-platform.connectorCutover.guidance" .root) -}}
+{{- $_ := set $derived "muster" (dict "coreTools" (dict "mcpserver" $readOnly)) -}}
+{{- end -}}
 {{- /* muster logs in to the platform Valkey as its own user while the
 installation declares it (agent-platform.muster.valkey), with the password the
 Valkey reads for that user; an own username stands. */ -}}

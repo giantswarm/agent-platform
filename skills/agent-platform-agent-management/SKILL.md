@@ -301,9 +301,10 @@ stored credentials; do not replace it to repair a retry. See
     report. An organization stays on chart 2.x (`Ready=False`, `ChartSourceHeld`) until every
     release there is on 3.x values and migrate ran again. The fix is replacing the key with
     `default: Ask`, never deleting it; never write the key.
-- **An organization's connectors**: a kagent `RemoteMCPServer` in the organization namespace
-  (`x_agent-manager_set_organization_connector`), not a Muster server, so no `toolset` selector
-  reaches it. From agent-manager 3.3.0 (`connectors` in `x_agent-manager_create_agent`'s schema;
+- **An organization's connectors**: write connectors through Connector Manager with
+  `organization` and, for the organization's public namespace, `public: true`. They appear
+  in Muster and are available through the agent's tool list (`agent-platform-tools`).
+  Existing direct kagent `RemoteMCPServer` bindings use the separate `connectors` field. From agent-manager 3.3.0 (`connectors` in `x_agent-manager_create_agent`'s schema;
   without it the agent takes none), pass the names of the connectors that
   `x_agent-manager_list_organization_connectors` gives, with the agent's `organization` and
   `public`, as `connectors` to `create_agent`,
