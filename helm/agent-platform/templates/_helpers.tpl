@@ -2123,6 +2123,9 @@ bound to muster-approval-decider by the muster chart in muster's namespace. */ -
 {{- with include "agent-platform.modelManager.credentials" .root | fromJson -}}
 {{- $_ := set $derived "credentials" (pick . "apiURL" "audience") -}}
 {{- end -}}
+{{- with include "agent-platform.modelManager.organizations" .root | fromJson -}}
+{{- $_ := set $derived "organizations" .organizations -}}
+{{- end -}}
 {{- end -}}
 {{- if and (eq .name "model-manager") (not (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent"))) -}}
 {{- $_ := set $derived "kagent" (dict "disableWiring" true) -}}
@@ -8972,6 +8975,58 @@ Usage: include "agent-platform.connectorManager.takesFluxNamespace" .
 {{- $range := (include "agent-platform.componentRef" (dict "root" . "key" "connector-manager") | fromJson).range -}}
 {{- $floor := include "agent-platform.semverRangeFloor" $range -}}
 {{- if and $floor (ge ((semver $floor).Compare (semver (include "agent-platform.connectorManager.fluxNamespaceFloor" .))) 0) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The first model-manager release whose chart takes organizations.fluxNamespace
+(the flag --organizations-flux-namespace and its Role on Kustomizations and
+GitRepositories there, giantswarm/model-manager#602), from which the chart
+derives it (agent-platform.modelManager.organizations). The compare includes
+the prerelease: the earlier release candidates' schemas refuse the key. One
+line, no comment inside the define.
+*/}}
+{{- define "agent-platform.modelManager.fluxNamespaceFloor" -}}2.2.0-rc.29{{- end -}}
+
+{{/*
+model-manager's organization values, as JSON {organizations: {fluxNamespace}},
+or {} while off. organizations.fluxNamespace is
+agentPlatformOrganizations.fluxNamespace, the namespace whose Flux
+Kustomizations (agent-platform-operator's agents-<name> and
+public-agents-<name>) model-manager follows into an organization namespace by
+spec.targetNamespace to commit a model there, while the organizations are on
+(agent-platform.organizations.on), fluxNamespace is set, there is no remote
+target (agent-platform.targetSecretName, as for agent-manager's Kustomization
+reader, agent-platform.agentManager.kustomizationReader) and the floor of
+components.model-manager.versionRange as Flux reads it (after
+gitops.prereleases widens it), its prerelease included, is
+agent-platform.modelManager.fluxNamespaceFloor or later; a branch build's
+floor (X.Y.Z-r<branch-hash>t<time>h<sha>) derives nothing. Below the floor
+nothing is derived and the render does not fail: an organization namespace
+then has no commit target. model-manager's own release renders the Role (get
+and list on Kustomizations, get on GitRepositories) and its RoleBinding in
+that namespace. An own model-manager.organizations.fluxNamespace that differs
+fails the render; an equal one renders.
+Usage: include "agent-platform.modelManager.organizations" $root | fromJson
+*/}}
+{{- define "agent-platform.modelManager.organizations" -}}
+{{- $mm := index .Values "model-manager" | default dict -}}
+{{- $flux := "" -}}
+{{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) | default "" | toString -}}
+{{- $range := (include "agent-platform.componentRef" (dict "root" . "key" "model-manager") | fromJson).range -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $range -}}
+{{- $takes := and $floor (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $floor).Prerelease))) (ge ((semver $floor).Compare (semver (include "agent-platform.modelManager.fluxNamespaceFloor" .))) 0) -}}
+{{- if and (include "agent-platform.organizations.on" .) $fluxNs (not (include "agent-platform.targetSecretName" .)) $takes -}}
+{{- $flux = $fluxNs -}}
+{{- end -}}
+{{- $own := "" -}}
+{{- $ownRaw := dig "organizations" "fluxNamespace" nil $mm -}}
+{{- if not (kindIs "invalid" $ownRaw) -}}{{- $own = toString $ownRaw -}}{{- end -}}
+{{- if and $own (ne $own $flux) -}}
+{{- fail (printf "model-manager.organizations.fluxNamespace (%s) differs from the Flux namespace the chart derives (%q: agentPlatformOrganizations.fluxNamespace while the organizations are on, without a remote target and with a model-manager range whose floor is %s or later, its prerelease included, else none): leave model-manager.organizations.fluxNamespace unset" $own $flux (include "agent-platform.modelManager.fluxNamespaceFloor" .)) -}}
+{{- end -}}
+{{- $out := dict -}}
+{{- with $flux -}}{{- $out = dict "organizations" (dict "fluxNamespace" .) -}}{{- end -}}
+{{- $out | toJson -}}
 {{- end -}}
 
 {{/*
