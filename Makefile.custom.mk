@@ -1482,7 +1482,7 @@ verify-workspace-manager: ## Assert the workspace-manager component behind the o
 	@echo "workspace-manager component verified."
 
 .PHONY: verify-valkey-users
-verify-valkey-users: ## Assert the platform Valkey's own ACL users for klaus-gateway, the bundled mcp-kubernetes and muster (giantswarm/agent-platform#1452): declared in valkey.valkey.auth.aclUsers with their passwordKey, each limited to its keys (klaus-gateway the base of its routing prefix, mcp-kubernetes its OAuth store's prefix) and commands with no channels, each client logging in as its user from the Valkey's users Secret, an own username standing; nothing declared, both stay on the default user; muster's user with its approval channel; the guards (a routing prefix without route:, mcp-kubernetes below 1.18.0, muster below 5.80.0-rc.8). HELM selects the binary.
+verify-valkey-users: ## Assert the platform Valkey's own ACL users for klaus-gateway, the bundled mcp-kubernetes, muster and credential-api (giantswarm/agent-platform#1452): declared in valkey.valkey.auth.aclUsers with their passwordKey, each limited to its keys (klaus-gateway the base of its routing prefix, mcp-kubernetes its OAuth store's prefix) and commands with no channels, each client logging in as its user from the Valkey's users Secret, an own username standing; nothing declared, both stay on the default user; muster's user with its approval channel; mcp-kubernetes below 1.18.0 and muster below 5.80.0-rc.8 on the default user; the chart owning every user's permissions; the guard for a routing prefix without route:. HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR))"
 	@python3 tests/verify-valkey-users.py $(CHART_DIR)
 	@echo "Valkey users verified."
