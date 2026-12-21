@@ -327,6 +327,11 @@ if out=$(meta_orgs --set components.credential-api.enabled=true --set credential
   exit 1
 fi
 grep -q 'credentialApi.serviceAccount.name is set' <<<"$out"
+if out=$(meta_orgs --set components.credential-api.enabled=true --set credentialApi.managerPort=8081 2>&1); then
+  echo 'an own credentialApi.managerPort must fail the render' >&2
+  exit 1
+fi
+grep -q 'credentialApi.managerPort is set' <<<"$out"
 if out=$(meta_orgs --set components.credential-api.enabled=true --set components.connector-manager.enabled=true \
   --set connector-manager.serviceAccount.create=false 2>&1); then
   echo 'connector-manager.serviceAccount.create false without a name must fail the render' >&2
@@ -504,3 +509,74 @@ credential_api_network cilium --set components.credential-api.enabled=true \
   --show-only templates/credential-api-managers.yaml > "$test_directory/model-manager-binding.yaml"
 grep -Eq '^  namespace: "?platform-models"?$' "$test_directory/model-manager-binding.yaml"
 grep -Eq '^    name: "?model-writer"?$' "$test_directory/model-manager-binding.yaml"
+
+# From credential-api 0.11 the manager API has a port of its own, 8081, which credential-api's NetworkPolicy
+# opens only to the managers' namespaces. The managers' URL and egress follow the
+# floor of components.credential-api.versionRange, and the meta chart derives networkPolicy.managerNamespaces;
+# below 0.11 the managers stay on 8080 and credential-api gets no list, which its chart would refuse.
+manager_port_view() {
+  python3 -I - "$1" "$2" <<'PY'
+import json, sys, yaml
+releases = {
+    obj["metadata"]["name"]: obj["spec"].get("values") or {}
+    for obj in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8"))
+    if obj and obj.get("kind") == "HelmRelease"
+}
+policy = "ciliumNetworkPolicy" if sys.argv[2] == "cilium" else "networkPolicy"
+model = releases["model-manager"]
+print(json.dumps({
+    "agent-manager": releases["agent-manager"]["credentials"]["apiURL"],
+    "model-manager": model["credentials"]["apiURL"],
+    "model-manager-egress": [rule for rule in model[policy]["egress"] if "credential-api" in json.dumps(rule)],
+    "connectivity": releases["agent-platform-connectivity"]["credentialApi"]["managerPort"],
+    "managerNamespaces": (releases["credential-api"].get("networkPolicy") or {}).get("managerNamespaces"),
+}, sort_keys=True))
+PY
+}
+manager_port_render() {
+  meta_orgs --set components.credential-api.enabled=true --set components.connector-manager.enabled=true \
+    --set 'components.agent-manager.versionRange=>=4.9.0 <5.0.0' --set 'components.model-manager.versionRange=>=2.2.0-rc.8 <3.0.0' \
+    --set networkPolicy.enabled=true --set networkPolicy.kubernetes.apiServerCIDR=10.0.0.1/32 \
+    --set model-manager.kagent.namespace=platform-models --set model-manager.serviceAccount.name=model-writer "$@"
+}
+for flavor in cilium kubernetes; do
+  for range in ">=0.10.0 <0.11.0:8080" ">=0.11.0 <0.12.0:8081"; do
+    port=${range##*:}
+    manager_port_render --set networkPolicy.flavor="$flavor" --set "components.credential-api.versionRange=${range%:*}" > "$test_directory/manager-port.yaml"
+    actual=$(manager_port_view "$test_directory/manager-port.yaml" "$flavor")
+    python3 -I - "$actual" "$port" "$flavor" <<'PY'
+import json, sys
+view, port, flavor = json.loads(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+url = f"http://credential-api.agent-platform-credential-api.svc:{port}"
+assert view["agent-manager"] == url and view["model-manager"] == url, f"the managers must call credential-api on {port}, got {view}"
+assert view["connectivity"] == port, f"the connectivity release must get managerPort {port}, got {view}"
+if flavor == "cilium":
+    want = [{"toEndpoints": [{"matchLabels": {"app.kubernetes.io/name": "credential-api", "io.kubernetes.pod.namespace": "agent-platform-credential-api"}}], "toPorts": [{"ports": [{"port": str(port), "protocol": "TCP"}]}]}]
+else:
+    want = [{"ports": [{"port": port, "protocol": "TCP"}], "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "agent-platform-credential-api"}}, "podSelector": {"matchLabels": {"app.kubernetes.io/name": "credential-api"}}}]}]
+assert view["model-manager-egress"] == want, f"model-manager's {flavor} egress must reach credential-api on {port} only, got {view['model-manager-egress']}"
+want = ["agent-platform"] if port == 8081 else None
+assert view["managerNamespaces"] == want, f"credential-api's managerNamespaces must be {want}, got {view['managerNamespaces']}"
+PY
+  done
+done
+manager_port_render --set networkPolicy.flavor=cilium --set 'components.credential-api.versionRange=>=0.11.0 <0.12.0' \
+  --set-json 'credential-api.networkPolicy.managerNamespaces=["own"]' > "$test_directory/manager-port-own.yaml"
+if [ "$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])["managerNamespaces"])' "$(manager_port_view "$test_directory/manager-port-own.yaml" cilium)")" != "['own']" ]; then
+  echo "an own credential-api.networkPolicy.managerNamespaces must stand" >&2
+  exit 1
+fi
+for flavor in cilium kubernetes; do
+  credential_api_network "$flavor" --set components.credential-api.enabled=true --set credentialApi.managerPort=8081 > "$test_directory/network-8081-$flavor.yaml"
+  if [ "$flavor" = cilium ]; then
+    want='[{"toEndpoints": [{"matchLabels": {"app.kubernetes.io/name": "credential-api", "io.kubernetes.pod.namespace": "credential-isolated"}}], "toPorts": [{"ports": [{"port": "8081", "protocol": "TCP"}]}]}]'
+  else
+    want='[{"ports": [{"port": 8081, "protocol": "TCP"}], "to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "credential-isolated"}}, "podSelector": {"matchLabels": {"app.kubernetes.io/name": "credential-api"}}}]}]'
+  fi
+  actual=$(manager_credential_api_egress "$test_directory/network-8081-$flavor.yaml")
+  if [ "$actual" != "$want" ]; then
+    echo "agent-manager $flavor egress must follow credentialApi.managerPort, got $actual" >&2
+    exit 1
+  fi
+done
+echo 'credential-api: the managers call the manager port and credential-api admits their namespaces from 0.11'

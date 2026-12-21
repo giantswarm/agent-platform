@@ -39,7 +39,7 @@ The page, sign-in and API are all under `/credentials` on that host, routed stra
 
 - A ResourceQuota of 4096 ConfigMaps in its namespace, for its operation records and capacity ledger (`operationCapacity`).
 - The ClusterRoles `credential-api:manager` and `credential-api:writer`, bound to no one (below), and `impersonate:user-info` on `users` and `groups` for its own ServiceAccount.
-- A NetworkPolicy for its own ports, and a PodDisruptionBudget.
+- A NetworkPolicy for its own ports, and a PodDisruptionBudget. From 0.11 the manager API has a port of its own, 8081, which the NetworkPolicy opens only to the namespaces in `credential-api.networkPolicy.managerNamespaces`; the page stays on 8080. This chart derives that list (`agent-platform.credentialApi.managerNamespaces`) from the managers it binds below: the operator's `credentialApi.managers`, Model Manager while it manages credentials and agent-manager while it and kagent are on. An own list stands.
 
 ## Who may open operations
 
@@ -60,15 +60,15 @@ The chart binds no other manager. Where a key may be sent is not credential-api'
 
 ## agent-manager
 
-With credential-api and agent-manager's downstream OAuth enabled, the chart derives `agent-manager.credentials.apiURL` (the in-cluster Service, `http://credential-api.<namespace>.svc:8080`) and `agent-manager.credentials.audience` (`credential-api.audience`). The version range must begin at `4.9.0-rc.2` or later on 4.x, or `5.0.0-rc.41` or later on 5.x. Explicit values take precedence. Agent-manager uses a projected token for that audience to open operations for models and egress policies. MCP URL elicitation directs people to the credential page.
+With credential-api and agent-manager's downstream OAuth enabled, the chart derives `agent-manager.credentials.apiURL` (the in-cluster Service on the manager port, `http://credential-api.<namespace>.svc:8081`, or `:8080` while `components.credential-api.versionRange` admits a release before 0.11) and `agent-manager.credentials.audience` (`credential-api.audience`). The version range must begin at `4.9.0-rc.2` or later on 4.x, or `5.0.0-rc.41` or later on 5.x. Explicit values take precedence. Agent-manager uses a projected token for that audience to open operations for models and egress policies. MCP URL elicitation directs people to the credential page.
 
-With credential-api and Model Manager OAuth enabled, a Model Manager range starting at `2.2.0-rc.7` or later receives a credential-api Service URL and audience. The connectivity chart grants its ServiceAccount access in the installation model namespace, and the operator grants it access in organization namespaces. Egress targets the credential-api pods on port 8080. The installed Model Manager range is controlled by `components.model-manager.versionRange`.
+With credential-api and Model Manager OAuth enabled, a Model Manager range starting at `2.2.0-rc.7` or later receives a credential-api Service URL and audience. The connectivity chart grants its ServiceAccount access in the installation model namespace, and the operator grants it access in organization namespaces. Egress targets the credential-api pods on the manager port, as for agent-manager. The installed Model Manager range is controlled by `components.model-manager.versionRange`.
 
 ## Connectors
 
 A connector is a muster `MCPServer`. Its key is a Secret it names in `headersFrom` or an `auth.authorizationServer.clientCredentialsSecretRef`, and muster reads that Secret with its own ServiceAccount to send it to the connector. muster's chart grants that read in its own namespace only, so while the organizations and muster are on (not on a remote target) agent-platform-operator binds muster's ServiceAccount in every organization namespace to `muster-secret-reader`, `get` on Secrets only (its `additionalRoleBindings`, which the chart derives: `agent-platform.operator.musterSecretReader`). The connectivity chart renders the ClusterRole and its admission policies admit that binding from the operator alone. Which Secret a connector may name stays with admission: a `tenant-credential-*` Secret of its own namespace (`agent-platform-tenant-credential-refs`).
 
-connector-manager opens credential-api operations for a connector's new key. It is a component of this chart (`components.connector-manager`, off by default), and the operator binds it to `credential-api:manager` in every organization namespace (above), but this chart derives none of its credential-api settings (`connector-manager.credentials.apiURL` stays empty unless you set it) and binds it in no other namespace, so it takes no key for a connector of muster's own namespace, nor, after the change-over, for a new Public connector in `public-agents`. With `credentials.apiURL`, connector-manager also needs its own key, which seals the credential page's requestState: the connector-manager chart generates it from 0.2.0-rc.10 (giantswarm/connector-manager#74), and an own `connector-manager.oauth.encryptionKey.secretKeyRef` (a Secret with a 32-byte key) stands. An earlier release candidate needs that own Secret. This chart derives no key.
+connector-manager opens credential-api operations for a connector's new key. It is a component of this chart (`components.connector-manager`, off by default), and the operator binds it to `credential-api:manager` in every organization namespace (above), but this chart derives none of its credential-api settings (`connector-manager.credentials.apiURL` stays empty unless you set it; from credential-api 0.11 set it to the manager port, `http://credential-api.<namespace>.svc:8081`, with `connector-manager.networkPolicy.credentialAPI.port: 8081`) and binds it in no other namespace, so it takes no key for a connector of muster's own namespace, nor, after the change-over, for a new Public connector in `public-agents`. With `credentials.apiURL`, connector-manager also needs its own key, which seals the credential page's requestState: the connector-manager chart generates it from 0.2.0-rc.10 (giantswarm/connector-manager#74), and an own `connector-manager.oauth.encryptionKey.secretKeyRef` (a Secret with a 32-byte key) stands. An earlier release candidate needs that own Secret. This chart derives no key.
 
 ## Key names
 
@@ -78,7 +78,7 @@ In an organization namespace `agent-platform-tenant-credential-kind-names` refus
 
 ## Network permissions
 
-While the component is on, the agent-manager and agentgateway data-plane egress policies allow traffic to credential-api's pods in the selected namespace on TCP 8080, in both policy flavors. The Valkey policy admits credential-api as a client.
+While the component is on, the agentgateway data-plane egress policy allows traffic to credential-api's pods in the selected namespace on TCP 8080, the page's port, and the agent-manager and Model Manager egress policies on the manager port (8081 from credential-api 0.11, else 8080; `credentialApi.managerPort` in the connectivity release), in both policy flavors. The Valkey policy admits credential-api as a client.
 
 ## Sign-in rate limit
 
