@@ -5,7 +5,8 @@ the curated sources agent-platform-operator copies. Each is curated: an Agent
 names only an EgressPolicy of its own namespace in spec.egressPolicyRefs, so
 the operator copies each into every organization namespace, for the
 organization's own Agents too (agent-platform-operator docs/curated-copies.md). a credentialProvider entry is served for the Session's
-person (the ChatGPT login: chatgpt). An entry that is no object, the false
+person (the ChatGPT login: chatgpt; a forge login: the policy of each
+workspace provider instance with sign-in). An entry that is no object, the false
 that removes a derived policy, renders nothing.
 */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "kagent") }}

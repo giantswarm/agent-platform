@@ -1531,6 +1531,13 @@ verify-egress-policies: ## Assert the platform's EgressPolicies (egressPolicies)
 	@HELM=$(HELM) python3 tests/verify-egress-policies.py $(CHART_DIR)
 	@echo "EgressPolicies verified."
 
+.PHONY: verify-forge-egress-policies
+verify-forge-egress-policies: ## Assert the forge EgressPolicies (agent-platform.workspaceManager.egressPolicies): one per workspace-manager.providers instance whose grants muster's credential provider releases, named after it, listing exactly the hosts workspace-manager's Hosts() lists for each case of tests/fixtures/workspace-manager-hosts.yaml (github.com with api and uploads, GitHub Enterprise on one host or with an API host, gitlab.com, a GitLab with a port, under a path, with an API host): the git host Basic with muster's <instance>/git, an API host Bearer with <instance>/api, an API under the git host an override of its path prefix, muster's gitUsers the user Hosts() names; WORKSPACE_MANAGER_DIR=<checkout> also fails when the pinned Go sources (Hosts, apiPrefix, the url defaults) changed; none without sign-in, for another kind or with kagent off; an own credentialProvider.authority stands; <instance>: false removes it, an own entry replaces it, an instance named chatgpt beside the ChatGPT login fails; the connectivity chart renders each curated in the kagent namespace. Needs PyYAML. HELM selects the binary.
+	@echo "====> $@ ($(CHART_DIR))"
+	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
+	@HELM=$(HELM) WORKSPACE_MANAGER_DIR=$(WORKSPACE_MANAGER_DIR) python3 tests/verify-forge-egress-policies.py $(CHART_DIR)
+	@echo "forge EgressPolicies verified."
+
 .PHONY: verify-chatgpt-egress-refs
 verify-chatgpt-egress-refs: ## Assert the ChatGPT login refs hook: with egressPolicies.chatgpt the post-install/post-upgrade hook <release>-chatgpt-egress-refs renders and the hook identity gets a Role in the kagent namespace with get and list on modelconfigs and agenttemplates and get, list and patch on agents, nothing of it without egressPolicies.chatgpt or with kagent off; run against a stub kubectl, it appends {name: chatgpt} to the egressPolicyRefs of every Agent whose AgentTemplate or inline template names a ModelConfig of the kagent namespace on the Codex backend, keeps the refs it has, leaves every other Agent, changes nothing on a second run and exits 0 without api.kagent.dev/v1alpha3; agent-platform-platform-tenant-credential-refs skips an Agent update of egressPolicyRefs alone. Needs PyYAML and jq. HELM selects the binary.
 	@echo "====> $@ ($(CONNECTIVITY_DIR))"

@@ -160,7 +160,7 @@ def main(chart: str) -> int:
         (["--set", "components.muster.versionRange=>=5.50.0 <6.0.0"], "the muster floor"),
     ):
         off = meta(chart, [*ON, *flags])
-        if "chatgptDeviceCode" in off or "egressPolicies" in off:
+        if "chatgptDeviceCode" in off or "path: chatgpt/api" in off:
             fail(f"{case}: the person's App or EgressPolicy is still derived")
     ok("without token encryption, muster's OAuth client, kagent or the muster floor nothing is derived")
 

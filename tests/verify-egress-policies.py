@@ -16,6 +16,9 @@ namespace. This test asserts:
   - the connectivity chart renders each object entry in the kagent namespace,
     labelled curated (agent-platform-operator copies it into every
     organization namespace), nothing for false, and nothing with kagent off.
+The workspaces fixture's github instance has sign-in, so the meta chart also
+derives its forge policy github (tests/verify-forge-egress-policies.py); this
+test leaves it out of its comparisons.
 """
 
 import json
@@ -73,8 +76,15 @@ def connectivity_values(render: str) -> dict:
     return {}
 
 
+FORGE = "github"
+
+
+def without_forge(policies: dict) -> dict:
+    return {k: v for k, v in (policies or {}).items() if k != FORGE}
+
+
 def derived(chart: str, flags: list) -> dict:
-    return connectivity_values(meta(chart, flags)).get("egressPolicies") or {}
+    return without_forge(connectivity_values(meta(chart, flags)).get("egressPolicies"))
 
 
 def own(policies: dict) -> list:
@@ -100,9 +110,9 @@ def main(chart: str) -> int:
     if added != {"chatgpt": CHATGPT, "registry": REGISTRY}:
         fail(f"an own entry is not added beside the derived ones: {added}")
     removed = connectivity_values(meta(chart, [*LOGIN_ON, *own({"chatgpt": False, "registry": REGISTRY})]))
-    if removed.get("egressPolicies") != {"registry": REGISTRY}:
+    if without_forge(removed.get("egressPolicies")) != {"registry": REGISTRY}:
         fail(f"false does not remove the derived chatgpt, or the input reaches the connectivity release: {removed.get('egressPolicies')}")
-    gone = connectivity_values(meta(chart, [*LOGIN_ON, *own({"chatgpt": False})]))
+    gone = connectivity_values(meta(chart, [*LOGIN_ON, *own({"chatgpt": False, FORGE: False})]))
     if "egressPolicies" in gone:
         fail(f"with every policy removed the connectivity release still gets egressPolicies (the input is forwarded): {gone['egressPolicies']}")
     ok("an own entry replaces the derived one whole, an own name is added, false removes a derived one, and only the derived map is forwarded")

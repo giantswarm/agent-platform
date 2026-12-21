@@ -240,6 +240,11 @@ stored credentials; do not replace it to repair a retry. See
   One GitLab provider supplies its host; with several, explicitly select
   `GITLAB_HOST` on every Harness. Never put a real provider token
   there: the Session grant and gateway binding control access independently.
+- **Forge access as the person**: each workspace provider instance with sign-in has a platform
+  `EgressPolicy` of the same name (for example `github`, `gitlab`), copied into every organization
+  namespace: its git and API hosts with the person's own login. An agent that clones, pushes or runs `gh` or `glab`
+  names that policy in its egress; never a raw origin for a forge host, which carries no credential.
+  The person connects the forge in muster once; until then the gateway has no login to put on the request.
 
 - **What starts an agent**: today only a person, in a session: in the Dev Portal (**New session**
   or the agent's start link), in a Slack thread where the installation runs klaus-gateway, or

@@ -3614,11 +3614,83 @@ Usage: include "agent-platform.validateObjectMap" (dict "key" "models" "kind" "M
 {{- end -}}
 
 {{/*
+One EgressPolicy per workspace provider instance whose grants muster's
+credential provider releases (agent-platform.muster.credentialProvider
+releasable: the pinned instance and every provider App), named after the
+instance, while kagent is on. Its destinations are the hosts
+workspace-manager's Hosts() lists for the instance's kind, each origin
+<scheme>://<host> of the instance's url and apiURL with workspace-manager's
+defaults, and the Authorization header served by muster's credential provider
+(credentialProvider muster's authority) as the person:
+- the git host: Basic, path <instance>/git (muster answers the base64 of
+  <git user>:<token>);
+- an API host of its own: Bearer, path <instance>/api;
+- an API under the git host's path: an override of the git host's
+  destination under the API's directory (/api/ of /api/v4), Bearer,
+  <instance>/api.
+Kind github: url default https://github.com; apiURL default
+https://api.github.com on github.com, else <url>/api/v3. github.com adds
+https://uploads.github.com (Bearer). A GitHub Enterprise Server whose API lies
+under the git host takes the git host's Basic credential for both, so its
+policy has one destination. Kind gitlab: url default https://gitlab.com, apiURL
+default <url>/api/v4; GitLab takes its token on the API as Bearer only.
+tests/fixtures/workspace-manager-hosts.yaml pins this to workspace-manager's
+internal/provider/github/github.go and internal/provider/gitlab/gitlab.go.
+An instance of another kind, or one that is no provider instance, has none.
+Emits JSON {<instance>: <spec>}.
+Usage: include "agent-platform.workspaceManager.egressPolicies" . | fromJson
+*/}}
+{{- define "agent-platform.workspaceManager.egressPolicies" -}}
+{{- $out := dict -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "kagent") -}}
+{{- $releasable := (include "agent-platform.muster.credentialProvider" . | fromJson).releasable | default dict -}}
+{{- $authority := dig "muster" "credentialProvider" "authority" "muster.giantswarm.io" (.Values.muster | default dict) -}}
+{{- $wm := index .Values "workspace-manager" | default dict -}}
+{{- range $instance := ($wm.providers | default list) -}}
+{{- $name := toString $instance.name -}}
+{{- $kind := toString $instance.kind -}}
+{{- if and (hasKey $releasable $name) (has $kind (list "github" "gitlab")) -}}
+{{- $v := $instance.values | default dict -}}
+{{- $auth := dict -}}
+{{- range $use, $scheme := dict "git" "Basic " "api" "Bearer " -}}
+{{- $_ := set $auth $use (dict "header" "Authorization" "prefix" $scheme "credentialProvider" (dict "name" $authority "path" (printf "%s/%s" $name $use))) -}}
+{{- end -}}
+{{- $webURL := trimSuffix "/" (toString ($v.url | default (printf "https://%s.com" $kind))) -}}
+{{- $web := urlParse $webURL -}}
+{{- $apiURL := trimSuffix "/" (toString ($v.apiURL | default "")) -}}
+{{- if not $apiURL -}}
+{{- if eq $kind "gitlab" -}}{{- $apiURL = printf "%s/api/v4" $webURL -}}
+{{- else if eq $web.host "github.com" -}}{{- $apiURL = "https://api.github.com" -}}
+{{- else -}}{{- $apiURL = printf "%s/api/v3" $webURL -}}{{- end -}}
+{{- end -}}
+{{- $api := urlParse $apiURL -}}
+{{- $git := dict "origin" (lower (printf "%s://%s" $web.scheme $web.host)) "authentication" $auth.git -}}
+{{- $destinations := list $git -}}
+{{- if ne $api.host $web.host -}}
+{{- $destinations = append $destinations (dict "origin" (lower (printf "%s://%s" $api.scheme $api.host)) "authentication" $auth.api) -}}
+{{- else if eq $kind "gitlab" -}}
+{{- $prefix := printf "%s/" (trimSuffix "/" (dir (clean (printf "/%s" $api.path)))) -}}
+{{- $_ := set $git "overrides" (list (dict "match" (dict "path" (dict "prefix" $prefix)) "authentication" $auth.api)) -}}
+{{- end -}}
+{{- if and (eq $kind "github") (eq $web.scheme "https") (eq $web.host "github.com") (eq $api.scheme "https") (eq $api.host "api.github.com") -}}
+{{- $destinations = append $destinations (dict "origin" "https://uploads.github.com" "authentication" $auth.api) -}}
+{{- end -}}
+{{- $_ := set $out $name (dict "destinations" $destinations) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
+{{/*
 The platform's EgressPolicies, keyed by name, each value kagent's EgressPolicy
 spec: the derived ones under the installation's egressPolicies, where an entry
 replaces the derived one of its name and false removes it. Derived: chatgpt,
 https://chatgpt.com with the Authorization header served by muster's credential
-provider under the Codex backend's path (agent-platform.chatgpt.personalLogin).
+provider under the Codex backend's path (agent-platform.chatgpt.personalLogin),
+and one per workspace provider instance with sign-in, named after it, the
+forge's hosts as the person (agent-platform.workspaceManager.egressPolicies);
+an instance named chatgpt beside the ChatGPT login fails the render.
 Emits JSON {<name>: <spec>}.
 Usage: include "agent-platform.egressPolicies" . | fromJson
 */}}
@@ -3627,6 +3699,12 @@ Usage: include "agent-platform.egressPolicies" . | fromJson
 {{- with (include "agent-platform.chatgpt.personalLogin" . | fromJson).egress -}}
 {{- $codex := dict "match" (dict "path" (dict "prefix" .pathPrefix)) "authentication" (dict "header" "Authorization" "prefix" "Bearer " "credentialProvider" (dict "name" .authority "path" .path)) -}}
 {{- $_ := set $policies "chatgpt" (dict "destinations" (list (dict "origin" .origin "overrides" (list $codex)))) -}}
+{{- end -}}
+{{- range $name, $spec := (include "agent-platform.workspaceManager.egressPolicies" . | fromJson) -}}
+{{- if hasKey $policies $name -}}
+{{- fail (printf "workspace-manager.providers instance %s has the name of the derived EgressPolicy %s: rename the instance" $name $name) -}}
+{{- end -}}
+{{- $_ := set $policies $name $spec -}}
 {{- end -}}
 {{- $own := dict -}}
 {{- range $name, $spec := (.Values.egressPolicies | default dict) -}}
