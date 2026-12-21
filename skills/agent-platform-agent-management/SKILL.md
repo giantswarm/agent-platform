@@ -245,7 +245,8 @@ stored credentials; do not replace it to repair a retry. See
   namespace: its git and API hosts with the person's own login. An agent that clones, pushes or runs `gh` or `glab`
   names that policy in its `egressPolicyRefs`; never a raw origin for a forge host, which carries no credential.
   An agent on a coding Harness may name only these curated policies (`curated` in
-  `list_egress_policies`). The person connects the forge in muster once; until then `start_session`
+  `list_egress_policies`); agent-manager references them itself for the Harness origins they carry
+  (`github.com`, `api.github.com`), and the 2.x to 3.x agent migration does the same for existing agents. The person connects the forge in muster once; until then `start_session`
   answers `auth_required` with muster's sign-in for that provider App (where agent-manager knows
   muster's credential provider), and pass that link to the person.
 
