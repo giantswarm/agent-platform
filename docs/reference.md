@@ -755,9 +755,16 @@ the password through a Secret reference targeting
 namespace. The chart derives a separate user, the `<namespace>:model-manager:`
 key prefix, and network access to Valkey. The default ACL restricts reads,
 writes, and deletes to that prefix. `SCAN` can reveal key names from other
-prefixes. An explicit
-`model-manager.oauth.authorizationServer.storage.type` takes precedence.
-When moving from memory storage, users need to sign in again.
+prefixes. The platform sets `model-manager.oauth.storage` when the model-manager
+version range starts at `2.2.0-rc.13` or later. Ranges that admit older releases
+keep using `model-manager.oauth.authorizationServer.storage`. Explicit storage
+settings take precedence. When moving from memory storage, users need to sign
+in again.
+
+From `2.2.0-rc.26`, the platform sets `model-manager.jobs.shared` when the
+version range excludes older releases, OAuth is enabled, and multiple replicas
+use Valkey with a dedicated username and key prefix. Set
+`model-manager.jobs.shared: false` to keep jobs local to each replica.
 
 klaus-gateway and the bundled mcp-kubernetes move off Valkey's default user the
 same way: declare `valkey.valkey.auth.aclUsers.klaus-gateway` or

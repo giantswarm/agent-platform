@@ -2142,9 +2142,22 @@ where the installation's models are. */ -}}
 {{- $_ := set $derived "oauth" (dict "enabled" false) -}}
 {{- end -}}
 {{- if eq .name "model-manager" -}}
+{{- $model := index .root.Values "model-manager" | default dict -}}
+{{- $oauth := get $derived "oauth" | default dict -}}
+{{- $storage := dig "oauth" "storage" dict $model -}}
 {{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
 {{- $valkey := include "agent-platform.managerValkeyStorage" . | fromJson -}}
-{{- $_ := set $derived "oauth" (dict "authorizationServer" (dict "storage" (dict "type" "valkey" "valkey" $valkey))) -}}
+{{- $storage = dict "type" "valkey" "valkey" $valkey -}}
+{{- if include "agent-platform.modelManager.usesTopLevelStorage" $.root -}}
+{{- $_ := set $oauth "storage" $storage -}}
+{{- else -}}
+{{- $_ := set $oauth "authorizationServer" (dict "storage" $storage) -}}
+{{- end -}}
+{{- $_ := set $derived "oauth" $oauth -}}
+{{- end -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "model-manager" "versionRange" "" .root.Values.components) -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver "2.2.0-rc.26")) 0) (gt (int (dig "replicaCount" 1 $model)) 1) (dig "enabled" (dig "oauth" "enabled" true $model) $oauth) (eq (dig "type" "" $storage) "valkey") (dig "valkey" "username" "" $storage) (dig "valkey" "keyPrefix" "" $storage) (not (hasKey (dig "jobs" dict $model) "shared")) -}}
+{{- $_ := set $derived "jobs" (dict "shared" true) -}}
 {{- end -}}
 {{- end -}}
 {{- if and (eq .name "substrate") (eq (include "agent-platform.substrateStore.crossplane" .root) "aws") -}}
@@ -8460,9 +8473,16 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 
 {{- define "agent-platform.modelManager.valkey" -}}
 {{- $model := index .Values "model-manager" | default dict -}}
-{{- if and (or (dig "github" "oauth" "client" "id" "" $model) (dig "githubOAuth" "provider" "" $model) (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "enabled" true $model) (dig "oauth" "authorizationServer" "enabled" true $model) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
+{{- $modern := include "agent-platform.modelManager.usesTopLevelStorage" . -}}
+{{- $authorizationServer := and (or (dig "github" "oauth" "client" "id" "" $model) (dig "githubOAuth" "provider" "" $model) (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "authorizationServer" "enabled" true $model) -}}
+{{- if and (or $modern $authorizationServer) (dig "oauth" "enabled" true $model) (not (dig "oauth" "storage" "type" "" $model)) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
 {{- include "agent-platform.managerValkey" (dict "root" . "name" "model-manager") -}}
 {{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.modelManager.usesTopLevelStorage" -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "model-manager" "versionRange" "" .Values.components) -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver "2.2.0-rc.13")) 0) -}}true{{- end -}}
 {{- end -}}
 
 {{- define "agent-platform.modelManager.connectRoute" -}}
