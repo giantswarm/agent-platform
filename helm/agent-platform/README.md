@@ -815,7 +815,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.forwardAllValues | bool | `true` |  |
 | components.agent-platform-connectivity.omitEmptyKeys[0] | string | `"toolchainManager"` |  |
 | components.agent-platform-connectivity.disableWaitForJobs | bool | `true` |  |
-| components.agent-platform-connectivity.omitKeys[0] | string | `"connectorCutover"` |  |
+| components.agent-platform-connectivity.omitKeys[0] | string | `"connectorManager"` |  |
 | components.agent-platform-connectivity.omitKeys[1] | string | `"flux-engine"` |  |
 | components.agent-platform-connectivity.omitKeys[2] | string | `"governance"` |  |
 | components.agent-platform-connectivity.omitKeys[3] | string | `"governedServers"` |  |
@@ -990,7 +990,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | scheduling.singletons.nodeSelector | object | `{}` | Node labels the four stateful singletons (muster, valkey, the kagent controller, klaus-gateway) must land on, merged into each component's own nodeSelector (its keys win). On a Karpenter spot installation: `karpenter.sh/capacity-type: on-demand`. Empty = as before. |
 | scheduling.singletons.tolerations | list | `[]` | Tolerations appended to the four singletons' own, for a dedicated, tainted on-demand pool. The fleet's NodePools carry no taint. |
 | extraObjects | list | `[]` |  |
-| connectorCutover.enabled | bool | `false` |  |
+| connectorManager.soleWriter | bool | `false` | connector-manager is the only writer of connectors on this installation: muster's `core_mcpserver_*` write tools (`muster.coreTools.mcpserver.readOnly`) and agent-manager's `set_organization_connector` (`tenants.connectors.readOnly`) refuse, naming connector-manager's tools. Turn it on once the portal and every other client write through connector-manager. Needs `components.connector-manager` from 0.6.0-rc.2 and `components.muster` from 5.80.0-rc.9 (6.0.0-rc.107 on 6.x); an agent-manager release older than the one with `tenants.connectors` refuses the value. |
 | muster.enabled | bool | `true` |  |
 | muster.image.registry | string | `"gsoci.azurecr.io"` |  |
 | muster.fullnameOverride | string | `"muster"` |  |

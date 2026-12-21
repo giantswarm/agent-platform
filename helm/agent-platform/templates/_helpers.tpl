@@ -978,8 +978,28 @@ overwrite would hide a values file that still spells the old key.
     (components.substrate.valuesFromRefs), so no copy of a digest lives here.
 Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson
 */}}
-{{- define "agent-platform.connectorCutover.guidance" -}}
-Use Connector Manager for connector writes (muster call x_connector-manager_create_connector).
+{{- /* The answer muster's and agent-manager's refused connector writes give
+with connectorManager.soleWriter: the tools that write connectors instead. */ -}}
+{{- define "agent-platform.connectorManager.soleWriter.message" -}}
+connector-manager writes connectors on this installation: call x_connector-manager_create_connector, x_connector-manager_update_connector or x_connector-manager_delete_connector.
+{{- end -}}
+
+{{- /* connectorManager.soleWriter needs muster and connector-manager on the
+first versions that refuse and take the connector writes. agent-manager's own
+chart refuses tenants.connectors before the version that has it. */ -}}
+{{- define "agent-platform.connectorManager.soleWriter.check" -}}
+{{- if .Values.connectorManager.soleWriter -}}
+{{- range $component, $constraint := dict "muster" ">=5.80.0-rc.9 <6.0.0-0 || >=6.0.0-rc.107" "connector-manager" ">=0.6.0-rc.2" -}}
+{{- if not (include "agent-platform.componentEnabled" (dict "root" $ "name" $component)) -}}
+{{- fail (printf "connectorManager.soleWriter requires components.%s.enabled" $component) -}}
+{{- end -}}
+{{- $reference := include "agent-platform.componentRef" (dict "root" $ "key" $component) | fromJson -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $reference.range -}}
+{{- if not (and $floor (semverCompare $constraint $floor)) -}}
+{{- fail (printf "connectorManager.soleWriter requires a %s version range starting at %s (got %q)" $component $constraint $reference.range) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "agent-platform.componentDerivedValues" -}}
@@ -1091,11 +1111,6 @@ schema refuses the key. An installation's own rbac.namespaces stays. */ -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "agent-manager" -}}
-{{- if .root.Values.connectorCutover.enabled -}}
-{{- $arguments := dig "extraArgs" list .values -}}
-{{- $arguments = concat $arguments (list "--connectors-read-only=true" (printf "--connectors-read-only-message=%s" (include "agent-platform.connectorCutover.guidance" .root))) -}}
-{{- $_ := set $derived "extraArgs" $arguments -}}
-{{- end -}}
 {{- $sa := include "agent-platform.kagent.fluxServiceAccountName" .root -}}
 {{- $own := dig "flux" "helmReleaseServiceAccount" "" (index .root.Values "agent-manager" | default dict) -}}
 {{- if and $own (ne $own $sa) -}}
@@ -1263,6 +1278,10 @@ the same. */ -}}
 {{- $_ := set $derived "kagent" $amKagent -}}
 {{- $orgs := include "agent-platform.agentManager.organizations" .root | fromJson -}}
 {{- $_ := set $derived "tenants" $orgs.tenants -}}
+{{- if .root.Values.connectorManager.soleWriter -}}
+{{- $connectors := dict "connectors" (dict "readOnly" true "message" (include "agent-platform.connectorManager.soleWriter.message" .root)) -}}
+{{- $_ := set $derived "tenants" (mergeOverwrite (get $derived "tenants" | default dict) $connectors) -}}
+{{- end -}}
 {{- /* Skills: through the skill-manager (skillManager.url) where it pins
 them (agent-platform.agentManager.viaSkillManager), else the deprecated
 in-process list of URLs (agent-platform.skills.repositories). */ -}}
@@ -2005,19 +2024,9 @@ sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "muster" -}}
-{{- if .root.Values.connectorCutover.enabled -}}
-{{- if not (include "agent-platform.componentEnabled" (dict "root" .root "name" "connector-manager")) -}}
-{{- fail "connectorCutover.enabled requires components.connector-manager.enabled" -}}
-{{- end -}}
-{{- range $component, $constraint := dict "muster" ">=5.80.0-rc.9 <6.0.0-0 || >=6.0.0-rc.107" "connector-manager" ">=0.6.0-rc.2" -}}
-{{- $reference := include "agent-platform.componentRef" (dict "root" $.root "key" $component) | fromJson -}}
-{{- $floor := include "agent-platform.semverRangeFloor" $reference.range -}}
-{{- if not (and $floor (semverCompare $constraint $floor)) -}}
-{{- fail (printf "connectorCutover.enabled requires %s version range starting at %s (got %q)" $component $constraint $reference.range) -}}
-{{- end -}}
-{{- end -}}
-{{- $readOnly := dict "readOnly" true "message" (include "agent-platform.connectorCutover.guidance" .root) -}}
-{{- $_ := set $derived "muster" (dict "coreTools" (dict "mcpserver" $readOnly)) -}}
+{{- if .root.Values.connectorManager.soleWriter -}}
+{{- $readOnly := dict "readOnly" true "message" (include "agent-platform.connectorManager.soleWriter.message" .root) -}}
+{{- $_ := set $derived "muster" (mergeOverwrite (get $derived "muster" | default dict) (dict "coreTools" (dict "mcpserver" $readOnly))) -}}
 {{- end -}}
 {{- /* muster logs in to the platform Valkey as its own user while the
 installation declares it (agent-platform.muster.valkey), with the password the

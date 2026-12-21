@@ -1609,12 +1609,13 @@
             "type": "object",
             "additionalProperties": true
         },
-        "connectorCutover": {
+        "connectorManager": {
             "type": "object",
             "additionalProperties": false,
             "properties": {
-                "enabled": {
-                    "type": "boolean"
+                "soleWriter": {
+                    "type": "boolean",
+                    "description": "connector-manager is the only writer of connectors on this installation: muster's `core_mcpserver_*` write tools (`muster.coreTools.mcpserver.readOnly`) and agent-manager's `set_organization_connector` (`tenants.connectors.readOnly`) refuse, naming connector-manager's tools. Turn it on once the portal and every other client write through connector-manager. Needs `components.connector-manager` from 0.6.0-rc.2 and `components.muster` from 5.80.0-rc.9 (6.0.0-rc.107 on 6.x); an agent-manager release older than the one with `tenants.connectors` refuses the value."
                 }
             }
         },

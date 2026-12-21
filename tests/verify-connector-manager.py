@@ -636,27 +636,30 @@ def dex_resource_server(host: str, client: str, ca: dict | None = None) -> dict:
     return {"authorizationServers": [issuer], "trustedIssuers": [entry]}
 
 
-def test_connector_cutover(meta: str) -> None:
+def test_connector_manager_sole_writer(meta: str) -> None:
     flags = [*IDENTITY,
              "--set", "components.agent-manager.enabled=true",
              "--set-string", "components.muster.versionRange=5.80.0-rc.9",
              "--set-string", "components.connector-manager.versionRange=0.6.0-rc.2",
-             "--set", "connectorCutover.enabled=true"]
+             "--set", "connectorManager.soleWriter=true"]
     spec = releases(meta, flags)
-    read_only = spec["muster"]["values"]["muster"]["coreTools"]["mcpserver"]
-    expect(read_only["readOnly"], True, "muster disables connector writes")
-    arguments = spec["agent-manager"]["values"]["extraArgs"]
-    expect("--connectors-read-only=true" in arguments, True, "agent-manager disables connector writes")
-    expect(f"--connectors-read-only-message={read_only['message']}" in arguments, True, "legacy writers give the same guidance")
+    muster = spec["muster"]["values"]["muster"]["coreTools"]["mcpserver"]
+    expect(muster["readOnly"], True, "muster refuses connector writes")
+    agent_manager = spec["agent-manager"]["values"]["tenants"]["connectors"]
+    expect(agent_manager, {"readOnly": True, "message": muster["message"]}, "agent-manager refuses connector writes with muster's message")
+    for tool in ("create_connector", "update_connector", "delete_connector"):
+        expect(f"x_connector-manager_{tool}" in muster["message"], True, f"the message names {tool}")
     error = helm(meta, flags, expect_fail=True)
-    expect("connectorCutover.enabled requires components.connector-manager.enabled" in error,
-           True, "cutover requires connector-manager")
+    expect("connectorManager.soleWriter requires components.connector-manager.enabled" in error,
+           True, "connector-manager is required")
     error = helm(meta, [*ON, *flags, "--set-string", "components.muster.versionRange=5.80.0-rc.8"], expect_fail=True)
-    expect("connectorCutover.enabled requires muster version range" in error, True, "early muster versions are refused")
+    expect("connectorManager.soleWriter requires a muster version range" in error, True, "early muster versions are refused")
+    error = helm(meta, [*ON, *flags, "--set-string", "components.connector-manager.versionRange=0.6.0-rc.1"], expect_fail=True)
+    expect("connectorManager.soleWriter requires a connector-manager version range" in error, True, "early connector-manager versions are refused")
 
 
 def main(meta: str) -> int:
-    test_connector_cutover(meta)
+    test_connector_manager_sole_writer(meta)
     test_approval_skill_uses_etag()
     test_connector_manager_default_and_bom(meta)
     test_derived_trusted_issuer(meta)
