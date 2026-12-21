@@ -1310,7 +1310,7 @@ the connectivity chart's admission policies admit that binding from this list. *
 {{- end -}}
 {{- end -}}
 {{- $writer := include "agent-platform.credentialApi.serviceAccount" .root | fromJson -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" $writer.namespace "serviceAccountName" $writer.name "managers" $managers) -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" $writer.namespace "serviceAccount" (dict "name" $writer.name) "managers" $managers) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -9840,7 +9840,8 @@ Fail the render for an organizations setup that cannot work
   - an own agentPlatformOrganizations.operator,
     agentPlatformOrganizations.approvalReader,
     agentPlatformOrganizations.musterSecretReader,
-    agentPlatformOrganizations.kustomizationReader, credentialApi.managers or
+    agentPlatformOrganizations.kustomizationReader, credentialApi.managers,
+    credentialApi.serviceAccount.name or
     agentPlatformOrganizations.platformPublicAdmins value: the chart derives
     them, and the connectivity chart's admission policies admit and its
     bindings grant what they name;
@@ -9872,6 +9873,9 @@ Fail the render for an organizations setup that cannot work
 {{- end -}}
 {{- if dig "managers" list (.Values.credentialApi | default dict) -}}
 {{- fail "credentialApi.managers is set: the chart derives the managers the operator binds to credential-api:manager (agent-platform.operator.credentialApiManagers), and the connectivity chart's admission policies admit the ServiceAccounts it names in every organization namespace; leave credentialApi.managers unset" -}}
+{{- end -}}
+{{- if dig "serviceAccount" "name" "" (.Values.credentialApi | default dict) -}}
+{{- fail "credentialApi.serviceAccount.name is set: the chart derives credential-api's ServiceAccount from credential-api.serviceAccount.name (agent-platform.credentialApi.serviceAccount) and binds it to credential-api:writer beside the managers; set credential-api.serviceAccount.name and leave credentialApi.serviceAccount unset" -}}
 {{- end -}}
 {{- $ownMusterReader := dig "musterSecretReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownMusterReader.clusterRole (dig "serviceAccount" "namespace" "" $ownMusterReader) (dig "serviceAccount" "name" "" $ownMusterReader) -}}
