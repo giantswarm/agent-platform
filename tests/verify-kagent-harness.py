@@ -267,11 +267,9 @@ def main(connectivity: str, meta: str) -> int:
     attributed = kagent_values(render(meta, [*workspace_args, "--set", f"git.trailers.coAuthorEmail={email}"]))
     for harness in [attributed["harness"], *attributed["harnesses"]]:
         command = {entry["name"]: entry["value"] for entry in harness["env"]}["GIT_CONFIG_VALUE_2"]
-        if f"Co-authored-by: $a <{email}>" not in command or "Agent-Session: $s" not in command:
-            fail("git.trailers.coAuthorEmail must reach every Harness's commit-msg hook as the Co-authored-by email")
         name = harness.get("name", "kagent")
-        if not command.startswith("f() {") or f"a={name}; " not in command or "$KAGENT_AGENT_NAME" not in command:
-            fail(f"Harness {name}'s hook must name the agent from KAGENT_AGENT_NAMESPACE and KAGENT_AGENT_NAME, else {name}")
+        if f"Co-authored-by: {name} <{email}>" not in command or "Agent-Session: $s" not in command:
+            fail(f"git.trailers.coAuthorEmail must reach Harness {name}'s commit-msg hook as the Co-authored-by email, named {name}")
     for bad in ['a"b@example.com', "a$(id)@example.com", "a b@example.com"]:
         refused = subprocess.run(["helm", "template", "t", meta, *workspace_args, "--skip-schema-validation", "--set", f"git.trailers.coAuthorEmail={bad}"], capture_output=True, text=True)
         if refused.returncode == 0 or "git.trailers.coAuthorEmail" not in refused.stderr:
@@ -284,7 +282,7 @@ def main(connectivity: str, meta: str) -> int:
     moved = subprocess.run(["helm", "template", "t", meta, *workspace_args, "--set", f"workspaces.coAuthorEmail={email}"], capture_output=True, text=True)
     if moved.returncode == 0 or "coAuthorEmail" not in moved.stderr:
         fail("the old workspaces.coAuthorEmail must fail the render")
-    print("ok: workspace CLI configuration reaches all four Harnesses; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol; the commit-msg hook writes Agent-Session, and Co-authored-by with git.trailers.coAuthorEmail, which must be an email, naming the agent where the runtime sets it, else the Harness; git.trailers.enabled false renders no hook; workspaces.coAuthorEmail is refused")
+    print("ok: workspace CLI configuration reaches all four Harnesses; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol; the commit-msg hook writes Agent-Session, and Co-authored-by with git.trailers.coAuthorEmail, which must be an email, naming the Harness; git.trailers.enabled false renders no hook; workspaces.coAuthorEmail is refused")
 
     am_on = ["--set", "components.agent-manager.enabled=true"]
     egress = yaml.safe_load(open(coding))["agent-manager"]["harness"]["egress"]

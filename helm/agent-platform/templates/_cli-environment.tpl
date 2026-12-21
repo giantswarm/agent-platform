@@ -5,9 +5,8 @@ override these defaults by name. Git's indexed configuration is one unit: any
 explicit GIT_CONFIG_* entry replaces all git defaults. The commit-msg hook is
 defined in git configuration (git 2.54), on unless git.trailers.enabled is
 false, and writes its trailers only in a Session, whose actor name kagent
-projects at /run/kagent/identity/name. Its Co-authored-by names the agent from
-KAGENT_AGENT_NAMESPACE and KAGENT_AGENT_NAME where the runtime sets them,
-else the Harness the hook is rendered for.
+projects at /run/kagent/identity/name. Its Co-authored-by names the Harness
+the hook is rendered for; the Session identifies the agent.
 */}}
 {{- define "agent-platform.kagent.cliEnvironment" -}}
 {{- $hosts := list -}}
@@ -101,7 +100,7 @@ shell command, so it must be a Kubernetes object name.
 {{- end -}}
 {{- $coAuthor := "set -- \"$1\"; " -}}
 {{- if .email -}}
-{{- $coAuthor = printf "a=%s; [ -n \"$KAGENT_AGENT_NAME\" ] && a=${KAGENT_AGENT_NAMESPACE:+$KAGENT_AGENT_NAMESPACE/}$KAGENT_AGENT_NAME; set -- \"$1\" --if-exists addIfDifferent --trailer \"Co-authored-by: $a <%s>\"; " .harness .email -}}
+{{- $coAuthor = printf "set -- \"$1\" --if-exists addIfDifferent --trailer \"Co-authored-by: %s <%s>\"; " .harness .email -}}
 {{- end -}}
 {{- printf "f() { s=$(cat /run/kagent/identity/name 2>/dev/null) || return 0; s=${s#session-}; [ -n \"$s\" ] || return 0; %sm=$1; shift; git interpret-trailers --in-place \"$@\" --if-exists replace --trailer \"Agent-Session: $s\" \"$m\"; }; f" $coAuthor -}}
 {{- end -}}
