@@ -6573,7 +6573,7 @@ agentPlatformOrganizations:
   # installation's helm-controller) must then create Roles and RoleBindings
   # here and itself list Kustomizations here, or the connector-manager
   # release fails. With the organizations on, no remote target and the
-  # floor of components.model-manager.versionRange at 2.2.0-rc.25 or later
+  # floor of components.model-manager.versionRange at 2.2.0-rc.29 or later
   # (after gitops.prereleases widens it, its prerelease included),
   # model-manager.organizations.fluxNamespace is this namespace (derived):
   # model-manager follows the organizations' Kustomizations here into an

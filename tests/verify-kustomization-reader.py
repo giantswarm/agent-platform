@@ -69,10 +69,10 @@ the run's ServiceAccount alone, one pair per namespace, and nowhere else:
 
 model-manager's organizations.fluxNamespace (giantswarm/model-manager#602):
 the Flux namespace with the organizations on, fluxNamespace set, no remote
-target and a floor of components.model-manager.versionRange of 2.2.0-rc.25
+target and a floor of components.model-manager.versionRange of 2.2.0-rc.29
 (agent-platform.modelManager.fluxNamespaceFloor), with gitops.prereleases
 too; nothing with the organizations off, no fluxNamespace or a remote
-target, and nothing at 2.2.0-rc.24, at a branch build's floor or at 2.2.0
+target, and nothing at 2.2.0-rc.28, at a branch build's floor or at 2.2.0
 widened by gitops.prereleases, each of which renders; an own equal value
 renders, an own one that differs fails the render naming the key.
 
@@ -139,8 +139,8 @@ PRERELEASES = ["--set", "gitops.prereleases=true"]
 AM_WIDENED = ["--set", "components.agent-manager.versionRange=>=4.2.0 <5.0.0", *PRERELEASES]
 # model-manager at the first release that takes organizations.fluxNamespace
 # (agent-platform.modelManager.fluxNamespaceFloor), and at the candidate before it.
-MM_FLOOR = ["--set", "components.model-manager.versionRange=>=2.2.0-rc.25 <3.0.0-0"]
-MM_BELOW = ["--set", "components.model-manager.versionRange=>=2.2.0-rc.24 <3.0.0-0"]
+MM_FLOOR = ["--set", "components.model-manager.versionRange=>=2.2.0-rc.29 <3.0.0-0"]
+MM_BELOW = ["--set", "components.model-manager.versionRange=>=2.2.0-rc.28 <3.0.0-0"]
 MM_BRANCH = ["--set", "components.model-manager.versionRange=>=2.2.0-rd0123456t20261203120000h0123456 <3.0.0-0"]
 MM_WIDENED = ["--set", "components.model-manager.versionRange=>=2.2.0 <3.0.0", *PRERELEASES]
 ORG_FLUX_NS = "flux-organizations"
@@ -193,19 +193,19 @@ def mm_flux_namespace(r, what, prefix=""):
 def model_manager(chart):
     r = meta(chart, *ORGS, *COMMIT, *MM_FLOOR)
     check(mm_flux_namespace(r, "model-manager on") == FLUX_NS,
-          f"model-manager at 2.2.0-rc.25: its release carries organizations.fluxNamespace {FLUX_NS} ({mm_flux_namespace(r, 'model-manager on')})")
-    got = mm_flux_namespace(meta(chart, *ORGS, *COMMIT, *MM_FLOOR, *PRERELEASES), "model-manager at 2.2.0-rc.25, prereleases")
+          f"model-manager at 2.2.0-rc.29: its release carries organizations.fluxNamespace {FLUX_NS} ({mm_flux_namespace(r, 'model-manager on')})")
+    got = mm_flux_namespace(meta(chart, *ORGS, *COMMIT, *MM_FLOOR, *PRERELEASES), "model-manager at 2.2.0-rc.29, prereleases")
     check(got == FLUX_NS,
-          f"model-manager at 2.2.0-rc.25 with gitops.prereleases: its release carries organizations.fluxNamespace {FLUX_NS} ({got})")
-    for what, floor in (("2.2.0-rc.24", MM_BELOW), ("a branch build of 2.2.0 that sorts above rc.25", MM_BRANCH),
-                        ("2.2.0 widened by gitops.prereleases to 2.2.0-0, which admits rc.24", MM_WIDENED)):
+          f"model-manager at 2.2.0-rc.29 with gitops.prereleases: its release carries organizations.fluxNamespace {FLUX_NS} ({got})")
+    for what, floor in (("2.2.0-rc.28", MM_BELOW), ("a branch build of 2.2.0 that sorts above rc.29", MM_BRANCH),
+                        ("2.2.0 widened by gitops.prereleases to 2.2.0-0, which admits rc.28", MM_WIDENED)):
         below = mm_flux_namespace(meta(chart, *ORGS, *COMMIT, *floor), f"model-manager at {what}")
         check(below is None,
               f"model-manager at {what}: the render passes and its release carries no organizations.fluxNamespace ({below})")
     for what, extra, prefix in (("the organizations off", COMMIT, ""), ("no fluxNamespace", ORGS, ""),
                                 ("a remote target", [*ORGS, *COMMIT, *REMOTE_TARGET], "wc-")):
         got = mm_flux_namespace(meta(chart, *MM_FLOOR, *extra), f"model-manager, {what}", prefix)
-        check(got is None, f"model-manager at 2.2.0-rc.25, {what}: its release carries no organizations.fluxNamespace ({got})")
+        check(got is None, f"model-manager at 2.2.0-rc.29, {what}: its release carries no organizations.fluxNamespace ({got})")
     r = meta(chart, *ORGS, *COMMIT, *MM_FLOOR, "--set", f"model-manager.organizations.fluxNamespace={FLUX_NS}")
     check(r.returncode == 0 and mm_flux_namespace(r, "an own equal value") == FLUX_NS,
           f"an own model-manager.organizations.fluxNamespace equal to the derived one renders ({r.stderr.strip()[-160:]})")

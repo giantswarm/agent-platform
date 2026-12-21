@@ -1664,7 +1664,7 @@ nothing: the manager refuses a cleanupAfter of 0. */ -}}
 {{- /* The Organizations whose members manage workspaces, from
 workspaces.organizations: the manager checks a caller's groups against them. */ -}}
 {{- with (include "agent-platform.workspaces.organizations" .root | fromJson) -}}
-{{- $_ := set $derived "organizations" .organizations -}}
+{{- $_ := set $derived "organizations" . -}}
 {{- end -}}
 {{- /* The public base URL the connectivity release routes the browser's
 provider sign-in on, so the manager's callback URLs are the routed ones. */ -}}
@@ -8985,7 +8985,7 @@ derives it (agent-platform.modelManager.organizations). The compare includes
 the prerelease: the earlier release candidates' schemas refuse the key. One
 line, no comment inside the define.
 */}}
-{{- define "agent-platform.modelManager.fluxNamespaceFloor" -}}2.2.0-rc.25{{- end -}}
+{{- define "agent-platform.modelManager.fluxNamespaceFloor" -}}2.2.0-rc.29{{- end -}}
 
 {{/*
 model-manager's organization values, as JSON {organizations: {fluxNamespace}},
