@@ -243,8 +243,11 @@ stored credentials; do not replace it to repair a retry. See
 - **Forge access as the person**: each workspace provider instance with sign-in has a platform
   `EgressPolicy` of the same name (for example `github`, `gitlab`), copied into every organization
   namespace: its git and API hosts with the person's own login. An agent that clones, pushes or runs `gh` or `glab`
-  names that policy in its egress; never a raw origin for a forge host, which carries no credential.
-  The person connects the forge in muster once; until then the gateway has no login to put on the request.
+  names that policy in its `egressPolicyRefs`; never a raw origin for a forge host, which carries no credential.
+  An agent on a coding Harness may name only these curated policies (`curated` in
+  `list_egress_policies`). The person connects the forge in muster once; until then `start_session`
+  answers `auth_required` with muster's sign-in for that provider App (where agent-manager knows
+  muster's credential provider), and pass that link to the person.
 
 - **What starts an agent**: today only a person, in a session: in the Dev Portal (**New session**
   or the agent's start link), in a Slack thread where the installation runs klaus-gateway, or
