@@ -375,7 +375,7 @@ guards and wires what the manager releases run with. */ -}}
 {{- if and $roster.muster.enabled (dig "muster" "muster" "oauth" "server" "enabled" true $shaped) -}}
 {{- range $name, $component := $root.Values.components -}}
 {{- if and (index $roster $name).enabled (dig "dexIDTokenCompatibility" "enabled" false $component) -}}
-{{- include "agent-platform.oauth.applyDexIDTokenCompatibility" (dict "values" $shaped "name" $name "component" $component) -}}
+{{- include "agent-platform.oauth.applyDexIDTokenCompatibility" (dict "values" $shaped "component" $component) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

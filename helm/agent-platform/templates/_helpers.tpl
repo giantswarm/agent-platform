@@ -6848,9 +6848,24 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- if not $as }}{{ $_ := unset $oauth "authorizationServer" }}{{ end -}}
 {{- end -}}
 
+{{/*
+agent-platform.oauth.applyDexIDTokenCompatibility: a component with
+dexIDTokenCompatibility.enabled trusts the Dex ID tokens muster forwards
+(docs/reference.md). Left alone: a block that sets its own trustedIssuers or
+requires resource access tokens, and a component whose valuesFromRefs can set
+its sign-in, which Flux resolves after this render: a reference to whole values,
+or one whose targetPath is under oauth, global or muster. So is one while the
+login names no issuer, or no audience to accept. Emits nothing.
+*/}}
 {{- define "agent-platform.oauth.applyDexIDTokenCompatibility" -}}
 {{- $component := .component -}}
-{{- if and $component.valuesFrom (not $component.valuesFromRefs) -}}
+{{- $refSetsSignIn := false -}}
+{{- range ($component.valuesFromRefs | default list) -}}
+{{- if has (regexReplaceAll "[.[].*$" (.targetPath | default "") "") (list "" "oauth" "global" "muster") -}}
+{{- $refSetsSignIn = true -}}
+{{- end -}}
+{{- end -}}
+{{- if and $component.valuesFrom (not $refSetsSignIn) -}}
 {{- $values := .values -}}
 {{- $componentValues := index $values $component.valuesFrom | default dict -}}
 {{- $oauth := $componentValues.oauth | default dict -}}
@@ -6864,13 +6879,13 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- $login := include "agent-platform.identity.musterLogin" $values | fromJson -}}
 {{- if and $login (eq ($provider.type | default $identity.type | default "dex") "dex") -}}
 {{- $platformIdentity := dig "identity" dict $values.global -}}
-{{- $setting := printf "components.%s.dexIDTokenCompatibility" .name -}}
-{{- $issuer := required (printf "%s needs Muster's Dex issuer" $setting) ($login.issuerURL | default $platformIdentity.issuerUrl) -}}
-{{- $clientID := required (printf "%s needs Muster's Dex client ID" $setting) ($login.clientID | default $platformIdentity.clientId) -}}
-{{- $audiences := list $clientID -}}
+{{- $issuer := $login.issuerURL | default $platformIdentity.issuerUrl -}}
+{{- $audiences := list ($login.clientID | default $platformIdentity.clientId) -}}
 {{- if $component.dexIDTokenCompatibility.acceptKubernetesAudiences -}}
-{{- $audiences = concat $audiences (dig "kubernetes" "audiences" list $identity) | compact | uniq -}}
+{{- $audiences = concat $audiences (dig "kubernetes" "audiences" list $identity) -}}
 {{- end -}}
+{{- $audiences = $audiences | compact | uniq -}}
+{{- if and $issuer $audiences -}}
 {{- $entry := dict "issuer" $issuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $issuer)) "openIDProvider" true
     "audiences" $audiences "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $issuer).hostname) -}}
 {{- $ca := dig "certificateAuthority" "secretKeyRef" dict $provider -}}
@@ -6884,6 +6899,7 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- $_ := set $oauth "resourceServer" $resourceServer -}}
 {{- $_ := set $componentValues "oauth" $oauth -}}
 {{- $_ := set $values $component.valuesFrom $componentValues -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

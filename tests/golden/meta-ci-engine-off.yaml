@@ -1175,6 +1175,19 @@ spec:
           enabled: true
       oauth:
         enabled: true
+        resourceServer:
+          requireResourceAccessTokens: false
+          trustedIssuers:
+          - acceptedTypHeaders:
+            - ""
+            - JWT
+            allowPrivateIPJWKSHosts:
+            - dex.ci.example.com
+            audiences:
+            - dex-k8s-authenticator
+            issuer: https://dex.ci.example.com
+            jwksURI: https://dex.ci.example.com/keys
+            openIDProvider: true
       observability:
         metrics:
           serviceMonitor:
@@ -2669,6 +2682,19 @@ spec:
       enabled: true
     oauth:
       enabled: true
+      resourceServer:
+        requireResourceAccessTokens: false
+        trustedIssuers:
+        - acceptedTypHeaders:
+          - ""
+          - JWT
+          allowPrivateIPJWKSHosts:
+          - dex.ci.example.com
+          audiences:
+          - dex-k8s-authenticator
+          issuer: https://dex.ci.example.com
+          jwksURI: https://dex.ci.example.com/keys
+          openIDProvider: true
     observability:
       metrics:
         serviceMonitor:
