@@ -8,8 +8,6 @@ The component is off by default and installs credential-api `>=0.11.0 <0.12.0`: 
 components:
   credential-api:
     enabled: true
-  agent-manager:
-    versionRange: ">=4.9.0 <5.0.0"
 credential-api:
   installation: example
   existingSecret: credential-api
