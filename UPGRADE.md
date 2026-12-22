@@ -8,7 +8,7 @@ With `components.connector-manager` on, muster's `core_mcpserver_*` write tools 
 
 | Component | Before | After |
 |---|---|---|
-| agent-manager | `>=4.6.0 <5.0.0` | `>=4.12.0 <5.0.0` |
+| agent-manager | `>=4.9.0 <5.0.0` | `>=4.12.0 <5.0.0` |
 | connector-manager | `>=0.5.0 <0.6.0` | `>=0.6.1 <0.7.0` |
 
 agent-manager 4.12.0 is the first release that takes the setting. The pinned BOM (`examples/customer-bom.yaml`) moves both.
@@ -18,6 +18,28 @@ agent-manager 4.12.0 is the first release that takes the setting. The pinned BOM
 - **None while `components.connector-manager` is off**, the default.
 - **An installation that runs connector-manager** needs a portal that writes connectors through it (Backstage from 3.72.0-rc.1), and no agent-manager held below 4.12.0: an older chart refuses `tenants.connectors`.
 - **An own `connector-manager.image.name` or `connector-manager.registry.domain`** fails the release: the 0.6 chart names them `image.repository` and `image.registry`.
+
+## \<current\> → \<next\> (model-manager stays below 2.2 by default)
+
+`components.model-manager.versionRange` is `>=2.0.0 <2.2.0`. From model-manager 2.2 `list_models` and `delete_model` act on the models agents use. Up to 2.1 they are the old names of `list_downloaded_models` and `delete_downloaded_model`, which a portal on the 2.97 line still calls.
+
+### Operator action
+
+- An installation whose portal is 3.x takes model-manager 2.2 by setting `components.model-manager.versionRange: ">=2.2.0 <3.0.0"`.
+- An installation that already runs a 2.2 release candidate sets a range that admits it before it upgrades, for example `>=2.2.0-rc.32 <3.0.0`. Otherwise it goes back to 2.1.
+
+## \<current\> → \<next\> (credential-api 0.11)
+
+credential-api 0.11 serves the manager API on a port of its own, 8081, and its NetworkPolicy opens that port only to the managers' namespaces (giantswarm/credential-api#104). The chart derives the managers' URLs, their egress and that namespace list.
+
+| Component | Before | After |
+|---|---|---|
+| credential-api | `>=0.10.0 <0.11.0` | `>=0.11.0 <0.12.0` |
+
+### Operator action
+
+- **None while `components.credential-api` is off**, the default.
+- **An own `agent-manager.credentials.apiURL`, `model-manager.credentials.apiURL` or `connector-manager.credentials.apiURL`** that names port 8080: remove it, or name 8081. With an own connector-manager URL, also set `connector-manager.networkPolicy.credentialAPI.port: 8081`.
 
 ## \<current\> → \<next\> (Valkey ACL users)
 
@@ -369,7 +391,7 @@ The platform Valkey no longer copies data from the PVC `muster-valkey`: the init
 
 ## \<current\> → \<next\> (model-manager 2.0 uses the shared MCP chart)
 
-The platform selects model-manager 2.x with `>=2.0.0 <3.0.0`. model-manager renders its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Connectivity retains its existing policies to keep running pods protected while the releases reconcile independently. Their grants remain additive, so stricter native ingress and egress, including collector-only metrics, take full effect after the staged cleanup. The removal is tracked in giantswarm/giantswarm#39788 and requires upgrade and rollback proof with the new policy active in both flavors.
+The platform selects model-manager 2.x. model-manager renders its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Connectivity retains its existing policies to keep running pods protected while the releases reconcile independently. Their grants remain additive, so stricter native ingress and egress, including collector-only metrics, take full effect after the staged cleanup. The removal is tracked in giantswarm/giantswarm#39788 and requires upgrade and rollback proof with the new policy active in both flavors.
 
 ### Operator action
 

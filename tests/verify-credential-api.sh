@@ -23,7 +23,7 @@ grep -Eq 'targetNamespace: agent-platform-credential-api' "$test_directory/enabl
 grep -Eq 'credentialOrigin: https://credentials.platform.example.test' "$test_directory/enabled.yaml"
 grep -Eq 'issuer: https://dex.example.test' "$test_directory/enabled.yaml"
 grep -Eq 'clientId: credential-api' "$test_directory/enabled.yaml"
-grep -Eq 'semver: ">=0.10.0 <0.11.0"' "$test_directory/enabled.yaml"
+grep -Eq 'semver: ">=0.11.0 <0.12.0"' "$test_directory/enabled.yaml"
 # credential-api impersonates the user the API server maps a person's ID token to: the mapping kagent-extensions
 # uses (kagent.controller.auth.userIdClaim and kagent.controller.authorization), as claimMappings.
 claim_mappings() {
@@ -422,7 +422,7 @@ for floor in 4.9.0-rc.1 5.0.0-rc.40; do
     exit 1
   fi
 done
-want='"http://credential-api.agent-platform-credential-api.svc:8080"'
+want='"http://credential-api.agent-platform-credential-api.svc:8081"'
 for floor in 4.9.0-rc.2 4.10.0-0 5.0.0-rc.41; do
   actual=$(render_manager "$floor")
   if [ "$actual" != "$want" ]; then
@@ -430,10 +430,9 @@ for floor in 4.9.0-rc.2 4.10.0-0 5.0.0-rc.41; do
     exit 1
   fi
 done
-meta_orgs --set components.credential-api.enabled=true \
-  --set 'components.agent-manager.versionRange=>=4.9.0 <5.0.0' > "$test_directory/tenant-manager.yaml"
+meta_orgs --set components.credential-api.enabled=true > "$test_directory/tenant-manager.yaml"
 if [ "$(agent_manager_credentials "$test_directory/tenant-manager.yaml")" != "$want" ]; then
-  echo 'agent-manager must get credentials.apiURL with organizations enabled' >&2
+  echo 'agent-manager on its default versionRange must get credentials.apiURL with organizations enabled' >&2
   exit 1
 fi
 if [ "$(render_manager 4.9.0 --set agent-manager.credentials.apiURL=http://credential-api.custom.svc:8080)" != '"http://credential-api.custom.svc:8080"' ]; then
@@ -486,11 +485,11 @@ releases = {
 }
 manager = releases["model-manager"]
 assert manager["credentials"] == {
-    "apiURL": "http://credential-api.agent-platform-credential-api.svc:8080",
+    "apiURL": "http://credential-api.agent-platform-credential-api.svc:8081",
     "audience": "model-credentials",
 }
 policy = "ciliumNetworkPolicy" if sys.argv[2] == "cilium" else "networkPolicy"
-assert any("credential-api" in json.dumps(rule) and "8080" in json.dumps(rule) for rule in manager[policy]["egress"])
+assert any("credential-api" in json.dumps(rule) and "8081" in json.dumps(rule) for rule in manager[policy]["egress"])
 connectivity = releases["agent-platform-connectivity"]["credentialApi"]
 model_manager = {"name": "model-writer", "namespace": "agent-platform", "installationNamespace": "platform-models"}
 assert model_manager in connectivity["managers"]

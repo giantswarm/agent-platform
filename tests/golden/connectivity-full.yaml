@@ -16684,7 +16684,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sh
-          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.4"
+          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.38.0"
           command: ["/bin/sh", "-eu", "-c"]
           args:
             - |
@@ -16830,7 +16830,7 @@ spec:
               mountPath: /work
       containers:
         - name: sh
-          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.37.4"
+          image: "gsoci.azurecr.io/giantswarm/alpine-k8s:1.38.0"
           command: ["/bin/sh", "-eu", "-c"]
           args:
             - |
