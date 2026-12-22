@@ -1522,6 +1522,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | credentialApi.namespace | string | `""` |  |
 | credentialApi.managers | list | `[]` | Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers). A manager with installationNamespace also gets a binding in that namespace. Leave unset. |
 | credentialApi.serviceAccount.name | string | `""` | Derived: credential-api's ServiceAccount, bound to credential-api:writer beside the managers (agent-platform.credentialApi.serviceAccount, from credential-api.serviceAccount.name). Leave unset. |
+| credentialApi.managerPort | int | `8080` | Derived: the port of credential-api's manager API, where the managers' egress goes: 8081 from credential-api 0.11, 8080 before (agent-platform.credentialApi.managerPort, from the floor of components.credential-api.versionRange). Leave unset. |
 | model-manager.fullnameOverride | string | `"model-manager"` |  |
 | model-manager.observability.metrics.serviceMonitor.enabled | string | `"auto"` |  |
 | model-manager.observability.metrics.serviceMonitor.interval | string | `"60s"` |  |
