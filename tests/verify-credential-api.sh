@@ -430,10 +430,9 @@ for floor in 4.9.0-rc.2 4.10.0-0 5.0.0-rc.41; do
     exit 1
   fi
 done
-meta_orgs --set components.credential-api.enabled=true \
-  --set 'components.agent-manager.versionRange=>=4.9.0 <5.0.0' > "$test_directory/tenant-manager.yaml"
+meta_orgs --set components.credential-api.enabled=true > "$test_directory/tenant-manager.yaml"
 if [ "$(agent_manager_credentials "$test_directory/tenant-manager.yaml")" != "$want" ]; then
-  echo 'agent-manager must get credentials.apiURL with organizations enabled' >&2
+  echo 'agent-manager on its default versionRange must get credentials.apiURL with organizations enabled' >&2
   exit 1
 fi
 if [ "$(render_manager 4.9.0 --set agent-manager.credentials.apiURL=http://credential-api.custom.svc:8080)" != '"http://credential-api.custom.svc:8080"' ]; then
