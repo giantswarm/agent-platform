@@ -7619,12 +7619,15 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 # (agentPlatformOrganizations.fluxNamespace, where connector-manager follows
 # the organizations' Kustomizations, with the organizations on, no remote
 # target and connector-manager 0.5.0 or later; else none) are derived too, and
-# an own value that differs fails the render. credentials.apiURL stays empty: this chart derives none of its
-# credential-api settings and no oauth.encryptionKey (docs/credential-api.md).
+# an own value that differs fails the render. While the operator binds
+# connector-manager to credential-api:manager, credentials.apiURL and
+# .audience and networkPolicy.credentialAPI follow components.credential-api;
+# with an own credentials.apiURL none of the three is derived
+# (docs/credential-api.md). oauth.encryptionKey is never derived.
 # The connector-manager chart generates its own key from 0.2.0-rc.10
 # (giantswarm/connector-manager#74); an own oauth.encryptionKey.secretKeyRef
 # (a Secret with a 32-byte key) stands, and an earlier release candidate
-# with credentials.apiURL needs one.
+# needs one with credential-api on.
 # The connectivity release gets networkPolicy.mcpBackends.connector-manager:
 # muster's egress to the MCP port (service.mcpPort), and on Cilium the pods'
 # egress to the Kubernetes API and the login, and a policy that admits the

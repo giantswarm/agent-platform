@@ -713,8 +713,7 @@ in every organization namespace (agent-platform.operator.credentialApiManagers),
 model-manager while it manages credentials
 (agent-platform.modelManager.credentialManagerEnabled) and agent-manager, which
 the connectivity chart binds in the platform's Agent namespace while it,
-credential-api and kagent are on. connector-manager calls credential-api only
-with its own credentials.apiURL and is admitted while the operator binds it.
+credential-api and kagent are on.
 Usage: include "agent-platform.credentialApi.managerNamespaces" . | fromJsonArray
 */}}
 {{- define "agent-platform.credentialApi.managerNamespaces" -}}
@@ -3000,11 +2999,17 @@ chart's default):
   is a resource server only: no client Secret, no authorization server
   issuer. The chart reads global.identity itself;
   muster.mcpServer.auth.requiredAudiences comes from
-  agent-platform.identity.defaults. Nothing derives oauth.encryptionKey or
-  credentials.apiURL: connector-manager's chart generates its own key from
-  0.2.0-rc.10 (giantswarm/connector-manager#74); an own
-  oauth.encryptionKey.secretKeyRef stands, and an earlier release candidate
-  with credentials.apiURL needs one;
+  agent-platform.identity.defaults. Nothing derives oauth.encryptionKey:
+  connector-manager's chart generates its own key from 0.2.0-rc.10
+  (giantswarm/connector-manager#74); an own oauth.encryptionKey.secretKeyRef
+  stands, and an earlier release candidate needs one with credential-api on;
+- credentials.apiURL (agent-platform.credentialApi.managerURL),
+  credentials.audience (credential-api.audience) and
+  networkPolicy.credentialAPI, the egress to credential-api's pods on the
+  manager port (agent-platform.credentialApi.managerPort), while the operator
+  binds connector-manager to credential-api:manager
+  (agent-platform.operator.credentialApiManagers). With an own
+  credentials.apiURL nothing of these is derived;
 - muster.mcpServer.enabled: false while muster is off (the MCPServer CRD
   ships with it), and nothing below;
 - namespaces.default, muster's namespace (muster.muster.namespace, else its
@@ -3163,6 +3168,14 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
 {{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
+{{- /* An own URL may name another port or Service, so the egress is derived
+with the URL only. */ -}}
+{{- $networkPolicy := dict -}}
+{{- if and (not (dig "credentials" "apiURL" "" $cm)) (has (include "agent-platform.connectorManager.serviceAccount" . | fromJson) (include "agent-platform.operator.credentialApiManagers" . | fromJsonArray)) -}}
+{{- $_ := set $out "credentials" (dict "apiURL" (include "agent-platform.credentialApi.managerURL" .) "audience" (dig "audience" "credential-api" (index .Values "credential-api" | default dict))) -}}
+{{- $credentialPeer := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" (include "agent-platform.credentialApi.serviceAccount" . | fromJson).namespace)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "credential-api")) -}}
+{{- $_ := set $networkPolicy "credentialAPI" (dict "peers" (list $credentialPeer) "port" (include "agent-platform.credentialApi.managerPort" . | int)) -}}
+{{- end -}}
 {{- /* namespaces.flux, checked with muster off too: an own value then reaches
 the release unchanged, and nothing is derived without muster. */ -}}
 {{- $musterOn := include "agent-platform.componentEnabled" (dict "root" . "name" "muster") -}}
@@ -3216,7 +3229,7 @@ the release unchanged, and nothing is derived without muster. */ -}}
 {{- with $muster -}}{{- $_ := set $out "muster" . -}}{{- end -}}
 {{- if not (hasKey (dig "networkPolicy" dict $cm | default dict) "musterPeers") -}}
 {{- $peer := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $musterNs)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "muster")) -}}
-{{- $_ := set $out "networkPolicy" (dict "musterPeers" (list $peer)) -}}
+{{- $_ := set $networkPolicy "musterPeers" (list $peer) -}}
 {{- end -}}
 {{- $broker := dig "oauth" "server" "tokenExchangeBroker" dict $m | default dict -}}
 {{- $brokerClient := index ($broker.brokerClients | default dict) "connector-manager" -}}
@@ -3257,6 +3270,7 @@ the release unchanged, and nothing is derived without muster. */ -}}
 {{- with $x -}}{{- $_ := set $out "github" (dict "tokenExchange" .) -}}{{- end -}}
 {{- end -}}
 {{- end -}}
+{{- with $networkPolicy -}}{{- $_ := set $out "networkPolicy" . -}}{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
