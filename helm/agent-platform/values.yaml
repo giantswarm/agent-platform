@@ -1330,7 +1330,8 @@ components:  # @schema additionalProperties: true
     # storage, the platform Valkey as its own user
     # (agent-platform.skillManager.valkey).
     # 0.7.0 removes the standalone service-token flag and environment variable.
-    versionRange: ">=0.7.0 <0.8.0"
+    # 0.8.0 binds an MCP session to the caller's authorization context.
+    versionRange: ">=0.8.0 <0.9.0"
     valuesFrom: skill-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
     # app); the reference is dropped at render time when muster is off.
@@ -1511,7 +1512,10 @@ components:  # @schema additionalProperties: true
     # accepts to detect conflicting edits without rejecting status-only
     # changes (giantswarm/workspace-manager#278).
     # 0.19.6 ships the shared chart, HTTP drain and GitLab reads.
-    versionRange: ">=0.19.6 <0.20.0"
+    # 0.20.0 keeps people's GitHub grants in its own storage (oauth.storage,
+    # agent-platform.workspaceManager.oauthStorageFloor) and binds an MCP
+    # session to the caller's authorization context.
+    versionRange: ">=0.20.0 <0.21.0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With
