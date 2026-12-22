@@ -4,7 +4,14 @@ Operator action required between releases. CHANGELOG.md captures the diff; UPGRA
 
 ## \<current\> → \<next\> (connector-manager is the only connector writer)
 
-With `components.connector-manager` on, muster's `core_mcpserver_*` write tools and agent-manager's `set_organization_connector` refuse and name connector-manager's tools. The default of `components.agent-manager.versionRange` moves to `>=4.12.0 <5.0.0`, the first release that takes the setting.
+With `components.connector-manager` on, muster's `core_mcpserver_*` write tools and agent-manager's `set_organization_connector` refuse and name connector-manager's tools.
+
+| Component | Before | After |
+|---|---|---|
+| agent-manager | `>=4.6.0 <5.0.0` | `>=4.12.0 <5.0.0` |
+| connector-manager | `>=0.5.0 <0.6.0` | `>=0.6.1 <0.7.0` |
+
+agent-manager 4.12.0 is the first release that takes the setting. The pinned BOM (`examples/customer-bom.yaml`) moves both.
 
 ### Operator action
 

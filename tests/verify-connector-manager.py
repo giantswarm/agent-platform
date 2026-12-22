@@ -9,8 +9,8 @@ case below pins one property of that:
 
 - off by default: no release, and nothing of the render names connector-manager (neither
   its roster entry, gatedRoster, nor its block, omitKeys, reaches connectivity);
-- on with chart defaults: the catalog's connector-manager source has the 0.5 range,
-  the customer BOM pins it to 0.5.0, and the release has no namespaces.flux;
+- on with chart defaults: the catalog's connector-manager source has the 0.6 range,
+  the customer BOM pins it to 0.6.1, and the release has no namespaces.flux;
 - on with CI values: ONE OCIRepository and ONE
   HelmRelease after muster, the block forwarded with the sign-in derived in
   helm-mcp-lib's oauth layout (oauth.resourceServer.authorizationServers the issuer;
@@ -253,13 +253,13 @@ def test_connector_manager_default_and_bom(meta: str) -> None:
     d = documents(helm(meta, defaults, ci_values=False))
     source = d[("OCIRepository", NAME)]["spec"]
     expect(source["url"], f"{REPOSITORY}/{NAME}", "the OCIRepository's chart URL")
-    expect(source["ref"], {"semver": ">=0.5.0 <0.6.0"}, "the OCIRepository's default range")
+    expect(source["ref"], {"semver": ">=0.6.1 <0.7.0"}, "the OCIRepository's default range")
     namespaces = d[("HelmRelease", NAME)]["spec"]["values"]["namespaces"]
     expect("flux" in namespaces, False, "the default HelmRelease omits namespaces.flux")
 
     pinned = documents(helm(meta, [*defaults, "-f", f"{meta}/examples/customer-bom.yaml"], ci_values=False))
-    expect(pinned[("OCIRepository", NAME)]["spec"]["ref"]["semver"], "0.5.0", "the customer BOM pin")
-    ok("the connector-manager source renders its 0.5 range and BOM pin, with namespaces.flux unset by default")
+    expect(pinned[("OCIRepository", NAME)]["spec"]["ref"]["semver"], "0.6.1", "the customer BOM pin")
+    ok("the connector-manager source renders its 0.6 range and BOM pin, with namespaces.flux unset by default")
 
 
 def flux_values(meta: str, flags: list, prefix: str = "") -> dict:

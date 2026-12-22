@@ -1577,8 +1577,11 @@ components:  # @schema additionalProperties: true
     # oauth layout as from 0.2.0 (oauth.idp, the 0.1.x layout, fails the
     # render; giantswarm/giantswarm#39899). From 0.5.0 connectors carry the
     # mcp-toolkit etag, and update_connector and set_connector_approval take it
-    # as etag (giantswarm/connector-manager#88). The ceiling is the next minor.
-    versionRange: ">=0.5.0 <0.6.0"
+    # as etag (giantswarm/connector-manager#88). 0.6.1 is the floor: a write
+    # that meets a new status of muster's is made again, not answered with a
+    # conflict (giantswarm/connector-manager#124). The ceiling is the next
+    # minor.
+    versionRange: ">=0.6.1 <0.7.0"
     valuesFrom: connector-manager
     # An own empty namespaces.flux is not forwarded: the chart derives it
     # (agentPlatformOrganizations.fluxNamespace), and with none derived an
