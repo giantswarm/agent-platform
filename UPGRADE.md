@@ -2,6 +2,15 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (model-manager stays below 2.2 by default)
+
+`components.model-manager.versionRange` is `>=2.0.0 <2.2.0`. From model-manager 2.2 `list_models` and `delete_model` act on the models agents use. Up to 2.1 they are the old names of `list_downloaded_models` and `delete_downloaded_model`, which a portal on the 2.97 line still calls.
+
+### Operator action
+
+- An installation whose portal is 3.x takes model-manager 2.2 by setting `components.model-manager.versionRange: ">=2.2.0 <3.0.0"`.
+- An installation that already runs a 2.2 release candidate sets a range that admits it before it upgrades, for example `>=2.2.0-rc.32 <3.0.0`. Otherwise it goes back to 2.1.
+
 ## \<current\> → \<next\> (credential-api 0.11)
 
 credential-api 0.11 serves the manager API on a port of its own, 8081, and its NetworkPolicy opens that port only to the managers' namespaces (giantswarm/credential-api#104). The chart derives the managers' URLs, their egress and that namespace list.
@@ -365,7 +374,7 @@ The platform Valkey no longer copies data from the PVC `muster-valkey`: the init
 
 ## \<current\> → \<next\> (model-manager 2.0 uses the shared MCP chart)
 
-The platform selects model-manager 2.x with `>=2.0.0 <3.0.0`. model-manager renders its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Connectivity retains its existing policies to keep running pods protected while the releases reconcile independently. Their grants remain additive, so stricter native ingress and egress, including collector-only metrics, take full effect after the staged cleanup. The removal is tracked in giantswarm/giantswarm#39788 and requires upgrade and rollback proof with the new policy active in both flavors.
+The platform selects model-manager 2.x. model-manager renders its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Connectivity retains its existing policies to keep running pods protected while the releases reconcile independently. Their grants remain additive, so stricter native ingress and egress, including collector-only metrics, take full effect after the staged cleanup. The removal is tracked in giantswarm/giantswarm#39788 and requires upgrade and rollback proof with the new policy active in both flavors.
 
 ### Operator action
 
