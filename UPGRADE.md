@@ -2,6 +2,38 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (Valkey ACL users)
+
+The chart sets the permissions of every platform Valkey client's own user: skill-manager, workspace-manager, model-manager, toolchain-manager, klaus-gateway, the bundled mcp-kubernetes, muster and now credential-api, whose user gains `+hello +client|setinfo +ping`. An installation declares the user and its `passwordKey` only; `permissions` it sets on these users are replaced.
+
+A component held below the first version that logs in as a named user (muster 5.80.0-rc.8, mcp-kubernetes 1.18.0) now stays on the default user instead of failing the render, and its declared user gets no permissions.
+
+### Operator action
+
+- **None** for installations rendered by giantswarm-platform-manager.
+- **An installation that sets its own `permissions`** on one of these users loses them; tell us what the chart's set lacks.
+
+## \<current\> → \<next\> (muster 5.80)
+
+The default of `components.muster.versionRange` moves to muster 5.80.1, the first published stable release that logs in to the platform Valkey as a named ACL user (giantswarm/muster#2205). With it an installation can declare `valkey.valkey.auth.aclUsers.muster` without a muster range of its own.
+
+| Component | Before | After |
+|---|---|---|
+| muster | `>=5.78.0 <6.0.0` | `>=5.80.1 <6.0.0` |
+
+muster 5.80.1 changes, without any setting (5.80.0 was tagged but never published):
+
+- `filter_tools` and `describe_tool` no longer carry `connectorAdmin` (giantswarm/muster#2168). A client that read it reads connector-manager's `permissions` instead.
+- An agent asks for approval before model-manager's backend registration tools (giantswarm/muster#2181).
+- An enabled admin listener (`muster.aggregator.admin`, off by default) needs `aggregator.admin.tokenFile`, or muster does not start (giantswarm/muster#2192).
+- valkey-go 1.0.81 (giantswarm/muster#2216).
+
+### Operator action
+
+- **None with the default muster range**, or with no admin listener of your own.
+- **An installation that enables muster's admin listener** sets `muster.aggregator.admin.tokenFile` before it takes this release.
+- **An installation that holds a muster range below 5.80.1** keeps it; below 5.80.0-rc.8 it cannot declare muster's own Valkey user.
+
 ## \<current\> → \<next\> (connector-manager declares Dex trust explicitly)
 
 The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` for the platform's Dex login. The current connector-manager chart accepts the same ID tokens with that entry. This prepares the platform for helm-mcp-lib 0.10, which requires an explicit list. [helm-mcp-lib#57](https://github.com/giantswarm/helm-mcp-lib/pull/57)

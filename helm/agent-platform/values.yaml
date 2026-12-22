@@ -533,7 +533,11 @@ components:  # @schema additionalProperties: true
     # names they had in muster's namespace, x_slack_<tool> and not
     # x_public-agents_slack_<tool>. An installation that holds a range below
     # it keeps the namespace in those names.
-    versionRange: ">=5.78.0 <6.0.0"
+    # Floor 5.80.1 (giantswarm/agent-platform#1452): muster logs in to the
+    # platform Valkey as a named ACL user (giantswarm/muster#2205), so an
+    # installation may declare valkey.valkey.auth.aclUsers.muster without a
+    # muster range of its own.
+    versionRange: ">=5.80.1 <6.0.0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -7504,7 +7508,7 @@ workspaceManager:  # @schema skipProperties: true; additionalProperties: true
 #     registers the client at Dex;
 #   - oauth.storage: the platform Valkey as its own ACL user, while the
 #     installation declares valkey.valkey.auth.aclUsers.toolchain-manager
-#     (agent-platform.managerValkey), else the chart's memory store, which a
+#     (agent-platform.valkeyACLUser), else the chart's memory store, which a
 #     restart or another replica loses (the chart's own policies, off by
 #     default, open their egress to the Valkey themselves);
 #   - the connectivity release's route to <issuer>/connect/github and

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Assert the platform Valkey's own ACL users for klaus-gateway, the bundled mcp-kubernetes and
-muster (giantswarm/agent-platform#1452).
+"""Assert the platform Valkey's own ACL users for klaus-gateway, the bundled mcp-kubernetes,
+muster and credential-api (giantswarm/agent-platform#1452).
 
 An installation declares valkey.valkey.auth.aclUsers.<client> with its passwordKey, the key of
 its password in the Valkey's users Secret. The chart then:
@@ -14,9 +14,13 @@ its password in the Valkey's users Secret. The chart then:
 - leaves both on the default user while nothing is declared;
 - gives muster its key prefix, its one channel (<prefix>approval:{a}:completed) and the commands
   muster's installation guide lists;
-- refuses a klaus-gateway routing prefix that does not end in route:, an mcp-kubernetes range
-  below 1.18.0 and a muster range below 5.80.0-rc.8, the first of each that logs in as a named
-  user.
+- keeps mcp-kubernetes below 1.18.0 and muster below 5.80.0-rc.8, the first of each that logs
+  in as a named user, on the default user;
+- denies everything to a declared user no client logs in as (below that version, or its component
+  off), so the Valkey chart, which refuses a user without permissions, still renders;
+- gives credential-api's user its key prefix and its session store's commands;
+- owns every such user's permissions, an installation's own value replaced;
+- refuses a klaus-gateway routing prefix that does not end in route:.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
 """
@@ -61,6 +65,9 @@ KUBERNETES_ACL = ("resetchannels -@all ~t:mcp-kubernetes:* +hello +client|setinf
                   " +del +exists +expire +pexpire +persist +pttl +incr +scan +sadd +srem +sismember"
                   " +smembers +zadd +zcard +zrange +zrem +zremrangebyscore +eval")
 
+CREDENTIAL_API_ACL = "resetchannels -@all ~credential-api:* +hello +client|setinfo +ping +get +set +getdel +del"
+DENIED_ACL = "resetchannels -@all"
+
 
 def fail(msg: str) -> None:
     sys.exit(f"FAIL: {msg}")
@@ -104,6 +111,20 @@ def acl_user(valkey: str, user: str) -> tuple:
     return (key.group(1) if key else "", acl.group(1) if acl else "")
 
 
+def valkey_renders(render: str, what: str) -> None:
+    """The Valkey chart, on the range its OCIRepository follows, takes its release values."""
+    source = next((d for d in render.split("\n---\n") if re.search(r"^kind: OCIRepository$", d, re.M)
+                   and re.search(r"^  name: valkey$", d, re.M)), "")
+    url = re.search(r"^  url: (\S+)$", source, re.M)
+    semver = re.search(r"^    semver: [\"']?([^\"'\n]+)", source, re.M)
+    if not url or not semver:
+        fail(f"no url and semver in the OCIRepository valkey:\n{source}")
+    r = subprocess.run([HELM, "template", "valkey", url.group(1), "--version", semver.group(1), "-n", "t", "-f", "-"],
+                       input=values(render, "valkey"), capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f"the Valkey chart refuses the release values with {what}:\n{r.stderr}")
+
+
 def must_have(text: str, lines: tuple, what: str) -> None:
     for line in lines:
         if line not in text:
@@ -124,6 +145,7 @@ def main(meta: str) -> int:
         got = acl_user(valkey, user)
         if got != (key, acl):
             fail(f"the Valkey's user {user} is {got}, not {(key, acl)}")
+    valkey_renders(render, "klaus-gateway's and mcp-kubernetes's users")
     ok("the Valkey declares klaus-gateway's and mcp-kubernetes's users, each limited to its keys and commands, no channels")
 
     must_have(values(render, "klaus-gateway"), (
@@ -156,14 +178,30 @@ def main(meta: str) -> int:
     must_lack(values(plain, "mcp-kubernetes"), ("username:",), "the mcp-kubernetes release values without its user")
     ok("nothing declared: both stay on the default user")
 
-    for flags, needle, what in (
-        ([*IDENTITY, *GATEWAY, *USERS[:4], "--set", "klausGateway.routing.valkey.keyPrefix=gw:"], "must end in route:", "a routing prefix without route:"),
-        ([*IDENTITY, *KUBERNETES, *USERS, "--set-string", "components.mcp-kubernetes.versionRange=>=1.16.0 <2.0.0"],
-         "needs mcp-kubernetes 1.18.0", "mcp-kubernetes below 1.18.0"),
-    ):
-        if needle not in helm(meta, flags, expect_fail=True):
-            fail(f"the guard for {what} failed for the wrong reason")
-        ok(f"guard: {what}")
+    if "must end in route:" not in helm(meta, [*IDENTITY, *GATEWAY, *USERS[:4], "--set", "klausGateway.routing.valkey.keyPrefix=gw:"], expect_fail=True):
+        fail("the guard for a routing prefix without route: failed for the wrong reason")
+    ok("guard: a routing prefix without route:")
+
+    old = helm(meta, [*IDENTITY, *KUBERNETES, *USERS, "--set-string", "components.mcp-kubernetes.versionRange=>=1.16.0 <2.0.0"])
+    if acl_user(values(old, "valkey"), "mcp-kubernetes") != ("mcp-kubernetes-password", DENIED_ACL):
+        fail(f"the Valkey's user mcp-kubernetes below 1.18.0 is {acl_user(values(old, 'valkey'), 'mcp-kubernetes')}")
+    must_lack(values(old, "mcp-kubernetes"), ("username:",), "the mcp-kubernetes release values below 1.18.0")
+    if acl_user(values(old, "valkey"), "klaus-gateway") != ("klaus-gateway-password", DENIED_ACL):
+        fail(f"the Valkey's user klaus-gateway with klaus-gateway off is {acl_user(values(old, 'valkey'), 'klaus-gateway')}")
+    valkey_renders(old, "mcp-kubernetes below 1.18.0 and klaus-gateway off")
+    ok("mcp-kubernetes below 1.18.0 stays on the default user; its declared user and klaus-gateway's, off, are denied everything")
+
+    own_acl = values(helm(meta, [*IDENTITY, *GATEWAY, *USERS[:4], "--set", "valkey.valkey.auth.aclUsers.klaus-gateway.permissions=+@all"]), "valkey")
+    if acl_user(own_acl, "klaus-gateway")[1] != GATEWAY_ACL:
+        fail(f"klaus-gateway's user with installation permissions is {acl_user(own_acl, 'klaus-gateway')}")
+    ok("the chart owns the permissions: an installation's own value is replaced")
+
+    credential = values(helm(meta, [*IDENTITY, "--set", "components.credential-api.enabled=true",
+                                    "--set", "valkey.valkey.auth.usersExistingSecret=valkey-credentials",
+                                    "--set", "valkey.valkey.auth.aclUsers.credential-api.passwordKey=credential-api-password"]), "valkey")
+    if acl_user(credential, "credential-api") != ("credential-api-password", CREDENTIAL_API_ACL):
+        fail(f"the Valkey's user credential-api is {acl_user(credential, 'credential-api')}")
+    ok("credential-api's user is limited to its keys and its session store's commands")
     muster = helm(meta, [*IDENTITY, *MUSTER])
     got = acl_user(values(muster, "valkey"), "muster")
     if got != ("muster-password", MUSTER_ACL):
@@ -183,9 +221,16 @@ def main(meta: str) -> int:
     must_lack(values(plain, "muster"), ("username:",), "the muster release values without its user")
     ok("nothing declared: muster stays on the default user")
 
-    if "needs muster 5.80.0-rc.8" not in helm(meta, [*IDENTITY, *MUSTER, "--set-string", "components.muster.versionRange=>=5.78.0 <6.0.0"], expect_fail=True):
-        fail("the guard for muster below 5.80.0-rc.8 failed for the wrong reason")
-    ok("guard: muster below 5.80.0-rc.8")
+    default_range = helm(meta, [*IDENTITY, *MUSTER[2:]])
+    must_have(values(default_range, "muster"), ("secretKeyPassword: muster-password",), "the muster release values with the default muster range")
+    ok("muster's user with the chart's default muster range")
+
+    old = helm(meta, [*IDENTITY, *MUSTER, "--set-string", "components.muster.versionRange=>=5.78.0 <6.0.0"])
+    if acl_user(values(old, "valkey"), "muster") != ("muster-password", DENIED_ACL):
+        fail(f"the Valkey's user muster below 5.80.0-rc.8 is {acl_user(values(old, 'valkey'), 'muster')}")
+    must_lack(values(old, "muster"), ("username:",), "the muster release values below 5.80.0-rc.8")
+    valkey_renders(old, "muster below 5.80.0-rc.8")
+    ok("muster below 5.80.0-rc.8 stays on the default user, its declared user denied everything")
     return 0
 
 

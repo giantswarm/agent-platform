@@ -1613,7 +1613,7 @@ it reach the Valkey, after the chart's own egress unless the block sets
 networkPolicy.egress. */ -}}
 {{- with include "agent-platform.skillManager.valkey" .root | fromJson -}}
 {{- if not (dig "oauth" "authorizationServer" "storage" "type" "" $sm) -}}
-{{- $valkey := include "agent-platform.managerValkeyStorage" . | fromJson -}}
+{{- $valkey := include "agent-platform.valkeyACLUserStorage" . | fromJson -}}
 {{- $_ := set $derived "oauth" (dict "authorizationServer" (dict "storage" (dict "type" "valkey" "valkey" $valkey))) -}}
 {{- end -}}
 {{- if not (dig "networkPolicy" "egress" list $sm) -}}
@@ -1727,7 +1727,7 @@ provider sign-in on, so the manager's callback URLs are the routed ones. */ -}}
 {{- end -}}
 {{- with include "agent-platform.workspaceManager.valkey" .root | fromJson -}}
 {{- $oauth := get $derived "oauth" | default dict -}}
-{{- $valkey := include "agent-platform.managerValkeyStorage" . | fromJson -}}
+{{- $valkey := include "agent-platform.valkeyACLUserStorage" . | fromJson -}}
 {{- $_ := set $oauth "authorizationServer" (dict "issuer" (include "agent-platform.workspaceManager.baseURL" $.root) "storage" (dict "type" "valkey" "valkey" $valkey)) -}}
 {{- $_ := set $derived "oauth" $oauth -}}
 {{- end -}}
@@ -1883,20 +1883,29 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- if and $secret (not (dig "aclUsers" "default" "passwordKey" "" $auth)) -}}
 {{- $_ := set $out "aclUsers" (dict "default" (dict "passwordKey" (include "agent-platform.valkeyPasswordKey" .root))) -}}
 {{- end -}}
-{{- /* The managers' users (agent-platform.managerValkeyUsers): their
-permissions, the key prefix each is limited to. The installation declares the user and
-its passwordKey; a user without its password in the Secret stops the Valkey,
-so nothing is declared here. */ -}}
-{{- range (include "agent-platform.managerValkeyUsers" .root | fromJson).list -}}
-{{- with . -}}
-{{- $permissions := dig "aclUsers" .username "permissions" "" $auth -}}
-{{- $usesSharedSecret := dig "aclUsers" .username "passwordKey" "" $auth -}}
-{{- if or (eq .username "workspace-manager") (not $permissions) (and (not $usesSharedSecret) (eq $permissions "resetchannels -@all")) -}}
+{{- /* The permissions of the clients' users (agent-platform.valkeyACLUsers,
+agent-platform.credentialApi.valkeyACLUser): the chart owns them, the
+installation declares the user and where its password is. A user without its
+password stops the Valkey, so nothing is declared here. */ -}}
+{{- $permissions := dict -}}
+{{- range (include "agent-platform.valkeyACLUsers" .root | fromJson).list -}}
+{{- with . -}}{{- $_ := set $permissions .username .permissions -}}{{- end -}}
+{{- end -}}
+{{- with include "agent-platform.credentialApi.valkeyACLUser" .root | fromJson -}}
+{{- $_ := set $permissions .username .permissions -}}
+{{- end -}}
+{{- /* A declared user no client logs in as (its component off, or below the
+version that has a named user) is denied everything: the Valkey chart refuses a
+user without permissions. */ -}}
+{{- range $username, $user := dig "aclUsers" dict $auth -}}
+{{- if not (or (eq $username "default") (hasKey $permissions $username) (dig "permissions" "" ($user | default dict))) -}}
+{{- $_ := set $permissions $username "resetchannels -@all" -}}
+{{- end -}}
+{{- end -}}
+{{- range $username, $p := $permissions -}}
 {{- $users := get $out "aclUsers" | default dict -}}
-{{- $_ := set $users .username (dict "permissions" .permissions) -}}
+{{- $_ := set $users $username (dict "permissions" $p) -}}
 {{- $_ := set $out "aclUsers" $users -}}
-{{- end -}}
-{{- end -}}
 {{- end -}}
 {{- $valkeyDerived := dict -}}
 {{- if $out -}}{{- $_ := set $valkeyDerived "auth" $out -}}{{- end -}}
@@ -1916,7 +1925,7 @@ so nothing is declared here. */ -}}
 {{- if not (has $reader $clients) -}}{{- $clients = append $clients $reader -}}{{- end -}}
 {{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
 {{- end -}}
-{{- range (include "agent-platform.managerValkeyUsers" .root | fromJson).list -}}
+{{- range (include "agent-platform.valkeyACLUsers" .root | fromJson).list -}}
 {{- with . -}}
 {{- $clients := dig "ingress" "clients" (dig "ciliumNetworkPolicy" "ingress" "clients" list ($.root.Values.valkey | default dict)) (get $derived "ciliumNetworkPolicy" | default dict) -}}
 {{- $client := dict "namespace" (ternary "" .clientNamespace (eq .clientNamespace .namespace)) "matchLabels" (dict "app.kubernetes.io/name" .name) -}}
@@ -2203,7 +2212,7 @@ where the installation's models are. */ -}}
 {{- $oauth := get $derived "oauth" | default dict -}}
 {{- $storage := dig "oauth" "storage" dict $model -}}
 {{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
-{{- $valkey := include "agent-platform.managerValkeyStorage" . | fromJson -}}
+{{- $valkey := include "agent-platform.valkeyACLUserStorage" . | fromJson -}}
 {{- $storage = dict "type" "valkey" "valkey" $valkey -}}
 {{- if include "agent-platform.modelManager.usesTopLevelStorage" $.root -}}
 {{- $_ := set $oauth "storage" $storage -}}
@@ -2778,7 +2787,7 @@ Usage: include "agent-platform.toolchainManager.derived" . | fromJson
 {{- with $as -}}{{- $_ := set $oauth "authorizationServer" . -}}{{- end -}}
 {{- with include "agent-platform.toolchainManager.valkey" . | fromJson -}}
 {{- if not (dig "oauth" "storage" "type" "" $tm) -}}
-{{- $_ := set $oauth "storage" (dict "type" "valkey" "valkey" (include "agent-platform.managerValkeyStorage" . | fromJson)) -}}
+{{- $_ := set $oauth "storage" (dict "type" "valkey" "valkey" (include "agent-platform.valkeyACLUserStorage" . | fromJson)) -}}
 {{- end -}}
 {{- end -}}
 {{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
@@ -8525,7 +8534,7 @@ are in one namespace, else the render fails. {} otherwise.
 Usage: include "agent-platform.skillManager.valkey" . | fromJson
 */}}
 {{- define "agent-platform.skillManager.valkey" -}}
-{{- include "agent-platform.managerValkey" (dict "root" . "name" "skill-manager") -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "skill-manager") -}}
 {{- end -}}
 
 {{- define "agent-platform.modelManager.valkey" -}}
@@ -8533,7 +8542,7 @@ Usage: include "agent-platform.skillManager.valkey" . | fromJson
 {{- $modern := include "agent-platform.modelManager.usesTopLevelStorage" . -}}
 {{- $authorizationServer := and (or (dig "github" "oauth" "client" "id" "" $model) (dig "githubOAuth" "provider" "" $model) (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "authorizationServer" "enabled" true $model) -}}
 {{- if and (or $modern $authorizationServer) (dig "oauth" "enabled" true $model) (not (dig "oauth" "storage" "type" "" $model)) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
-{{- include "agent-platform.managerValkey" (dict "root" . "name" "model-manager") -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "model-manager") -}}
 {{- else -}}{}{{- end -}}
 {{- end -}}
 
@@ -8594,17 +8603,33 @@ Usage: include "agent-platform.managerIssuer" (dict "root" $ "name" "<component>
 {{- end -}}
 
 {{/*
-A manager's platform Valkey user (agent-platform.managerValkey) as
+A client's platform Valkey user (agent-platform.valkeyACLUser) as
 helm-mcp-lib's oauth storage valkey block: address, keyPrefix, username, no
 TLS, the password from the Valkey's users Secret. Emits JSON.
-Usage: include "agent-platform.managerValkeyStorage" $user | fromJson
+Usage: include "agent-platform.valkeyACLUserStorage" $user | fromJson
 */}}
-{{- define "agent-platform.managerValkeyStorage" -}}
+{{- define "agent-platform.valkeyACLUserStorage" -}}
 {{- toJson (dict "address" .address "keyPrefix" .keyPrefix "username" .username "tls" false "password" (dict "secretKeyRef" (dict "name" .secret "key" .passwordKey))) -}}
 {{- end -}}
 
 {{/*
-klaus-gateway's user on the platform Valkey (agent-platform.managerValkey),
+credential-api's user on the platform Valkey, while credential-api is on and
+the installation declares valkey.valkey.auth.aclUsers.credential-api; {}
+otherwise. Its keys are its session store's prefix credential-api:, its
+commands the handshake and those of its session store, no channels.
+credential-api runs in its own namespace and reads its Valkey URL from its own
+Secret, so this sets only the user's permissions.
+Usage: include "agent-platform.credentialApi.valkeyACLUser" $root | fromJson
+*/}}
+{{- define "agent-platform.credentialApi.valkeyACLUser" -}}
+{{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
+{{- if and (hasKey $users "credential-api") (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (eq (include "agent-platform.componentEnabled" (dict "root" . "name" "valkey")) "true") -}}
+{{- toJson (dict "username" "credential-api" "permissions" "resetchannels -@all ~credential-api:* +hello +client|setinfo +ping +get +set +getdel +del") -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{/*
+klaus-gateway's user on the platform Valkey (agent-platform.valkeyACLUser),
 while its routing store is the platform Valkey (klausGateway.routing.store
 valkey, no own routing.valkey.url) and the installation declares
 valkey.valkey.auth.aclUsers.klaus-gateway; {} otherwise. Its keys share the
@@ -8623,70 +8648,66 @@ Usage: include "agent-platform.klausGateway.valkey" $root | fromJson
 {{- if not (hasSuffix "route:" $route) -}}
 {{- fail (printf "klausGateway.routing.valkey.keyPrefix %q must end in route:: klaus-gateway keeps its other keys next to the routes, under the prefix without route:" $route) -}}
 {{- end -}}
-{{- include "agent-platform.managerValkey" (dict "root" . "name" "klaus-gateway" "prefix" (trimSuffix "route:" $route) "commands" (list "hello" "client|setname" "client|setinfo" "ping" "get" "set" "del" "mget" "scan" "eval" "evalsha" "pexpireat")) -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "klaus-gateway" "prefix" (trimSuffix "route:" $route) "commands" (list "hello" "client|setname" "client|setinfo" "ping" "get" "set" "del" "mget" "scan" "eval" "evalsha" "pexpireat")) -}}
 {{- else -}}{}{{- end -}}
 {{- end -}}
 
 {{/*
 The bundled mcp-kubernetes's user on the platform Valkey
-(agent-platform.managerValkey), while its OAuth store is the platform Valkey
+(agent-platform.valkeyACLUser), while its OAuth store is the platform Valkey
 and the installation declares valkey.valkey.auth.aclUsers.mcp-kubernetes; {}
 otherwise. Its keys are its store's prefix
 (mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.keyPrefix, default
 <namespace>:mcp-kubernetes:), its commands mcp-oauth's Valkey storage's. A
 components.mcp-kubernetes.versionRange below 1.18.0, which has no named user,
-fails the render.
+keeps mcp-kubernetes on the default user, and the declared user is denied
+everything.
 Usage: include "agent-platform.mcpKubernetes.valkey" $root | fromJson
 */}}
 {{- define "agent-platform.mcpKubernetes.valkey" -}}
 {{- $oauth := dig "mcpKubernetes" "oauth" dict (index .Values "mcp-kubernetes" | default dict) -}}
 {{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
-{{- if and (hasKey $users "mcp-kubernetes") $oauth.enabled (eq (dig "storage" "type" "valkey" $oauth) "valkey") (not (dig "storage" "valkey" "url" "" $oauth)) -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "mcp-kubernetes" "versionRange" "" .Values.components) | default "0.0.0" -}}
-{{- if lt ((semver $floor).Compare (semver "1.18.0")) 0 -}}
-{{- fail "valkey.valkey.auth.aclUsers.mcp-kubernetes needs mcp-kubernetes 1.18.0 or later, the first that logs in as a named Valkey user: raise components.mcp-kubernetes.versionRange" -}}
-{{- end -}}
+{{- if and (hasKey $users "mcp-kubernetes") $oauth.enabled (eq (dig "storage" "type" "valkey" $oauth) "valkey") (not (dig "storage" "valkey" "url" "" $oauth)) (ge ((semver $floor).Compare (semver "1.18.0")) 0) -}}
 {{- $prefix := dig "storage" "valkey" "keyPrefix" "" $oauth | default (printf "%s:mcp-kubernetes:" .Release.Namespace) -}}
-{{- include "agent-platform.managerValkey" (dict "root" . "name" "mcp-kubernetes" "prefix" $prefix) -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "mcp-kubernetes" "prefix" $prefix) -}}
 {{- else -}}{}{{- end -}}
 {{- end -}}
 
 {{/*
-muster's user on the platform Valkey (agent-platform.managerValkey), while its
+muster's user on the platform Valkey (agent-platform.valkeyACLUser), while its
 OAuth store is the platform Valkey (muster.muster.oauth.server.storage.type
 valkey at agent-platform.valkeyAddress) and the installation declares
 valkey.valkey.auth.aclUsers.muster; {} otherwise. Its keys are its store's
 prefix (storage.valkey.keyPrefix, default muster:), its one channel
 <prefix>approval:{a}:completed, its commands those muster's installation guide
 lists (+select on a db other than 0). A components.muster.versionRange below
-5.80.0-rc.8, which has no named user, fails the render.
+5.80.0-rc.8, which has no named user, keeps muster on the default user, and the
+declared user is denied everything.
 Usage: include "agent-platform.muster.valkey" $root | fromJson
 */}}
 {{- define "agent-platform.muster.valkey" -}}
 {{- $server := dig "muster" "oauth" "server" dict (.Values.muster | default dict) -}}
 {{- $store := dig "storage" "valkey" dict $server -}}
 {{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
-{{- if and (hasKey $users "muster") $server.enabled (eq (dig "storage" "type" "" $server) "valkey") (has ($store.url | default "") (list "" (include "agent-platform.valkeyAddress" .))) -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "muster" "versionRange" "" .Values.components) | default "0.0.0" -}}
-{{- if lt ((semver $floor).Compare (semver "5.80.0-rc.8")) 0 -}}
-{{- fail "valkey.valkey.auth.aclUsers.muster needs muster 5.80.0-rc.8 or later, the first that logs in as a named Valkey user: raise components.muster.versionRange" -}}
-{{- end -}}
+{{- if and (hasKey $users "muster") $server.enabled (eq (dig "storage" "type" "" $server) "valkey") (has ($store.url | default "") (list "" (include "agent-platform.valkeyAddress" .))) (ge ((semver $floor).Compare (semver "5.80.0-rc.8")) 0) -}}
 {{- $prefix := $store.keyPrefix | default "muster:" -}}
 {{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "getdel" "incr" "expire" "pexpire" "pttl" "persist" "scan" "hget" "hset" "hdel" "hexists" "hgetall" "hkeys" "hlen" "sadd" "srem" "smembers" "sismember" "zadd" "zrem" "zrange" "zcard" "zremrangebyscore" "eval" "evalsha" "publish" "subscribe" "unsubscribe" "punsubscribe" "sunsubscribe" "discard" -}}
 {{- if $store.db -}}{{- $commands = append $commands "select" -}}{{- end -}}
-{{- include "agent-platform.managerValkey" (dict "root" . "name" "muster" "prefix" $prefix "commands" $commands "channels" (list (printf "%sapproval:{a}:completed" $prefix))) -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "muster" "prefix" $prefix "commands" $commands "channels" (list (printf "%sapproval:{a}:completed" $prefix))) -}}
 {{- else -}}{}{{- end -}}
 {{- end -}}
 
 {{/*
 The platform Valkey's clients that log in as their own ACL user, as JSON
-{"list": [...]}: each one's agent-platform.managerValkey while it is in use
+{"list": [...]}: each one's agent-platform.valkeyACLUser while it is in use
 (skill-manager, workspace-manager, model-manager, toolchain-manager,
 klaus-gateway, the bundled mcp-kubernetes, muster). The Valkey release declares their permissions and admits
 their pods.
-Usage: (include "agent-platform.managerValkeyUsers" $root | fromJson).list
+Usage: (include "agent-platform.valkeyACLUsers" $root | fromJson).list
 */}}
-{{- define "agent-platform.managerValkeyUsers" -}}
+{{- define "agent-platform.valkeyACLUsers" -}}
 {{- $users := list -}}
 {{- range $helper := list "skillManager" "workspaceManager" "modelManager" "toolchainManager" "klausGateway" "mcpKubernetes" "muster" -}}
 {{- with include (printf "agent-platform.%s.valkey" $helper) $ | fromJson -}}{{- $users = append $users . -}}{{- end -}}
@@ -8709,14 +8730,14 @@ Usage: include "agent-platform.toolchainManager.ownGrants" $root
 
 {{/*
 The toolchain-manager's user on the platform Valkey
-(agent-platform.managerValkey), while it holds its people's GitHub grants
+(agent-platform.valkeyACLUser), while it holds its people's GitHub grants
 (agent-platform.toolchainManager.ownGrants) and the installation declares
 valkey.valkey.auth.aclUsers.toolchain-manager; {} otherwise.
 Usage: include "agent-platform.toolchainManager.valkey" $root | fromJson
 */}}
 {{- define "agent-platform.toolchainManager.valkey" -}}
 {{- if include "agent-platform.toolchainManager.ownGrants" . -}}
-{{- include "agent-platform.managerValkey" (dict "root" . "name" "toolchain-manager") -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "toolchain-manager") -}}
 {{- else -}}{}{{- end -}}
 {{- end -}}
 
@@ -8735,7 +8756,7 @@ Usage: include "agent-platform.toolchainManager.connectRoute" $root | fromJson
 {{- else -}}{}{{- end -}}
 {{- end -}}
 
-{{- define "agent-platform.managerValkey" -}}
+{{- define "agent-platform.valkeyACLUser" -}}
 {{- $name := .name -}}
 {{- with .root -}}
 {{- $out := dict -}}
@@ -10447,7 +10468,7 @@ echo "converted dump.rdb ($keys keys) into /data/appendonlydir"
 {{- if not (and (dig "oauth" "enabled" false $wm) (dig "oauth" "authorizationServer" "enabled" true $wm) (dig "oauth" "authorizationServer" "openIDProvider" dict $wm)) -}}
 {{- fail "workspace-manager.githubOAuth needs OAuth authorizationServer with openIDProvider" -}}
 {{- end -}}
-{{- $store := include "agent-platform.managerValkey" (dict "root" . "name" "workspace-manager") | fromJson -}}
+{{- $store := include "agent-platform.valkeyACLUser" (dict "root" . "name" "workspace-manager") | fromJson -}}
 {{- if not $store -}}
 {{- fail "workspace-manager.githubOAuth needs an enabled platform Valkey and valkey.valkey.auth.aclUsers.workspace-manager" -}}
 {{- end -}}

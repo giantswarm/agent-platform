@@ -189,7 +189,7 @@ COMPONENTS = {
     (CONN, "templates/tenants/platform-helmreleases.yaml", ""): (1, "kagent's own release in it"),
     (CONN, "templates/tenants/_helpers.tpl", "agent-platform.orgNamespaces.selector"): (1, "the organizations' policies leave it out"),
     (CONN, "templates/llm/modelconfig-policy.yaml", ""): (1, "the LLM routing holds it"),
-    (CONN, "templates/agent-manager/credential-api-manager.yaml", ""): (1, "agent-manager's credential-api binding without the organizations, which have no change-over"),
+    (CONN, "templates/agent-manager/_helpers.tpl", "agent-platform.agentManager.credentialApiNamespace"): (1, "agent-manager's credential-api bindings and the impersonated Secret writes' policy without the organizations, which have no change-over"),
 }
 
 results = []
