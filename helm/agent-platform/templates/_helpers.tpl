@@ -713,8 +713,7 @@ in every organization namespace (agent-platform.operator.credentialApiManagers),
 model-manager while it manages credentials
 (agent-platform.modelManager.credentialManagerEnabled) and agent-manager, which
 the connectivity chart binds in the platform's Agent namespace while it,
-credential-api and kagent are on. connector-manager calls credential-api only
-with its own credentials.apiURL and is admitted while the operator binds it.
+credential-api and kagent are on.
 Usage: include "agent-platform.credentialApi.managerNamespaces" . | fromJsonArray
 */}}
 {{- define "agent-platform.credentialApi.managerNamespaces" -}}
@@ -3000,11 +2999,17 @@ chart's default):
   is a resource server only: no client Secret, no authorization server
   issuer. The chart reads global.identity itself;
   muster.mcpServer.auth.requiredAudiences comes from
-  agent-platform.identity.defaults. Nothing derives oauth.encryptionKey or
-  credentials.apiURL: connector-manager's chart generates its own key from
-  0.2.0-rc.10 (giantswarm/connector-manager#74); an own
-  oauth.encryptionKey.secretKeyRef stands, and an earlier release candidate
-  with credentials.apiURL needs one;
+  agent-platform.identity.defaults. Nothing derives oauth.encryptionKey:
+  connector-manager's chart generates its own key from 0.2.0-rc.10
+  (giantswarm/connector-manager#74); an own oauth.encryptionKey.secretKeyRef
+  stands, and an earlier release candidate needs one with credential-api on;
+- credentials.apiURL (agent-platform.credentialApi.managerURL),
+  credentials.audience (credential-api.audience) and
+  networkPolicy.credentialAPI, the egress to credential-api's pods on the
+  manager port (agent-platform.credentialApi.managerPort), while the operator
+  binds connector-manager to credential-api:manager
+  (agent-platform.operator.credentialApiManagers). With an own
+  credentials.apiURL nothing of these is derived;
 - muster.mcpServer.enabled: false while muster is off (the MCPServer CRD
   ships with it), and nothing below;
 - namespaces.default, muster's namespace (muster.muster.namespace, else its
@@ -3163,6 +3168,14 @@ Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values"
 {{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
 {{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
+{{- /* An own URL may name another port or Service, so the egress is derived
+with the URL only. */ -}}
+{{- $networkPolicy := dict -}}
+{{- if and (not (dig "credentials" "apiURL" "" $cm)) (has (include "agent-platform.connectorManager.serviceAccount" . | fromJson) (include "agent-platform.operator.credentialApiManagers" . | fromJsonArray)) -}}
+{{- $_ := set $out "credentials" (dict "apiURL" (include "agent-platform.credentialApi.managerURL" .) "audience" (dig "audience" "credential-api" (index .Values "credential-api" | default dict))) -}}
+{{- $credentialPeer := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" (include "agent-platform.credentialApi.serviceAccount" . | fromJson).namespace)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "credential-api")) -}}
+{{- $_ := set $networkPolicy "credentialAPI" (dict "peers" (list $credentialPeer) "port" (include "agent-platform.credentialApi.managerPort" . | int)) -}}
+{{- end -}}
 {{- /* namespaces.flux, checked with muster off too: an own value then reaches
 the release unchanged, and nothing is derived without muster. */ -}}
 {{- $musterOn := include "agent-platform.componentEnabled" (dict "root" . "name" "muster") -}}
@@ -3216,7 +3229,7 @@ the release unchanged, and nothing is derived without muster. */ -}}
 {{- with $muster -}}{{- $_ := set $out "muster" . -}}{{- end -}}
 {{- if not (hasKey (dig "networkPolicy" dict $cm | default dict) "musterPeers") -}}
 {{- $peer := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $musterNs)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "muster")) -}}
-{{- $_ := set $out "networkPolicy" (dict "musterPeers" (list $peer)) -}}
+{{- $_ := set $networkPolicy "musterPeers" (list $peer) -}}
 {{- end -}}
 {{- $broker := dig "oauth" "server" "tokenExchangeBroker" dict $m | default dict -}}
 {{- $brokerClient := index ($broker.brokerClients | default dict) "connector-manager" -}}
@@ -3257,6 +3270,7 @@ the release unchanged, and nothing is derived without muster. */ -}}
 {{- with $x -}}{{- $_ := set $out "github" (dict "tokenExchange" .) -}}{{- end -}}
 {{- end -}}
 {{- end -}}
+{{- with $networkPolicy -}}{{- $_ := set $out "networkPolicy" . -}}{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -8529,8 +8543,9 @@ address (agent-platform.valkeyAddress), port, namespace (the Valkey's),
 clientNamespace and name (the skill-manager's namespace and pod name),
 keyPrefix (<the skill-manager's namespace>:skill-manager:) and permissions
 (that prefix's keys, no channels, the commands mcp-oauth's Valkey storage
-sends). The skill-manager reads the password from the Valkey's Secret, so both
-are in one namespace, else the render fails. {} otherwise.
+sends, cluster|shards on start included). The skill-manager reads the password
+from the Valkey's Secret, so both are in one namespace, else the render fails.
+{} otherwise.
 Usage: include "agent-platform.skillManager.valkey" . | fromJson
 */}}
 {{- define "agent-platform.skillManager.valkey" -}}
@@ -8616,7 +8631,9 @@ Usage: include "agent-platform.valkeyACLUserStorage" $user | fromJson
 credential-api's user on the platform Valkey, while credential-api is on and
 the installation declares valkey.valkey.auth.aclUsers.credential-api; {}
 otherwise. Its keys are its session store's prefix credential-api:, its
-commands the handshake and those of its session store, no channels.
+commands the handshake, cluster|shards, which its Valkey client sends on start
+to tell a cluster from a single server, and those of its session store, no
+channels.
 credential-api runs in its own namespace and reads its Valkey URL from its own
 Secret, so this sets only the user's permissions.
 Usage: include "agent-platform.credentialApi.valkeyACLUser" $root | fromJson
@@ -8624,7 +8641,7 @@ Usage: include "agent-platform.credentialApi.valkeyACLUser" $root | fromJson
 {{- define "agent-platform.credentialApi.valkeyACLUser" -}}
 {{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
 {{- if and (hasKey $users "credential-api") (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (eq (include "agent-platform.componentEnabled" (dict "root" . "name" "valkey")) "true") -}}
-{{- toJson (dict "username" "credential-api" "permissions" "resetchannels -@all ~credential-api:* +hello +client|setinfo +ping +get +set +getdel +del") -}}
+{{- toJson (dict "username" "credential-api" "permissions" "resetchannels -@all ~credential-api:* +hello +client|setinfo +ping +get +set +getdel +del +cluster|shards") -}}
 {{- else -}}{}{{- end -}}
 {{- end -}}
 
@@ -8681,9 +8698,10 @@ valkey at agent-platform.valkeyAddress) and the installation declares
 valkey.valkey.auth.aclUsers.muster; {} otherwise. Its keys are its store's
 prefix (storage.valkey.keyPrefix, default muster:), its one channel
 <prefix>approval:{a}:completed, its commands those muster's installation guide
-lists (+select on a db other than 0). A components.muster.versionRange below
-5.80.0-rc.8, which has no named user, keeps muster on the default user, and the
-declared user is denied everything.
+lists (+select on a db other than 0) and cluster|shards, which its Valkey
+client sends on start to tell a cluster from a single server. A
+components.muster.versionRange below 5.80.0-rc.8, which has no named user,
+keeps muster on the default user, and the declared user is denied everything.
 Usage: include "agent-platform.muster.valkey" $root | fromJson
 */}}
 {{- define "agent-platform.muster.valkey" -}}
@@ -8693,7 +8711,7 @@ Usage: include "agent-platform.muster.valkey" $root | fromJson
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "muster" "versionRange" "" .Values.components) | default "0.0.0" -}}
 {{- if and (hasKey $users "muster") $server.enabled (eq (dig "storage" "type" "" $server) "valkey") (has ($store.url | default "") (list "" (include "agent-platform.valkeyAddress" .))) (ge ((semver $floor).Compare (semver "5.80.0-rc.8")) 0) -}}
 {{- $prefix := $store.keyPrefix | default "muster:" -}}
-{{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "getdel" "incr" "expire" "pexpire" "pttl" "persist" "scan" "hget" "hset" "hdel" "hexists" "hgetall" "hkeys" "hlen" "sadd" "srem" "smembers" "sismember" "zadd" "zrem" "zrange" "zcard" "zremrangebyscore" "eval" "evalsha" "publish" "subscribe" "unsubscribe" "punsubscribe" "sunsubscribe" "discard" -}}
+{{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "getdel" "incr" "expire" "pexpire" "pttl" "persist" "scan" "hget" "hset" "hdel" "hexists" "hgetall" "hkeys" "hlen" "sadd" "srem" "smembers" "sismember" "zadd" "zrem" "zrange" "zcard" "zremrangebyscore" "eval" "evalsha" "publish" "subscribe" "unsubscribe" "punsubscribe" "sunsubscribe" "discard" "cluster|shards" -}}
 {{- if $store.db -}}{{- $commands = append $commands "select" -}}{{- end -}}
 {{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "muster" "prefix" $prefix "commands" $commands "channels" (list (printf "%sapproval:{a}:completed" $prefix))) -}}
 {{- else -}}{}{{- end -}}
@@ -8782,7 +8800,7 @@ Usage: include "agent-platform.toolchainManager.connectRoute" $root | fromJson
 {{- fail (printf "valkey.valkey.auth.aclUsers.%s: the %s (%s) and the Valkey (%s) are in different namespaces: install both in one namespace" $name $name $ns $valkeyNs) -}}
 {{- end -}}
 {{- $prefix := $.prefix | default (printf "%s:%s:" $ns $name) -}}
-{{- $commands := $.commands | default (list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval") -}}
+{{- $commands := $.commands | default (list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval" "cluster|shards") -}}
 {{- $channels := "" -}}
 {{- range $.channels -}}{{- $channels = printf "%s &%s" $channels . -}}{{- end -}}
 {{- $permissions := printf "resetchannels%s -@all ~%s* +%s" $channels $prefix (join " +" $commands) -}}
