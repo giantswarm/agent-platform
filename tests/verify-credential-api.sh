@@ -527,6 +527,7 @@ model = releases["model-manager"]
 print(json.dumps({
     "agent-manager": releases["agent-manager"]["credentials"]["apiURL"],
     "model-manager": model["credentials"]["apiURL"],
+    "connector-manager": releases["connector-manager"]["credentials"]["apiURL"],
     "model-manager-egress": [rule for rule in model[policy]["egress"] if "credential-api" in json.dumps(rule)],
     "connectivity": releases["agent-platform-connectivity"]["credentialApi"]["managerPort"],
     "managerNamespaces": (releases["credential-api"].get("networkPolicy") or {}).get("managerNamespaces"),
@@ -548,7 +549,7 @@ for flavor in cilium kubernetes; do
 import json, sys
 view, port, flavor = json.loads(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 url = f"http://credential-api.agent-platform-credential-api.svc:{port}"
-assert view["agent-manager"] == url and view["model-manager"] == url, f"the managers must call credential-api on {port}, got {view}"
+assert view["agent-manager"] == view["model-manager"] == view["connector-manager"] == url, f"the managers must call credential-api on {port}, got {view}"
 assert view["connectivity"] == port, f"the connectivity release must get managerPort {port}, got {view}"
 if flavor == "cilium":
     want = [{"toEndpoints": [{"matchLabels": {"app.kubernetes.io/name": "credential-api", "io.kubernetes.pod.namespace": "agent-platform-credential-api"}}], "toPorts": [{"ports": [{"port": str(port), "protocol": "TCP"}]}]}]
