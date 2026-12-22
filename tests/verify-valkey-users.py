@@ -60,7 +60,7 @@ MUSTER_ACL = ("resetchannels &muster:approval:{a}:completed -@all ~muster:* +hel
               " +get +set +del +exists +getdel +incr +expire +pexpire +pttl +persist +scan"
               " +hget +hset +hdel +hexists +hgetall +hkeys +hlen"
               " +sadd +srem +smembers +sismember +zadd +zrem +zrange +zcard +zremrangebyscore"
-              " +eval +evalsha +publish +subscribe +unsubscribe +punsubscribe +sunsubscribe +discard")
+              " +eval +evalsha +publish +subscribe +unsubscribe +punsubscribe +sunsubscribe +discard +cluster|shards")
 KUBERNETES_ACL = ("resetchannels -@all ~t:mcp-kubernetes:* +hello +client|setinfo +ping +info +get +set"
                   " +del +exists +expire +pexpire +persist +pttl +incr +scan +sadd +srem +sismember"
                   " +smembers +zadd +zcard +zrange +zrem +zremrangebyscore +eval")
