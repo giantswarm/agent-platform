@@ -39,7 +39,7 @@ gitops:
 
 components:
   muster:                        { versionRange: "5.81.0-rc.1" }
-  agentgateway:                  { versionRange: "2.8.25" }
+  agentgateway:                  { versionRange: "2.9.0-rc.1" }
   valkey:                        { versionRange: "0.4.22" }
   agent-platform-mcps:         { versionRange: "0.17.0" }
   kagent:                        { versionRange: "2.0.0" }

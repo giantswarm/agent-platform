@@ -623,9 +623,12 @@ components:  # @schema additionalProperties: true
     # (giantswarm/agentgateway#139), where the agentgateway block below sets the
     # controller's budget: through 2.8.24 that schema closed the block
     # (additionalProperties: false) and refused every key, so the release
-    # failed to render. Pin first: this floor moves with the release, and the
-    # values below only work above it.
-    versionRange: ">=2.8.25 <3.0.0"
+    # failed to render. The floor is 2.9.0-rc.1, the first packaging release on
+    # upstream v1.7.0 (giantswarm/agentgateway#142), the release the line's
+    # 2.7 controller and data plane below are built on and whose CRDs carry
+    # the fields that release reads. Pin first: this floor moves with the
+    # release, and the values below only work above it.
+    versionRange: ">=2.9.0-rc.1 <3.0.0-0"
     valuesFrom: agentgateway
     enabled: true
     # The slice profiles set this per target: on for a workload cluster, off
@@ -5242,7 +5245,7 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agentgateway-upstream/controller
-      tag: "2.6.10"
+      tag: "2.7.0-rc.1"
     # Two controller pods. Leader election is on: the controller's manager sets
     # LeaderElection: !DisableLeaderElection, and that setting defaults to false
     # (agentgateway controller/api/settings/settings.go), so two replicas do NOT
@@ -5307,7 +5310,7 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agentgateway-upstream/agentgateway
-      tag: "2.6.10"
+      tag: "2.7.0-rc.1"
   podAnnotations:
     application.giantswarm.io/team: bumblebee
   podSecurityContext:
