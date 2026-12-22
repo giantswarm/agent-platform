@@ -684,6 +684,54 @@ Usage: include "agent-platform.credentialApi.serviceAccount" . | fromJson
 {{- end -}}
 
 {{/*
+The port of credential-api's manager API on its in-cluster Service: 8081, the
+listener of its own that credential-api's NetworkPolicy opens only to the
+managers' namespaces, from credential-api 0.11; 8080 while
+components.credential-api.versionRange admits an earlier release, which serves
+the manager API beside the page.
+Usage: include "agent-platform.credentialApi.managerPort" . | int
+*/}}
+{{- define "agent-platform.credentialApi.managerPort" -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "credential-api" "versionRange" "" .Values.components) -}}
+{{- if and $floor (semverCompare ">=0.11.0-0" $floor) }}8081{{ else }}8080{{ end -}}
+{{- end -}}
+
+{{/*
+The URL managers open credential-api operations at: its in-cluster Service on
+the manager port (agent-platform.credentialApi.managerPort).
+Usage: include "agent-platform.credentialApi.managerURL" .
+*/}}
+{{- define "agent-platform.credentialApi.managerURL" -}}
+{{- printf "http://credential-api.%s.svc:%s" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .Values.components) (include "agent-platform.credentialApi.managerPort" .) -}}
+{{- end -}}
+
+{{/*
+The namespaces credential-api's NetworkPolicy admits to the manager port
+(its networkPolicy.managerNamespaces), as a sorted JSON list: where the
+managers bound to credential-api:manager run. The managers the operator binds
+in every organization namespace (agent-platform.operator.credentialApiManagers),
+model-manager while it manages credentials
+(agent-platform.modelManager.credentialManagerEnabled) and agent-manager, which
+the connectivity chart binds in the platform's Agent namespace while it,
+credential-api and kagent are on. connector-manager calls credential-api only
+with its own credentials.apiURL and is admitted while the operator binds it.
+Usage: include "agent-platform.credentialApi.managerNamespaces" . | fromJsonArray
+*/}}
+{{- define "agent-platform.credentialApi.managerNamespaces" -}}
+{{- $out := list -}}
+{{- range include "agent-platform.operator.credentialApiManagers" . | fromJsonArray -}}
+{{- $out = append $out .namespace -}}
+{{- end -}}
+{{- if include "agent-platform.modelManager.credentialManagerEnabled" . -}}
+{{- $out = append $out (include "agent-platform.modelManager.credentialManager" . | fromJson).namespace -}}
+{{- end -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) -}}
+{{- $out = append $out (include "agent-platform.componentNamespace" (dict "root" . "name" "agent-manager")) -}}
+{{- end -}}
+{{- $out | uniq | sortAlpha | toJson -}}
+{{- end -}}
+
+{{/*
 How the installation's API server maps a person's ID token to a Kubernetes
 user, as a structured authentication issuer's claimMappings: the username
 claim is kagent.controller.auth.userIdClaim (email on Giant Swarm
@@ -1028,6 +1076,12 @@ chart refuses tenants.connectors before the version that has it. */ -}}
 {{- if and (not (dig "valkey" "address" "" $values)) (eq (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) "true") -}}
 {{- $_ := set $derived "valkey" (dict "address" (include "agent-platform.valkeyServiceAddress" .root)) -}}
 {{- end -}}
+{{- /* From 0.11 the manager API has a port of its own, which credential-api's
+NetworkPolicy opens only to the managers' namespaces
+(agent-platform.credentialApi.managerNamespaces). An own list stands. */ -}}
+{{- if and (eq (include "agent-platform.credentialApi.managerPort" .root) "8081") (not (hasKey (dig "networkPolicy" dict $values) "managerNamespaces")) -}}
+{{- $_ := set $derived "networkPolicy" (dict "managerNamespaces" (include "agent-platform.credentialApi.managerNamespaces" .root | fromJsonArray)) -}}
+{{- end -}}
 {{- if not (dig "gatewayAPI" "parentRefs" list $values) -}}
 {{- $parents := dig "global" "gatewayApi" "parentRefs" list $configuration -}}
 {{- if dig "gatewayApi" "gateway" "create" false $configuration -}}
@@ -1129,7 +1183,7 @@ schema from credential-api/client v0.8.0 (giantswarm/agent-manager#682 and
 {{- $ownCredentials := dig "credentials" dict $manager -}}
 {{- $credentials := dict -}}
 {{- if not $ownCredentials.apiURL -}}
-{{- $_ := set $credentials "apiURL" (printf "http://credential-api.%s.svc:8080" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
+{{- $_ := set $credentials "apiURL" (include "agent-platform.credentialApi.managerURL" .root) -}}
 {{- end -}}
 {{- if not $ownCredentials.audience -}}
 {{- $_ := set $credentials "audience" (dig "audience" "credential-api" (index .root.Values "credential-api" | default dict)) -}}
@@ -1338,7 +1392,7 @@ the connectivity chart's admission policies admit that binding from this list. *
 {{- end -}}
 {{- end -}}
 {{- $writer := include "agent-platform.credentialApi.serviceAccount" .root | fromJson -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" $writer.namespace "serviceAccount" (dict "name" $writer.name) "managers" $managers) -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" $writer.namespace "serviceAccount" (dict "name" $writer.name) "managers" $managers "managerPort" (include "agent-platform.credentialApi.managerPort" .root | int)) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -1867,6 +1921,14 @@ password stops the Valkey, so nothing is declared here. */ -}}
 {{- end -}}
 {{- with include "agent-platform.credentialApi.valkeyACLUser" .root | fromJson -}}
 {{- $_ := set $permissions .username .permissions -}}
+{{- end -}}
+{{- /* A declared user no client logs in as (its component off, or below the
+version that has a named user) is denied everything: the Valkey chart refuses a
+user without permissions. */ -}}
+{{- range $username, $user := dig "aclUsers" dict $auth -}}
+{{- if not (or (eq $username "default") (hasKey $permissions $username) (dig "permissions" "" ($user | default dict))) -}}
+{{- $_ := set $permissions $username "resetchannels -@all" -}}
+{{- end -}}
 {{- end -}}
 {{- range $username, $p := $permissions -}}
 {{- $users := get $out "aclUsers" | default dict -}}
@@ -8630,8 +8692,8 @@ otherwise. Its keys are its store's prefix
 (mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.keyPrefix, default
 <namespace>:mcp-kubernetes:), its commands mcp-oauth's Valkey storage's. A
 components.mcp-kubernetes.versionRange below 1.18.0, which has no named user,
-keeps mcp-kubernetes on the default user, and the declared user gets no
-permissions.
+keeps mcp-kubernetes on the default user, and the declared user is denied
+everything.
 Usage: include "agent-platform.mcpKubernetes.valkey" $root | fromJson
 */}}
 {{- define "agent-platform.mcpKubernetes.valkey" -}}
@@ -8653,7 +8715,7 @@ prefix (storage.valkey.keyPrefix, default muster:), its one channel
 <prefix>approval:{a}:completed, its commands those muster's installation guide
 lists (+select on a db other than 0). A components.muster.versionRange below
 5.80.0-rc.8, which has no named user, keeps muster on the default user, and the
-declared user gets no permissions.
+declared user is denied everything.
 Usage: include "agent-platform.muster.valkey" $root | fromJson
 */}}
 {{- define "agent-platform.muster.valkey" -}}
@@ -9994,7 +10056,7 @@ Fail the render for an organizations setup that cannot work
     agentPlatformOrganizations.approvalReader,
     agentPlatformOrganizations.musterSecretReader,
     agentPlatformOrganizations.kustomizationReader, credentialApi.managers,
-    credentialApi.serviceAccount.name or
+    credentialApi.serviceAccount.name, credentialApi.managerPort or
     agentPlatformOrganizations.platformPublicAdmins value: the chart derives
     them, and the connectivity chart's admission policies admit and its
     bindings grant what they name;
@@ -10029,6 +10091,9 @@ Fail the render for an organizations setup that cannot work
 {{- end -}}
 {{- if dig "serviceAccount" "name" "" (.Values.credentialApi | default dict) -}}
 {{- fail "credentialApi.serviceAccount.name is set: the chart derives credential-api's ServiceAccount from credential-api.serviceAccount.name (agent-platform.credentialApi.serviceAccount) and binds it to credential-api:writer beside the managers; set credential-api.serviceAccount.name and leave credentialApi.serviceAccount unset" -}}
+{{- end -}}
+{{- if ne (dig "managerPort" 8080 (.Values.credentialApi | default dict) | int) 8080 -}}
+{{- fail "credentialApi.managerPort is set: the chart derives the port of credential-api's manager API from the floor of components.credential-api.versionRange (agent-platform.credentialApi.managerPort); leave credentialApi.managerPort unset" -}}
 {{- end -}}
 {{- $ownMusterReader := dig "musterSecretReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownMusterReader.clusterRole (dig "serviceAccount" "namespace" "" $ownMusterReader) (dig "serviceAccount" "name" "" $ownMusterReader) -}}

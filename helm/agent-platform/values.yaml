@@ -5408,6 +5408,11 @@ credentialApi:
     # (agent-platform.credentialApi.serviceAccount, from
     # credential-api.serviceAccount.name). Leave unset.
     name: ""
+  # -- Derived: the port of credential-api's manager API, where the managers'
+  # egress goes: 8081 from credential-api 0.11, 8080 before
+  # (agent-platform.credentialApi.managerPort, from the floor of
+  # components.credential-api.versionRange). Leave unset.
+  managerPort: 8080  # @schema enum: [8080, 8081]
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release

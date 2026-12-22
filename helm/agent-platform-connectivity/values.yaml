@@ -8,6 +8,12 @@ credentialApi:
   # the operator alone; credential-api's chart renders the ClusterRole. Empty:
   # no binding is admitted. Never set it yourself.
   managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}, "installationNamespace": {"type": "string", "minLength": 1}}
+  # -- The port of credential-api's manager API, where agent-manager's egress
+  # goes: 8081 from credential-api 0.11, 8080 before. The meta chart derives
+  # it from components.credential-api.versionRange
+  # (agent-platform.credentialApi.managerPort there), and this default follows
+  # the meta chart's range. Never set it yourself.
+  managerPort: 8080  # @schema enum: [8080, 8081]
   serviceAccount:
     # -- credential-api's ServiceAccount in credentialApi.namespace. Wherever
     # a manager may open operations (credential-api:manager), it is bound to

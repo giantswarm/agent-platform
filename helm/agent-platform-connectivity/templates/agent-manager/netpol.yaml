@@ -155,7 +155,7 @@ spec:
             io.kubernetes.pod.namespace: {{ .Values.credentialApi.namespace }}
       toPorts:
         - ports:
-            - port: "8080"
+            - port: {{ .Values.credentialApi.managerPort | int | quote }}
               protocol: TCP
     {{- end }}
     {{- if $sessionsOn }}
@@ -400,7 +400,7 @@ spec:
             matchLabels:
               app.kubernetes.io/name: credential-api
       ports:
-        - port: 8080
+        - port: {{ .Values.credentialApi.managerPort | int }}
           protocol: TCP
     {{- end }}
     {{- if $sessionsOn }}

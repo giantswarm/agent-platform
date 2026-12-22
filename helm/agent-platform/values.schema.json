@@ -1627,6 +1627,14 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "managerPort": {
+                    "type": "integer",
+                    "description": "Derived: the port of credential-api's manager API, where the managers' egress goes: 8081 from credential-api 0.11, 8080 before (agent-platform.credentialApi.managerPort, from the floor of components.credential-api.versionRange). Leave unset.",
+                    "enum": [
+                        8080,
+                        8081
+                    ]
+                },
                 "managers": {
                     "type": "array",
                     "description": "Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers). A manager with installationNamespace also gets a binding in that namespace. Leave unset.",
