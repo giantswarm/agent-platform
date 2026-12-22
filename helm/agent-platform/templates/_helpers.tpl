@@ -8695,9 +8695,10 @@ valkey at agent-platform.valkeyAddress) and the installation declares
 valkey.valkey.auth.aclUsers.muster; {} otherwise. Its keys are its store's
 prefix (storage.valkey.keyPrefix, default muster:), its one channel
 <prefix>approval:{a}:completed, its commands those muster's installation guide
-lists (+select on a db other than 0). A components.muster.versionRange below
-5.80.0-rc.8, which has no named user, keeps muster on the default user, and the
-declared user is denied everything.
+lists (+select on a db other than 0) and cluster|shards, which its Valkey
+client sends on start to tell a cluster from a single server. A
+components.muster.versionRange below 5.80.0-rc.8, which has no named user,
+keeps muster on the default user, and the declared user is denied everything.
 Usage: include "agent-platform.muster.valkey" $root | fromJson
 */}}
 {{- define "agent-platform.muster.valkey" -}}
@@ -8707,7 +8708,7 @@ Usage: include "agent-platform.muster.valkey" $root | fromJson
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "muster" "versionRange" "" .Values.components) | default "0.0.0" -}}
 {{- if and (hasKey $users "muster") $server.enabled (eq (dig "storage" "type" "" $server) "valkey") (has ($store.url | default "") (list "" (include "agent-platform.valkeyAddress" .))) (ge ((semver $floor).Compare (semver "5.80.0-rc.8")) 0) -}}
 {{- $prefix := $store.keyPrefix | default "muster:" -}}
-{{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "getdel" "incr" "expire" "pexpire" "pttl" "persist" "scan" "hget" "hset" "hdel" "hexists" "hgetall" "hkeys" "hlen" "sadd" "srem" "smembers" "sismember" "zadd" "zrem" "zrange" "zcard" "zremrangebyscore" "eval" "evalsha" "publish" "subscribe" "unsubscribe" "punsubscribe" "sunsubscribe" "discard" -}}
+{{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "getdel" "incr" "expire" "pexpire" "pttl" "persist" "scan" "hget" "hset" "hdel" "hexists" "hgetall" "hkeys" "hlen" "sadd" "srem" "smembers" "sismember" "zadd" "zrem" "zrange" "zcard" "zremrangebyscore" "eval" "evalsha" "publish" "subscribe" "unsubscribe" "punsubscribe" "sunsubscribe" "discard" "cluster|shards" -}}
 {{- if $store.db -}}{{- $commands = append $commands "select" -}}{{- end -}}
 {{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "muster" "prefix" $prefix "commands" $commands "channels" (list (printf "%sapproval:{a}:completed" $prefix))) -}}
 {{- else -}}{}{{- end -}}
