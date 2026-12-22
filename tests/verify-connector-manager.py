@@ -43,6 +43,9 @@ case below pins one property of that:
   the chart);
 - the governance entry muster gets for connector-manager: the reads list_connectors and
   get_connector are safe, and get_info, which 0.3.0 removed, is not;
+- credentials and networkPolicy.credentialAPI, credential-api's manager port, namespace and
+  audience, while the operator binds connector-manager to credential-api:manager; none with an
+  own credentials.apiURL;
 - muster.url and muster.oauthCallbackPath from muster's mcpClient while it is on;
 - commit mode (github.tokenExchange) from muster's token broker client connector-manager: the
   client ID is the brokerClients key muster registers, whatever the Secret's client-id, and
@@ -267,6 +270,36 @@ def flux_values(meta: str, flags: list, prefix: str = "") -> dict:
     if not hr:
         fail(f"no HelmRelease {prefix}{NAME} with {' '.join(flags)}")
     return hr["spec"]
+
+
+def test_credential_api(meta: str) -> None:
+    """credentials and networkPolicy.credentialAPI while the operator binds connector-manager to
+    credential-api:manager; nothing with an own apiURL or without the binding."""
+    on = ["--set", "components.credential-api.enabled=true"]
+
+    def settings(flags: list, prefix: str = "") -> tuple:
+        vals = flux_values(meta, flags, prefix)["values"]
+        return vals.get("credentials"), vals.get("networkPolicy", {}).get("credentialAPI")
+
+    def derived(port: int, ns: str = "agent-platform-credential-api", audience: str = "credential-api") -> tuple:
+        return ({"apiURL": f"http://credential-api.{ns}.svc:{port}", "audience": audience},
+                {"port": port, "peers": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
+                                          "podSelector": {"matchLabels": {"app.kubernetes.io/name": "credential-api"}}}]})
+
+    for versions, port in ((">=0.10.0 <0.11.0", 8080), (">=0.11.0 <0.12.0", 8081)):
+        expect(settings([*on, "--set", f"components.credential-api.versionRange={versions}"]), derived(port), f"credential-api {versions}")
+    at_011 = [*on, "--set", "components.credential-api.versionRange=>=0.11.0 <0.12.0"]
+    expect(settings([*at_011, "--set", "components.credential-api.targetNamespace=own-ns", "--set", "credential-api.audience=own-audience"]),
+           derived(8081, "own-ns", "own-audience"), "credential-api's own namespace and audience")
+    own = "http://credential-api.agent-platform-credential-api.svc:8080"
+    expect(settings([*at_011, "--set", f"{NAME}.credentials.apiURL={own}"]), ({"apiURL": own}, None), "an own credentials.apiURL")
+    remote = ["--set", "gitops.target.kubeConfig.secretRef.name=wc-kubeconfig", "--set", "gitops.target.name=wc"]
+    for what, flags, prefix in (("credential-api off", [], ""),
+                                ("the organizations off", [*at_011, "--set", "agentPlatformOrganizations.enabled=false"], ""),
+                                ("a remote target", [*at_011, *remote], "wc-")):
+        expect(settings(flags, prefix), (None, None), f"{what}: no credential-api settings")
+    ok("credentials and the egress to credential-api follow its version range, namespace and audience while the operator binds "
+       "connector-manager; none with an own apiURL, credential-api or the organizations off, or a remote target")
 
 
 def component_render(spec: dict, version: str) -> list:
@@ -781,6 +814,7 @@ def main(meta: str) -> int:
        "namespaces.default muster's namespace")
 
     test_flux_namespace(meta)
+    test_credential_api(meta)
 
     # --- muster's public URL and callback ----------------------------------------
     vals = values(meta, [*IDENTITY, "--set", "muster.muster.oauth.mcpClient.enabled=true", "--set", "muster.muster.oauth.mcpClient.publicUrl=https://muster.ci.example.com",
