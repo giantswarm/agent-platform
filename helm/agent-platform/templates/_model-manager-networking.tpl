@@ -542,7 +542,12 @@
 {{- $servingNs := include "agent-platform.modelManager.servingNamespace" . }}
 {{- $shape := include "agent-platform.modelServing.podShape" . | fromJson }}
 {{- $credentialNamespace := dig "credential-api" "targetNamespace" "agent-platform-credential-api" .Values.components }}
-{{- $credentialAPI := eq (dig "credentials" "apiURL" "" $chart) (printf "http://credential-api.%s.svc:8080" $credentialNamespace) }}
+{{- /* Egress follows the port of the in-cluster URL model-manager calls
+(agent-platform.credentialApi.managerURL): this context's components carry no
+versionRange. */ -}}
+{{- $credentialURL := dig "credentials" "apiURL" "" $chart }}
+{{- $credentialPort := regexFind "[0-9]+$" $credentialURL }}
+{{- $credentialAPI := and (has $credentialPort (list "8080" "8081")) (eq $credentialURL (printf "http://credential-api.%s.svc:%s" $credentialNamespace $credentialPort)) }}
 
 {{- if eq (include "agent-platform.networkPolicyFlavor" .) "cilium" }}
 ciliumNetworkPolicy:
@@ -563,7 +568,7 @@ ciliumNetworkPolicy:
             io.kubernetes.pod.namespace: {{ $credentialNamespace | quote }}
       toPorts:
         - ports:
-            - port: "8080"
+            - port: {{ $credentialPort | quote }}
               protocol: TCP
     {{- end }}
     {{- if $oauthOn }}
@@ -773,7 +778,7 @@ networkPolicy:
             matchLabels:
               app.kubernetes.io/name: credential-api
       ports:
-        - port: 8080
+        - port: {{ $credentialPort | int }}
           protocol: TCP
     {{- end }}
     {{- if $readsServing }}

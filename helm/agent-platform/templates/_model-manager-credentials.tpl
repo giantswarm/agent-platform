@@ -6,7 +6,7 @@
   (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))
   (include "agent-platform.modelManager.credentialManagerEnabled" .) -}}
 {{- $namespace := dig "credential-api" "targetNamespace" "agent-platform-credential-api" .Values.components -}}
-{{- $url := printf "http://credential-api.%s.svc:8080" $namespace -}}
+{{- $url := include "agent-platform.credentialApi.managerURL" . -}}
 {{- if eq (dig "credentials" "apiURL" "" $model | default $url) $url -}}
 {{- $audience := dig "audience" "credential-api" (index .Values "credential-api" | default dict) -}}
 {{- $out = dict "namespace" $namespace "apiURL" $url "audience" (dig "credentials" "audience" "" $model | default $audience) -}}
