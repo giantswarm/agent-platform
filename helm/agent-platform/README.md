@@ -643,7 +643,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-manager.versionRange | string | `">=4.6.0 <5.0.0"` |  |
+| components.agent-manager.versionRange | string | `">=4.12.0 <5.0.0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
 | components.agent-manager.enabled | bool | `false` |  |
@@ -990,7 +990,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | scheduling.singletons.nodeSelector | object | `{}` | Node labels the four stateful singletons (muster, valkey, the kagent controller, klaus-gateway) must land on, merged into each component's own nodeSelector (its keys win). On a Karpenter spot installation: `karpenter.sh/capacity-type: on-demand`. Empty = as before. |
 | scheduling.singletons.tolerations | list | `[]` | Tolerations appended to the four singletons' own, for a dedicated, tainted on-demand pool. The fleet's NodePools carry no taint. |
 | extraObjects | list | `[]` |  |
-| connectorManager.soleWriter | bool | `false` | connector-manager is the only writer of connectors on this installation: muster's `core_mcpserver_*` write tools (`muster.coreTools.mcpserver.readOnly`) and agent-manager's `set_organization_connector` (`tenants.connectors.readOnly`) refuse, naming connector-manager's tools. Turn it on once the portal and every other client write through connector-manager. Needs `components.connector-manager` from 0.6.0-rc.2 and `components.muster` from 5.80.0-rc.9 (6.0.0-rc.107 on 6.x); an agent-manager release older than the one with `tenants.connectors` refuses the value. |
 | muster.enabled | bool | `true` |  |
 | muster.image.registry | string | `"gsoci.azurecr.io"` |  |
 | muster.fullnameOverride | string | `"muster"` |  |

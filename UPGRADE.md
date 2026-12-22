@@ -2,6 +2,15 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (connector-manager is the only connector writer)
+
+With `components.connector-manager` on, muster's `core_mcpserver_*` write tools and agent-manager's `set_organization_connector` refuse and name connector-manager's tools. The default of `components.agent-manager.versionRange` moves to `>=4.12.0 <5.0.0`, the first release that takes the setting.
+
+### Operator action
+
+- **None while `components.connector-manager` is off**, the default.
+- **An installation that runs connector-manager** needs a portal that writes connectors through it (Backstage from 3.72.0-rc.1), and no agent-manager held below 4.12.0: an older chart refuses `tenants.connectors`.
+
 ## \<current\> → \<next\> (Valkey ACL users)
 
 The chart sets the permissions of every platform Valkey client's own user: skill-manager, workspace-manager, model-manager, toolchain-manager, klaus-gateway, the bundled mcp-kubernetes, muster and now credential-api, whose user gains `+hello +client|setinfo +ping`. An installation declares the user and its `passwordKey` only; `permissions` it sets on these users are replaced.

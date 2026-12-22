@@ -347,7 +347,6 @@ agentSandbox.podSecurity.enabled) resolved from `auto` ONCE, and the component
 copies derived from those answers (see agent-platform.shape.apply). Detected
 here, not in the child charts: the connectivity chart receives the resolved
 values and every component the same one flavor. */ -}}
-{{- include "agent-platform.connectorManager.soleWriter.check" $root -}}
 {{- $shaped := deepCopy (omit $root.Values "gitops" "components") -}}
 {{- /* An unset collection is a list for child charts that only accept lists. */ -}}
 {{- $mcpValues := index $shaped "agent-platform-mcps" -}}

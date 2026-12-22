@@ -636,30 +636,28 @@ def dex_resource_server(host: str, client: str, ca: dict | None = None) -> dict:
     return {"authorizationServers": [issuer], "trustedIssuers": [entry]}
 
 
-def test_connector_manager_sole_writer(meta: str) -> None:
-    flags = [*IDENTITY,
-             "--set", "components.agent-manager.enabled=true",
-             "--set-string", "components.muster.versionRange=5.80.0-rc.9",
-             "--set-string", "components.connector-manager.versionRange=0.6.0-rc.2",
-             "--set", "connectorManager.soleWriter=true"]
+def test_other_connector_writers_refuse(meta: str) -> None:
+    flags = [*IDENTITY, "--set", "components.agent-manager.enabled=true"]
     spec = releases(meta, flags)
     muster = spec["muster"]["values"]["muster"]["coreTools"]["mcpserver"]
-    expect(muster["readOnly"], True, "muster refuses connector writes")
+    expect(muster["readOnly"], True, "muster refuses connector writes while connector-manager is on")
     agent_manager = spec["agent-manager"]["values"]["tenants"]["connectors"]
-    expect(agent_manager, {"readOnly": True, "message": muster["message"]}, "agent-manager refuses connector writes with muster's message")
+    expect(agent_manager, muster, "agent-manager refuses connector writes with muster's message")
     for tool in ("create_connector", "update_connector", "delete_connector"):
         expect(f"x_connector-manager_{tool}" in muster["message"], True, f"the message names {tool}")
-    error = helm(meta, flags, expect_fail=True)
-    expect("connectorManager.soleWriter requires components.connector-manager.enabled" in error,
-           True, "connector-manager is required")
-    error = helm(meta, [*ON, *flags, "--set-string", "components.muster.versionRange=5.80.0-rc.8"], expect_fail=True)
-    expect("connectorManager.soleWriter requires a muster version range" in error, True, "early muster versions are refused")
-    error = helm(meta, [*ON, *flags, "--set-string", "components.connector-manager.versionRange=0.6.0-rc.1"], expect_fail=True)
-    expect("connectorManager.soleWriter requires a connector-manager version range" in error, True, "early connector-manager versions are refused")
+
+    d = documents(helm(meta, flags))
+    expect(("HelmRelease", NAME) in d, False, "connector-manager is off by default")
+    spec = {name: doc["spec"] for (kind, name), doc in d.items() if kind == "HelmRelease"}
+    expect("mcpserver" in spec["muster"]["values"]["muster"].get("coreTools", {}), False,
+           "muster writes connectors while connector-manager is off")
+    expect("connectors" in spec["agent-manager"]["values"].get("tenants", {}), False,
+           "agent-manager writes connectors while connector-manager is off")
+    ok("muster and agent-manager refuse connector writes exactly while connector-manager is on")
 
 
 def main(meta: str) -> int:
-    test_connector_manager_sole_writer(meta)
+    test_other_connector_writers_refuse(meta)
     test_approval_skill_uses_etag()
     test_connector_manager_default_and_bom(meta)
     test_derived_trusted_issuer(meta)
