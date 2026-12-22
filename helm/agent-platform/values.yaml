@@ -1289,12 +1289,14 @@ components:  # @schema additionalProperties: true
     # elicitations agent-manager relays; agent-manager.oauth.encryptionKey
     # names a Secret of the installation's own instead
     # (giantswarm/agent-manager#650).
-    # 4.9.0 is the floor: it takes credential-api's operation schema
-    # (credential-api/client v0.8.0, giantswarm/agent-manager#683). While
-    # credential-api is on, this chart derives agent-manager.credentials.apiURL
-    # only from that floor on; without it no key can be entered there.
+    # 4.12.0 is the floor: it takes tenants.connectors, by which it refuses
+    # its own connector writes while connector-manager runs
+    # (giantswarm/agent-manager#752). It is above 4.9.0, from which it takes
+    # credential-api's operation schema (credential-api/client v0.8.0,
+    # giantswarm/agent-manager#683): while credential-api is on, this chart
+    # derives agent-manager.credentials.apiURL only from that floor on.
     # Stable releases only: production installations follow no candidate.
-    versionRange: ">=4.9.0 <5.0.0"
+    versionRange: ">=4.12.0 <5.0.0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1588,8 +1590,11 @@ components:  # @schema additionalProperties: true
     # oauth layout as from 0.2.0 (oauth.idp, the 0.1.x layout, fails the
     # render; giantswarm/giantswarm#39899). From 0.5.0 connectors carry the
     # mcp-toolkit etag, and update_connector and set_connector_approval take it
-    # as etag (giantswarm/connector-manager#88). The ceiling is the next minor.
-    versionRange: ">=0.5.0 <0.6.0"
+    # as etag (giantswarm/connector-manager#88). 0.6.1 is the floor: a write
+    # that meets a new status of muster's is made again, not answered with a
+    # conflict (giantswarm/connector-manager#124). The ceiling is the next
+    # minor.
+    versionRange: ">=0.6.1 <0.7.0"
     valuesFrom: connector-manager
     # An own empty namespaces.flux is not forwarded: the chart derives it
     # (agentPlatformOrganizations.fluxNamespace), and with none derived an

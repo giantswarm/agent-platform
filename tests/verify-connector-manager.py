@@ -9,8 +9,8 @@ case below pins one property of that:
 
 - off by default: no release, and nothing of the render names connector-manager (neither
   its roster entry, gatedRoster, nor its block, omitKeys, reaches connectivity);
-- on with chart defaults: the catalog's connector-manager source has the 0.5 range,
-  the customer BOM pins it to 0.5.0, and the release has no namespaces.flux;
+- on with chart defaults: the catalog's connector-manager source has the 0.6 range,
+  the customer BOM pins it to 0.6.1, and the release has no namespaces.flux;
 - on with CI values: ONE OCIRepository and ONE
   HelmRelease after muster, the block forwarded with the sign-in derived in
   helm-mcp-lib's oauth layout (oauth.resourceServer.authorizationServers the issuer;
@@ -253,13 +253,13 @@ def test_connector_manager_default_and_bom(meta: str) -> None:
     d = documents(helm(meta, defaults, ci_values=False))
     source = d[("OCIRepository", NAME)]["spec"]
     expect(source["url"], f"{REPOSITORY}/{NAME}", "the OCIRepository's chart URL")
-    expect(source["ref"], {"semver": ">=0.5.0 <0.6.0"}, "the OCIRepository's default range")
+    expect(source["ref"], {"semver": ">=0.6.1 <0.7.0"}, "the OCIRepository's default range")
     namespaces = d[("HelmRelease", NAME)]["spec"]["values"]["namespaces"]
     expect("flux" in namespaces, False, "the default HelmRelease omits namespaces.flux")
 
     pinned = documents(helm(meta, [*defaults, "-f", f"{meta}/examples/customer-bom.yaml"], ci_values=False))
-    expect(pinned[("OCIRepository", NAME)]["spec"]["ref"]["semver"], "0.5.0", "the customer BOM pin")
-    ok("the connector-manager source renders its 0.5 range and BOM pin, with namespaces.flux unset by default")
+    expect(pinned[("OCIRepository", NAME)]["spec"]["ref"]["semver"], "0.6.1", "the customer BOM pin")
+    ok("the connector-manager source renders its 0.6 range and BOM pin, with namespaces.flux unset by default")
 
 
 def flux_values(meta: str, flags: list, prefix: str = "") -> dict:
@@ -536,7 +536,7 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
 
 def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> None:
     targets = {"image.name": "installation/connector-manager", "image.tag": "installation",
-               "image.pullPolicy": "Always", "image.repository": "example.test/connectors",
+               "image.pullPolicy": "Always", "image.repository": "example.test/connectors", "image.registry": "example.test",
                "registry.domain": "example.test", "namespaces.flux": "flux-system", "replicaCount": "2",
                "muster.mcpServer.description": "Manage connectors",
                "oauth.authorizationServer.openIDProvider.connectorID": "installation",
@@ -566,9 +566,10 @@ def assert_literal_reference_trust(meta: str, current: Path, legacy: Path, ref: 
         expect(release["valuesFrom"], [ref], "the unrelated Flux reference")
         vals = release["values"]
         expect(len(trusted_issuers(vals) or []), 1, f"derived trust alongside a literal {path} reference")
-        # 0.5 accepts image.name and an integer replicaCount. Render the pod
-        # with these two optional string references absent.
-        override = () if path in ("image.repository", "replicaCount") else ("--set-literal", f"{path}={value}")
+        # The current and the legacy chart name the image by different keys,
+        # and replicaCount is an integer. Render the pod with these optional
+        # string references absent.
+        override = () if path in ("image.name", "registry.domain", "image.repository", "image.registry", "replicaCount") else ("--set-literal", f"{path}={value}")
         if "\\" in path:
             # Flux handles escaped path separators with Helm's string parser.
             override = ("--set-string", f"{path}={value}")
@@ -631,8 +632,8 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
         chart_metadata = yaml.safe_load((current / "Chart.yaml").read_text())
         version = chart_metadata["version"]
         library = next(dep["version"] for dep in chart_metadata["dependencies"] if dep["name"] == "helm-mcp-lib")
-        # 0.4.2 is a published reference for 0.8.0 once the selected chart moves on.
-        legacy = current if library == "0.8.0" else pull_chart(source["url"], "0.4.2", Path(tmp) / "legacy")
+        # 0.5.0 is a published reference for 0.8.0 once the selected chart moves on.
+        legacy = current if library == "0.8.0" else pull_chart(source["url"], "0.5.0", Path(tmp) / "legacy")
         for case, ca, audiences in cases:
             explicit = pod_trusted_issuer(current, case, case["values"])
             legacy_values = deepcopy(case["values"])
@@ -669,7 +670,28 @@ def dex_resource_server(host: str, client: str, ca: dict | None = None) -> dict:
     return {"authorizationServers": [issuer], "trustedIssuers": [entry]}
 
 
+def test_other_connector_writers_refuse(meta: str) -> None:
+    flags = [*IDENTITY, "--set", "components.agent-manager.enabled=true"]
+    spec = releases(meta, flags)
+    muster = spec["muster"]["values"]["muster"]["coreTools"]["mcpserver"]
+    expect(muster["readOnly"], True, "muster refuses connector writes while connector-manager is on")
+    agent_manager = spec["agent-manager"]["values"]["tenants"]["connectors"]
+    expect(agent_manager, muster, "agent-manager refuses connector writes with muster's message")
+    for tool in ("create_connector", "update_connector", "delete_connector"):
+        expect(f"x_connector-manager_{tool}" in muster["message"], True, f"the message names {tool}")
+
+    d = documents(helm(meta, flags))
+    expect(("HelmRelease", NAME) in d, False, "connector-manager is off by default")
+    spec = {name: doc["spec"] for (kind, name), doc in d.items() if kind == "HelmRelease"}
+    expect("mcpserver" in spec["muster"]["values"]["muster"].get("coreTools", {}), False,
+           "muster writes connectors while connector-manager is off")
+    expect("connectors" in spec["agent-manager"]["values"].get("tenants", {}), False,
+           "agent-manager writes connectors while connector-manager is off")
+    ok("muster and agent-manager refuse connector writes exactly while connector-manager is on")
+
+
 def main(meta: str) -> int:
+    test_other_connector_writers_refuse(meta)
     test_approval_skill_uses_etag()
     test_connector_manager_default_and_bom(meta)
     test_derived_trusted_issuer(meta)

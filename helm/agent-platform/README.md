@@ -643,7 +643,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-manager.versionRange | string | `">=4.9.0 <5.0.0"` |  |
+| components.agent-manager.versionRange | string | `">=4.12.0 <5.0.0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
 | components.agent-manager.enabled | bool | `false` |  |
@@ -716,7 +716,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.toolchain-manager.gatedRoster | bool | `true` |  |
 | components.connector-manager.chart | string | `"connector-manager"` |  |
 | components.connector-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.connector-manager.versionRange | string | `">=0.5.0 <0.6.0"` |  |
+| components.connector-manager.versionRange | string | `">=0.6.1 <0.7.0"` |  |
 | components.connector-manager.valuesFrom | string | `"connector-manager"` |  |
 | components.connector-manager.omitEmptyKeys[0] | string | `"namespaces.flux"` |  |
 | components.connector-manager.enabled | bool | `false` |  |

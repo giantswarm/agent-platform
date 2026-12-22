@@ -2,6 +2,23 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (connector-manager is the only connector writer)
+
+With `components.connector-manager` on, muster's `core_mcpserver_*` write tools and agent-manager's `set_organization_connector` refuse and name connector-manager's tools.
+
+| Component | Before | After |
+|---|---|---|
+| agent-manager | `>=4.9.0 <5.0.0` | `>=4.12.0 <5.0.0` |
+| connector-manager | `>=0.5.0 <0.6.0` | `>=0.6.1 <0.7.0` |
+
+agent-manager 4.12.0 is the first release that takes the setting. The pinned BOM (`examples/customer-bom.yaml`) moves both.
+
+### Operator action
+
+- **None while `components.connector-manager` is off**, the default.
+- **An installation that runs connector-manager** needs a portal that writes connectors through it (Backstage from 3.72.0-rc.1), and no agent-manager held below 4.12.0: an older chart refuses `tenants.connectors`.
+- **An own `connector-manager.image.name` or `connector-manager.registry.domain`** fails the release: the 0.6 chart names them `image.repository` and `image.registry`.
+
 ## \<current\> → \<next\> (skill-manager 0.8, workspace-manager 0.20)
 
 Both releases bind an MCP session to the caller's authorization context. workspace-manager 0.20 can also keep people's GitHub grants itself.

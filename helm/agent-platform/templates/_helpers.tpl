@@ -1025,6 +1025,16 @@ overwrite would hide a values file that still spells the old key.
     (components.substrate.valuesFromRefs), so no copy of a digest lives here.
 Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson
 */}}
+{{- /* What muster and agent-manager take while connector-manager runs beside
+muster: their own connector writes refuse, naming the tools that write
+connectors instead. JSON, empty while either component is off.
+Usage: include "agent-platform.connectorManager.readOnlyWriters" $root */ -}}
+{{- define "agent-platform.connectorManager.readOnlyWriters" -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- dict "readOnly" true "message" "connector-manager writes connectors on this installation: call x_connector-manager_create_connector, x_connector-manager_update_connector or x_connector-manager_delete_connector." | toJson -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "agent-platform.componentDerivedValues" -}}
 {{- $derived := dict -}}
 {{- if eq .name "credential-api" -}}
@@ -1307,6 +1317,9 @@ the same. */ -}}
 {{- $_ := set $derived "kagent" $amKagent -}}
 {{- $orgs := include "agent-platform.agentManager.organizations" .root | fromJson -}}
 {{- $_ := set $derived "tenants" $orgs.tenants -}}
+{{- with include "agent-platform.connectorManager.readOnlyWriters" .root -}}
+{{- $_ := set $derived "tenants" (mergeOverwrite (get $derived "tenants" | default dict) (dict "connectors" (fromJson .))) -}}
+{{- end -}}
 {{- /* Skills: through the skill-manager (skillManager.url) where it pins
 them (agent-platform.agentManager.viaSkillManager), else the deprecated
 in-process list of URLs (agent-platform.skills.repositories). */ -}}
@@ -2057,6 +2070,9 @@ sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "muster" -}}
+{{- with include "agent-platform.connectorManager.readOnlyWriters" .root -}}
+{{- $_ := set $derived "muster" (mergeOverwrite (get $derived "muster" | default dict) (dict "coreTools" (dict "mcpserver" (fromJson .)))) -}}
+{{- end -}}
 {{- /* muster logs in to the platform Valkey as its own user while the
 installation declares it (agent-platform.muster.valkey), with the password the
 Valkey reads for that user; an own username stands. */ -}}
