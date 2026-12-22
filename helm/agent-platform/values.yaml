@@ -7503,7 +7503,7 @@ workspaceManager:  # @schema skipProperties: true; additionalProperties: true
 #     registers the client at Dex;
 #   - oauth.storage: the platform Valkey as its own ACL user, while the
 #     installation declares valkey.valkey.auth.aclUsers.toolchain-manager
-#     (agent-platform.managerValkey), else the chart's memory store, which a
+#     (agent-platform.valkeyACLUser), else the chart's memory store, which a
 #     restart or another replica loses (the chart's own policies, off by
 #     default, open their egress to the Valkey themselves);
 #   - the connectivity release's route to <issuer>/connect/github and

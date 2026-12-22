@@ -776,10 +776,11 @@ where its reviews, delivery records and Slack locks sit next to the routes, so
 an own `klausGateway.routing.valkey.keyPrefix` must end in `route:`. It applies
 while `klausGateway.routing.store` is `valkey` on the platform Valkey.
 mcp-kubernetes's user reaches only its OAuth store's prefix
-(`<namespace>:mcp-kubernetes:`) and needs mcp-kubernetes 1.18.0 or later.
-Neither user gets pub/sub channels. Add the password to the Secret before
-declaring the user: Valkey does not start with a user whose password is
-missing.
+(`<namespace>:mcp-kubernetes:`). Below mcp-kubernetes 1.18.0, which has no
+named user, mcp-kubernetes stays on the default user and its declared user is
+denied everything. Neither user gets pub/sub channels. Add the password to the
+Secret before declaring the user: Valkey does not start with a user whose
+password is missing.
 
 muster moves the same way: declare `valkey.valkey.auth.aclUsers.muster` with
 its `passwordKey`, and muster logs in as `muster` from the same Secret
@@ -787,9 +788,18 @@ its `passwordKey`, and muster logs in as `muster` from the same Secret
 `secretKeyPassword`; an own username stands). Its user reaches the keys under
 its `keyPrefix` (default `muster:`), the one channel
 `<keyPrefix>approval:{a}:completed` and the commands muster's installation
-guide lists. It applies while muster's store is the platform Valkey, and needs
-muster 5.80.0-rc.8 or later in `components.muster.versionRange`. The metrics
-exporter still uses the default user.
+guide lists. It applies while muster's store is the platform Valkey and
+`components.muster.versionRange` starts at 5.80.0-rc.8 or later; below it
+muster stays on the default user and its declared user is denied everything.
+
+credential-api's user is declared the same way,
+`valkey.valkey.auth.aclUsers.credential-api` with its `passwordKey`. It reaches
+the keys under `credential-api:` and its session store's commands. credential-api
+runs in its own namespace and reads its Valkey URL from its own Secret.
+
+The chart sets the permissions of every one of these users: an installation
+declares only the user and its `passwordKey`. The metrics exporter still uses
+the default user.
 
 For direct GitHub authorization, set `model-manager.github.oauth.client.id` and
 `model-manager.github.oauth.client.secretKeyRef.name`.
