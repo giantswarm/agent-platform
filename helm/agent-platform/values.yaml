@@ -1165,7 +1165,7 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The values below are for the 0.10 line: it takes credential values only,
+    # The values below are for the 0.11 line: it takes credential values only,
     # opens an operation where a manager's ServiceAccount holds
     # credential-api:manager (bound per namespace), writes a person's Secret by
     # impersonating the person where its own ServiceAccount holds
@@ -1173,9 +1173,10 @@ components:  # @schema additionalProperties: true
     # claimMappings, derived from kagent.controller.auth.userIdClaim and
     # kagent.controller.authorization, and the platform Valkey's address as
     # valkey.address; commit mode needs credential-api.commit.recipients
-    # (empty refuses it). 0.10 is the floor because its sign-in token is for
-    # credential-api alone, which the writer binding and claimMappings need.
-    versionRange: ">=0.10.0 <0.11.0"
+    # (empty refuses it). 0.11 is the floor because it serves the manager API
+    # on a port of its own, 8081, which its NetworkPolicy opens only to the
+    # managers' namespaces (networkPolicy.managerNamespaces, derived).
+    versionRange: ">=0.11.0 <0.12.0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false
