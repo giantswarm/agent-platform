@@ -536,7 +536,7 @@ def test_referenced_trusted_issuers(meta: str, chart: Path, legacy: Path, tmp: P
 
 def test_unrelated_values_reference(meta: str, current: Path, legacy: Path) -> None:
     targets = {"image.name": "installation/connector-manager", "image.tag": "installation",
-               "image.pullPolicy": "Always", "image.repository": "example.test/connectors",
+               "image.pullPolicy": "Always", "image.repository": "example.test/connectors", "image.registry": "example.test",
                "registry.domain": "example.test", "namespaces.flux": "flux-system", "replicaCount": "2",
                "muster.mcpServer.description": "Manage connectors",
                "oauth.authorizationServer.openIDProvider.connectorID": "installation",
@@ -566,9 +566,10 @@ def assert_literal_reference_trust(meta: str, current: Path, legacy: Path, ref: 
         expect(release["valuesFrom"], [ref], "the unrelated Flux reference")
         vals = release["values"]
         expect(len(trusted_issuers(vals) or []), 1, f"derived trust alongside a literal {path} reference")
-        # 0.5 accepts image.name and an integer replicaCount. Render the pod
-        # with these two optional string references absent.
-        override = () if path in ("image.repository", "replicaCount") else ("--set-literal", f"{path}={value}")
+        # The current and the legacy chart name the image by different keys,
+        # and replicaCount is an integer. Render the pod with these optional
+        # string references absent.
+        override = () if path in ("image.name", "registry.domain", "image.repository", "image.registry", "replicaCount") else ("--set-literal", f"{path}={value}")
         if "\\" in path:
             # Flux handles escaped path separators with Helm's string parser.
             override = ("--set-string", f"{path}={value}")
@@ -631,8 +632,8 @@ def test_trusted_issuer_matches_legacy_chart(meta: str, source: dict, release: d
         chart_metadata = yaml.safe_load((current / "Chart.yaml").read_text())
         version = chart_metadata["version"]
         library = next(dep["version"] for dep in chart_metadata["dependencies"] if dep["name"] == "helm-mcp-lib")
-        # 0.4.2 is a published reference for 0.8.0 once the selected chart moves on.
-        legacy = current if library == "0.8.0" else pull_chart(source["url"], "0.4.2", Path(tmp) / "legacy")
+        # 0.5.0 is a published reference for 0.8.0 once the selected chart moves on.
+        legacy = current if library == "0.8.0" else pull_chart(source["url"], "0.5.0", Path(tmp) / "legacy")
         for case, ca, audiences in cases:
             explicit = pod_trusted_issuer(current, case, case["values"])
             legacy_values = deepcopy(case["values"])

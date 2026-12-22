@@ -17,6 +17,7 @@ agent-manager 4.12.0 is the first release that takes the setting. The pinned BOM
 
 - **None while `components.connector-manager` is off**, the default.
 - **An installation that runs connector-manager** needs a portal that writes connectors through it (Backstage from 3.72.0-rc.1), and no agent-manager held below 4.12.0: an older chart refuses `tenants.connectors`.
+- **An own `connector-manager.image.name` or `connector-manager.registry.domain`** fails the release: the 0.6 chart names them `image.repository` and `image.registry`.
 
 ## \<current\> → \<next\> (Valkey ACL users)
 
