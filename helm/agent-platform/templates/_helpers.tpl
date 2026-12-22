@@ -8529,8 +8529,9 @@ address (agent-platform.valkeyAddress), port, namespace (the Valkey's),
 clientNamespace and name (the skill-manager's namespace and pod name),
 keyPrefix (<the skill-manager's namespace>:skill-manager:) and permissions
 (that prefix's keys, no channels, the commands mcp-oauth's Valkey storage
-sends). The skill-manager reads the password from the Valkey's Secret, so both
-are in one namespace, else the render fails. {} otherwise.
+sends, cluster|shards on start included). The skill-manager reads the password
+from the Valkey's Secret, so both are in one namespace, else the render fails.
+{} otherwise.
 Usage: include "agent-platform.skillManager.valkey" . | fromJson
 */}}
 {{- define "agent-platform.skillManager.valkey" -}}
@@ -8616,7 +8617,9 @@ Usage: include "agent-platform.valkeyACLUserStorage" $user | fromJson
 credential-api's user on the platform Valkey, while credential-api is on and
 the installation declares valkey.valkey.auth.aclUsers.credential-api; {}
 otherwise. Its keys are its session store's prefix credential-api:, its
-commands the handshake and those of its session store, no channels.
+commands the handshake, cluster|shards, which its Valkey client sends on start
+to tell a cluster from a single server, and those of its session store, no
+channels.
 credential-api runs in its own namespace and reads its Valkey URL from its own
 Secret, so this sets only the user's permissions.
 Usage: include "agent-platform.credentialApi.valkeyACLUser" $root | fromJson
@@ -8624,7 +8627,7 @@ Usage: include "agent-platform.credentialApi.valkeyACLUser" $root | fromJson
 {{- define "agent-platform.credentialApi.valkeyACLUser" -}}
 {{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
 {{- if and (hasKey $users "credential-api") (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (eq (include "agent-platform.componentEnabled" (dict "root" . "name" "valkey")) "true") -}}
-{{- toJson (dict "username" "credential-api" "permissions" "resetchannels -@all ~credential-api:* +hello +client|setinfo +ping +get +set +getdel +del") -}}
+{{- toJson (dict "username" "credential-api" "permissions" "resetchannels -@all ~credential-api:* +hello +client|setinfo +ping +get +set +getdel +del +cluster|shards") -}}
 {{- else -}}{}{{- end -}}
 {{- end -}}
 
@@ -8783,7 +8786,7 @@ Usage: include "agent-platform.toolchainManager.connectRoute" $root | fromJson
 {{- fail (printf "valkey.valkey.auth.aclUsers.%s: the %s (%s) and the Valkey (%s) are in different namespaces: install both in one namespace" $name $name $ns $valkeyNs) -}}
 {{- end -}}
 {{- $prefix := $.prefix | default (printf "%s:%s:" $ns $name) -}}
-{{- $commands := $.commands | default (list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval") -}}
+{{- $commands := $.commands | default (list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval" "cluster|shards") -}}
 {{- $channels := "" -}}
 {{- range $.channels -}}{{- $channels = printf "%s &%s" $channels . -}}{{- end -}}
 {{- $permissions := printf "resetchannels%s -@all ~%s* +%s" $channels $prefix (join " +" $commands) -}}
