@@ -2,6 +2,20 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (skill-manager 0.8, workspace-manager 0.20)
+
+Both releases bind an MCP session to the caller's authorization context. workspace-manager 0.20 can also keep people's GitHub grants itself.
+
+| Component | Before | After |
+|---|---|---|
+| skill-manager | `>=0.7.0 <0.8.0` | `>=0.8.0 <0.9.0` |
+| workspace-manager | `>=0.19.6 <0.20.0` | `>=0.20.0 <0.21.0` |
+
+### Operator action
+
+- **An installation with its own pin** on one of them: update it to `0.8.0` or `0.20.0`.
+- **None otherwise.** workspace-manager keeps taking muster's grant until `workspace-manager.github.oauth.client` is set ([docs/reference.md](docs/reference.md#workspace-manager-github-authorization)).
+
 ## \<current\> → \<next\> (model-manager stays below 2.2 by default)
 
 `components.model-manager.versionRange` is `>=2.0.0 <2.2.0`. From model-manager 2.2 `list_models` and `delete_model` act on the models agents use. Up to 2.1 they are the old names of `list_downloaded_models` and `delete_downloaded_model`, which a portal on the 2.97 line still calls.
