@@ -3,10 +3,10 @@
 
 helm-controller impersonates this ServiceAccount for every agent HelmRelease in
 the kagent namespace, and whoever may write such a HelmRelease picks the chart
-it installs. So the identity holds exactly what the Generic agent chart 2.x
+it installs. So the identity holds exactly what the Generic agent chart 4.x
 needs there and nothing else: Helm's release Secrets and the kinds the chart
-renders (an api.kagent.dev Agent, its RemoteMCPServer and, with kagent.version
-"2", its EgressPolicy <agent>-egress). Every binding
+renders (an api.kagent.dev Agent, its RemoteMCPServer and its EgressPolicy
+<agent>-egress). Every binding
 of it is a RoleBinding in the kagent namespace to a Role of this chart; no
 ClusterRole (cluster-admin included) and no other namespace. The agent-manager
 migrate run and its start hook, which need other rights, run as an identity of

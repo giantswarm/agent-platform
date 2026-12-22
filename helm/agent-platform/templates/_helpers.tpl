@@ -3931,6 +3931,14 @@ line refused. One line, no comment inside the define.
 {{- define "agent-platform.agentManager.agentChartV3Floor" -}}4.1.0-rc.1{{- end -}}
 
 {{/*
+The first agent-manager whose migrate has the Generic chart 2.x or 3.x -> 4.x
+hop (giantswarm/agent-manager#710): it calls kagent.api.v1 and composes every
+agent for chart 4.x, the Agent of kagent 2. Unset, the 4.x line, the only one
+this chart renders, is refused. One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.agentManager.agentChartV4Floor" -}}{{- end -}}
+
+{{/*
 The tag of agent-manager's image the connectivity chart's migrate run starts
 (agentManager.migration.image.tag): an own tag stands, else the floor of
 components.agent-manager.versionRange, the agent-manager release this chart
@@ -3950,9 +3958,10 @@ on) starts an agent-manager release: a tag
 (agent-platform.agentManager.migrationImageTag) must exist, and while
 agent-manager.agentChart.semver or agentManager.migration.preflightSemver
 selects agent chart 3.x it is a release version at or above
-agent-platform.agentManager.agentChartV3Floor, a release candidate of it
+agent-platform.agentManager.agentChartV3Floor, and 4.x at or above
+agent-platform.agentManager.agentChartV4Floor, a release candidate of it
 included (as agent-platform.componentFloorAtLeast reads it): an older migrate has no
-2.x -> 3.x hop and would read the 3.x range as a path it does not know.
+hop to that line and would read its range as a path it does not know.
 Emits nothing; fails naming the key and the fix.
 */}}
 {{- define "agent-platform.validateMigrationImage" -}}
@@ -3964,15 +3973,17 @@ Emits nothing; fails naming the key and the fix.
 {{- end -}}
 {{- $line := dig "agentChart" "semver" "2.x" (index .Values "agent-manager" | default dict) | toString -}}
 {{- $pre := dig "preflightSemver" "" $m | toString -}}
-{{- $v3 := has "3" (include "agent-platform.agentChart.majors" $line | fromJsonArray) -}}
-{{- if and $pre (has "3" (include "agent-platform.agentChart.majors" $pre | fromJsonArray)) -}}{{- $v3 = true -}}{{- end -}}
+{{- $majors := include "agent-platform.agentChart.majors" $line | fromJsonArray -}}
+{{- if $pre -}}{{- $majors = concat $majors (include "agent-platform.agentChart.majors" $pre | fromJsonArray) -}}{{- end -}}
+{{- $v3 := or (has "3" $majors) (has "4" $majors) -}}
 {{- $floor := include "agent-platform.agentManager.agentChartV3Floor" . -}}
+{{- if has "4" $majors -}}{{- $floor = include "agent-platform.agentManager.agentChartV4Floor" . | default $floor -}}{{- end -}}
 {{- if and $v3 $floor -}}
 {{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" $tag) -}}
-{{- fail (printf "agentManager.migration.image.tag %q is not a release version, and agent chart 3.x (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q) needs a migrate run at %s or later: leave the tag empty (the floor of components.agent-manager.versionRange) or name a release" $tag $line $pre $floor) -}}
+{{- fail (printf "agentManager.migration.image.tag %q is not a release version, and agent chart 3.x or later (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q) needs a migrate run at %s or later: leave the tag empty (the floor of components.agent-manager.versionRange) or name a release" $tag $line $pre $floor) -}}
 {{- end -}}
 {{- if lt ((semver (regexReplaceAll "-.*$" $tag "")).Compare (semver $floor)) 0 -}}
-{{- fail (printf "agentManager.migration.image.tag %q is below agent-platform.agentManager.agentChartV3Floor %s while agent chart 3.x is selected (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q): that release's migrate has no 2.x -> 3.x hop; leave the tag empty (the floor of components.agent-manager.versionRange) or name %s or later" $tag $floor $line $pre $floor) -}}
+{{- fail (printf "agentManager.migration.image.tag %q is below the floor %s of the selected agent chart line (agent-platform.agentManager.agentChartV3Floor for 3.x, agentChartV4Floor for 4.x; agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q): that release's migrate has no hop to that line; leave the tag empty (the floor of components.agent-manager.versionRange) or name %s or later" $tag $floor $line $pre $floor) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -4171,61 +4182,71 @@ read as the lower major. Takes a dict: range, major (the one major found).
 {{- end -}}
 
 {{/*
-The agent chart line (agent-manager.agentChart.semver) moves to 3.x only
-together with what makes that safe: agent chart 3.0 removes
-muster.requireApproval, which agent-manager's migrate rewrites to
-`default: Ask` from agent-platform.agentManager.agentChartV3Floor, and muster
-enforces `default: Ask` from agent-platform.muster.agentApprovalFloor with
-agent-manager binding it (agent-manager.muster.toolApproval, derived on from
-those floors). The same range reaches the agent-platform-operator, which moves
-every organization's chart source at once, and the migrate run; the default
-agent's range (components.default-agent.versionRange) moves with it. A range
-spanning majors, or admitting no release version, is refused, decided as
-migrate decides it (agent-platform.agentChart.majors); while the two floors
-are unset every 3.x line is refused. Checked whether or not agent-manager
-is on: the range reaches the operator either way. Emits nothing; fails naming
-the key and the fix.
+The agent chart line (agent-manager.agentChart.semver) is 4.x, the line that
+renders the Agent of kagent 2, from an agent-manager at
+agent-platform.agentManager.agentChartV4Floor. 4.x is on the 3.x values
+contract: muster.requireApproval is gone, agent-manager's migrate rewrites it
+to `default: Ask` (agent-platform.agentManager.agentChartV3Floor), and while
+muster is a component it enforces `default: Ask` from
+agent-platform.muster.agentApprovalFloor with agent-manager binding it
+(agent-manager.muster.toolApproval, derived on from those floors). Without
+muster an agent has no muster binding, so nothing asks there; kagent's own
+requireApproval on a direct server binding (extraTools) still pauses. The same
+range reaches the agent-platform-operator, which moves every organization's
+chart source at once, and the migrate run; the default agent's range
+(components.default-agent.versionRange) moves with it. A range spanning
+majors, or admitting no release version, is refused, decided as migrate
+decides it (agent-platform.agentChart.majors); while a floor is unset the line
+is refused. Checked whether or not agent-manager is on: the range reaches the
+operator either way. Emits nothing; fails naming the key and the fix.
 */}}
 {{- define "agent-platform.validateAgentChartLine" -}}
 {{- $am := index .Values "agent-manager" | default dict -}}
 {{- $range := dig "agentChart" "semver" "2.x" $am | toString -}}
 {{- if not (and (regexMatch "^[\\s0-9A-Za-z.<>=!~^*|,+-]+$" $range) (regexMatch "[0-9]" $range) (not (regexMatch "(^|[\\s|,<>=~^])[A-Za-uwyzA-WYZ]" $range))) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q is not a semver range: name the line as a range of one major (\">=2.6.0 <3.0.0\")" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q is not a semver range: name the line as a range of one major (\">=4.0.0 <5.0.0\")" $range) -}}
 {{- end -}}
 {{- $majors := include "agent-platform.agentChart.majors" $range | fromJsonArray -}}
 {{- if and (le (len $majors) 1) (include "agent-platform.agentChart.beyondProbes" $range) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q admits an agent chart major of 100 or more, which this chart, agent-manager's migrate and the agent-platform-operator do not read: name the line as a range of one major below 100 (\">=3.0.0 <4.0.0\")" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q admits an agent chart major of 100 or more, which this chart, agent-manager's migrate and the agent-platform-operator do not read: name the line as a range of one major below 100 (\">=4.0.0 <5.0.0\")" $range) -}}
 {{- end -}}
 {{- if not $majors -}}
-{{- fail (printf "agent-manager.agentChart.semver %q admits no release version of the agent chart: name the line as a range of one major (\">=2.6.0 <3.0.0\"; \">=3.0.0 <4.0.0\" once it may move), never a pre-release alone" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q admits no release version of the agent chart: name the line as a range of one major (\">=4.0.0 <5.0.0\"), never a pre-release alone" $range) -}}
 {{- end -}}
 {{- if gt (len $majors) 1 -}}
 {{- $shown := join ", " $majors -}}
 {{- if gt (len $majors) 5 -}}{{- $shown = printf "%s, …" (join ", " (slice $majors 0 5)) -}}{{- end -}}
-{{- fail (printf "agent-manager.agentChart.semver %q admits agent chart majors %s: agent-manager's migrate moves an installation's agents to exactly one major; bound the range below the next major (\">=3.0.0 <4.0.0\", or a 2.x range)" $range $shown) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q admits agent chart majors %s: agent-manager's migrate moves an installation's agents to exactly one major; bound the range below the next major (\">=4.0.0 <5.0.0\")" $range $shown) -}}
 {{- end -}}
 {{- $major := first $majors -}}
 {{- with include "agent-platform.agentChart.nextMajorPreRelease" (dict "range" $range "major" $major) -}}
 {{- fail (printf "agent-manager.agentChart.semver %q admits %s, a pre-release of the next agent chart major: Flux would serve it under a range read as %s.x; bound it below %d.0.0-0" $range . $major (add1 (atoi $major))) -}}
 {{- end -}}
-{{- if not (has $major (list "2" "3")) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q selects agent chart %s.x: this chart renders agents of the 2.x and 3.x lines only" $range $major) -}}
+{{- if ne $major "4" -}}
+{{- fail (printf "agent-manager.agentChart.semver %q selects agent chart %s.x: this chart runs kagent 2, whose Agent only the 4.x line renders (spec.template.inline); name a 4.x range (\">=4.0.0 <5.0.0\")" $range $major) -}}
 {{- end -}}
-{{- if eq $major "3" -}}
+{{- $k2Floor := include "agent-platform.agentManager.agentChartV4Floor" . -}}
+{{- if not $k2Floor -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, the Agent of kagent 2: the agent-manager that composes it (agent-platform.agentManager.agentChartV4Floor, giantswarm/agent-manager#710) is not released yet" $range) -}}
+{{- end -}}
+{{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $k2Floor)) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, but components.agent-manager.versionRange %q admits a release below %s: an earlier agent-manager calls no kagent.api.v1, writes 2.x values and its migrate has no hop to 4.x; move components.agent-manager.versionRange to %s or later" $range (dig "agent-manager" "versionRange" "" .Values.components) $k2Floor $k2Floor) -}}
+{{- end -}}
+{{- if and (has $major (list "3" "4")) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- $amFloor := include "agent-platform.agentManager.agentChartV3Floor" . -}}
 {{- $musterFloor := include "agent-platform.muster.agentApprovalFloor" . -}}
 {{- if not (and $amFloor $musterFloor) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, which removes muster.requireApproval: this chart does not know yet which releases make that safe — the agent-manager whose migrate rewrites requireApproval to default: Ask (agent-platform.agentManager.agentChartV3Floor) and the muster that enforces default: Ask (agent-platform.muster.agentApprovalFloor) are unset; keep the 2.x line until a platform release sets them" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, which removes muster.requireApproval: this chart does not know yet which releases make that safe — the agent-manager whose migrate rewrites requireApproval to default: Ask (agent-platform.agentManager.agentChartV3Floor) and the muster that enforces default: Ask (agent-platform.muster.agentApprovalFloor) are unset; a platform release sets them" $range) -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $amFloor)) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, but components.agent-manager.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, and only agent-manager %s's migrate rewrites it to default: Ask before it moves a namespace's chart source; move components.agent-manager.versionRange to %s or later in the same change" $range (dig "agent-manager" "versionRange" "" .Values.components) $amFloor $amFloor $amFloor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.agent-manager.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, and only agent-manager %s's migrate rewrites it to default: Ask before it moves a namespace's chart source; move components.agent-manager.versionRange to %s or later in the same change" $range (dig "agent-manager" "versionRange" "" .Values.components) $amFloor $amFloor $amFloor) -}}
 {{- end -}}
 {{- if not (and (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" $musterFloor))) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, but muster is off or components.muster.versionRange %q admits a release below %s: chart 3.0 replaces muster.requireApproval with default: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.muster.versionRange %q admits a release below %s: chart 3.0 replaces muster.requireApproval with default: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
 {{- end -}}
 {{- $ownTa := dig "muster" "toolApproval" "enabled" nil $am -}}
 {{- if and (not (kindIs "invalid" $ownTa)) (not $ownTa) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, but agent-manager.muster.toolApproval.enabled is false: an agent migrated from muster.requireApproval to default: Ask would start no Session (agent-manager refuses settings it does not bind); leave the key unset" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but agent-manager.muster.toolApproval.enabled is false: an agent migrated from muster.requireApproval to default: Ask would start no Session (agent-manager refuses settings it does not bind); leave the key unset" $range) -}}
 {{- end -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "default-agent") -}}
@@ -4233,7 +4254,7 @@ the key and the fix.
 {{- if $da -}}
 {{- $daMajors := include "agent-platform.agentChart.majors" $da | fromJsonArray -}}
 {{- if ne (toJson $daMajors) (toJson $majors) -}}
-{{- fail (printf "components.default-agent.versionRange %q and agent-manager.agentChart.semver %q select different agent chart majors (%s and %s): the default agent is a release of the same chart and moves with the line (\">=3.0.0 <4.0.0\" for both, or a 2.x range for both)" $da $range (join ", " $daMajors) $major) -}}
+{{- fail (printf "components.default-agent.versionRange %q and agent-manager.agentChart.semver %q select different agent chart majors (%s and %s): the default agent is a release of the same chart and moves with the line (\">=4.0.0 <5.0.0\" for both)" $da $range (join ", " $daMajors) $major) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

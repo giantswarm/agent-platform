@@ -82,6 +82,7 @@ Usage: verify-moved-connectors.py CONNECTIVITY_CHART META_CHART
 import copy
 import importlib.util
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -111,7 +112,8 @@ with open(os.path.join(CONN, "values.yaml")) as f:
     _kubectl = yaml.safe_load(f)["hooks"]["kubectlImage"]
 KUBECTL_IMAGE = f"{_kubectl['registry']}/{_kubectl['repository']}:{_kubectl['tag']}"
 
-LINES = (("the 2.x line", ["--set", "agent-manager.agentChart.semver=>=2.6.0 <3.0.0"]), ("the 3.x line", ["--set", "agent-manager.agentChart.semver=>=3.0.0 <4.0.0"]))
+LINES = (("the 2.x line", ["--set", "agent-manager.agentChart.semver=>=2.6.0 <3.0.0"]), ("the 3.x line", ["--set", "agent-manager.agentChart.semver=>=3.0.0 <4.0.0"]),
+         ("the 4.x line", ["--set", "agent-manager.agentChart.semver=>=4.0.0 <5.0.0"]))
 GITOPS = ["--set", "agentManager.migration.gitopsNamespaces[0]=flux-giantswarm"]
 MOVE_ENTRIES = ["slack", "github=gh"]
 ORG_NAMESPACES = ["agents-acme", "public-agents-acme"]
@@ -133,6 +135,13 @@ WITH_FLAG = tag("4.4.0")
 PLATFORM_NAMESPACES = ["public-agents"]
 PLATFORM = lst("platformNamespaces", PLATFORM_NAMESPACES)
 PLATFORM_TAG = tag("4.10.0")
+# The meta chart runs the 4.x agent chart line, whose migrate run is at least
+# agent-platform.agentManager.agentChartV4Floor (empty while it is unset: the meta
+# render then fails on the line itself).
+_V4_FLOOR = re.search(r'\{\{- define "agent-platform\.agentManager\.agentChartV4Floor" -\}\}([^{]*)\{\{- end -\}\}',
+                     open(os.path.join(META, "templates", "_helpers.tpl")).read())
+META_TAG_VERSION = (_V4_FLOOR.group(1) if _V4_FLOOR else "") or "5.0.0-rc.37"
+META_TAG = tag(META_TAG_VERSION)
 
 failures = []
 
@@ -449,7 +458,7 @@ def test_meta_platform():
     runs' arguments are as without it."""
     common = ["--set", "components.kagent.enabled=true", "--set", "components.agent-manager.enabled=true",
               "--set-json", 'tenants.platform.users=[{"apiGroup":"rbac.authorization.k8s.io","kind":"Group","name":"customer:everyone"}]',
-              *PLATFORM_TAG]
+              *META_TAG]
     on = [*on_.ON, *common]
     muster_floor = ["--set", "components.muster.versionRange=>=5.78.0-rc.1 <6.0.0-0"]
     below = ["--set", "components.muster.versionRange=>=5.75.0-rc.1 <6.0.0-0"]
@@ -494,17 +503,22 @@ def test_meta_platform():
                     "--organization-namespaces=none", f"--report-configmap={REPORT}"]
             check(args_ == want, f"{what}: {name} runs {want}, no --platform-namespaces ({args_})")
 
-    no_tag = [a for a in on if a not in PLATFORM_TAG]
+    no_tag = [a for a in on if a not in META_TAG]
     old_range = ["--set", "components.agent-manager.versionRange=>=4.6.0 <5.0.0"]
-    for what, extra in (("an agent-manager range starting at 4.6.0", old_range),
-                        ("an own tag 5.0.0-rc.36", tag("5.0.0-rc.36"))):
-        r = on_.meta(META, *no_tag, *muster_floor, *extra, *MOVE)
-        check(r.returncode != 0 and "has no --platform-namespaces" in r.stderr and "4.10.0-rc.1" in r.stderr and "5.0.0-rc.37" in r.stderr,
-              f"the organizations on, muster at the floor, {what}: the meta render fails naming the flag and both versions "
-              f"({r.stderr.strip()[-250:]})")
+    r = on_.meta(META, *no_tag, *muster_floor, *tag("5.0.0-rc.36"), *MOVE)
+    check(r.returncode != 0 and "has no --platform-namespaces" in r.stderr and "4.10.0-rc.1" in r.stderr and "5.0.0-rc.37" in r.stderr,
+          f"the organizations on, muster at the floor, an own tag 5.0.0-rc.36: the meta render fails naming the flag and both versions "
+          f"({r.stderr.strip()[-250:]})")
+    # An agent-manager range below the 4.x line's floor fails on the line
+    # before the connector move reads it.
+    r = on_.meta(META, *no_tag, *muster_floor, *old_range, *MOVE)
+    check(r.returncode != 0 and "admits a release below" in r.stderr,
+          f"the organizations on, muster at the floor, an agent-manager range starting at 4.6.0: the meta render fails on the agent chart line's floor "
+          f"({r.stderr.strip()[-250:]})")
+    core = META_TAG_VERSION.split("-")[0]
     for what, extra in (("the default agent-manager range", []),
-                        ("a branch build", tag("4.6.0-r0a1b2c3t20261210120000h0123abc")),
-                        ("5.0.0-rc.37", tag("5.0.0-rc.37"))):
+                        ("a branch build", tag(f"{core}-r0a1b2c3t20261210120000h0123abc")),
+                        (META_TAG_VERSION, META_TAG)):
         r = on_.meta(META, *no_tag, *muster_floor, *extra, *MOVE)
         check(r.returncode == 0, f"the organizations on, muster at the floor, {what}: the meta render passes ({r.stderr.strip()[-250:]})")
     r = on_.meta(META, *no_tag, *muster_floor)
@@ -518,7 +532,7 @@ def test_meta_platform():
 def main():
     for line, extra in LINES:
         nothing_new_while_empty(line, extra)
-        runs(line, extra, ORG_NAMESPACES if "3.x" in line else [])
+        runs(line, extra, [] if "2.x" in line else ORG_NAMESPACES)
     rbac()
     image_guard()
     kind_guards()

@@ -183,9 +183,6 @@ def assert_audience(chart: str) -> None:
     if audience(off) or default_agent_audience(off):
         fail("with the actor bearer off agent-manager or the default agent still gets an audience")
     ok("the actor bearer off: no muster.resourceIdentifier")
-    if audience(releases(chart, "--set", "agent-manager.agentChart.semver=>=2.5.0 <3.0.0")):
-        fail("an agent chart range below the chart floor still gets muster.resourceIdentifier")
-    ok("an agent chart range below the chart floor: no muster.resourceIdentifier")
     for floor, why in ((">=5.0.0-rc.52 <6.0.0-0", "an earlier release candidate"), (">=5.0.0-r0a1b2c3t20261218000000h0a1b2c3 <6.0.0-0", "a branch build")):
         if audience(releases(chart, "--set", f"components.agent-manager.versionRange={floor}")):
             fail(f"an agent-manager floor at {why} ({floor}) still gets muster.resourceIdentifier")

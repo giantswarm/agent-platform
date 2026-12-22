@@ -59,10 +59,11 @@ the run's ServiceAccount alone, one pair per namespace, and nowhere else:
 - the GitOps namespaces (agentManager.migration.gitopsNamespaces);
 - agentPlatformOrganizations.fluxNamespace while the run reads the
   organization namespaces: the 3.x preflight, the 3.x cut-over, the run by
-  hand of a connector move that names organization namespaces (3.x only,
-  giantswarm/giantswarm#39880); not on the 2.x line without a
-  preflight, not on the 3.x line after the cut-over (a connector move that
-  names none included), not with a remote target;
+  hand of a connector move that names organization namespaces (3.x and 4.x
+  only, giantswarm/giantswarm#39880), the 4.x cut-over the meta chart hands
+  on; not on the 2.x line without a preflight, not on the 3.x or 4.x line
+  after the cut-over (a connector move that names none included), not with a
+  remote target;
 - one pair where fluxNamespace is one of the GitOps namespaces;
 - a Flux namespace named null (YAML's null, unquoted) keeps the pair in it;
 - none with neither value, with the migration off or with agent-manager off.
@@ -79,6 +80,12 @@ renders, an own one that differs fails the render naming the key.
 Needs PyYAML. HELM selects the binary.
 
 Usage: verify-kustomization-reader.py META_CHART CONNECTIVITY_CHART
+
+An agent-manager below agent-platform.agentManager.agentChartV4Floor cannot
+render on the agent chart 4.x line: the meta chart renders here run on a copy
+whose line floors admit the older agent-manager ranges these checks pin
+(chart_line_floors.line_floor_copy), so their feature floors are what the
+render reads.
 """
 
 import os
@@ -87,6 +94,8 @@ import sys
 import tempfile
 
 import yaml
+
+from chart_line_floors import line_floor_copy
 
 HELM = os.environ.get("HELM", "helm")
 RELEASE_NS = "agent-platform"
@@ -101,16 +110,13 @@ RULES = [{"apiGroups": ["kustomize.toolkit.fluxcd.io"], "resources": ["kustomiza
 ROLE_REF = {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": NAME}
 AGENT_MANAGER = {"namespace": RELEASE_NS, "name": "agent-manager"}
 CREATE_FALSE = "agent-manager.serviceAccount.create is false without agent-manager.serviceAccount.name"
-# Neither of agent-manager's other grants names its ServiceAccount: tool
-# approval off (no release reader) and an own approval-binder list.
+# Neither of agent-manager's other grants names its ServiceAccount: muster off
+# (no tool approval, so no release reader, and no approval binder).
 # A remote target (gitops.target.kubeConfig): the organizations are not proven
 # on one, so the reader stays off, as the release reader does.
 REMOTE_TARGET = ["--set", "gitops.target.kubeConfig.secretRef.name=wc-kubeconfig", "--set", "gitops.target.name=wc",
                  "--set", "components.flux.enabled=false"]
-NO_OTHER_GRANT = ["--set", "agent-manager.muster.toolApproval.enabled=false",
-                  "--set", "muster.rbac.approvalBinder.subjects[0].kind=ServiceAccount",
-                  "--set", "muster.rbac.approvalBinder.subjects[0].name=binder",
-                  "--set", "muster.rbac.approvalBinder.subjects[0].namespace=muster"]
+NO_OTHER_GRANT = ["--set", "components.muster.enabled=false"]
 # The migrate run's reader.
 MIGRATE_RULES = [{"apiGroups": ["kustomize.toolkit.fluxcd.io"], "resources": ["kustomizations"], "verbs": ["get"]},
                  {"apiGroups": ["source.toolkit.fluxcd.io"], "resources": ["gitrepositories"], "verbs": ["get"]}]
@@ -120,6 +126,9 @@ PREFLIGHT = ["--set", f"agentManager.migration.preflightSemver={V3}"]
 # The 3.x line, set on the connectivity render: the meta chart's own 3.x line
 # needs the floors verify-agent-chart-line covers.
 LINE_V3 = ["--set", f"agent-manager.agentChart.semver={V3}"]
+# The 2.x line, set on the connectivity render: the meta chart hands it the
+# 4.x line, which reads the organization namespaces like 3.x.
+LINE_V2 = ["--set", "agent-manager.agentChart.semver=>=2.6.0 <3.0.0"]
 CUTOVER = ["--set", "agentManager.migration.cutover=true"]
 # The run by hand of a connector move (giantswarm/giantswarm#39880), with a migrate
 # image that has --moved-connectors, with and without organization namespaces.
@@ -328,22 +337,25 @@ def migrate_reader(chart, conn):
     # what, the meta chart's extra values, the connectivity render's, the namespaces of the reader
     cases = (
         ("the GitOps namespaces", gitops("flux-giantswarm", "flux-team"), [], ["flux-giantswarm", "flux-team"]),
-        ("the organizations in commit mode, the 3.x preflight", [*ORGS, *ORG_COMMIT, *PREFLIGHT], [], [ORG_FLUX_NS]),
+        ("the organizations in commit mode, the 3.x preflight", [*ORGS, *ORG_COMMIT, *PREFLIGHT], LINE_V2, [ORG_FLUX_NS]),
         ("the organizations in commit mode, the 3.x cut-over", [*ORGS, *ORG_COMMIT], [*LINE_V3, *CUTOVER], [ORG_FLUX_NS]),
+        ("the organizations in commit mode, the 4.x cut-over", [*ORGS, *ORG_COMMIT], CUTOVER, [ORG_FLUX_NS]),
+        ("the organizations in commit mode, the 4.x line after the cut-over (the run leaves them alone)",
+         [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [], ["flux-giantswarm"]),
         ("the organizations in commit mode, the 3.x line after the cut-over (the run leaves them alone)",
          [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], LINE_V3, ["flux-giantswarm"]),
         ("the organizations in commit mode, the 2.x line without a preflight (the run reads no organization namespace)",
-         [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [], ["flux-giantswarm"]),
+         [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], LINE_V2, ["flux-giantswarm"]),
         ("the organizations in commit mode, the 3.x line after the cut-over, a connector move that names organization namespaces",
          [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [*LINE_V3, *MOVE, *MOVE_ORGS], ["flux-giantswarm", ORG_FLUX_NS]),
         ("the organizations in commit mode, the 3.x line after the cut-over, a connector move that names none",
          [*ORGS, *ORG_COMMIT, *gitops("flux-giantswarm")], [*LINE_V3, *MOVE], ["flux-giantswarm"]),
-        ("fluxNamespace among the GitOps namespaces", [*ORGS, *COMMIT, *PREFLIGHT, *gitops(FLUX_NS, "flux-team")], [],
+        ("fluxNamespace among the GitOps namespaces", [*ORGS, *COMMIT, *PREFLIGHT, *gitops(FLUX_NS, "flux-team")], LINE_V2,
          [FLUX_NS, "flux-team"]),
         # A namespace name that YAML reads as null unquoted: the pair stays in it, not in the release namespace.
         ("a Flux namespace named null", [*ORGS, "--set-string", "agentPlatformOrganizations.fluxNamespace=null",
                                          "--set", "agentPlatformOrganizations.fluxSource.name=giantswarm-config", *PREFLIGHT],
-         [], ["null"]),
+         LINE_V2, ["null"]),
         ("neither value", [], [], []),
         ("the migration off", [*ORGS, *ORG_COMMIT, *PREFLIGHT, *gitops("flux-giantswarm"),
                                "--set", "agentManager.migration.enabled=false"], [], []),
@@ -355,11 +367,12 @@ def migrate_reader(chart, conn):
         check_migrate_reader(connectivity_docs(conn, values, what, *conn_extra), namespaces, what)
     what = "a remote target, the organizations in commit mode, the 3.x preflight"
     values = connectivity_values(meta(chart, *ORGS, *ORG_COMMIT, *PREFLIGHT, *gitops("flux-giantswarm"), *REMOTE_TARGET), what, "wc-")
-    check_migrate_reader(connectivity_docs(conn, values, what), ["flux-giantswarm"], what)
+    check_migrate_reader(connectivity_docs(conn, values, what, *LINE_V2), ["flux-giantswarm"], what)
 
 
 def main():
     chart, conn = sys.argv[1:3]
+    chart = line_floor_copy(chart)
 
     r = meta(chart, *ORGS, *COMMIT, *AM_FLOOR)
     on = connectivity_values(r, "on")

@@ -70,6 +70,14 @@
   from the meta chart's values), null renders none, a value outside the CRD's
   enums or an unknown key fails naming the key.
 
+The chart runs the agent chart 4.x line, which renders only from
+agent-platform.agentManager.agentChartV4Floor and, with muster on, only with
+muster at agent-platform.muster.agentApprovalFloor: every render here runs on
+a copy of the chart with agentChartV4Floor at 4.0.0 (LINE_FLOOR), so
+agent-manager's own feature floors below the real one are still exercised,
+and a muster below the agent approval floor is asserted refused rather than
+rendered with the binding off.
+
 Stdlib only (the CI image has no PyYAML): documents are matched by text.
 
 Usage: verify-tool-approval.py <meta chart dir> <connectivity chart dir>
@@ -666,17 +674,20 @@ def check_agent_manager_tool_approval() -> None:
         return block(hr, "      toolApproval:")
 
     am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
-    if release(["--set", am]).split() != ["toolApproval:", "enabled:", "false"]:
-        fail(f"below muster's agent approval floor agent-manager must bind no settings (toolApproval.enabled false):\n{release(['--set', am])}")
+    below = f"components.muster.versionRange=>=5.66.0 <{TEST_FLOORS['muster.agentApprovalFloor']}"
+    err = render_meta_fail(["--set", "components.agent-manager.enabled=true", "--set", am, "--set", below])
+    if f"admits a release below {TEST_FLOORS['muster.agentApprovalFloor']}" not in err:
+        fail(f"below muster's agent approval floor the 4.x line must be refused:\n{err}")
     on = release(["--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0"])
     if on.split() != ["toolApproval:", "enabled:", "true", "releaseNamespaces:", "-", "default"]:
         fail(f"from both floors agent-manager must bind approval settings, the platform's GitOps namespace trusted:\n{on}")
     if release(["--set", BELOW_MANAGER_APPROVAL]):
         fail("below agent-manager's tool approval floor its chart takes no muster.toolApproval")
-    own = release(["--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0", "--set", "agent-manager.muster.toolApproval.enabled=false"])
-    if "true" in own:
-        fail(f"an own agent-manager.muster.toolApproval.enabled must stand:\n{own}")
-    print("ok: agent-manager's muster.toolApproval.enabled is on from its floor and muster's, off below muster's, absent below its own, an own value stands")
+    err = render_meta_fail(["--set", "components.agent-manager.enabled=true", "--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0",
+                            "--set", "agent-manager.muster.toolApproval.enabled=false"])
+    if "agent-manager.muster.toolApproval.enabled is false" not in err:
+        fail(f"an own agent-manager.muster.toolApproval.enabled false must be refused on the 4.x line with muster on:\n{err}")
+    print("ok: agent-manager's muster.toolApproval.enabled is on from its floor and muster's, the 4.x line refused below muster's and with an own false, absent below its own")
 
 
 def check_session_bindings() -> None:
@@ -799,16 +810,31 @@ def check_approval() -> None:
 # Test values for the floors this file's checks need, set in a copy of the
 # chart in place of the chart's own. They sit above the floors of
 # components.muster.versionRange and components.agent-manager.versionRange,
-# so the default render is below every one of them.
-TEST_FLOORS = {"muster.governanceFloor": "5.90.0", "muster.agentApprovalFloor": "5.91.0",
+# so the default render is below every one of them, except the agent approval
+# floor: the 4.x line refuses a muster below it, so it sits below the default.
+TEST_FLOORS = {"muster.governanceFloor": "5.90.0", "muster.agentApprovalFloor": "5.80.0",
                "agentManager.toolApprovalFloor": "4.89.0", "muster.sessionBindingsPortFloor": "5.91.0",
                "muster.trustedClientsFloor": "5.94.0"}
+# agent-platform.agentManager.agentChartV4Floor on every copy of the chart.
+LINE_FLOOR = "4.0.0"
 BELOW_MANAGER_APPROVAL = f"components.agent-manager.versionRange=>=4.6.0 <{TEST_FLOORS['agentManager.toolApprovalFloor']}"
 
 # A muster below the trusted-clients floor and above the others: one that
 # issued handoff tickets without the workload review and the sign-in
 # confirmation.
 BELOW_TRUSTED = f"components.muster.versionRange=>=5.93.0 <{TEST_FLOORS['muster.trustedClientsFloor']}"
+
+
+def with_line_floor(meta_dir: str, dst: str) -> str:
+    """A copy of the meta chart with agentChartV4Floor at LINE_FLOOR."""
+    chart = os.path.join(dst, "agent-platform")
+    shutil.copytree(meta_dir, chart)
+    path = os.path.join(chart, "templates", "_helpers.tpl")
+    text, n = re.subn(r'(\{\{- define "agent-platform\.agentManager\.agentChartV4Floor" -\}\})[^{]*(\{\{- end -\}\})', r"\g<1>" + LINE_FLOOR + r"\g<2>", open(path).read())
+    if n != 1:
+        fail("agent-platform.agentManager.agentChartV4Floor: no one-line define")
+    open(path, "w").write(text)
+    return chart
 
 
 def with_test_floors(meta_dir: str, dst: str) -> str:
@@ -989,8 +1015,8 @@ def check_release_namespaces() -> None:
         fail(f"trusted without the default agent too: {got}")
     if (got := namespaces(["--set", musters, "--set", below])):
         fail(f"below agent-manager 4.1.0-rc.7 its chart takes no releaseNamespaces: {got}")
-    if (got := namespaces(["--set", am])):
-        fail(f"tool approval off (below muster's floor): no releaseNamespaces: {got}")
+    if (got := namespaces(["--set", am, "--set", "components.muster.enabled=false"])):
+        fail(f"tool approval off (muster off): no releaseNamespaces: {got}")
     print("ok: agent-manager trusts the platform's GitOps namespace with the approval settings of the agents rendered there (muster.toolApproval.releaseNamespaces) from 4.1.0-rc.7, an own list kept and added to, none below the floor or with tool approval off")
 
 
@@ -1238,12 +1264,13 @@ def render_meta_fail(args: list[str]) -> str:
 
 if __name__ == "__main__":
     META_DIR, CONN_DIR = sys.argv[1], sys.argv[2]
+    _tmp = tempfile.mkdtemp(prefix="verify-tool-approval-")
+    atexit.register(shutil.rmtree, _tmp, True)
+    META_DIR = with_line_floor(META_DIR, os.path.join(_tmp, "line"))
     governance_floor(META_DIR)
     check_unset_floors_keep_everything_off()
     check_floor_dependencies()
-    _tmp = tempfile.mkdtemp(prefix="verify-tool-approval-")
-    atexit.register(shutil.rmtree, _tmp, True)
-    META_DIR = with_test_floors(META_DIR, _tmp)
+    META_DIR = with_test_floors(META_DIR, os.path.join(_tmp, "floors"))
     FLOOR_RANGE = f"components.muster.versionRange=>={governance_floor(META_DIR)} <6.0.0-0"
     check_governance()
     check_write_like()

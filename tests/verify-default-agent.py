@@ -10,8 +10,12 @@
   agent-manager's agentChart.semver; its values are
   agents/default-agent/values.yaml with the derived muster.url, iconUrl,
   displayName and description (defaultAgent; the display name also in the
-  system message), toolset, labels and modelConfig.name. The range's floor is
-  at least 2.8.0, the agent chart that renders the Agent of kagent 2 (kagent.version).
+  system message), toolset, labels and modelConfig.name. The range is the
+  4.x line, the agent chart that renders the Agent of kagent 2. While
+  agent-platform.agentManager.agentChartV4Floor is unset (the agent-manager for
+  kagent 2 is not released, so the chart refuses the line) the renders run on
+  a copy of the chart with that floor at the floor of
+  components.agent-manager.versionRange.
 - The model: defaultAgent.modelConfig as modelConfig.name; unset,
   modelConfig.name "" (no follow label), and agent-manager gets
   defaultAgentModel.agent default-agent from
@@ -48,8 +52,10 @@
 
 usage: verify-default-agent.py <meta chart dir> <connectivity chart dir>
 """
+import atexit
 import json
 import os
+import re
 import pathlib
 import shutil
 import subprocess
@@ -63,8 +69,8 @@ HELM = os.environ.get("HELM") or "helm"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NAME = "default-agent"
 LABEL = {"agent-platform.giantswarm.io/managed-by": "agent-platform", "agent-platform.giantswarm.io/default": "true"}
-# The agent chart release that renders the Agent of kagent 2 (kagent.version, giantswarm/agent#164).
-AGENT_CHART_FLOOR = (2, 8, 0)
+# The agent chart line that renders the Agent of kagent 2.
+AGENT_CHART_LINE = ">=4.0.0 <5.0.0"
 PLATFORM = "https://github.com/giantswarm/agent-platform"
 SHA = "0123456789abcdef0123456789abcdef01234567"
 BASE = [
@@ -80,10 +86,12 @@ BASE = [
     "--set", "postgres.enabled=true",
 ]
 ON = ["--set", "components.kagent.enabled=true", "--set", "components.agent-manager.enabled=true"]
-FLOORS = ["--set", "components.agent-manager.versionRange=>=2.99.0 <3.0.0", "--set", "components.backstage.versionRange=>=3.99.0 <4.0.0"]
+FLOORS = ["--set", "components.agent-manager.versionRange=>=5.99.0 <6.0.0-0", "--set", "components.backstage.versionRange=>=3.99.0 <4.0.0"]
 # Below agent-platform.backstage.skillManagerFloor: the portal still gets its own list.
-LIST_FLOORS = ["--set", "components.agent-manager.versionRange=>=2.99.0 <3.0.0", "--set", "components.backstage.versionRange=>=3.31.0 <3.36.0"]
-# Below agent-platform.agentManager.skillManagerFloor, which the default range's floor now is.
+LIST_FLOORS = ["--set", "components.agent-manager.versionRange=>=5.99.0 <6.0.0-0", "--set", "components.backstage.versionRange=>=3.31.0 <3.36.0"]
+# Below agent-platform.agentManager.skillManagerFloor: on the 4.x line every
+# such agent-manager is below agent-platform.agentManager.agentChartV4Floor too, so
+# the render is refused and the paths below that floor are gone.
 BELOW = ["--set", "components.agent-manager.versionRange=>=2.23.0 <3.0.0"]
 SM_OFF = ["--set", "components.skill-manager.enabled=false"]
 SM_URL = "http://skill-manager.agent-platform.svc.cluster.local:8080"
@@ -147,12 +155,24 @@ def package(tmp: str, version: str, stamp: bool) -> str:
 
 
 values = yaml.safe_load(open(f"{META}/values.yaml"))
+_floor_def = re.compile(r'(\{\{- define "agent-platform\.agentManager\.agentChartV4Floor" -\}\})([^{]*)(\{\{- end -\}\})')
+_helpers = (pathlib.Path(META) / "templates/_helpers.tpl").read_text()
+_m = _floor_def.search(_helpers)
+if not _m:
+    fail("agent-platform.agentManager.agentChartV4Floor: no one-line define")
+elif not _m.group(2):
+    _tmp = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, _tmp, True)
+    _copy = f"{_tmp}/agent-platform"
+    shutil.copytree(META, _copy)
+    _am_floor = values["components"]["agent-manager"]["versionRange"].split()[0].lstrip(">=")
+    (pathlib.Path(_copy) / "templates/_helpers.tpl").write_text(_floor_def.sub(lambda m: m.group(1) + _am_floor + m.group(3), _helpers, count=1))
+    META = _copy
 semver = values["agent-manager"]["agentChart"]["semver"]
 if values["components"][NAME]["versionRange"] != semver:
     fail(f"components.{NAME}.versionRange {values['components'][NAME]['versionRange']!r} is not agent-manager.agentChart.semver {semver!r}: the default agent runs the agent chart line agent-manager composes")
-floor = tuple(int(x) for x in semver.split()[0].lstrip(">=").split("-")[0].split("."))
-if not semver.startswith(">=") or floor < AGENT_CHART_FLOOR or not semver.endswith("<3.0.0"):
-    fail(f"agent-manager.agentChart.semver {semver!r}: want a 2.x range from {'.'.join(map(str, AGENT_CHART_FLOOR))}, the first that renders the Agent of kagent 2")
+if semver != AGENT_CHART_LINE:
+    fail(f"agent-manager.agentChart.semver {semver!r}: want {AGENT_CHART_LINE!r}, the line that renders the Agent of kagent 2")
 helpers = (pathlib.Path(META) / "templates/_helpers.tpl").read_text()
 derived = helpers[helpers.index('{{- define "agent-platform.defaultAgent.derived" -}}'):]
 derived = derived[:derived.index("\n{{/*")]
@@ -195,7 +215,7 @@ checks = {
     "systemMessage carries no installation name": ("this installation is" in v["agent"]["systemMessage"], False),
     "muster.url": (v["muster"]["url"], "http://muster.agent-platform.svc.cluster.local:8090/mcp"),
     "modelConfig (unset: none, agent-manager sets it)": (v.get("modelConfig"), {"name": ""}),
-    "kagent.version (the Agent of kagent 2)": (v.get("kagent"), {"version": "2"}),
+    "no kagent block (the chart major picks the Agent's shape)": ("kagent" in v, False),
     "skills (the working tree is unstamped)": (v["skills"], []),
     "no global": ("global" in v, False),
 }
@@ -253,7 +273,8 @@ v = find(render(META, *ON, "--set", f"components.{NAME}.labels.team=x", "--set-s
 if v.get("labels") != {**LABEL, "team": "x"}:
     fail(f"{NAME}: components.{NAME}.labels drop or change managed-by/default on the Agent, or add nothing: {v.get('labels')!r}")
 # agent-manager fills the default agent's empty model once, from the release that takes the key.
-for what, args, want in (("below the floor", [*ON, *BELOW], None), ("the default floor", [*ON], {"agent": NAME}),
+refused(META, "admits a release below", *ON, *BELOW)
+for what, args, want in (("the default floor", [*ON], {"agent": NAME}),
                          ("from the floor", [*ON, *FLOORS], {"agent": NAME}),
                          ("the default agent off", [*ON, *FLOORS, "--set", f"components.{NAME}.enabled=false"], None)):
     got = find(render(META, *args), "HelmRelease", "agent-manager")["spec"]["values"].get("defaultAgentModel")
@@ -264,7 +285,7 @@ if (v["agent"]["displayName"], v["agent"]["description"]) != ("Swarmy", "Ask me.
     fail(f"{NAME}: defaultAgent.displayName/description are not its agent.displayName/description and the system message's name: {v['agent']!r}")
 refused(META, "displayName", *ON, "--set", "defaultAgent.displayName=")
 # agent-manager reports the portal's installation name (get_info installation) from its floor on.
-for what, args, want in (("below the floor", [*ON, *BELOW], None), ("the default floor", [*ON], "agent-platform"),
+for what, args, want in (("the default floor", [*ON], "agent-platform"),
                          ("from the floor", [*ON, *FLOORS], "agent-platform"),
                          ("backstage.installationName=lab", [*ON, *FLOORS, "--set", "backstage.installationName=lab"], "lab")):
     got = find(render(META, *args), "HelmRelease", "agent-manager")["spec"]["values"].get("installation")
@@ -427,13 +448,10 @@ if sm != [{"url": PLATFORM, "path": "skills"}]:
 # agent-manager: through the skill-manager from its floor on, else the deprecated URL list.
 objs = ["--set", "skillManager.sources[0].url=https://github.com/acme/skills", "--set", "skillManager.sources[0].ref=v1",
         "--set", "skillManager.sources[1].url=https://github.com/acme/skills", "--set", "skillManager.sources[1].path=x"]
-for what, args in (("below agent-platform.agentManager.skillManagerFloor", [*ON, *BELOW, *objs]), ("the skill-manager off", [*ON, *FLOORS, *SM_OFF, *objs])):
+for what, args in (("the skill-manager off", [*ON, *FLOORS, *SM_OFF, *objs]),):
     repositories, smv = am_skills(render(META, *args))
     if repositories != ["https://github.com/acme/skills"] or smv is not None:
         fail(f"agent-manager, {what}: skills.repositories {repositories!r}, skillManager {smv!r}; want skillManager.sources as URLs, once, no platform source, no skillManager")
-repositories, _ = am_skills(render(META, *ON, *BELOW, "--set", "agent-manager.skills.repositories[0]=https://github.com/acme/own"))
-if repositories != ["https://github.com/acme/own"]:
-    fail(f"agent-manager below the floor: its deprecated list does not replace skillManager.sources: {repositories!r}")
 for what, args in (("at the default floor", [*ON]), ("above the floor", [*ON, *FLOORS])):
     repositories, smv = am_skills(render(META, *args))
     if repositories != [] or smv != {"url": SM_URL}:
@@ -465,9 +483,6 @@ def http_rule(*peers: dict) -> dict:
     return {"from": [*CHART_PEERS, *peers], "ports": [{"port": "http", "protocol": "TCP"}]}
 
 
-v = sm_values(render(META, *ON, *BELOW))
-if v["networkPolicy"] != {"ingress": [http_rule(), METRICS_RULE]} or "serviceToken" in v:
-    fail(f"skill-manager below agent-manager's floor, all in one namespace: networkPolicy {v['networkPolicy']!r}, serviceToken {v.get('serviceToken')!r}; want the chart's rules alone and no token")
 docs = render(META, *ON, *FLOORS, *PORTAL, "--set", "components.backstage.targetNamespace=portal")
 v = sm_values(docs)
 if v["networkPolicy"] != {"ingress": [http_rule(*ns_peers("portal")), METRICS_RULE]} or "serviceToken" in v:

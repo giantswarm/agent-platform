@@ -91,6 +91,12 @@ Needs PyYAML and openssl. HELM selects the binary. Network: gsoci.azurecr.io,
 github.com (the envtest binaries, cached in .bin/).
 
 Usage: verify-organization-namespaces.py META_CHART CONNECTIVITY_CHART
+
+An agent-manager below agent-platform.agentManager.agentChartV4Floor cannot
+render on the agent chart 4.x line: the meta chart renders here run on a copy
+whose line floors admit the older agent-manager ranges these checks pin
+(chart_line_floors.line_floor_copy), so their feature floors are what the
+render reads.
 """
 
 import json
@@ -104,6 +110,8 @@ import yaml
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from apiserver import APIServer  # noqa: E402
+
+from chart_line_floors import line_floor_copy
 
 HELM = os.environ.get("HELM", "helm")
 NEW = "agent-platform.giantswarm.io/organization"
@@ -465,15 +473,17 @@ def check_meta(chart):
             ("token exchange before its schema", ["--set", "components.agent-manager.versionRange=>=3.0.0-rc.9 <4.0.0-0",
                                                   "--set", "agent-manager.github.tokenExchange.tokenEndpoint=https://muster.example.com/oauth/token"],
              "agent-manager.github.tokenExchange needs components.agent-manager.versionRange"),
+            # The three muster ranges below sit below the agent approval
+            # floor: the 4.x line refuses muster first.
             ("token exchange before provider App grant release", ["--set", "components.muster.versionRange=>=5.62.0 <6.0.0",
                                                                   "--set", "agent-manager.github.tokenExchange.tokenEndpoint=https://muster.example.com/oauth/token"],
-             "agent-manager.github.tokenExchange needs components.muster.versionRange"),
+             "moves the agents to agent chart 3.x or later, but components.muster.versionRange"),
             ("token exchange before the released broker", ["--set", "components.muster.versionRange=>=5.63.0-rc.1 <6.0.0-0",
                                                            "--set", "agent-manager.github.tokenExchange.tokenEndpoint=https://muster.example.com/oauth/token"],
-             "agent-manager.github.tokenExchange needs components.muster.versionRange"),
+             "moves the agents to agent chart 3.x or later, but components.muster.versionRange"),
             ("token exchange before Basic credential decoding", ["--set", "components.muster.versionRange=>=5.63.1 <6.0.0",
                                                                   "--set", "agent-manager.github.tokenExchange.tokenEndpoint=https://muster.example.com/oauth/token"],
-             "agent-manager.github.tokenExchange needs components.muster.versionRange"),
+             "moves the agents to agent chart 3.x or later, but components.muster.versionRange"),
             ("operation metadata on an older manager", ["--set", "components.agent-manager.versionRange=>=2.20.0 <3.0.0",
                                                         "--set", "agent-manager.credentials.operationsNamespace=credential-operations"],
              "agent-manager credential operations and GitHub token exchange need"),
@@ -506,8 +516,9 @@ def check_meta(chart):
              "agentPlatformOrganizations.fluxSource.name is required with fluxNamespace"),
             ("an own derived operator value", ["--set", "agent-platform-operator.platformNamespace=other"],
              "agent-platform-operator.platformNamespace (\"other\") differs from what the chart derives"),
+            # Below the agent approval floor the 4.x line refuses muster first.
             ("a muster floor below 5.58.0", ["--set", "components.muster.versionRange=>=5.57.0 <6.0.0"],
-             "agentPlatformOrganizations.enabled needs muster 5.58.0 or later, whose chart takes muster.mcpServerNamespaceSelector"),
+             "moves the agents to agent chart 3.x or later, but components.muster.versionRange"),
             # Organization admins and the organizations' Flux role write
             # connectors only behind muster's outbound guard (giantswarm/giantswarm#39603).
             ("a muster floor below 5.68.0-rc.1", ["--set", "components.muster.versionRange=5.67.0-rc.61"],
@@ -1242,6 +1253,7 @@ def prove_model_manager(chart):
 def main():
     global API
     meta_chart, chart = sys.argv[1:3]
+    meta_chart = line_floor_copy(meta_chart)
     check_meta(meta_chart)
     check_broker_egress(chart)
     check_default(chart)

@@ -3,9 +3,6 @@
 # agent.displayName and agent.description (defaultAgent), muster.url,
 # agent.iconUrl, toolset (preset:full), labels and modelConfig.name, and puts
 # the display name in place of `[[ .DisplayName ]]` in the system message.
-# The kagent this chart installs: the agent renders in kagent 2's shape.
-kagent:
-  version: "2"
 agent:
   # Shown as filters in the Dev Portal: broad everyday tasks, and part of
   # the platform rather than someone's own agent.

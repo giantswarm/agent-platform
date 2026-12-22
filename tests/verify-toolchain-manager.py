@@ -46,6 +46,12 @@ knows (agent-platform.toolchainManager.derived). Each case below pins one proper
 - examples/customer-bom.yaml pins the exact version and the pin reaches the OCIRepository.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
+
+An agent-manager below agent-platform.agentManager.agentChartV4Floor cannot
+render on the agent chart 4.x line: the meta chart renders here run on a copy
+whose line floors admit the older agent-manager ranges these checks pin
+(chart_line_floors.line_floor_copy), so their feature floors are what the
+render reads.
 """
 
 import os
@@ -55,6 +61,8 @@ import sys
 import tempfile
 
 import floors
+
+from chart_line_floors import line_floor_copy
 
 HELM = os.environ.get("HELM", "helm")
 NAME = "toolchain-manager"
@@ -445,4 +453,4 @@ def main(meta: str, connectivity: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1], sys.argv[2]))
+    sys.exit(main(line_floor_copy(sys.argv[1]), sys.argv[2]))

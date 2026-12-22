@@ -147,8 +147,7 @@ def chart_agent(meta):
     private = {"name": "private", "source": {"path": "s", **source(LISTED, SHARED)}}
     public = {"name": "public", "source": {"path": "s", "git": {
         "url": "https://github.com/giantswarm/agent-skills", "commit": "0" * 40}}}
-    # kagent.version "2": the Agent of kagent 2.0's CRDs, as the default agent renders it.
-    values = {"kagent": {"version": "2"}, "agent": {"description": "Shared private skill with a public source"},
+    values = {"agent": {"description": "Shared private skill with a public source"},
               "extraAgentSpec": {"skills": [private, public], "plugins": [{"source": source(LISTED, SHARED)}]}}
     r = subprocess.run([HELM, "template", "shared-test", f"{component['repository']}/agent", "--version", floor,
                         "--namespace", ORG_NS, "-f", "-"], input=yaml.safe_dump(values), capture_output=True, text=True)

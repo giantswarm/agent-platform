@@ -45,6 +45,12 @@ grants. Each case below pins one property:
   other than email, each only with the admission derived.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
+
+An agent-manager below agent-platform.agentManager.agentChartV4Floor cannot
+render on the agent chart 4.x line: the meta chart renders here run on a copy
+whose line floors admit the older agent-manager ranges these checks pin
+(chart_line_floors.line_floor_copy), so their feature floors are what the
+render reads.
 """
 
 import json
@@ -54,6 +60,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+from chart_line_floors import line_floor_copy
 
 HELM = os.environ.get("HELM", "helm")
 NAME = "workspace-manager"
@@ -323,4 +331,4 @@ def main(meta: str) -> int:
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(f"usage: {sys.argv[0]} <meta chart dir>")
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(line_floor_copy(sys.argv[1])))
