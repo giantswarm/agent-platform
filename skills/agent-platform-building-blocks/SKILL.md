@@ -69,6 +69,10 @@ mirrored by the platform. A session started in a workspace gets its own working 
 must be able to read every repository in it, checked at start with their own account. An agent can
 name a default workspace; New session and the Slack picker let the person choose.
 
+On installations with workspace-manager's own GitHub App enabled, the repository
+check can ask the person to connect GitHub in the browser. The stored permission
+survives manager restarts. Session Git access follows the Session's egress policy.
+
 **Suggest one** when the task spans the team's code ("find every service that still uses the old
 client", "change this across our repos"): the code is already there, and access is the person's own.
 

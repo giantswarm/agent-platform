@@ -1177,7 +1177,9 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | credentialApi.namespace | string | `"agent-platform-credential-api"` |  |
-| credentialApi.managers | list | `[]` | The managers agent-platform-operator binds to credential-api:manager in every organization namespace, as ServiceAccounts {namespace, name}: the meta chart derives them (agent-platform.operator.credentialApiManagers there), agent-manager and connector-manager while each is on. With the organizations on, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Empty: no binding is admitted. Never set it yourself. |
+| credentialApi.managers | list | `[]` | The managers agent-platform-operator binds to credential-api:manager in every organization namespace, as ServiceAccounts {namespace, name}: the meta chart derives them (agent-platform.operator.credentialApiManagers there). An entry with installationNamespace also gets a binding in that namespace. With the organizations on, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Empty: no binding is admitted. Never set it yourself. |
+| credentialApi.managerPort | int | `8080` | The port of credential-api's manager API, where agent-manager's egress goes: 8081 from credential-api 0.11, 8080 before. The meta chart derives it from components.credential-api.versionRange (agent-platform.credentialApi.managerPort there), and this default follows the meta chart's range. Never set it yourself. |
+| credentialApi.serviceAccount.name | string | `"credential-api"` | credential-api's ServiceAccount in credentialApi.namespace. Wherever a manager may open operations (credential-api:manager), it is bound to credential-api:writer: credential-api writes a person's Secret there by impersonating the person, and only Secret create and update. The meta chart derives it from credential-api.serviceAccount.name. Never set it yourself. |
 | global.registry | string | `"gsoci.azurecr.io"` |  |
 | global.imagePullSecrets | list | `[]` |  |
 | global.domain | string | `""` |  |
@@ -1354,7 +1356,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | kyvernoPolicyExceptions.cel.enabled | string | `"auto"` | `auto` (default) follows kyvernoPolicies.enabled; left at `auto` there, renders the policies.kyverno.io/v1 PolicyExceptions when policies.kyverno.io/v1/PolicyException is served on the cluster, with or without kyverno.io/v1; `true` / `false` force them on or off. |
 | hooks.kubectlImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.kubectlImage.repository | string | `"giantswarm/alpine-k8s"` |  |
-| hooks.kubectlImage.tag | string | `"1.37.4"` |  |
+| hooks.kubectlImage.tag | string | `"1.38.0"` |  |
 | hooks.opensslImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.opensslImage.repository | string | `"giantswarm/alpine-openssl"` |  |
 | hooks.opensslImage.tag | string | `"3.5.10"` |  |
@@ -1866,7 +1868,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | agentManager.migration.enabled | bool | `true` |  |
 | agentManager.migration.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentManager.migration.image.repository | string | `"giantswarm/agent-manager"` |  |
-| agentManager.migration.image.tag | string | `"4.6.0"` |  |
+| agentManager.migration.image.tag | string | `"4.12.0"` |  |
 | agentManager.migration.dryRun | bool | `false` | dry-run: the report and the diffs, nothing written — a rehearsal of one installation's cut-over before the real run. |
 | agentManager.migration.preflightSemver | string | `""` |  |
 | agentManager.migration.cutover | bool | `false` |  |
@@ -2007,6 +2009,17 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | workspace-manager.muster.mcpServer.auth.forwardToken | bool | `true` |  |
 | workspace-manager.muster.mcpServer.auth.requiredAudiences[0] | string | `"dex-k8s-authenticator"` |  |
 | workspace-manager.providers | list | `[]` |  |
+| skillManager.route.hostname | string | `""` |  |
+| skillManager.route.namespace | string | `""` |  |
+| skillManager.route.service | string | `""` |  |
+| skillManager.route.port | int | `8080` |  |
+| skillManager.route.name | string | `""` |  |
+| toolchainManager.connectRoute.hostname | string | `""` |  |
+| toolchainManager.connectRoute.pathPrefixes | list | `[]` |  |
+| toolchainManager.connectRoute.namespace | string | `""` |  |
+| toolchainManager.connectRoute.service | string | `""` |  |
+| toolchainManager.connectRoute.port | int | `8080` |  |
+| toolchainManager.connectRoute.name | string | `""` |  |
 | workspaceManager.route.enabled | bool | `true` |  |
 | workspaceManager.route.parentRefs | list | `[]` |  |
 | workspaceManager.grantKey.create | bool | `true` |  |
@@ -2041,7 +2054,7 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | backstage.configReload.enabled | bool | `true` |  |
 | backstage.configReload.image.registry | string | `"gsoci.azurecr.io"` |  |
 | backstage.configReload.image.name | string | `"giantswarm/kubectl"` |  |
-| backstage.configReload.image.version | string | `"v1.37.4"` |  |
+| backstage.configReload.image.version | string | `"v1.38.0"` |  |
 | mcp-kubernetes.fullnameOverride | string | `"mcp-kubernetes"` |  |
 | mcp-kubernetes.mcpKubernetes.oauth.enabled | bool | `true` |  |
 | mcp-kubernetes.kubernetesAudience | string | `"dex-k8s-authenticator"` |  |
@@ -2049,6 +2062,8 @@ The kagent block is open in the schema, so the template refuses a key under `kag
 | mcp-kubernetes.mcpServer.managementCluster | string | `""` |  |
 | mcp-kubernetes.mcpServer.displayName | string | `"Kubernetes"` |  |
 | mcp-kubernetes.mcpServer.description | string | `"Resources, events and pod logs of this installation's cluster, and the health of its workload clusters"` |  |
+| mcp-kubernetes.mcpServer.auth.grantScope | string | `"subject"` |  |
+| mcp-kubernetes.mcpServer.auth.authorizationServer | object | `{}` |  |
 | mcp-kubernetes.mcpServer.approval.rule | string | `"Ask"` |  |
 | mcp-kubernetes.mcpServer.approval.tools.get | string | `"Allow"` |  |
 | mcp-kubernetes.mcpServer.approval.tools.list | string | `"Allow"` |  |

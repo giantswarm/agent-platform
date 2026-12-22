@@ -177,7 +177,8 @@ def main(meta: str) -> int:
 
     wm_pin, muster_pin = bom_pin(NAME), bom_pin("muster")
     server = component_render(release(both, NAME), NAME, wm_pin)
-    must_have(server, ("kind: MCPServer", "    forwardToken: true\n    providerApps:\n      - github\n      - gitlab\n"),
+    must_have(server, ("kind: MCPServer", "    forwardToken: true\n",
+                       "    requiredAudiences:\n      - dex-k8s-authenticator\n", "    providerApps:\n      - github\n      - gitlab\n"),
               f"the {NAME} chart {wm_pin}'s MCPServer")
     if "authorizationServer:" in server:
         fail(f"the {NAME} chart {wm_pin} renders a pinned MCPServer beside the provider Apps:\n{server}")
@@ -208,7 +209,7 @@ def main(meta: str) -> int:
     ok("without an own issuer the github App's is <url>/apps/<app.id> with the instance's endpoints; an own scopes value stands")
 
     # --- own values -------------------------------------------------------------------------
-    pinned = helm(meta, [*BOTH, "--set", f"{AUTH}.provider=github"])
+    pinned = helm(meta, [*BOTH, "--set", "components.workspace-manager.versionRange=0.18.0", "--set", f"{AUTH}.provider=github"])
     if block(auth_block(pinned), "providerApps", 10) or re.search(r"^        name: (github|gitlab)$", block(muster_block(pinned), "providerApps", 6), re.M):
         fail("an own auth.provider derives workspace provider Apps")
     must_have(auth_block(pinned), ("          provider: github\n",), "the registration with an own pin")

@@ -321,8 +321,7 @@ def main(meta: str, connectivity: str) -> int:
         "  dependsOn:\n    - name: muster\n    - name: agent-platform-connectivity\n",
         f"    fullnameOverride: {NAME}\n",
         "    oauth:\n      baseURL: https://workspaces.ci.example.com\n      dex:\n        allowPrivateURLs: false\n      enabled: true\n",
-        "    muster:\n      mcpServer:\n        auth:\n          authorizationServer:\n"
-        "            issuer: https://github.com/apps/ci-agents\n          forwardToken: true\n          providerApps:\n          - github\n"
+        "    muster:\n      mcpServer:\n        auth:\n          forwardToken: true\n          providerApps:\n          - github\n"
         "          requiredAudiences:\n          - dex-k8s-authenticator\n        enabled: true\n",
         "    workspaces:\n      namespace: kagent\n",
         "    - kind: github\n      name: github\n",
@@ -335,7 +334,7 @@ def main(meta: str, connectivity: str) -> int:
         "    sessions:\n      cleanupAfter: 336h\n",
         "\n    global:\n",
     ), "the HelmRelease")
-    for absent in ("\n    signin:", "tokenExchange", "\n    sync:", "sizing:", "signInStore", "\n    networkPolicy:"):
+    for absent in ("\n    signin:", "tokenExchange", "\n    sync:", "sizing:", "signInStore", "\n    networkPolicy:", "\n          authorizationServer:"):
         if absent in hr:
             fail(f"the HelmRelease carries {absent.strip()!r}")
     refs = 0
@@ -371,7 +370,7 @@ def main(meta: str, connectivity: str) -> int:
         if key == ("HelmRelease", "kagent"):
             environment = block(block(on or "", "harness", 4), "env", 6)
             configured = environment
-            for name in ("GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GITLAB_HOST", "GLAB_CHECK_UPDATE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"):
+            for name in ("GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GITLAB_HOST", "GLAB_CHECK_UPDATE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2"):
                 entry = re.search(rf"^      - name: {name}\n(?:        .*\n)+", configured, re.M)
                 if not entry:
                     fail(f"workspace Harness lacks declared CLI setting {name}")
@@ -549,7 +548,12 @@ def main(meta: str, connectivity: str) -> int:
     if r.returncode != 0:
         fail(f"the {NAME} chart {pin} refuses the forwarded provider Apps:\n{r.stderr}")
     mcp = next((d for d in r.stdout.split("\n---\n") if re.search(r"^kind: MCPServer", d, re.M)), "")
-    must_have(mcp, ("  auth:\n    type: oauth\n    forwardToken: true\n    providerApps:\n      - github\n",), f"the {NAME} chart {pin}'s MCPServer")
+    must_have(block(mcp, "auth", 2), (
+        '    type: "oauth"\n',
+        "    forwardToken: true\n",
+        "    requiredAudiences:\n      - dex-k8s-authenticator\n",
+        "    providerApps:\n      - github\n",
+    ), f"the {NAME} chart {pin}'s MCPServer auth")
     for gone in ("authorizationServer", "forwardIdentity"):
         if gone in mcp:
             fail(f"the {NAME} chart {pin}'s MCPServer is still pinned ({gone})")
@@ -557,20 +561,22 @@ def main(meta: str, connectivity: str) -> int:
        f"the component chart {pin} renders forwardToken and providerApps [github], no authorizationServer and no forwardIdentity")
 
     # --- muster's pin, only on an own auth.provider (deprecated) -----------------------
-    own = documents(helm(meta, [*ON, "--set", f"{auth}.provider=gitlab", "--set", f"{auth}.authorizationServer.clientCredentialsSecretRef.name=gitlab-app"]))[("HelmRelease", NAME)]
+    legacy = [*ON, "--set", f"components.{NAME}.versionRange=0.18.0"]
+    must_fail(meta, [*ON, "--set", f"{auth}.provider=github"], "workspace-manager 0.19 requires provider Apps", "a legacy pin on the new chart")
+    own = documents(helm(meta, [*legacy, "--set", f"{auth}.provider=gitlab", "--set", f"{auth}.authorizationServer.clientCredentialsSecretRef.name=gitlab-app"]))[("HelmRelease", NAME)]
     must_have(own, ("              name: gitlab-app\n", "          provider: gitlab\n"), "the HelmRelease with an own provider and client Secret")
     if "providerApps" in own:
         fail("an own auth.provider still derives provider Apps beside the pin")
-    must_fail(meta, [*ON, "--set", f"{auth}.provider=bitbucket"], f'{auth}.provider "bitbucket" names no provider instance', "a provider naming no instance")
+    must_fail(meta, [*legacy, "--set", f"{auth}.provider=bitbucket"], f'{auth}.provider "bitbucket" names no provider instance', "a provider naming no instance")
     for flag in (f"{NAME}.providers[0].values.oauth=null", f"{NAME}.providers[0].values.oauth.clientSecret.key=secret"):
         must_fail(meta, [*ON, "--set", flag], "provider instance github has no values.oauth.clientSecret with key client-secret", f"no sign-in ({flag})")
     gazelle = documents(helm(meta, [*ON, "--set-json", f'{auth}.providerApps=["github"]']))[("HelmRelease", NAME)]
     must_have(gazelle, ("          providerApps:\n          - github\n",), "the HelmRelease with own provider Apps")
     if "provider: github" in gazelle:
         fail("own provider Apps still pin the registration")
-    pinned = documents(helm(meta, [*ON, "--set", f"{auth}.provider=github", "--set", f"{auth}.authorizationServer.issuer="]))[("HelmRelease", NAME)]
+    pinned = documents(helm(meta, [*legacy, "--set", f"{auth}.provider=github", "--set", f"{auth}.authorizationServer.issuer="]))[("HelmRelease", NAME)]
     must_have(pinned, ("            issuer: https://github.com/apps/123\n", "              name: workspace-github\n"), "the HelmRelease with an own provider and no own issuer")
-    must_fail(meta, [*ON, "--set", f"{auth}.authorizationServer.issuer=", "--set", f"{auth}.provider=gitlab",
+    must_fail(meta, [*legacy, "--set", f"{auth}.authorizationServer.issuer=", "--set", f"{auth}.provider=gitlab",
                      "--set", f"{auth}.authorizationServer.clientCredentialsSecretRef.name=gitlab-app"],
               f"{auth}.authorizationServer.issuer is empty and provider instance gitlab", "no issuer for a gitlab instance")
     for below in (">=0.9.0 <1.0.0", "0.9.0"):

@@ -210,7 +210,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agent-manager
-          tag: 4.6.0
+          tag: 4.12.0
       networkPolicy:
         egress:
           cidrs: []
@@ -244,10 +244,6 @@ spec:
         pathPrefix: /agent-manager
         timeouts:
           request: 100s
-      skillManager:
-        namespace: default
-        serviceTokenSecret: skill-manager-service-token
-        url: http://skill-manager.default.svc.cluster.local:8080
     agentPlatformOrganizations:
       apiHostnames: []
       enabled: false
@@ -383,7 +379,7 @@ spec:
         image:
           name: giantswarm/kubectl
           registry: gsoci.azurecr.io
-          version: v1.37.4
+          version: v1.38.0
       disabledExtensions:
       - page:gs/clusters
       - nav-item:gs/clusters
@@ -625,7 +621,7 @@ spec:
       kubectlImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-k8s
-        tag: 1.37.4
+        tag: 1.38.0
       opensslImage:
         registry: gsoci.azurecr.io
         repository: giantswarm/alpine-openssl
@@ -1179,6 +1175,19 @@ spec:
           enabled: true
       oauth:
         enabled: true
+        resourceServer:
+          requireResourceAccessTokens: false
+          trustedIssuers:
+          - acceptedTypHeaders:
+            - ""
+            - JWT
+            allowPrivateIPJWKSHosts:
+            - dex.ci.example.com
+            audiences:
+            - dex-k8s-authenticator
+            issuer: https://dex.ci.example.com
+            jwksURI: https://dex.ci.example.com/keys
+            openIDProvider: true
       observability:
         metrics:
           serviceMonitor:
@@ -2673,6 +2682,19 @@ spec:
       enabled: true
     oauth:
       enabled: true
+      resourceServer:
+        requireResourceAccessTokens: false
+        trustedIssuers:
+        - acceptedTypHeaders:
+          - ""
+          - JWT
+          allowPrivateIPJWKSHosts:
+          - dex.ci.example.com
+          audiences:
+          - dex-k8s-authenticator
+          issuer: https://dex.ci.example.com
+          jwksURI: https://dex.ci.example.com/keys
+          openIDProvider: true
     observability:
       metrics:
         serviceMonitor:
@@ -2832,6 +2854,15 @@ spec:
           - list_nodes
           - list_jobs
           - get_job
+          - get_serving_backend
+          - list_serving_backends
+          - list_downloaded_models
+          - get_downloaded_model
+          - list_served_models
+          - list_serving_presets
+          - search_model_catalog
+          - check_model_fit
+          - list_serving_nodes
           server: model-manager
         - role: skillManager
           safe:
@@ -2855,6 +2886,9 @@ spec:
           - get_vm_attestation
           server: vm-manager
         mode: trusted
+        roleFloors:
+          modelManager:
+          - add_serving_backend
       oauth:
         server:
           baseUrl: ""
@@ -2998,42 +3032,54 @@ spec:
       registry: gsoci.azurecr.io
     muster:
       mcpServer:
-        auth:
-          forwardToken: true
-          requiredAudiences:
-          - dex-k8s-authenticator
         enabled: true
     networkPolicy:
-      gatewayPeers:
-      - podSelector:
-          matchLabels:
-            app.kubernetes.io/name: muster
-      - podSelector:
-          matchLabels:
-            app.kubernetes.io/name: agentgateway
-      - podSelector:
-          matchLabels:
-            app.kubernetes.io/name: agent-manager
-      - namespaceSelector:
-          matchLabels:
-            kubernetes.io/metadata.name: kagent
-      ingressNamespaces: []
+      ingress:
+      - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: muster
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agentgateway
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent-manager
+        ports:
+        - port: http
+          protocol: TCP
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: alloy-metrics
+              app.kubernetes.io/name: alloy
+        ports:
+        - port: metrics
+          protocol: TCP
     oauth:
-      dex:
-        allowPrivateURLs: false
+      authorizationServer:
+        openIDProvider:
+          client:
+            id: skill-manager
+            secretKeyRef:
+              key: dex-client-secret
+              name: skill-manager-dex-client
+          issuer: https://dex.ci.example.com
       enabled: true
     observability:
+      metrics:
+        serviceMonitor:
+          enabled: false
+          interval: 60s
+          labels:
+            observability.giantswarm.io/tenant: giantswarm
       otel:
         endpoint: http://otlp-gateway.kube-system.svc:4317
         headers: X-Scope-OrgID=giantswarm
         protocol: grpc
-    serviceMonitor:
-      enabled: false
-      interval: 60s
-      labels:
-        observability.giantswarm.io/tenant: giantswarm
-    serviceToken:
-      secretName: skill-manager-service-token
     sources:
     - path: skills
       readOnly: true
@@ -3497,7 +3543,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=4.6.0 <5.0.0"
+    semver: ">=4.12.0 <5.0.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3547,7 +3593,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.15.0 <0.16.0"
+    semver: ">=0.18.0 <0.19.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3772,7 +3818,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=2.0.0 <3.0.0"
+    semver: ">=2.0.0 <2.2.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3797,7 +3843,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=5.78.0 <6.0.0"
+    semver: ">=5.80.1 <6.0.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3822,7 +3868,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=0.5.0 <0.6.0"
+    semver: ">=0.8.0 <0.9.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1

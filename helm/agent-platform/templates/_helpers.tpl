@@ -252,10 +252,13 @@ connectivity chart's admission policies admit these pairs and no other
   - agent-manager, with get on HelmReleases, while its tool approval is on
     (agent-platform.operator.approvalReader): it reads the agent's tool
     approval settings in the agent's release before it starts a Session;
-  - agent-manager and connector-manager, with credential-api:manager, each
+  - agent-manager, connector-manager and model-manager, with credential-api:manager, each
     while it and credential-api are on (agent-platform.operator.credentialApiManagers):
     they open credential-api operations for the organization's models,
-    egress policies and connectors.
+    egress policies and connectors; and credential-api's ServiceAccount
+    with credential-api:writer beside them, which writes the Secret of such
+    an operation by impersonating the person (Secret create and update, as a
+    person only).
 Empty while the operator keeps no bindings (agent-platform.operator.keepsBindings).
 Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray
 */}}
@@ -277,6 +280,8 @@ Usage: include "agent-platform.operator.additionalRoleBindings" . | fromJsonArra
 {{- $subjects = append $subjects (dict "kind" "ServiceAccount" "namespace" .namespace "name" .name) -}}
 {{- end -}}
 {{- $out = append $out (dict "clusterRoleName" "credential-api:manager" "subjects" $subjects) -}}
+{{- $writer := include "agent-platform.credentialApi.serviceAccount" $ | fromJson -}}
+{{- $out = append $out (dict "clusterRoleName" "credential-api:writer" "subjects" (list (dict "kind" "ServiceAccount" "namespace" $writer.namespace "name" $writer.name))) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -665,10 +670,83 @@ gets the same list (credentialApi.managers) and
 admits the binding. Empty unless the operator keeps additionalRoleBindings
 (agent-platform.operator.keepsBindings), credential-api is on and there is no
 remote target (agent-platform.targetSecretName: the organizations are not
-proven on a target); then agent-manager while it is on, connector-manager
-while it is on.
+proven on a target); then agent-manager, connector-manager and model-manager
+while each is on.
 Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 */}}
+{{/*
+credential-api's ServiceAccount, as JSON {namespace, name}: bound to
+credential-api:writer wherever a manager is bound to credential-api:manager.
+Usage: include "agent-platform.credentialApi.serviceAccount" . | fromJson
+*/}}
+{{- define "agent-platform.credentialApi.serviceAccount" -}}
+{{- dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .Values.components) "name" (dig "serviceAccount" "name" "credential-api" (index .Values "credential-api" | default dict)) | toJson -}}
+{{- end -}}
+
+{{/*
+The port of credential-api's manager API on its in-cluster Service: 8081, the
+listener of its own that credential-api's NetworkPolicy opens only to the
+managers' namespaces, from credential-api 0.11; 8080 while
+components.credential-api.versionRange admits an earlier release, which serves
+the manager API beside the page.
+Usage: include "agent-platform.credentialApi.managerPort" . | int
+*/}}
+{{- define "agent-platform.credentialApi.managerPort" -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "credential-api" "versionRange" "" .Values.components) -}}
+{{- if and $floor (semverCompare ">=0.11.0-0" $floor) }}8081{{ else }}8080{{ end -}}
+{{- end -}}
+
+{{/*
+The URL managers open credential-api operations at: its in-cluster Service on
+the manager port (agent-platform.credentialApi.managerPort).
+Usage: include "agent-platform.credentialApi.managerURL" .
+*/}}
+{{- define "agent-platform.credentialApi.managerURL" -}}
+{{- printf "http://credential-api.%s.svc:%s" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .Values.components) (include "agent-platform.credentialApi.managerPort" .) -}}
+{{- end -}}
+
+{{/*
+The namespaces credential-api's NetworkPolicy admits to the manager port
+(its networkPolicy.managerNamespaces), as a sorted JSON list: where the
+managers bound to credential-api:manager run. The managers the operator binds
+in every organization namespace (agent-platform.operator.credentialApiManagers),
+model-manager while it manages credentials
+(agent-platform.modelManager.credentialManagerEnabled) and agent-manager, which
+the connectivity chart binds in the platform's Agent namespace while it,
+credential-api and kagent are on.
+Usage: include "agent-platform.credentialApi.managerNamespaces" . | fromJsonArray
+*/}}
+{{- define "agent-platform.credentialApi.managerNamespaces" -}}
+{{- $out := list -}}
+{{- range include "agent-platform.operator.credentialApiManagers" . | fromJsonArray -}}
+{{- $out = append $out .namespace -}}
+{{- end -}}
+{{- if include "agent-platform.modelManager.credentialManagerEnabled" . -}}
+{{- $out = append $out (include "agent-platform.modelManager.credentialManager" . | fromJson).namespace -}}
+{{- end -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) -}}
+{{- $out = append $out (include "agent-platform.componentNamespace" (dict "root" . "name" "agent-manager")) -}}
+{{- end -}}
+{{- $out | uniq | sortAlpha | toJson -}}
+{{- end -}}
+
+{{/*
+How the installation's API server maps a person's ID token to a Kubernetes
+user, as a structured authentication issuer's claimMappings: the username
+claim is kagent.controller.auth.userIdClaim (email on Giant Swarm
+installations), the username and groups prefixes and the groups claim
+kagent.controller.authorization's usernamePrefix, groupsClaim and
+groupsPrefix, the values kagent-extensions maps people with.
+Usage: include "agent-platform.apiServerClaimMappings" . | fromJson
+*/}}
+{{- define "agent-platform.apiServerClaimMappings" -}}
+{{- $kagent := .Values.kagent | default dict -}}
+{{- $authz := dig "controller" "authorization" dict $kagent | default dict -}}
+{{- dict
+  "username" (dict "claim" (dig "controller" "auth" "userIdClaim" "email" $kagent) "prefix" (toString (dig "usernamePrefix" "" $authz)))
+  "groups" (dict "claim" (toString (dig "groupsClaim" "groups" $authz)) "prefix" (toString (dig "groupsPrefix" "" $authz))) | toJson -}}
+{{- end -}}
+
 {{- define "agent-platform.operator.credentialApiManagers" -}}
 {{- $out := list -}}
 {{- if and (include "agent-platform.operator.keepsBindings" .) (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (not (include "agent-platform.targetSecretName" .)) -}}
@@ -677,6 +755,9 @@ Usage: include "agent-platform.operator.credentialApiManagers" . | fromJsonArray
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
 {{- $out = append $out (include "agent-platform.connectorManager.serviceAccount" . | fromJson) -}}
+{{- end -}}
+{{- if include "agent-platform.modelManager.credentialManagerEnabled" . -}}
+{{- $out = append $out (include "agent-platform.modelManager.credentialManager" . | fromJson) -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -817,7 +898,10 @@ overwrite would hide a values file that still spells the old key.
     valkey release's Service (agent-platform.valkeyAddress), existingSecret and
     passwordKey from the Secret and key the valkey release authenticates its
     default user with (agent-platform.valkeySecretName / valkeyPasswordKey), so
-    the switch is one line. These are defaults, not the single-source rule
+    the switch is one line. While the installation declares
+    valkey.valkey.auth.aclUsers.klaus-gateway, the gateway logs in as that
+    user (username klaus-gateway, its passwordKey,
+    agent-platform.klausGateway.valkey). These are defaults, not the single-source rule
     above: an operator's own url (an out-of-band Valkey), Secret or key wins.
     And workspaces.toolsPrefix while workspaces are on: x_ and
     workspace-manager.muster.mcpServer.name and _ (x_workspace-manager_), the
@@ -885,7 +969,7 @@ overwrite would hide a values file that still spells the old key.
     controller.sessionToolImageRepositories comes from
     agent-platform.kagent.sessionToolImages.
   connector-manager: the login (oauth.resourceServer.authorizationServers,
-    and oauth.authorizationServer.openIDProvider where global.identity
+    oauth.resourceServer.trustedIssuers, and oauth.authorizationServer.openIDProvider where global.identity
     leaves it unset), muster's namespace and the
     namespaces muster serves, muster's public URL and callback path, the
     musterPeers and commit mode from muster's token broker
@@ -939,8 +1023,18 @@ overwrite would hide a values file that still spells the old key.
     atelet.imageCache.pinnedImages is NOT derived here: the kagent release's
     ConfigMap kagent-images feeds it through the HelmRelease's valuesFrom
     (components.substrate.valuesFromRefs), so no copy of a digest lives here.
-Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key) | fromJson
+Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson
 */}}
+{{- /* What muster and agent-manager take while connector-manager runs beside
+muster: their own connector writes refuse, naming the tools that write
+connectors instead. JSON, empty while either component is off.
+Usage: include "agent-platform.connectorManager.readOnlyWriters" $root */ -}}
+{{- define "agent-platform.connectorManager.readOnlyWriters" -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- dict "readOnly" true "message" "connector-manager writes connectors on this installation: call x_connector-manager_create_connector, x_connector-manager_update_connector or x_connector-manager_delete_connector." | toJson -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "agent-platform.componentDerivedValues" -}}
 {{- $derived := dict -}}
 {{- if eq .name "credential-api" -}}
@@ -952,9 +1046,13 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- $issuer := dig "global" "identity" "issuerUrl" "" $configuration | default $login.issuerURL -}}
 {{- $oauth := dict -}}
 {{- if not (dig "oauth" "issuer" "" $values) }}{{ $_ := set $oauth "issuer" $issuer }}{{ end -}}
-{{- $audiences := dig "global" "identity" "kubernetes" "audiences" list $configuration -}}
-{{- if and $audiences (not (dig "oauth" "kubernetesAudience" "" $values)) }}{{ $_ := set $oauth "kubernetesAudience" (first $audiences) }}{{ end -}}
 {{- $_ := set $derived "oauth" $oauth -}}
+{{- if dig "oauth" "kubernetesAudience" "" $values -}}
+{{- fail "credential-api.oauth.kubernetesAudience is gone: credential-api's sign-in token is for credential-api alone, and it writes a person's Secret by impersonating the person (credential-api.claimMappings, derived from kagent.controller.auth.userIdClaim and kagent.controller.authorization); see docs/credential-api.md" -}}
+{{- end -}}
+{{- if not (hasKey $values "claimMappings") -}}
+{{- $_ := set $derived "claimMappings" (include "agent-platform.apiServerClaimMappings" .root | fromJson) -}}
+{{- end -}}
 {{- range $removed := list "managers" "tenancy" "platformNamespace" "ownerLabels" "listingAccess" "namespaceSelector" "destinationList" "auditCapacity" "auditRetention" -}}
 {{- if hasKey $values $removed -}}
 {{- fail (printf "credential-api.%s is gone: credential-api takes credential values only, and Kubernetes RBAC decides where a manager may open operations (ClusterRole credential-api:manager, bound per namespace); see docs/credential-api.md" $removed) -}}
@@ -962,6 +1060,12 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- end -}}
 {{- if and (not (dig "valkey" "address" "" $values)) (eq (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) "true") -}}
 {{- $_ := set $derived "valkey" (dict "address" (include "agent-platform.valkeyServiceAddress" .root)) -}}
+{{- end -}}
+{{- /* From 0.11 the manager API has a port of its own, which credential-api's
+NetworkPolicy opens only to the managers' namespaces
+(agent-platform.credentialApi.managerNamespaces). An own list stands. */ -}}
+{{- if and (eq (include "agent-platform.credentialApi.managerPort" .root) "8081") (not (hasKey (dig "networkPolicy" dict $values) "managerNamespaces")) -}}
+{{- $_ := set $derived "networkPolicy" (dict "managerNamespaces" (include "agent-platform.credentialApi.managerNamespaces" .root | fromJsonArray)) -}}
 {{- end -}}
 {{- if not (dig "gatewayAPI" "parentRefs" list $values) -}}
 {{- $parents := dig "global" "gatewayApi" "parentRefs" list $configuration -}}
@@ -1010,6 +1114,11 @@ Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name"
 {{- if not (get $own $key) -}}{{- $_ := set $valkey $key $value -}}{{- end -}}
 {{- end -}}
 {{- if $own.keyPrefix -}}{{- $_ := set $valkey "keyPrefix" $own.keyPrefix -}}{{- end -}}
+{{- with include "agent-platform.mcpKubernetes.valkey" .root | fromJson -}}
+{{- if not $own.username -}}{{- $_ := set $valkey "username" .username -}}{{- end -}}
+{{- if not $own.existingSecret -}}{{- $_ := set $valkey "existingSecret" .secret -}}{{- end -}}
+{{- if not $own.secretKeyPassword -}}{{- $_ := set $valkey "secretKeyPassword" .passwordKey -}}{{- end -}}
+{{- end -}}
 {{- if and (not $own.url) (ne (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) "true") -}}
 {{- fail "mcp-kubernetes OAuth needs shared storage: enable the platform Valkey or set mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.url" -}}
 {{- end -}}
@@ -1049,13 +1158,17 @@ schema refuses the key. An installation's own rbac.namespaces stays. */ -}}
 {{- $_ := set $derived "flux" (dict "helmReleaseServiceAccount" $sa) -}}
 {{- /* agent-manager opens credential-api operations at credential-api's
 in-cluster Service, with a projected token for credential-api's audience, while
-credential-api is on and the agent-manager floor takes the key
-(agent-platform.agentManager.credentialApiFloor). Own values stand. */ -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api")) (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "agent-manager" "version" (include "agent-platform.agentManager.credentialApiFloor" .root))) -}}
-{{- $ownCredentials := dig "credentials" dict (index .root.Values "agent-manager" | default dict) -}}
+credential-api and the manager's downstream OAuth are on and the floor supports the operation
+schema from credential-api/client v0.8.0 (giantswarm/agent-manager#682 and
+#683). Own values stand. */ -}}
+{{- $managerFloor := include "agent-platform.semverRangeFloor" (dig "agent-manager" "versionRange" "" .root.Values.components) -}}
+{{- $manager := index .root.Values "agent-manager" | default dict -}}
+{{- $downstreamOAuth := and (dig "oauth" "enabled" false $manager) (dig "oauth" "downstream" "enabled" false $manager) -}}
+{{- if and $downstreamOAuth (include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api")) $managerFloor (semverCompare ">=4.9.0-rc.2 <5.0.0-0 || >=5.0.0-rc.41" $managerFloor) -}}
+{{- $ownCredentials := dig "credentials" dict $manager -}}
 {{- $credentials := dict -}}
 {{- if not $ownCredentials.apiURL -}}
-{{- $_ := set $credentials "apiURL" (printf "http://credential-api.%s.svc:8080" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components)) -}}
+{{- $_ := set $credentials "apiURL" (include "agent-platform.credentialApi.managerURL" .root) -}}
 {{- end -}}
 {{- if not $ownCredentials.audience -}}
 {{- $_ := set $credentials "audience" (dig "audience" "credential-api" (index .root.Values "credential-api" | default dict)) -}}
@@ -1204,6 +1317,9 @@ the same. */ -}}
 {{- $_ := set $derived "kagent" $amKagent -}}
 {{- $orgs := include "agent-platform.agentManager.organizations" .root | fromJson -}}
 {{- $_ := set $derived "tenants" $orgs.tenants -}}
+{{- with include "agent-platform.connectorManager.readOnlyWriters" .root -}}
+{{- $_ := set $derived "tenants" (mergeOverwrite (get $derived "tenants" | default dict) (dict "connectors" (fromJson .))) -}}
+{{- end -}}
 {{- /* Skills: through the skill-manager (skillManager.url) where it pins
 them (agent-platform.agentManager.viaSkillManager), else the deprecated
 in-process list of URLs (agent-platform.skills.repositories). */ -}}
@@ -1252,7 +1368,15 @@ agent-manager sets it, from the same release. */ -}}
 {{- /* And the managers the operator binds to credential-api:manager in
 every organization namespace (agent-platform.operator.credentialApiManagers):
 the connectivity chart's admission policies admit that binding from this list. */ -}}
-{{- $_ := set $derived "credentialApi" (dict "namespace" (dig "credential-api" "targetNamespace" "agent-platform-credential-api" .root.Values.components) "managers" (include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray)) -}}
+{{- $managers := include "agent-platform.operator.credentialApiManagers" .root | fromJsonArray -}}
+{{- if include "agent-platform.modelManager.credentialManagerEnabled" .root -}}
+{{- $modelManager := include "agent-platform.modelManager.credentialManager" .root | fromJson -}}
+{{- if not (has $modelManager $managers) -}}
+{{- $managers = append $managers $modelManager -}}
+{{- end -}}
+{{- end -}}
+{{- $writer := include "agent-platform.credentialApi.serviceAccount" .root | fromJson -}}
+{{- $_ := set $derived "credentialApi" (dict "namespace" $writer.namespace "serviceAccount" (dict "name" $writer.name) "managers" $managers "managerPort" (include "agent-platform.credentialApi.managerPort" .root | int)) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -1269,6 +1393,11 @@ manager's ServiceAccount there (workspace-manager/kagent-sessions-rbac.yaml). */
 {{- if ne $wmNs $connNs -}}
 {{- $_ := set $derived "workspaceManager" (dict "namespace" $wmNs) -}}
 {{- end -}}
+{{- end -}}
+{{- with include "agent-platform.workspaceManager.valkey" .root | fromJson -}}
+{{- $wm := get $derived "workspaceManager" | default dict -}}
+{{- $_ := set $wm "valkey" (pick . "namespace" "port") -}}
+{{- $_ := set $derived "workspaceManager" $wm -}}
 {{- end -}}
 {{- /* muster alone reaches the toolchain-manager's pods, while the component
 is on: an MCP backend entry, whose ingress policy the connectivity chart
@@ -1292,6 +1421,22 @@ chart's own admits its musterPeers alone
 {{- with $mcpBackends -}}
 {{- $_ := set $derived "networkPolicy" (dict "mcpBackends" .) -}}
 {{- end -}}
+{{- /* The skill-manager's authorization server on its own host
+(agent-platform.skillManager.route). */ -}}
+{{- with (include "agent-platform.skillManager.route" .root | fromJson) -}}
+{{- $_ := set $derived "skillManager" (dict "route" .) -}}
+{{- end -}}
+{{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
+{{- $_ := set $derived "modelManager" (dict "valkey" (pick . "namespace" "port")) -}}
+{{- end -}}
+{{- with include "agent-platform.modelManager.connectRoute" .root | fromJson -}}
+{{- $_ := set $derived "modelManager" (merge (get $derived "modelManager" | default dict) (dict "connectRoute" .)) -}}
+{{- end -}}
+{{- /* The toolchain-manager's connect flow on its own host, while it holds its
+people's GitHub grants (agent-platform.toolchainManager.connectRoute). */ -}}
+{{- with include "agent-platform.toolchainManager.connectRoute" .root | fromJson -}}
+{{- $_ := set $derived "toolchainManager" (dict "connectRoute" .) -}}
+{{- end -}}
 {{- /* agent-manager's egress to muster's session bindings port
 (agent-platform.muster.sessionBindings). */ -}}
 {{- with (include "agent-platform.muster.sessionBindings" .root | fromJson).sessionBindings -}}
@@ -1299,16 +1444,6 @@ chart's own admits its musterPeers alone
 {{- $_ := set $np "musterSessionBindingsPort" (int (dig "port" 8091 .)) -}}
 {{- $_ := set $np "musterSessionBindingsNamespace" (include "agent-platform.muster.namespace" $.root) -}}
 {{- $_ := set $derived "networkPolicy" $np -}}
-{{- end -}}
-{{- /* agent-manager's migrate run pins through the skill-manager too: its
-URL, its namespace and the service token's Secret, which the connectivity
-release generates (agent-platform.skillManager.serviceToken). */ -}}
-{{- if include "agent-platform.agentManager.viaSkillManager" .root -}}
-{{- $smRef := dict "url" (include "agent-platform.skillManager.url" .root) "namespace" (dig "skill-manager" "targetNamespace" "" .root.Values.components | default (include "agent-platform.targetNamespace" .root)) -}}
-{{- with include "agent-platform.skillManager.serviceToken" .root -}}
-{{- $_ := set $smRef "serviceTokenSecret" . -}}
-{{- end -}}
-{{- $_ := set $derived "agentManager" (dict "skillManager" $smRef) -}}
 {{- end -}}
 {{- /* The migrate run starts agent-manager's own release
 (agent-platform.agentManager.migrationImageTag). */ -}}
@@ -1417,7 +1552,7 @@ values stay those of a chart without it. */ -}}
 and its block keeps its default. */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" $.root "name" $block) -}}
 {{- with include "agent-platform.changeOver.kagentNamespace" (dict "root" $.root "block" $block) -}}
-{{- $_ := set $derived $block (dict "kagent" (dict "namespace" .)) -}}
+{{- $_ := set $derived $block (merge (get $derived $block | default dict) (dict "kagent" (dict "namespace" .))) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -1450,7 +1585,7 @@ own entry of that name would declare it twice: the render fails. */ -}}
 {{- $derived = include "agent-platform.toolchainManager.derived" .root | fromJson -}}
 {{- end -}}
 {{- if eq .name "connector-manager" -}}
-{{- $derived = include "agent-platform.connectorManager.derived" .root | fromJson -}}
+{{- $derived = include "agent-platform.connectorManager.derived" . | fromJson -}}
 {{- end -}}
 {{- if eq .name "skill-manager" -}}
 {{- /* The skill sources: the platform's first, then skillManager.sources
@@ -1459,38 +1594,47 @@ own entry of that name would declare it twice: the render fails. */ -}}
 {{- fail (printf "skill-manager.sources (%v) is set: the chart derives the skill-manager's sources from skillManager.sources — move the list there" .) -}}
 {{- end -}}
 {{- $_ := set $derived "sources" (include "agent-platform.skills.repositories" (dict "root" .root "consumer" "skill-manager") | fromJson).list -}}
-{{- /* Its callers' namespaces, which its own NetworkPolicy admits
-(agent-platform.skillManager.callerNamespaces), after the block's own. From
-agent-platform.skillManager.gatewayPeersFloor on, each is a gatewayPeers entry
-selecting the namespace, after the block's own peers (the chart's muster,
-agentgateway and agent-manager pods of its namespace when it sets none);
-below it, the chart has only ingressNamespaces. */ -}}
+{{- /* Its NetworkPolicy's ingress (networkPolicy.ingress, NetworkPolicyIngressRules),
+unless the block sets its own: the chart's two rules, with its callers'
+namespaces (agent-platform.skillManager.callerNamespaces) admitted next to the
+muster, agentgateway and agent-manager pods of its namespace on the http port,
+and alloy-metrics on the metrics port. */ -}}
 {{- $sm := index .root.Values "skill-manager" | default dict -}}
-{{- $own := dig "networkPolicy" "ingressNamespaces" list $sm -}}
-{{- $namespaces := concat $own (include "agent-platform.skillManager.callerNamespaces" .root | fromJson).list | uniq -}}
-{{- if include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "skill-manager" "version" (include "agent-platform.skillManager.gatewayPeersFloor" .root)) -}}
-{{- $peers := dig "networkPolicy" "gatewayPeers" list $sm | default list -}}
-{{- if not $peers -}}
+{{- if not (dig "networkPolicy" "ingress" list $sm) -}}
+{{- $from := list -}}
 {{- range $app := list "muster" "agentgateway" "agent-manager" -}}
-{{- $peers = append $peers (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" $app))) -}}
+{{- $from = append $from (dict "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" $app))) -}}
 {{- end -}}
+{{- range (include "agent-platform.skillManager.callerNamespaces" .root | fromJson).list -}}
+{{- $from = append $from (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .))) -}}
 {{- end -}}
-{{- range $namespaces -}}
-{{- $peers = append $peers (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .))) -}}
+{{- $connectivityNamespace := include "agent-platform.componentNamespace" (dict "root" .root "name" "agent-platform-connectivity") -}}
+{{- $skillManagerNamespace := include "agent-platform.componentNamespace" (dict "root" .root "name" "skill-manager") -}}
+{{- if ne $connectivityNamespace $skillManagerNamespace -}}
+{{- $from = append $from (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $connectivityNamespace)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "agentgateway"))) -}}
 {{- end -}}
-{{- $_ := set $derived "networkPolicy" (dict "gatewayPeers" $peers "ingressNamespaces" list) -}}
-{{- else -}}
-{{- $_ := set $derived "networkPolicy" (dict "ingressNamespaces" $namespaces) -}}
+{{- $metrics := dict "from" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" "kube-system")) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "alloy" "app.kubernetes.io/instance" "alloy-metrics")))) "ports" (list (dict "port" "metrics" "protocol" "TCP")) -}}
+{{- $_ := set $derived "networkPolicy" (dict "ingress" (list (dict "from" $from "ports" (list (dict "port" "http" "protocol" "TCP"))) $metrics)) -}}
 {{- end -}}
-{{- /* The platform's own bearer, agent-manager's migrate (no person), while
-agent-manager pins through it and OAuth is on: the Secret the connectivity
-release generates (agent-platform.skillManager.serviceToken). */ -}}
-{{- with include "agent-platform.skillManager.serviceToken" .root -}}
-{{- $ownToken := dig "serviceToken" "secretName" "" $sm -}}
-{{- if and $ownToken (ne $ownToken .) -}}
-{{- fail (printf "skill-manager.serviceToken.secretName (%s) differs from the Secret the platform generates for agent-manager's migrate (%s): leave it unset" $ownToken .) -}}
+{{- /* Its tokens, clients and GitHub grants on the platform Valkey as its own
+ACL user, while the installation declares that user
+(agent-platform.skillManager.valkey): the address, the user, the key prefix
+the user is limited to and the password from the Valkey's users Secret. A
+storage type the block sets itself is kept. Its NetworkPolicy then also lets
+it reach the Valkey, after the chart's own egress unless the block sets
+networkPolicy.egress. */ -}}
+{{- with include "agent-platform.skillManager.valkey" .root | fromJson -}}
+{{- if not (dig "oauth" "authorizationServer" "storage" "type" "" $sm) -}}
+{{- $valkey := include "agent-platform.valkeyACLUserStorage" . | fromJson -}}
+{{- $_ := set $derived "oauth" (dict "authorizationServer" (dict "storage" (dict "type" "valkey" "valkey" $valkey))) -}}
 {{- end -}}
-{{- $_ := set $derived "serviceToken" (dict "secretName" .) -}}
+{{- if not (dig "networkPolicy" "egress" list $sm) -}}
+{{- $toValkey := dict "to" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .namespace)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "valkey")))) "ports" (list (dict "port" (int .port) "protocol" "TCP")) -}}
+{{- $internet := dict "to" (list (dict "ipBlock" (dict "cidr" "0.0.0.0/0"))) "ports" (list (dict "port" 443 "protocol" "TCP")) -}}
+{{- $np := get $derived "networkPolicy" | default dict -}}
+{{- $_ := set $np "egress" (list $internet $toValkey) -}}
+{{- $_ := set $derived "networkPolicy" $np -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "agent-platform-operator" -}}
@@ -1593,6 +1737,12 @@ provider sign-in on, so the manager's callback URLs are the routed ones. */ -}}
 {{- with (include "agent-platform.workspaceManager.baseURL" .root) -}}
 {{- $_ := set $derived "oauth" (dict "baseURL" .) -}}
 {{- end -}}
+{{- with include "agent-platform.workspaceManager.valkey" .root | fromJson -}}
+{{- $oauth := get $derived "oauth" | default dict -}}
+{{- $valkey := include "agent-platform.valkeyACLUserStorage" . | fromJson -}}
+{{- $_ := set $oauth "authorizationServer" (dict "issuer" (include "agent-platform.workspaceManager.baseURL" $.root) "storage" (dict "type" "valkey" "valkey" $valkey)) -}}
+{{- $_ := set $derived "oauth" $oauth -}}
+{{- end -}}
 {{- /* The grant signing key: the block's own Secret reference, else the one
 the connectivity release creates with providers and oauth.enabled
 (workspaceManager.grantKey) — none without them, which the manager refuses. */ -}}
@@ -1645,7 +1795,11 @@ value that differs fails the render. */ -}}
 {{- if and (eq (dig "routing" "store" "" $kg) "valkey") (include "agent-platform.componentEnabled" (dict "root" .root "name" "valkey")) -}}
 {{- $own := dig "routing" "valkey" dict $kg -}}
 {{- $valkey := dict -}}
-{{- range $k, $v := dict "url" (include "agent-platform.valkeyAddress" .root) "existingSecret" (include "agent-platform.valkeySecretName" .root) "passwordKey" (include "agent-platform.valkeyPasswordKey" .root) -}}
+{{- $login := dict "url" (include "agent-platform.valkeyAddress" .root) "existingSecret" (include "agent-platform.valkeySecretName" .root) "passwordKey" (include "agent-platform.valkeyPasswordKey" .root) -}}
+{{- with include "agent-platform.klausGateway.valkey" .root | fromJson -}}
+{{- $login = dict "url" .address "username" .username "existingSecret" .secret "passwordKey" .passwordKey -}}
+{{- end -}}
+{{- range $k, $v := $login -}}
 {{- if and $v (not (dig $k "" $own)) -}}{{- $_ := set $valkey $k $v -}}{{- end -}}
 {{- end -}}
 {{- if $valkey -}}{{- $_ := set $derived "routing" (dict "valkey" $valkey) -}}{{- end -}}
@@ -1741,6 +1895,30 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- if and $secret (not (dig "aclUsers" "default" "passwordKey" "" $auth)) -}}
 {{- $_ := set $out "aclUsers" (dict "default" (dict "passwordKey" (include "agent-platform.valkeyPasswordKey" .root))) -}}
 {{- end -}}
+{{- /* The permissions of the clients' users (agent-platform.valkeyACLUsers,
+agent-platform.credentialApi.valkeyACLUser): the chart owns them, the
+installation declares the user and where its password is. A user without its
+password stops the Valkey, so nothing is declared here. */ -}}
+{{- $permissions := dict -}}
+{{- range (include "agent-platform.valkeyACLUsers" .root | fromJson).list -}}
+{{- with . -}}{{- $_ := set $permissions .username .permissions -}}{{- end -}}
+{{- end -}}
+{{- with include "agent-platform.credentialApi.valkeyACLUser" .root | fromJson -}}
+{{- $_ := set $permissions .username .permissions -}}
+{{- end -}}
+{{- /* A declared user no client logs in as (its component off, or below the
+version that has a named user) is denied everything: the Valkey chart refuses a
+user without permissions. */ -}}
+{{- range $username, $user := dig "aclUsers" dict $auth -}}
+{{- if not (or (eq $username "default") (hasKey $permissions $username) (dig "permissions" "" ($user | default dict))) -}}
+{{- $_ := set $permissions $username "resetchannels -@all" -}}
+{{- end -}}
+{{- end -}}
+{{- range $username, $p := $permissions -}}
+{{- $users := get $out "aclUsers" | default dict -}}
+{{- $_ := set $users $username (dict "permissions" $p) -}}
+{{- $_ := set $out "aclUsers" $users -}}
+{{- end -}}
 {{- $valkeyDerived := dict -}}
 {{- if $out -}}{{- $_ := set $valkeyDerived "auth" $out -}}{{- end -}}
 {{- $conversion := include "agent-platform.valkey.appendOnlyConversion" .root | fromJson -}}
@@ -1758,6 +1936,14 @@ the block otherwise: a klaus-gateway before 4.11.0 refuses it. */ -}}
 {{- $reader := dict "namespace" "" "matchLabels" (dict "app.kubernetes.io/name" "mcp-kubernetes") -}}
 {{- if not (has $reader $clients) -}}{{- $clients = append $clients $reader -}}{{- end -}}
 {{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
+{{- end -}}
+{{- range (include "agent-platform.valkeyACLUsers" .root | fromJson).list -}}
+{{- with . -}}
+{{- $clients := dig "ingress" "clients" (dig "ciliumNetworkPolicy" "ingress" "clients" list ($.root.Values.valkey | default dict)) (get $derived "ciliumNetworkPolicy" | default dict) -}}
+{{- $client := dict "namespace" (ternary "" .clientNamespace (eq .clientNamespace .namespace)) "matchLabels" (dict "app.kubernetes.io/name" .name) -}}
+{{- if not (has $client $clients) -}}{{- $clients = append $clients $client -}}{{- end -}}
+{{- $_ := set $derived "ciliumNetworkPolicy" (dict "ingress" (dict "clients" $clients)) -}}
+{{- end -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
 {{- $clients := dig "ciliumNetworkPolicy" "ingress" "clients" (dig "ciliumNetworkPolicy" "ingress" "clients" list (.root.Values.valkey | default dict)) $derived | deepCopy -}}
@@ -1884,6 +2070,17 @@ sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "muster" -}}
+{{- with include "agent-platform.connectorManager.readOnlyWriters" .root -}}
+{{- $_ := set $derived "muster" (mergeOverwrite (get $derived "muster" | default dict) (dict "coreTools" (dict "mcpserver" (fromJson .)))) -}}
+{{- end -}}
+{{- /* muster logs in to the platform Valkey as its own user while the
+installation declares it (agent-platform.muster.valkey), with the password the
+Valkey reads for that user; an own username stands. */ -}}
+{{- with include "agent-platform.muster.valkey" .root | fromJson -}}
+{{- if not (dig "muster" "oauth" "server" "storage" "valkey" "username" "" ($.root.Values.muster | default dict)) -}}
+{{- $_ := set $derived "muster" (mergeOverwrite (get $derived "muster" | default dict) (dict "oauth" (dict "server" (dict "storage" (dict "valkey" (dict "username" .username "existingSecret" .secret "secretKeyPassword" .passwordKey)))))) -}}
+{{- end -}}
+{{- end -}}
 {{- if and (not (dig "muster" "writesAsCaller" "kubernetesAudience" "" (.root.Values.muster | default dict))) (dig "identity" "kubernetes" "audiences" list (.root.Values.global | default dict)) -}}
 {{- $_ := set $derived "muster" (mergeOverwrite (get $derived "muster" | default dict) (dict "writesAsCaller" (dict "kubernetesAudience" (include "agent-platform.muster.kubernetesAudience" .root)))) -}}
 {{- end -}}
@@ -2000,6 +2197,14 @@ bound to muster-approval-decider by the muster chart in muster's namespace. */ -
 {{- $_ := set $derived "muster" (mergeOverwrite $muster (dict "oauth" (dict "mcpClient" (dict "postLoginRedirectAllowlist" .)))) -}}
 {{- end -}}
 {{- end -}}
+{{- if eq .name "model-manager" -}}
+{{- with include "agent-platform.modelManager.credentials" .root | fromJson -}}
+{{- $_ := set $derived "credentials" (pick . "apiURL" "audience") -}}
+{{- end -}}
+{{- with include "agent-platform.modelManager.organizations" .root | fromJson -}}
+{{- $_ := set $derived "organizations" .organizations -}}
+{{- end -}}
+{{- end -}}
 {{- if and (eq .name "model-manager") (not (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent"))) -}}
 {{- $_ := set $derived "kagent" (dict "disableWiring" true) -}}
 {{- end -}}
@@ -2014,8 +2219,27 @@ where the installation's models are. */ -}}
 {{- if and (eq .name "model-manager") (not (include "agent-platform.componentEnabled" (dict "root" .root "name" "muster"))) -}}
 {{- $_ := set $derived "muster" (dict "mcpServer" (dict "enabled" false)) -}}
 {{- end -}}
-{{- if and (eq .name "model-manager") (not (dig "muster" "oauth" "server" "enabled" true (.root.Values.muster | default dict))) -}}
+{{- if and (eq .name "model-manager") (not (dig "github" "oauthClient" "existingSecret" "" (index .root.Values "model-manager" | default dict))) (not (dig "muster" "oauth" "server" "enabled" true (.root.Values.muster | default dict))) -}}
 {{- $_ := set $derived "oauth" (dict "enabled" false) -}}
+{{- end -}}
+{{- if eq .name "model-manager" -}}
+{{- $model := index .root.Values "model-manager" | default dict -}}
+{{- $oauth := get $derived "oauth" | default dict -}}
+{{- $storage := dig "oauth" "storage" dict $model -}}
+{{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
+{{- $valkey := include "agent-platform.valkeyACLUserStorage" . | fromJson -}}
+{{- $storage = dict "type" "valkey" "valkey" $valkey -}}
+{{- if include "agent-platform.modelManager.usesTopLevelStorage" $.root -}}
+{{- $_ := set $oauth "storage" $storage -}}
+{{- else -}}
+{{- $_ := set $oauth "authorizationServer" (dict "storage" $storage) -}}
+{{- end -}}
+{{- $_ := set $derived "oauth" $oauth -}}
+{{- end -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "model-manager" "versionRange" "" .root.Values.components) -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver "2.2.0-rc.26")) 0) (gt (int (dig "replicaCount" 1 $model)) 1) (dig "enabled" (dig "oauth" "enabled" true $model) $oauth) (eq (dig "type" "" $storage) "valkey") (dig "valkey" "username" "" $storage) (dig "valkey" "keyPrefix" "" $storage) (not (hasKey (dig "jobs" dict $model) "shared")) -}}
+{{- $_ := set $derived "jobs" (dict "shared" true) -}}
+{{- end -}}
 {{- end -}}
 {{- if and (eq .name "substrate") (eq (include "agent-platform.substrateStore.crossplane" .root) "aws") -}}
 {{- $arn := include "agent-platform.substrateStore.awsRoleArn" .root -}}
@@ -2390,6 +2614,9 @@ receives it as oauth.baseURL, NOTES prints it. Empty when neither is set.
 {{- define "agent-platform.workspaceManager.baseURL" -}}
 {{- $wm := index .Values "workspace-manager" | default dict -}}
 {{- $url := dig "oauth" "baseURL" "" $wm -}}
+{{- if or (dig "github" "oauth" "client" "providerName" "" $wm) (dig "githubOAuth" "provider" "" $wm) -}}
+{{- $url = dig "oauth" "authorizationServer" "issuer" "" $wm | default $url -}}
+{{- end -}}
 {{- if and (not $url) .Values.global.domain -}}
 {{- $url = printf "https://%s.%s" ($wm.fullnameOverride | default "workspace-manager") .Values.global.domain -}}
 {{- end -}}
@@ -2480,37 +2707,43 @@ Usage: include "agent-platform.workspaceManager.musterPin" . | fromJson
 
 {{/*
 What the toolchain-manager release receives beyond its block, while
-components.toolchain-manager is on; each key the block sets stands:
-- auth.dex.issuerURL: global.identity.issuerUrl, else muster's login
-  (muster.muster.oauth.server.dex.issuerUrl, with the dex provider on); none
-  fails the render, since the chart would serve its tools unauthenticated;
-- auth.trustedAudiences: [global.identity.clientId, else the login's
-  clientId]; none fails the render;
-- auth.dex.caSecret: global.identity.ca (secretName, key default ca.crt), the
-  private CA of the issuer;
+components.toolchain-manager is on, in helm-mcp-lib's layout; each key the
+block sets stands:
+- oauth.resourceServer.trustedIssuers: one entry for the platform's login
+  (agent-platform.identity.dexTrustedIssuer), the ID tokens muster forwards as
+  every call's bearer: the issuer global.identity.issuerUrl, else muster's
+  login (muster.muster.oauth.server.dex.issuerUrl, with the dex provider on),
+  its audiences the login's client (global.identity.clientId, else the
+  login's clientId) followed by the cross-client audiences muster requests at
+  login (the block's muster.mcpServer.auth.requiredAudiences, else
+  global.identity.kubernetes.audiences), the issuer's CA global.identity.ca.
+  No issuer or no client fails the render: without a trusted issuer the chart
+  serves its tools to anyone who reaches the Service. An own trustedIssuers
+  list replaces the derived one;
+- with github.oauth.client.id, the manager holding its people's GitHub
+  grants itself (agent-platform.toolchainManager.ownGrants):
+  oauth.authorizationServer.enabled, .issuer
+  (agent-platform.managerIssuer) and .openIDProvider, the platform's Dex
+  (the login's issuer, the CA of global.identity.ca) with the manager's own
+  client toolchain-manager and its secret in toolchain-manager-dex-client
+  (key dex-client-secret), the connect flow's sign-in; oauth.storage on the
+  platform Valkey as its own ACL user (agent-platform.toolchainManager.valkey);
 - muster.mcpServer.enabled: whether the muster component is on (the
   MCPServer CRD ships with it), forced false while it is off;
 - github.grantApp: while workspaces are on, the workspace-manager's provider
   App of kind github (agent-platform.workspaceManager.providerApps), so muster
   attaches the person's grant of the installation's agents GitHub App in
   X-Muster-Grant-<instance> and one grant serves both registrations;
-- muster.mcpServer.authorizationServer, deprecated: the registration pinned to
-  that App while the workspace-manager's own is
-  (agent-platform.workspaceManager.musterPin): its issuer, GitHub's endpoints
-  on the instance's url (default https://github.com) and, on github.com, the
-  iss GitHub names (https://github.com/login/oauth), and the App's client
-  Secret (client-id, client-secret) in the workspace-manager's namespace;
 - sources: the block's sources followed by additionalSources, while
   additionalSources names any; a repository named twice fails the render;
-- muster.mcpUrl, muster's MCP endpoint (agent-platform.musterMcpUrl), and
-  muster.agentManagerToolsPrefix, x_<agent-manager's MCPServer name>_ while
-  agent-manager and muster are on, else empty (deprecate_toolchain then not
-  served), from the toolchain-manager floor
-  agent-platform.toolchainManager.deprecateFloor;
 - klausGateway.url, klaus-gateway's Service, and klausGateway.audience, its
   reviews.audience, while the gateway takes the manager's notices and asks
   (agent-platform.toolchainManager.reviews), else nothing (the manager then
   posts nothing).
+muster.mcpServer.auth.requiredAudiences itself comes from
+agent-platform.identity.defaults. The keys of the toolchain-manager line
+before 0.8.0 (auth.*, muster.mcpServer.requiredAudiences), which its chart
+refuses from 0.8.0, fail the render naming the key that replaces them.
 Emits JSON, {} while the component is off.
 Usage: include "agent-platform.toolchainManager.derived" . | fromJson
 */}}
@@ -2518,54 +2751,68 @@ Usage: include "agent-platform.toolchainManager.derived" . | fromJson
 {{- $out := dict -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "toolchain-manager") -}}
 {{- $tm := index .Values "toolchain-manager" | default dict -}}
+{{- $range := toString (dig "toolchain-manager" "versionRange" "" .Values.components) -}}
+{{- with include "agent-platform.semverRangeFloor" $range -}}
+{{- if lt ((semver .).Compare (semver (include "agent-platform.toolchainManager.layoutFloor" $))) 0 -}}
+{{- fail (printf "components.toolchain-manager.versionRange %q admits toolchain-manager %s, whose values schema refuses the helm-mcp-lib layout this chart renders (github.oauth, observability.metrics.serviceMonitor): raise its floor to %s or later" $range . (include "agent-platform.toolchainManager.layoutFloor" $)) -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $tm "auth" -}}
+{{- fail "toolchain-manager.auth is the layout of toolchain-manager before 0.8.0, which 0.8.0 refuses: remove it. The chart derives oauth.resourceServer.trustedIssuers from the platform's login; name another issuer or audience in an own toolchain-manager.oauth.resourceServer.trustedIssuers list" -}}
+{{- end -}}
+{{- if hasKey (dig "muster" "mcpServer" dict $tm | default dict) "requiredAudiences" -}}
+{{- fail "toolchain-manager.muster.mcpServer.requiredAudiences is refused from toolchain-manager 0.8.0: move it to toolchain-manager.muster.mcpServer.auth.requiredAudiences (default global.identity.kubernetes.audiences)" -}}
+{{- end -}}
 {{- $identity := dig "identity" dict (.Values.global | default dict) -}}
-{{- $server := dig "muster" "oauth" "server" dict (.Values.muster | default dict) -}}
-{{- $login := dict -}}
-{{- if and (dig "enabled" true $server) (eq (toString (dig "provider" "dex" $server)) "dex") -}}
-{{- $login = dig "dex" dict $server -}}
-{{- end -}}
-{{- $ownDex := dig "auth" "dex" dict $tm | default dict -}}
-{{- $dex := dict -}}
-{{- $issuer := toString ($ownDex.issuerURL | default ($identity.issuerUrl | default ($login.issuerUrl | default ""))) -}}
-{{- if not $issuer -}}
-{{- fail "components.toolchain-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or toolchain-manager.auth.dex.issuerURL; without an issuer the chart serves its tools to anyone who reaches the Service" -}}
-{{- end -}}
-{{- if not $ownDex.issuerURL -}}{{- $_ := set $dex "issuerURL" $issuer -}}{{- end -}}
-{{- with $identity.ca -}}
-{{- if and .secretName (not (dig "caSecret" "name" "" $ownDex)) -}}
-{{- $_ := set $dex "caSecret" (dict "name" .secretName "key" (.key | default "ca.crt")) -}}
-{{- end -}}
-{{- end -}}
-{{- $auth := dict -}}
-{{- with $dex -}}{{- $_ := set $auth "dex" . -}}{{- end -}}
-{{- if not (dig "auth" "trustedAudiences" list $tm) -}}
-{{- $client := toString ($identity.clientId | default ($login.clientId | default "")) -}}
-{{- if not $client -}}
-{{- fail "components.toolchain-manager needs the platform's OAuth client: set global.identity.clientId (or muster.muster.oauth.server.dex.clientId), or toolchain-manager.auth.trustedAudiences" -}}
-{{- end -}}
-{{- $_ := set $auth "trustedAudiences" (list $client) -}}
-{{- end -}}
-{{- with $auth -}}{{- $_ := set $out "auth" . -}}{{- end -}}
 {{- $ownMcp := dig "muster" "mcpServer" dict $tm | default dict -}}
+{{- if or $ownMcp.authorizationServer (dig "auth" "authorizationServer" dict $ownMcp) -}}
+{{- fail "toolchain-manager no longer accepts a GitHub App pinned in muster.mcpServer.auth.authorizationServer: remove the pin and set toolchain-manager.github.oauth.client, or use a Muster GitHub provider App during migration" -}}
+{{- end -}}
+{{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
+{{- $issuer := toString ($identity.issuerUrl | default ($login.issuerURL | default "")) -}}
+{{- if not (dig "oauth" "resourceServer" "trustedIssuers" list $tm) -}}
+{{- if not $issuer -}}
+{{- fail "components.toolchain-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or toolchain-manager.oauth.resourceServer.trustedIssuers; without a trusted issuer the chart serves its tools to anyone who reaches the Service" -}}
+{{- end -}}
+{{- $client := toString ($identity.clientId | default ($login.clientID | default "")) -}}
+{{- if not $client -}}
+{{- fail "components.toolchain-manager needs the platform's OAuth client: set global.identity.clientId (or muster.muster.oauth.server.dex.clientId), or toolchain-manager.oauth.resourceServer.trustedIssuers" -}}
+{{- end -}}
+{{- $required := dig "kubernetes" "audiences" list $identity -}}
+{{- if hasKey (dig "auth" dict $ownMcp | default dict) "requiredAudiences" -}}{{- $required = $ownMcp.auth.requiredAudiences | default list -}}{{- end -}}
+{{- $entry := include "agent-platform.identity.dexTrustedIssuer" (dict "issuer" $issuer "audiences" (prepend $required $client | uniq) "identity" $identity) | fromJson -}}
+{{- $_ := set $out "oauth" (dict "resourceServer" (dict "trustedIssuers" (list $entry))) -}}
+{{- end -}}
+{{- if include "agent-platform.toolchainManager.ownGrants" . -}}
+{{- $oauth := get $out "oauth" | default dict -}}
+{{- $ownAS := dig "oauth" "authorizationServer" dict $tm | default dict -}}
+{{- $as := dict -}}
+{{- if not (hasKey $ownAS "enabled") -}}{{- $_ := set $as "enabled" true -}}{{- end -}}
+{{- if not $ownAS.issuer -}}
+{{- with include "agent-platform.managerIssuer" (dict "root" . "name" "toolchain-manager") -}}{{- $_ := set $as "issuer" . -}}{{- end -}}
+{{- end -}}
+{{- if and (eq (toString ($identity.type | default "dex")) "dex") (not (dig "openIDProvider" "client" "id" "" $ownAS)) -}}
+{{- $provider := dict "client" (dict "id" "toolchain-manager" "secretKeyRef" (dict "name" "toolchain-manager-dex-client" "key" "dex-client-secret")) -}}
+{{- if and $issuer (not (dig "openIDProvider" "issuer" "" $ownAS)) -}}{{- $_ := set $provider "issuer" $issuer -}}{{- end -}}
+{{- with dig "ca" "secretName" "" $identity -}}
+{{- $_ := set $provider "certificateAuthority" (dict "secretKeyRef" (dict "name" . "key" (dig "ca" "key" "ca.crt" $identity))) -}}
+{{- end -}}
+{{- $_ := set $as "openIDProvider" $provider -}}
+{{- end -}}
+{{- with $as -}}{{- $_ := set $oauth "authorizationServer" . -}}{{- end -}}
+{{- with include "agent-platform.toolchainManager.valkey" . | fromJson -}}
+{{- if not (dig "oauth" "storage" "type" "" $tm) -}}
+{{- $_ := set $oauth "storage" (dict "type" "valkey" "valkey" (include "agent-platform.valkeyACLUserStorage" . | fromJson)) -}}
+{{- end -}}
+{{- end -}}
+{{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
+{{- end -}}
 {{- $mcp := dict -}}
 {{- $musterOn := include "agent-platform.componentEnabled" (dict "root" . "name" "muster") -}}
 {{- if not $musterOn -}}
 {{- $_ := set $mcp "enabled" false -}}
 {{- else if not (hasKey $ownMcp "enabled") -}}
 {{- $_ := set $mcp "enabled" true -}}
-{{- end -}}
-{{- if and $musterOn (not $ownMcp.authorizationServer) (dig "enabled" false (.Values.workspaces | default dict)) -}}
-{{- $pin := include "agent-platform.workspaceManager.musterPin" . | fromJson -}}
-{{- if and $pin.provider $pin.secretName $pin.issuer -}}
-{{- $url := "https://github.com" -}}
-{{- range (index .Values "workspace-manager" | default dict).providers -}}
-{{- if eq (toString .name) $pin.provider -}}{{- $url = trimSuffix "/" (toString ((.values | default dict).url | default $url)) -}}{{- end -}}
-{{- end -}}
-{{- $ns := dig "workspace-manager" "targetNamespace" "" .Values.components | default (include "agent-platform.targetNamespace" .) -}}
-{{- $as := dict "issuer" $pin.issuer "authorizationEndpoint" (printf "%s/login/oauth/authorize" $url) "tokenEndpoint" (printf "%s/login/oauth/access_token" $url) "clientCredentialsSecretRef" (dict "name" $pin.secretName "namespace" $ns "clientIdKey" "client-id" "clientSecretKey" "client-secret") -}}
-{{- if eq $url "https://github.com" -}}{{- $_ := set $as "expectedIssuer" "https://github.com/login/oauth" -}}{{- end -}}
-{{- $_ := set $mcp "authorizationServer" $as -}}
-{{- end -}}
 {{- end -}}
 {{- if and $musterOn (dig "enabled" false (.Values.workspaces | default dict)) (not (dig "github" "grantApp" "" $tm)) -}}
 {{- $names := (include "agent-platform.workspaceManager.providerApps" . | fromJson).names | default list -}}
@@ -2575,26 +2822,7 @@ Usage: include "agent-platform.toolchainManager.derived" . | fromJson
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- $muster := dict -}}
-{{- with $mcp -}}{{- $_ := set $muster "mcpServer" . -}}{{- end -}}
-{{- /* deprecate_toolchain asks agent-manager through muster, as the person,
-which agents and Sessions use a toolchain: muster's MCP endpoint and
-agent-manager's tool prefix, empty while either is off (the tool is then not
-served). Only while the floor of components.toolchain-manager.versionRange
-takes the keys (agent-platform.toolchainManager.deprecateFloor). */ -}}
-{{- $tmFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "toolchain-manager" "versionRange" "" .Values.components) | default "0.0.0") "" -}}
-{{- if ge ((semver $tmFloor).Compare (semver (include "agent-platform.toolchainManager.deprecateFloor" .))) 0 -}}
-{{- $ownMuster := dig "muster" dict $tm | default dict -}}
-{{- if not (hasKey $ownMuster "mcpUrl") -}}{{- $_ := set $muster "mcpUrl" (include "agent-platform.musterMcpUrl" .) -}}{{- end -}}
-{{- if not (hasKey $ownMuster "agentManagerToolsPrefix") -}}
-{{- $amPrefix := "" -}}
-{{- if and $musterOn (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) -}}
-{{- $amPrefix = printf "x_%s_" (dig "muster" "mcpServer" "name" "agent-manager" (index .Values "agent-manager" | default dict)) -}}
-{{- end -}}
-{{- $_ := set $muster "agentManagerToolsPrefix" $amPrefix -}}
-{{- end -}}
-{{- end -}}
-{{- with $muster -}}{{- $_ := set $out "muster" . -}}{{- end -}}
+{{- with $mcp -}}{{- $_ := set $out "muster" (dict "mcpServer" .) -}}{{- end -}}
 {{- with (include "agent-platform.toolchainManager.reviews" . | fromJson) -}}
 {{- $ownKg := dig "klausGateway" dict $tm | default dict -}}
 {{- $kgValues := dict -}}
@@ -2699,6 +2927,13 @@ Usage: include "agent-platform.toolchainManager.mcpBackend" . | fromJson
 {{- $_ := set $out "ports" (append $out.ports (int .)) -}}
 {{- $_ := set $out "metrics" true -}}
 {{- end -}}
+{{- /* The data plane serves its connect route
+(agent-platform.toolchainManager.connectRoute); from another namespace than
+the manager's it is no pod of the namespace the entry admits. */ -}}
+{{- $connNs := include "agent-platform.componentNamespace" (dict "root" . "name" "agent-platform-connectivity") -}}
+{{- if and (include "agent-platform.toolchainManager.ownGrants" .) (ne $connNs $ns) -}}
+{{- $_ := set $out "additionalPeers" (list (dict "namespace" $connNs "matchLabels" (dict "app.kubernetes.io/name" "agentgateway"))) -}}
+{{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -2706,17 +2941,23 @@ Usage: include "agent-platform.toolchainManager.mcpBackend" . | fromJson
 {{/*
 The issuer the connector-manager validates ID tokens of, while its OAuth is on
 (oauth.enabled, the chart's default): its own
-oauth.authorizationServer.openIDProvider.issuer, else
-global.identity.issuerUrl, else muster's login
-(agent-platform.identity.musterLogin). Empty with its OAuth off or no issuer
-named.
+oauth.authorizationServer.openIDProvider.issuer, else the forwarded global
+identity (the component's issuer overrides the platform's). Without a platform
+issuer, the Dex provider gets muster's login directly, ahead of global values.
+Empty with its OAuth off or no issuer named.
 Usage: include "agent-platform.connectorManager.issuer" .
 */}}
 {{- define "agent-platform.connectorManager.issuer" -}}
 {{- $cm := index .Values "connector-manager" | default dict -}}
 {{- if dig "oauth" "enabled" true $cm -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
-{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $cm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
+{{- $identity := dig "identity" dict (.Values.global | default dict) -}}
+{{- $provider := dig "oauth" "authorizationServer" "openIDProvider" dict $cm | default dict -}}
+{{- $issuer := dig "global" "identity" "issuerUrl" "" $cm | default $identity.issuerUrl -}}
+{{- if and (not $identity.issuerUrl) $login.issuerURL (eq ($provider.type | default ($identity.type | default "dex")) "dex") -}}
+{{- $issuer = $login.issuerURL -}}
+{{- end -}}
+{{- $provider.issuer | default $issuer | default ($login.issuerURL | default "") -}}
 {{- end -}}
 {{- end -}}
 
@@ -2763,21 +3004,28 @@ chart's default):
   trailing slash, as ID tokens name it], unless the block lists its own:
   helm-mcp-lib requires it while oauth.authorizationServer.enabled is false,
   connector-manager's default;
+- oauth.resourceServer.trustedIssuers: the Dex issuer, keys endpoint, token
+  headers, audiences and CA needed to accept the person's ID token. An
+  installation's own list stands, including an empty one;
 - oauth.authorizationServer.openIDProvider.issuer and .client.id from muster's
   login (agent-platform.identity.musterLogin), each only where the block and
   global.identity leave it unset and for the dex provider (the block's
   openIDProvider.type, else global.identity.type, else dex), as
   agent-platform.identity.applyLayout fills model-manager's. connector-manager
   is a resource server only: no client Secret, no authorization server
-  issuer. The chart reads global.identity itself, the issuer's CA
-  (global.identity.ca) included, and derives the trusted issuer's audiences
-  from the client and global.identity.kubernetes.audiences;
+  issuer. The chart reads global.identity itself;
   muster.mcpServer.auth.requiredAudiences comes from
-  agent-platform.identity.defaults. Nothing derives oauth.encryptionKey or
-  credentials.apiURL: connector-manager's chart generates its own key from
-  0.2.0-rc.10 (giantswarm/connector-manager#74); an own
-  oauth.encryptionKey.secretKeyRef stands, and an earlier release candidate
-  with credentials.apiURL needs one;
+  agent-platform.identity.defaults. Nothing derives oauth.encryptionKey:
+  connector-manager's chart generates its own key from 0.2.0-rc.10
+  (giantswarm/connector-manager#74); an own oauth.encryptionKey.secretKeyRef
+  stands, and an earlier release candidate needs one with credential-api on;
+- credentials.apiURL (agent-platform.credentialApi.managerURL),
+  credentials.audience (credential-api.audience) and
+  networkPolicy.credentialAPI, the egress to credential-api's pods on the
+  manager port (agent-platform.credentialApi.managerPort), while the operator
+  binds connector-manager to credential-api:manager
+  (agent-platform.operator.credentialApiManagers). With an own
+  credentials.apiURL nothing of these is derived;
 - muster.mcpServer.enabled: false while muster is off (the MCPServer CRD
   ships with it), and nothing below;
 - namespaces.default, muster's namespace (muster.muster.namespace, else its
@@ -2791,10 +3039,28 @@ chart's default):
   change-over is on (agent-platform.changeOver) and muster serves it
   (agent-platform.muster.servesPlatformPublic), absent otherwise: new
   Public connectors then go there, except one that forwards the person's
-  identity, and without it they stay in muster's namespace. An own value
-  that differs fails the render (an own empty namespaces.default or
-  namespaces.public is unset): the manager would write connectors muster
-  does not serve, or the change-over's connectors in the wrong place;
+  identity, and without it they stay in muster's namespace;
+  namespaces.flux, agentPlatformOrganizations.fluxNamespace, the namespace
+  whose Flux Kustomizations (agent-platform-operator's agents-<name> and
+  public-agents-<name>) connector-manager follows into an organization
+  namespace by spec.targetNamespace to commit an organization's connector
+  (commit mode, giantswarm/connector-manager#86), while the organizations
+  are on (agent-platform.organizations.on), fluxNamespace is set, there is
+  no remote target (agent-platform.targetSecretName, as for agent-manager's
+  Kustomization reader, agent-platform.agentManager.kustomizationReader)
+  and the floor of components.connector-manager.versionRange, as Flux reads
+  it and with its prerelease (agent-platform.connectorManager.takesFluxNamespace),
+  is agent-platform.connectorManager.fluxNamespaceFloor or later; absent
+  otherwise, and an organization namespace then has no commit target. An
+  own namespaces.flux is checked with muster off too, and an own empty one
+  is dropped (components.connector-manager.omitEmptyKeys).
+  connector-manager's own release renders the Role (list on Kustomizations)
+  and RoleBinding in that namespace, as the same tenant identity the
+  connectivity release renders agent-manager's reader there with. An own
+  value that differs fails the render (an own empty namespaces.default,
+  namespaces.public or namespaces.flux is unset): the manager would write
+  connectors muster does not serve, the change-over's connectors in the
+  wrong place, or follow Kustomizations the organizations do not have;
 - muster.url and muster.oauthCallbackPath, muster's
   oauth.mcpClient.publicUrl and callbackPath, while mcpClient is on: the
   redirect URI a connector's OAuth client registers;
@@ -2813,12 +3079,13 @@ chart's default):
   the manager fails the render, as do more than one audience and another
   secret key. With OAuth off, or without the client, commit mode stays off.
 Emits JSON, {} while the component is off.
-Usage: include "agent-platform.connectorManager.derived" . | fromJson
+Usage: include "agent-platform.connectorManager.derived" (dict "root" . "values" $vals) | fromJson
 */}}
 {{- define "agent-platform.connectorManager.derived" -}}
 {{- $out := dict -}}
+{{- $cm := .values -}}
+{{- with .root -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "connector-manager") -}}
-{{- $cm := index .Values "connector-manager" | default dict -}}
 {{- $identity := dig "identity" dict (.Values.global | default dict) -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
 {{- $oauthOn := dig "oauth" "enabled" true $cm -}}
@@ -2831,13 +3098,16 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- if not $issuer -}}
 {{- fail "components.connector-manager needs the platform's login: set global.identity.issuerUrl (or muster.muster.oauth.server.dex.issuerUrl), or connector-manager.oauth.authorizationServer.openIDProvider.issuer; with oauth.enabled the chart validates every token against that issuer" -}}
 {{- end -}}
-{{- $oauth := dict -}}
-{{- if not (dig "resourceServer" "authorizationServers" list $ownOauth) -}}
-{{- $_ := set $oauth "resourceServer" (dict "authorizationServers" (list (trimSuffix "/" $issuer))) -}}
+{{- $issuer = trimSuffix "/" $issuer -}}
+{{- $resourceServer := dict -}}
+{{- $ownResourceServer := dig "resourceServer" dict $ownOauth | default dict -}}
+{{- if not $ownResourceServer.authorizationServers -}}
+{{- $_ := set $resourceServer "authorizationServers" (list $issuer) -}}
 {{- end -}}
 {{- $ownProvider := dig "authorizationServer" "openIDProvider" dict $ownOauth | default dict -}}
+{{- $isDex := eq (toString ($ownProvider.type | default ($identity.type | default "dex"))) "dex" -}}
 {{- $provider := dict -}}
-{{- if and $login (eq (toString ($ownProvider.type | default ($identity.type | default "dex"))) "dex") -}}
+{{- if and $login $isDex -}}
 {{- if and $login.issuerURL (not $ownProvider.issuer) (not $identity.issuerUrl) -}}
 {{- $_ := set $provider "issuer" $login.issuerURL -}}
 {{- end -}}
@@ -2845,10 +3115,98 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- $_ := set $provider "client" (dict "id" $login.clientID) -}}
 {{- end -}}
 {{- end -}}
+{{- $effectiveIdentity := dig "global" "identity" dict $cm -}}
+{{- $effectiveType := $ownProvider.type | default ($effectiveIdentity.type | default "dex") -}}
+{{- $mayOverrideTrust := false -}}
+{{- $trustInputs := list "oauth.enabled" "oauth.authorizationServer.enabled"
+      "oauth.authorizationServer.openIDProvider.type" "oauth.authorizationServer.openIDProvider.issuer"
+      "oauth.authorizationServer.openIDProvider.client.id" "oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef"
+      "oauth.resourceServer.trustedIssuers" "oauth.resourceServer.requireResourceAccessTokens"
+      "global.identity.type" "global.identity.issuerUrl" "global.identity.clientId"
+      "global.identity.ca.secretName" "global.identity.ca.key" "global.identity.kubernetes.audiences"
+      "muster.mcpServer.auth.requiredAudiences" -}}
+{{- range (dig "valuesFromRefs" list (index .Values.components "connector-manager")) -}}
+{{- /* Flux resolves references later. Nonliteral data can assign additional
+     keys through Helm's parser. Escaped dots are part of a key, so treat
+     them like slashes here. Strip indexes before comparing each path with
+     the trust inputs and their ancestors. */ -}}
+{{- $path := replace "\\." "/" (.targetPath | default "") -}}
+{{- $segment := "[A-Za-z0-9_/-]+([[][0-9]{1,5}[]])*" -}}
+{{- if not (and (eq .literal true) (regexMatch (printf "^%s([.]%s)*$" $segment $segment) $path)) -}}
+{{- $mayOverrideTrust = true -}}
+{{- end -}}
+{{- $path = regexReplaceAll "[[][0-9]{1,5}[]]" $path "" -}}
+{{- range $input := $trustInputs -}}
+{{- if or (hasPrefix (printf "%s." $input) (printf "%s." $path)) (hasPrefix (printf "%s." $path) (printf "%s." $input)) -}}
+{{- $mayOverrideTrust = true -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if and (not $mayOverrideTrust) (eq $effectiveType "dex") (not (hasKey $ownResourceServer "trustedIssuers")) (not $ownResourceServer.requireResourceAccessTokens) -}}
+{{- /* helm-mcp-lib 0.10 requires explicit trust. Preserve the Dex ID tokens
+     that its earlier OpenID Provider fallback accepts. */ -}}
+{{- $effectiveProvider := mergeOverwrite (deepCopy $ownProvider) $provider -}}
+{{- $trustedIssuer := $effectiveProvider.issuer | default ($effectiveIdentity.issuerUrl | default "") | trimSuffix "/" -}}
+{{- $clientID := dig "client" "id" "" $effectiveProvider | default ($effectiveIdentity.clientId | default "") -}}
+{{- $kubeAudiences := dig "kubernetes" "audiences" list $effectiveIdentity -}}
+{{- $audienceCandidates := concat (list $clientID) $kubeAudiences -}}
+{{- $audiences := $audienceCandidates | compact | uniq -}}
+{{- if not $audiences -}}
+{{- fail "connector-manager's derived Dex trust needs a client ID or Kubernetes audiences: set global.identity.clientId or global.identity.kubernetes.audiences" -}}
+{{- end -}}
+{{- /* connector-manager checks this only for an implicit issuer. Keep the
+     registration's requested audiences within the trust derived here. */ -}}
+{{- range (dig "muster" "mcpServer" "auth" "requiredAudiences" list $cm | default $kubeAudiences) -}}
+{{- if not (has . $audienceCandidates) -}}
+{{- fail (printf "connector-manager.muster.mcpServer.auth.requiredAudiences names %s, which the derived Dex issuer does not accept (it accepts %s): set connector-manager.oauth.resourceServer.trustedIssuers with every required audience" . (toJson $audiences)) -}}
+{{- end -}}
+{{- end -}}
+{{- if $trustedIssuer -}}
+{{- if not $ownResourceServer.authorizationServers -}}
+{{- $_ := set $resourceServer "authorizationServers" (list $trustedIssuer) -}}
+{{- end -}}
+{{- /* The old library trims a trailing slash for the keys URI after
+     connector-manager has normalized the token issuer. */ -}}
+{{- $entry := dict "issuer" $trustedIssuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $trustedIssuer)) "openIDProvider" true "audiences" $audiences
+      "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $trustedIssuer).hostname) -}}
+{{- $ca := dig "certificateAuthority" "secretKeyRef" dict $ownProvider | default dict -}}
+{{- if $ca.name -}}
+{{- $key := required "connector-manager.oauth.authorizationServer.openIDProvider.certificateAuthority.secretKeyRef.key is required with its name" (dig "key" "ca.crt" $ca) -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $ca.name "key" $key)) -}}
+{{- else if dig "ca" "secretName" "" $effectiveIdentity -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $effectiveIdentity.ca.secretName "key" ($effectiveIdentity.ca.key | default "ca.crt"))) -}}
+{{- end -}}
+{{- $_ := set $resourceServer "trustedIssuers" (list $entry) -}}
+{{- end -}}
+{{- end -}}
+{{- $oauth := dict -}}
+{{- with $resourceServer -}}{{- $_ := set $oauth "resourceServer" . -}}{{- end -}}
 {{- with $provider -}}{{- $_ := set $oauth "authorizationServer" (dict "openIDProvider" .) -}}{{- end -}}
 {{- with $oauth -}}{{- $_ := set $out "oauth" . -}}{{- end -}}
 {{- end -}}
-{{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
+{{- /* An own URL may name another port or Service, so the egress is derived
+with the URL only. */ -}}
+{{- $networkPolicy := dict -}}
+{{- if and (not (dig "credentials" "apiURL" "" $cm)) (has (include "agent-platform.connectorManager.serviceAccount" . | fromJson) (include "agent-platform.operator.credentialApiManagers" . | fromJsonArray)) -}}
+{{- $_ := set $out "credentials" (dict "apiURL" (include "agent-platform.credentialApi.managerURL" .) "audience" (dig "audience" "credential-api" (index .Values "credential-api" | default dict))) -}}
+{{- $credentialPeer := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" (include "agent-platform.credentialApi.serviceAccount" . | fromJson).namespace)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "credential-api")) -}}
+{{- $_ := set $networkPolicy "credentialAPI" (dict "peers" (list $credentialPeer) "port" (include "agent-platform.credentialApi.managerPort" . | int)) -}}
+{{- end -}}
+{{- /* namespaces.flux, checked with muster off too: an own value then reaches
+the release unchanged, and nothing is derived without muster. */ -}}
+{{- $musterOn := include "agent-platform.componentEnabled" (dict "root" . "name" "muster") -}}
+{{- $flux := "" -}}
+{{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) | default "" | toString -}}
+{{- if and $musterOn (include "agent-platform.organizations.on" .) $fluxNs (not (include "agent-platform.targetSecretName" .)) (include "agent-platform.connectorManager.takesFluxNamespace" .) -}}
+{{- $flux = $fluxNs -}}
+{{- end -}}
+{{- $ownFlux := "" -}}
+{{- $ownFluxRaw := dig "namespaces" "flux" nil $cm -}}
+{{- if not (kindIs "invalid" $ownFluxRaw) -}}{{- $ownFlux = toString $ownFluxRaw -}}{{- end -}}
+{{- if and $ownFlux (ne $ownFlux $flux) -}}
+{{- fail (printf "connector-manager.namespaces.flux (%s) differs from the Flux namespace the chart derives (%q: agentPlatformOrganizations.fluxNamespace while muster and the organizations are on, without a remote target and with a connector-manager range whose floor is %s or later, its prerelease included, else none): leave connector-manager.namespaces.flux unset" $ownFlux $flux (include "agent-platform.connectorManager.fluxNamespaceFloor" .)) -}}
+{{- end -}}
+{{- if not $musterOn -}}
 {{- $_ := set $out "muster" (dict "mcpServer" (dict "enabled" false)) -}}
 {{- else -}}
 {{- $m := dig "muster" dict (.Values.muster | default dict) | default dict -}}
@@ -2875,6 +3233,7 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- if and $ownPublic (ne $ownPublic $public) -}}
 {{- fail (printf "connector-manager.namespaces.public (%s) differs from the place the chart derives for new Public connectors (%q: public-agents while platformPublicNamespace.changeOver is on and muster serves public-agents, else none, and they stay in muster's namespace): leave connector-manager.namespaces.public unset" $ownPublic $public) -}}
 {{- end -}}
+{{- with $flux -}}{{- $_ := set $namespaces "flux" . -}}{{- end -}}
 {{- $_ := set $out "namespaces" $namespaces -}}
 {{- $client := dig "oauth" "mcpClient" dict $m | default dict -}}
 {{- $ownMuster := dig "muster" dict $cm | default dict -}}
@@ -2886,7 +3245,7 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- with $muster -}}{{- $_ := set $out "muster" . -}}{{- end -}}
 {{- if not (hasKey (dig "networkPolicy" dict $cm | default dict) "musterPeers") -}}
 {{- $peer := dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" $musterNs)) "podSelector" (dict "matchLabels" (dict "app.kubernetes.io/name" "muster")) -}}
-{{- $_ := set $out "networkPolicy" (dict "musterPeers" (list $peer)) -}}
+{{- $_ := set $networkPolicy "musterPeers" (list $peer) -}}
 {{- end -}}
 {{- $broker := dig "oauth" "server" "tokenExchangeBroker" dict $m | default dict -}}
 {{- $brokerClient := index ($broker.brokerClients | default dict) "connector-manager" -}}
@@ -2926,6 +3285,8 @@ Usage: include "agent-platform.connectorManager.derived" . | fromJson
 {{- end -}}
 {{- with $x -}}{{- $_ := set $out "github" (dict "tokenExchange" .) -}}{{- end -}}
 {{- end -}}
+{{- end -}}
+{{- with $networkPolicy -}}{{- $_ := set $out "networkPolicy" . -}}{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -3393,9 +3754,6 @@ no comment inside the define.
 {{- /* The first agent-manager taking muster.toolApproval.releaseNamespaces
 (trusted release namespaces); an earlier chart's schema refuses the key. */ -}}
 {{- define "agent-platform.agentManager.releaseNamespacesFloor" -}}4.1.0-rc.7{{- end -}}
-{{- /* The first agent-manager taking credentials.apiURL, which opens credential-api
-operations (giantswarm/agent-manager#594); empty until it is released. */ -}}
-{{- define "agent-platform.agentManager.credentialApiFloor" -}}{{- end -}}
 {{- /* The first agent-manager that reads the RemoteMCPServer of an agent
 whose release names a valuesFrom with the first reader that may
 (giantswarm/agent-manager#526): an earlier one reads it with the reader that
@@ -5564,7 +5922,7 @@ while the muster component is on, "" otherwise. One name in both charts; with
 agentPlatformOrganizations.enabled the connectivity release gets this value as
 muster.mcpUrl, which its copy returns. This one derives agent-manager's chart value muster.url (componentDerivedValues, next to
 flux.helmReleaseServiceAccount), the default agent's muster.url, kagent's actor
-JWT provider for muster and toolchain-manager's muster.mcpUrl; agent-manager
+JWT provider for muster; agent-manager
 hands it to the Generic agent chart 1.x as muster.url on every agent it
 composes and reports it in get_info. The portal sends none (create_agent takes
 no muster argument), so the connectivity chart's app-config carries no muster
@@ -5984,8 +6342,8 @@ release opens the gateway's refusal egress exactly while the notices run. */ -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "agent-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "cluster-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "workspace-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
-{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "skill-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
-{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "toolchain-manager" "serviceMonitor" "enabled") "value" $monitors) -}}
+{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "skill-manager" "observability" "metrics" "serviceMonitor" "enabled") "value" $monitors) -}}
+{{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "toolchain-manager" "observability" "metrics" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- include "agent-platform.shape.derive" (dict "values" $v "path" (list "kserve-llmisvc-resources" "kserve" "llmisvc" "controller" "serviceMonitor" "enabled") "value" $monitors) -}}
 {{- /* valkey PodMonitor: the chart's own default is on, so only "off" is written. */ -}}
 {{- if not $monitors -}}
@@ -6291,7 +6649,8 @@ Usage: include "agent-platform.scheduling.apply" (dict "values" $shaped)
 {{/*
 The installation's login facts in the managers that call the Kubernetes API as
 the person (oauth.downstream): model-manager, agent-manager and
-cluster-manager, and connector-manager with the forwarded token. What a block
+cluster-manager, and connector-manager and toolchain-manager with the
+forwarded token. What a block
 leaves unset is filled from global.identity:
 muster.mcpServer.auth.requiredAudiences from kubernetes.audiences, the
 audiences muster requests at login so the forwarded ID token passes the API
@@ -6306,7 +6665,7 @@ Usage: include "agent-platform.identity.defaults" (dict "values" $shaped)
 {{- $v := .values -}}
 {{- $identity := dig "global" "identity" dict $v -}}
 {{- $audiences := dig "kubernetes" "audiences" list $identity -}}
-{{- range $name := list "agent-manager" "cluster-manager" "connector-manager" -}}
+{{- range $name := list "agent-manager" "cluster-manager" "connector-manager" "toolchain-manager" -}}
 {{- $block := index $v $name -}}
 {{- if kindIs "map" $block -}}
 {{- if $audiences -}}
@@ -6371,6 +6730,13 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- if eq $name "model-manager" -}}
 {{- $issuer := "" -}}
 {{- if $domain }}{{ $issuer = printf "https://agentgateway.%s/model-manager" $domain }}{{ end -}}
+{{- $signIn := and (dig "model-manager" "enabled" true ($v.components | default dict)) (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $block) (dig "oauth" "authorizationServer" "openIDProvider" "client" "id" "" $block) -}}
+{{- if and $domain (or $signIn (dig "github" "oauth" "client" "id" "" $block) (dig "githubOAuth" "provider" "" $block) (dig "github" "oauthClient" "existingSecret" "" $block)) -}}
+{{- $issuer = printf "https://%s.%s" ($block.fullnameOverride | default "model-manager") $domain -}}
+{{- end -}}
+{{- if $signIn -}}
+{{- include "agent-platform.modelManager.applySignIn" (dict "block" $block "identity" $identity "issuer" $issuer) -}}
+{{- end -}}
 {{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer "openIDProviderKey" "openIDProvider") -}}
 {{- else if eq $name "agent-manager" -}}
 {{- $route := dig "agentManager" "route" dict $v -}}
@@ -6381,6 +6747,8 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" $issuer) -}}
 {{- else if eq $name "cluster-manager" -}}
 {{- include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "identity" $identity "login" $login "issuer" "") -}}
+{{- else if eq $name "skill-manager" -}}
+{{- include "agent-platform.skillManager.applyIdentity" (dict "oauth" $oauth "identity" $identity "login" $login) -}}
 {{- else -}}
 {{- if and $login (eq (toString (dig "provider" "dex" $oauth)) "dex") -}}
 {{- if not (kindIs "map" (index $oauth "dex")) }}{{ $_ := set $oauth "dex" dict }}{{ end -}}
@@ -6395,6 +6763,42 @@ Usage: include "agent-platform.identity.apply" (dict "values" $shaped)
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.modelManager.applySignIn" -}}
+{{- $block := .block -}}
+{{- $oauth := $block.oauth -}}
+{{- $identity := .identity -}}
+{{- $authorizationServer := $oauth.authorizationServer | default dict -}}
+{{- $provider := $authorizationServer.openIDProvider | default dict -}}
+{{- if ne (toString ($provider.type | default $identity.type | default "dex")) "dex" -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires Dex" -}}
+{{- end -}}
+{{- if not (dig "enabled" true $authorizationServer) -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires model-manager's OAuth authorization server" -}}
+{{- end -}}
+{{- if or (dig "github" "oauth" "tokenExchange" "tokenEndpoint" "" $block) (dig "github" "tokenExchange" "tokenEndpoint" "" $block) -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens cannot be combined with model-manager.github.tokenExchange" -}}
+{{- end -}}
+{{- $issuer := urlParse (required "model-manager.oauth.resourceServer.requireResourceAccessTokens needs an HTTPS issuer or global.domain" ($authorizationServer.issuer | default .issuer)) -}}
+{{- if or (ne $issuer.scheme "https") (not $issuer.host) (not (has ($issuer.path | default "") (list "" "/"))) -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires an HTTPS issuer on a dedicated host" -}}
+{{- end -}}
+{{- $audiences := required "model-manager.oauth.resourceServer.requireResourceAccessTokens requires global.identity.kubernetes.audiences" (dig "kubernetes" "audiences" list $identity) -}}
+{{- $scopes := list "openid" "profile" "email" "groups" "offline_access" -}}
+{{- range $audience := $audiences -}}
+{{- $scopes = append $scopes (printf "audience:server:client_id:%s" $audience) -}}
+{{- end -}}
+{{- $_ := set $provider "scopes" (uniq (concat $scopes ($provider.scopes | default list))) -}}
+{{- $client := $provider.client | default dict -}}
+{{- $_ := required "model-manager.oauth.authorizationServer.openIDProvider.client.id is required" $client.id -}}
+{{- $_ := required "model-manager.oauth.authorizationServer.openIDProvider.client.secretKeyRef.name is required" (dig "secretKeyRef" "name" "" $client) -}}
+{{- $_ := set $authorizationServer "openIDProvider" $provider -}}
+{{- $_ := set $oauth "authorizationServer" $authorizationServer -}}
+{{- $resourceServer := $oauth.resourceServer | default dict -}}
+{{- $_ := set $resourceServer "requireResourceAccessTokens" true -}}
+{{- $_ := set $oauth "resourceServer" $resourceServer -}}
+{{- $_ := mergeOverwrite $block (dict "muster" (dict "mcpServer" (dict "auth" (dict "forwardToken" false "grantScope" "subject")))) -}}
 {{- end -}}
 
 {{/*
@@ -6445,22 +6849,137 @@ Usage: include "agent-platform.identity.applyLayout" (dict "oauth" $oauth "ident
 {{- end -}}
 
 {{/*
+agent-platform.oauth.applyDexIDTokenCompatibility: a component with
+dexIDTokenCompatibility.enabled trusts the Dex ID tokens muster forwards
+(docs/reference.md). Left alone: a block that sets its own trustedIssuers or
+requires resource access tokens, and a component whose valuesFromRefs can set
+its sign-in, which Flux resolves after this render: a reference to whole values,
+or one whose targetPath is under oauth, global or muster. So is one while the
+login names no issuer, or no audience to accept. Emits nothing.
+*/}}
+{{- define "agent-platform.oauth.applyDexIDTokenCompatibility" -}}
+{{- $component := .component -}}
+{{- $refSetsSignIn := false -}}
+{{- range ($component.valuesFromRefs | default list) -}}
+{{- if has (regexReplaceAll "[.[].*$" (.targetPath | default "") "") (list "" "oauth" "global" "muster") -}}
+{{- $refSetsSignIn = true -}}
+{{- end -}}
+{{- end -}}
+{{- if and $component.valuesFrom (not $refSetsSignIn) -}}
+{{- $values := .values -}}
+{{- $componentValues := index $values $component.valuesFrom | default dict -}}
+{{- $oauth := $componentValues.oauth | default dict -}}
+{{- $resourceServer := $oauth.resourceServer | default dict -}}
+{{- $mcpServer := dig "muster" "mcpServer" dict $componentValues -}}
+{{- if and (dig "enabled" true $oauth) (dig "enabled" true $mcpServer) (dig "auth" "forwardToken" true $mcpServer) (not (hasKey $resourceServer "trustedIssuers")) (not $resourceServer.requireResourceAccessTokens) -}}
+{{- $global := merge (deepCopy ($componentValues.global | default dict)) $values.global -}}
+{{- $identity := dig "identity" dict $global -}}
+{{- $authorizationServer := $oauth.authorizationServer | default dict -}}
+{{- $provider := $authorizationServer.openIDProvider | default $authorizationServer.upstream | default dict -}}
+{{- $login := include "agent-platform.identity.musterLogin" $values | fromJson -}}
+{{- if and $login (eq ($provider.type | default $identity.type | default "dex") "dex") -}}
+{{- $platformIdentity := dig "identity" dict $values.global -}}
+{{- $issuer := $login.issuerURL | default $platformIdentity.issuerUrl -}}
+{{- $audiences := list ($login.clientID | default $platformIdentity.clientId) -}}
+{{- if $component.dexIDTokenCompatibility.acceptKubernetesAudiences -}}
+{{- $audiences = concat $audiences (dig "kubernetes" "audiences" list $identity) -}}
+{{- end -}}
+{{- $audiences = $audiences | compact | uniq -}}
+{{- if and $issuer $audiences -}}
+{{- $entry := dict "issuer" $issuer "jwksURI" (printf "%s/keys" (trimSuffix "/" $issuer)) "openIDProvider" true
+    "audiences" $audiences "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list (urlParse $issuer).hostname) -}}
+{{- $ca := dig "certificateAuthority" "secretKeyRef" dict $provider -}}
+{{- if and $ca.name (eq ($provider.issuer | default $identity.issuerUrl | default $issuer) $issuer) -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $ca.name "key" ($ca.key | default "ca.crt"))) -}}
+{{- else if dig "ca" "secretName" "" $identity -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" $identity.ca.secretName "key" ($identity.ca.key | default "ca.crt"))) -}}
+{{- end -}}
+{{- $_ := set $resourceServer "requireResourceAccessTokens" false -}}
+{{- $_ := set $resourceServer "trustedIssuers" (list $entry) -}}
+{{- $_ := set $oauth "resourceServer" $resourceServer -}}
+{{- $_ := set $componentValues "oauth" $oauth -}}
+{{- $_ := set $values $component.valuesFrom $componentValues -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+agent-platform.identity.apply for the skill-manager, on helm-mcp-lib's oauth
+layout. It signs people in at the OpenID Provider as its own client,
+skill-manager, whose redirect URI is <its issuer>/oauth/callback, with the
+client secret in the Secret skill-manager-dex-client (key dex-client-secret);
+the installation registers both at Dex. The OpenID Provider's issuer comes
+from global.identity, else muster's login. Its resource server accepts the
+OpenID Provider's ID tokens of muster's client, which agent-manager and the
+portal forward on their calls (resourceServer.trustedIssuers: issuer, its
+/keys, audiences [muster's client], openIDProvider, Dex's ID tokens carry no
+typ, the issuer's host may resolve to a private address, the CA of
+global.identity.ca). A key the block sets is kept, and a trustedIssuers list
+it sets replaces the derived one. Emits nothing.
+Usage: include "agent-platform.skillManager.applyIdentity" (dict "oauth" $oauth "identity" $identity "login" $login)
+*/}}
+{{- define "agent-platform.skillManager.applyIdentity" -}}
+{{- $oauth := .oauth -}}
+{{- $identity := .identity -}}
+{{- $login := .login -}}
+{{- $provider := dig "authorizationServer" "openIDProvider" "type" "" $oauth | default (dig "type" "" $identity) | default "dex" -}}
+{{- if eq (toString $provider) "dex" -}}
+{{- if not (kindIs "map" (index $oauth "authorizationServer")) }}{{ $_ := set $oauth "authorizationServer" dict }}{{ end -}}
+{{- $as := index $oauth "authorizationServer" -}}
+{{- if not (kindIs "map" (index $as "openIDProvider")) }}{{ $_ := set $as "openIDProvider" dict }}{{ end -}}
+{{- $openIDProvider := index $as "openIDProvider" -}}
+{{- if not (kindIs "map" (index $openIDProvider "client")) }}{{ $_ := set $openIDProvider "client" dict }}{{ end -}}
+{{- $client := index $openIDProvider "client" -}}
+{{- $issuer := $openIDProvider.issuer | default $identity.issuerUrl | default $login.issuerURL | default "" -}}
+{{- if and $issuer (not $openIDProvider.issuer) }}{{ $_ := set $openIDProvider "issuer" $issuer }}{{ end -}}
+{{- if not $client.id }}{{ $_ := set $client "id" "skill-manager" }}{{ end -}}
+{{- if not (dig "secretKeyRef" "name" "" $client) }}{{ $_ := set $client "secretKeyRef" (dict "name" "skill-manager-dex-client" "key" "dex-client-secret") }}{{ end -}}
+{{- $audience := $identity.clientId | default $login.clientID | default "" -}}
+{{- $rs := index $oauth "resourceServer" | default dict -}}
+{{- if and $issuer $audience (kindIs "map" $rs) (not $rs.trustedIssuers) -}}
+{{- $entry := include "agent-platform.identity.dexTrustedIssuer" (dict "issuer" $issuer "audiences" (list $audience) "identity" $identity) | fromJson -}}
+{{- $_ := set $rs "trustedIssuers" (list $entry) -}}
+{{- if not (hasKey $rs "requireResourceAccessTokens") -}}{{- $_ := set $rs "requireResourceAccessTokens" false -}}{{- end -}}
+{{- $_ := set $oauth "resourceServer" $rs -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The resource server's trusted issuer for the platform's Dex login, in
+helm-mcp-lib's oauth.resourceServer.trustedIssuers shape: the ID tokens
+muster, agent-manager and the portal forward as a call's bearer. issuer
+without its trailing slash, jwksURI <issuer>/keys, .audiences, openIDProvider
+(the issuer the protected-resource metadata advertises), Dex's ID tokens carry
+no typ, the issuer's host may resolve to a private address, and the CA of
+global.identity.ca (.identity) while it names one. Emits JSON.
+Usage: include "agent-platform.identity.dexTrustedIssuer" (dict "issuer" $issuer "audiences" $audiences "identity" $identity) | fromJson
+*/}}
+{{- define "agent-platform.identity.dexTrustedIssuer" -}}
+{{- $issuer := trimSuffix "/" .issuer -}}
+{{- $host := regexReplaceAll ":[0-9]+$" (urlParse $issuer).host "" -}}
+{{- $entry := dict "issuer" $issuer "jwksURI" (printf "%s/keys" $issuer) "audiences" .audiences "openIDProvider" true "acceptedTypHeaders" (list "" "JWT") "allowPrivateIPJWKSHosts" (list $host) -}}
+{{- with dig "ca" "secretName" "" .identity -}}
+{{- $_ := set $entry "certificateAuthority" (dict "secretKeyRef" (dict "name" . "key" (dig "ca" "key" "ca.crt" $.identity))) -}}
+{{- end -}}
+{{- $entry | toJson -}}
+{{- end -}}
+
+{{/*
 The one-login guard for a manager whose oauth block does not reach the
 connectivity release, where the other managers' guards run (their
 validate.yaml): today the skill-manager (giantswarm/agent-platform#1382). Runs
 on the $shaped copy after agent-platform.identity.apply, so it reads the block
 the manager's release runs with. While the block's OAuth is on with the dex
-provider:
-- an issuer, client or Secret in the block that disagrees with
-  global.identity fails the render, naming both values: the platform has one
-  login provider;
-- once the installation names muster's login (agent-platform.identity.musterLogin
-  has an issuer), a client, Secret or base URL that the block, global.identity
-  and muster's login all leave unset fails the render, naming the key to set,
-  instead of the manager's own release. The issuer needs no check: muster's
-  issuer fills it. The base URL is the chart's own derivation from
-  global.domain (https://<fullname>.<global.domain>).
-A render that names no login is untouched. Emits nothing.
+provider, an OpenID Provider issuer that disagrees with global.identity.issuerUrl
+fails the render, naming both values: the platform has one login provider.
+Its client is its own (agent-platform.skillManager.applyIdentity), so no
+client is compared. Once the installation names muster's login
+(agent-platform.identity.musterLogin has an issuer), its authorization
+server's issuer without global.domain fails the render too: the chart derives
+https://<fullname>.<global.domain>. Emits nothing.
 Usage: include "agent-platform.identity.validate" (dict "name" "skill-manager" "values" $shaped)
 */}}
 {{- define "agent-platform.identity.validate" -}}
@@ -6468,28 +6987,17 @@ Usage: include "agent-platform.identity.validate" (dict "name" "skill-manager" "
 {{- $v := .values -}}
 {{- $block := index $v $name | default dict -}}
 {{- $oauth := dig "oauth" dict $block -}}
-{{- if and (kindIs "map" $oauth) (dig "enabled" false $oauth) (eq (toString (dig "provider" "dex" $oauth)) "dex") -}}
-{{- $dex := dig "dex" dict $oauth -}}
 {{- $global := index $v "global" | default dict -}}
 {{- $identity := dig "identity" dict $global -}}
-{{- range $pair := list (list "dex.issuerURL" (dig "issuerURL" "" $dex) "issuerUrl") (list "dex.clientID" (dig "clientID" "" $dex) "clientId") (list "existingSecret" (dig "existingSecret" "" $oauth) "existingSecret") -}}
-{{- $own := index $pair 1 -}}
-{{- $want := dig (index $pair 2) "" $identity -}}
-{{- if and $own $want (ne (toString $own) (toString $want)) -}}
-{{- fail (printf "%s.oauth.%s (%s) differs from global.identity.%s (%s); the platform has one OpenID Provider" $name (index $pair 0) $own (index $pair 2) $want) -}}
-{{- end -}}
+{{- if and (kindIs "map" $oauth) (dig "enabled" false $oauth) (eq (toString (dig "authorizationServer" "openIDProvider" "type" "" $oauth | default (dig "type" "dex" $identity))) "dex") -}}
+{{- $own := dig "authorizationServer" "openIDProvider" "issuer" "" $oauth -}}
+{{- $want := dig "issuerUrl" "" $identity -}}
+{{- if and $own $want (ne (trimSuffix "/" (toString $own)) (trimSuffix "/" (toString $want))) -}}
+{{- fail (printf "%s.oauth.authorizationServer.openIDProvider.issuer (%s) differs from global.identity.issuerUrl (%s); the platform has one OpenID Provider" $name $own $want) -}}
 {{- end -}}
 {{- $login := include "agent-platform.identity.musterLogin" $v | fromJson -}}
-{{- if $login.issuerURL -}}
-{{- if and (not (dig "clientID" "" $dex)) (not (dig "clientId" "" $identity)) -}}
-{{- fail (printf "%s.oauth.dex.clientID is empty and global.identity.clientId is not set: %s signs users in as its client at the OpenID Provider — set muster.muster.oauth.server.dex.clientId, which the meta chart fills %s.oauth.dex.clientID from (or set global.identity.clientId)" $name $name $name) -}}
-{{- end -}}
-{{- if and (not (dig "existingSecret" "" $oauth)) (not (dig "clientSecret" "" $dex)) (not (dig "existingSecret" "" $identity)) -}}
-{{- fail (printf "none of %s.oauth.existingSecret, %s.oauth.dex.clientSecret or global.identity.existingSecret is set: %s needs its client secret at the OpenID Provider — set muster.muster.oauth.server.existingSecret (a Secret with key dex-client-secret), which the meta chart fills %s.oauth.existingSecret from (or set global.identity.existingSecret)" $name $name $name $name) -}}
-{{- end -}}
-{{- if and (not (dig "baseURL" "" $oauth)) (not (dig "domain" "" $global)) -}}
-{{- fail (printf "%s.oauth.baseURL is empty and global.domain is not set: the resource server needs its public base URL — its chart derives https://<fullname>.<global.domain>; set global.domain, or %s.oauth.baseURL" $name $name) -}}
-{{- end -}}
+{{- if and $login.issuerURL (dig "authorizationServer" "enabled" true $oauth) (not (dig "authorizationServer" "issuer" "" $oauth)) (not (dig "domain" "" $global)) -}}
+{{- fail (printf "%s.oauth.authorizationServer.issuer is empty and global.domain is not set: muster signs in at %s's authorization server, whose chart derives https://<fullname>.<global.domain>; set global.domain, or %s.oauth.authorizationServer.issuer" $name $name $name) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -6565,6 +7073,18 @@ controller with a projected ServiceAccount token of kagent.tokenAudience, which
 the controller's kubernetes authorization mode needs (agent-platform.kagent.authorization).
 */}}
 {{- define "agent-platform.workspaceManager.tokenFloor" -}}0.10.0{{- end -}}
+
+{{/*
+The first release of the workspace-manager line whose token store is
+oauth.storage; its values schema refuses oauth.authorizationServer.storage.
+*/}}
+{{- define "agent-platform.workspaceManager.oauthStorageFloor" -}}0.20.0-rc.6{{- end -}}
+
+{{/*
+The first release of the toolchain-manager line whose values schema takes the
+helm-mcp-lib layout agent-platform.toolchainManager.derived renders.
+*/}}
+{{- define "agent-platform.toolchainManager.layoutFloor" -}}0.8.0-rc.6{{- end -}}
 
 {{/*
 agent-manager's organization values, as JSON. tenants.enabled follows the
@@ -7112,7 +7632,7 @@ for it while they render.
     MCPServer, while the component and muster are on;
   - any other source without a family is a server key itself.
 The optional family adds matching agent-platform-mcps registrations, whose
-group selects the family. A list entry takes precedence by namespace/name.
+group selects the family. mcpServers takes precedence over mcpServersByName by namespace/name.
 Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $source "family" $family) | fromJsonArray
 */}}
 {{- define "agent-platform.muster.governedKeys" -}}
@@ -7147,6 +7667,16 @@ Usage: include "agent-platform.muster.governedKeys" (dict "root" $ "source" $sou
 {{- $mcpsNs := include "agent-platform.componentNamespace" (dict "root" $root "name" "agent-platform-mcps") -}}
 {{- $config := index $root.Values "agent-platform-mcps" | default dict -}}
 {{- $servers := $config.mcpServers | default list -}}
+{{- if kindIs "map" $servers -}}
+{{- $named := $servers -}}
+{{- $servers = list -}}
+{{- range $name, $entry := $named -}}
+{{- if and (hasKey $entry "name") (ne $entry.name $name) -}}
+{{- fail (printf "agent-platform-mcps.mcpServers.%s.name must match its key" $name) -}}
+{{- end -}}
+{{- $servers = append $servers (merge (dict "name" $name) $entry) -}}
+{{- end -}}
+{{- end -}}
 {{- range $name, $entry := $config.mcpServersByName -}}
 {{- $servers = append $servers (merge (dict "name" $name) $entry) -}}
 {{- end -}}
@@ -7227,26 +7757,39 @@ Usage: include "agent-platform.muster.governance" $root | fromJson
 {{- end -}}
 {{- $out = dict "mode" $mode "governedServers" $servers -}}
 {{- $floors := dig "roleFloors" dict (.Values.governance | default dict) | default dict -}}
+{{- if and $floors $own.roleFloors -}}
+{{- fail "muster.muster.governance.roleFloors and governance.roleFloors are both set: name role floors in governance.roleFloors only" -}}
+{{- end -}}
+{{- $floorPath := "governance.roleFloors" -}}
+{{- if and (not $floors) $own.roleFloors -}}
+{{- $floors = $own.roleFloors -}}
+{{- $floorPath = "muster.muster.governance.roleFloors" -}}
+{{- end -}}
 {{- if not (kindIs "map" $floors) -}}
-{{- fail "governance.roleFloors: want a map of role names to lists of tool names" -}}
+{{- fail (printf "%s: want a map of role names to lists of tool names" $floorPath) -}}
 {{- end -}}
 {{- range $role, $tools := $floors -}}
 {{- if not (regexMatch "^[a-z][A-Za-z0-9]*$" $role) -}}
-{{- fail (printf "governance.roleFloors: role %q: want a camelCase name (e.g. exampleManager)" $role) -}}
+{{- fail (printf "%s: role %q: want a camelCase name (e.g. exampleManager)" $floorPath $role) -}}
 {{- end -}}
 {{- if not (kindIs "slice" $tools) -}}
-{{- fail (printf "governance.roleFloors.%s: want a list of the server's own tool names" $role) -}}
+{{- fail (printf "%s.%s: want a list of the server's own tool names" $floorPath $role) -}}
 {{- end -}}
 {{- range $tools -}}
-{{- if not (and (kindIs "string" .) (regexMatch "^[A-Za-z0-9_.-]+$" .)) -}}
-{{- fail (printf "governance.roleFloors.%s: %v is not a tool name" $role .) -}}
+{{- if not (and (kindIs "string" .) (regexMatch "^[A-Za-z0-9_.-]+$" (toString .))) -}}
+{{- fail (printf "%s.%s: %v is not a tool name" $floorPath $role .) -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- /* Muster 5.78 and 5.79 have a built-in floor for add_backend only. */ -}}
+{{- if (include "agent-platform.muster.governedKeys" (dict "root" $root "source" "model-manager") | fromJsonArray) -}}
+{{- $floors = deepCopy $floors -}}
+{{- $tools := get $floors "modelManager" | default list -}}
+{{- if not (has "add_serving_backend" $tools) -}}
+{{- $_ := set $floors "modelManager" (append $tools "add_serving_backend") -}}
 {{- end -}}
 {{- end -}}
 {{- if $floors -}}
-{{- with $own.roleFloors -}}
-{{- fail "muster.muster.governance.roleFloors and governance.roleFloors are both set: name role floors in governance.roleFloors only" -}}
-{{- end -}}
 {{- $_ := set $out "roleFloors" $floors -}}
 {{- end -}}
 {{- else -}}
@@ -8002,17 +8545,11 @@ Usage: include "agent-platform.skillManager.url" $
 {{- end -}}
 
 {{/*
-The first skill-manager release whose NetworkPolicy takes networkPolicy.gatewayPeers.
-Usage: include "agent-platform.skillManager.gatewayPeersFloor" $
-*/}}
-{{- define "agent-platform.skillManager.gatewayPeersFloor" -}}0.5.0{{- end -}}
-
-{{/*
 The namespaces of the skill-manager's callers other than its own, as JSON
 {"list": [...]}: muster's (the MCP tools), the portal's while
 components.backstage is on, and, while agent-manager pins through it
 (agent-platform.agentManager.viaSkillManager), agent-manager's (its REST
-calls) and the kagent namespace (agent-manager's migrate run). Each once.
+calls). Each once.
 Usage: (include "agent-platform.skillManager.callerNamespaces" . | fromJson).list
 */}}
 {{- define "agent-platform.skillManager.callerNamespaces" -}}
@@ -8024,24 +8561,313 @@ Usage: (include "agent-platform.skillManager.callerNamespaces" . | fromJson).lis
 {{- end -}}
 {{- if include "agent-platform.agentManager.viaSkillManager" . -}}
 {{- $out = append $out (dig "agent-manager" "targetNamespace" "" .Values.components | default $platform) -}}
-{{- $out = append $out (include "agent-platform.kagent.namespace" .) -}}
 {{- end -}}
 {{- dict "list" (without (uniq $out) $own) | toJson -}}
 {{- end -}}
 
 {{/*
-The Secret, by name, holding the skill-manager's service token (key token),
-the bearer agent-manager's migrate run calls it with: generated by the
-connectivity release in the skill-manager's namespace and the kagent
-namespace (templates/agent-manager/skill-manager-token.yaml), while
-agent-manager pins through it and skill-manager.oauth.enabled is on (the
-token needs it). Empty otherwise.
-Usage: include "agent-platform.skillManager.serviceToken" $
+The skill-manager's user on the platform Valkey, as JSON, while the
+skill-manager and the valkey component are on and the installation declares
+the user (valkey.valkey.auth.aclUsers.skill-manager with its passwordKey, the
+key of its password in the Valkey's users Secret,
+agent-platform.valkeySecretName). Keys: username, passwordKey, secret,
+address (agent-platform.valkeyAddress), port, namespace (the Valkey's),
+clientNamespace and name (the skill-manager's namespace and pod name),
+keyPrefix (<the skill-manager's namespace>:skill-manager:) and permissions
+(that prefix's keys, no channels, the commands mcp-oauth's Valkey storage
+sends, cluster|shards on start included). The skill-manager reads the password
+from the Valkey's Secret, so both are in one namespace, else the render fails.
+{} otherwise.
+Usage: include "agent-platform.skillManager.valkey" . | fromJson
 */}}
-{{- define "agent-platform.skillManager.serviceToken" -}}
-{{- if and (include "agent-platform.agentManager.viaSkillManager" .) (dig "oauth" "enabled" false (index .Values "skill-manager" | default dict)) -}}
-skill-manager-service-token
+{{- define "agent-platform.skillManager.valkey" -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "skill-manager") -}}
 {{- end -}}
+
+{{- define "agent-platform.modelManager.valkey" -}}
+{{- $model := index .Values "model-manager" | default dict -}}
+{{- $modern := include "agent-platform.modelManager.usesTopLevelStorage" . -}}
+{{- $authorizationServer := and (or (dig "github" "oauth" "client" "id" "" $model) (dig "githubOAuth" "provider" "" $model) (dig "github" "oauthClient" "existingSecret" "" $model) (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict))) (dig "oauth" "authorizationServer" "enabled" true $model) -}}
+{{- if and (or $modern $authorizationServer) (dig "oauth" "enabled" true $model) (not (dig "oauth" "storage" "type" "" $model)) (not (dig "oauth" "authorizationServer" "storage" "type" "" $model)) -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "model-manager") -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.modelManager.usesTopLevelStorage" -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "model-manager" "versionRange" "" .Values.components) -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver "2.2.0-rc.13")) 0) -}}true{{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.modelManager.connectRoute" -}}
+{{- $chart := index .Values "model-manager" | default dict -}}
+{{- $route := dict -}}
+{{- $signIn := and (dig "oauth" "resourceServer" "requireResourceAccessTokens" false $chart) (dig "oauth" "authorizationServer" "openIDProvider" "client" "id" "" $chart) -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "model-manager")) (or $signIn (dig "github" "oauth" "client" "id" "" $chart) (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart)) -}}
+{{- if and $signIn (or (not (dig "oauth" "enabled" true $chart)) (not (include "agent-platform.componentEnabled" (dict "root" . "name" "muster"))) (not (dig "muster" "oauth" "server" "enabled" true (.Values.muster | default dict)))) -}}
+{{- fail "model-manager.oauth.resourceServer.requireResourceAccessTokens requires OAuth on Model Manager and Muster" -}}
+{{- end -}}
+{{- $paths := list "/connect/github" -}}
+{{- if $signIn -}}{{- $paths = list -}}{{- end -}}
+{{- $route = include "agent-platform.managerBrowserRoute" (dict "root" . "name" "model-manager" "paths" $paths) | fromJson -}}
+{{- if $signIn -}}{{- $_ := set $route "oauthSignIn" true -}}{{- end -}}
+{{- end -}}
+{{- toJson $route -}}
+{{- end -}}
+
+{{/*
+A manager's public browser route for the connectivity release, on the host of
+its OAuth issuer: <name>.oauth.authorizationServer.issuer, else
+agent-platform.managerIssuer. pathPrefixes are .paths below the issuer's path,
+the whole host ("/") without paths; namespace, the Service
+(<name>.fullnameOverride, else .name) and its port (service.port, 8080), and
+name, its pods' app.kubernetes.io/name (nameOverride, else .name). An issuer
+that is not https with a host fails the render.
+Usage: include "agent-platform.managerBrowserRoute" (dict "root" $ "name" "<component>" "paths" (list "/connect/github")) | fromJson
+*/}}
+{{- define "agent-platform.managerBrowserRoute" -}}
+{{- $name := .name -}}
+{{- $paths := .paths -}}
+{{- with .root -}}
+{{- $block := index .Values $name | default dict -}}
+{{- $base := urlParse (dig "oauth" "authorizationServer" "issuer" "" $block | default (include "agent-platform.managerIssuer" (dict "root" . "name" $name))) -}}
+{{- if or (ne $base.scheme "https") (not $base.host) -}}{{- fail (printf "%s's GitHub App needs an HTTPS OAuth issuer" $name) -}}{{- end -}}
+{{- $prefixes := list -}}
+{{- range $paths -}}{{- $prefixes = append $prefixes (printf "%s%s" (trimSuffix "/" $base.path) .) -}}{{- end -}}
+{{- toJson (dict "hostname" (regexReplaceAll ":[0-9]+$" $base.host "") "pathPrefixes" ($prefixes | default (list "/")) "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" $name)) "service" ($block.fullnameOverride | default $name) "port" (dig "service" "port" 8080 $block | int) "name" ($block.nameOverride | default $name | trunc 63 | trimSuffix "-")) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A manager's own OAuth issuer on its own host, https://<fullnameOverride, else
+.name>.<global.domain>, the issuer its chart defaults to; empty without
+global.domain.
+Usage: include "agent-platform.managerIssuer" (dict "root" $ "name" "<component>")
+*/}}
+{{- define "agent-platform.managerIssuer" -}}
+{{- with dig "domain" "" (.root.Values.global | default dict) -}}
+{{- printf "https://%s.%s" (dig "fullnameOverride" "" (index $.root.Values $.name | default dict) | default $.name) . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+A client's platform Valkey user (agent-platform.valkeyACLUser) as
+helm-mcp-lib's oauth storage valkey block: address, keyPrefix, username, no
+TLS, the password from the Valkey's users Secret. Emits JSON.
+Usage: include "agent-platform.valkeyACLUserStorage" $user | fromJson
+*/}}
+{{- define "agent-platform.valkeyACLUserStorage" -}}
+{{- toJson (dict "address" .address "keyPrefix" .keyPrefix "username" .username "tls" false "password" (dict "secretKeyRef" (dict "name" .secret "key" .passwordKey))) -}}
+{{- end -}}
+
+{{/*
+credential-api's user on the platform Valkey, while credential-api is on and
+the installation declares valkey.valkey.auth.aclUsers.credential-api; {}
+otherwise. Its keys are its session store's prefix credential-api:, its
+commands the handshake, cluster|shards, which its Valkey client sends on start
+to tell a cluster from a single server, and those of its session store, no
+channels.
+credential-api runs in its own namespace and reads its Valkey URL from its own
+Secret, so this sets only the user's permissions.
+Usage: include "agent-platform.credentialApi.valkeyACLUser" $root | fromJson
+*/}}
+{{- define "agent-platform.credentialApi.valkeyACLUser" -}}
+{{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
+{{- if and (hasKey $users "credential-api") (include "agent-platform.componentEnabled" (dict "root" . "name" "credential-api")) (eq (include "agent-platform.componentEnabled" (dict "root" . "name" "valkey")) "true") -}}
+{{- toJson (dict "username" "credential-api" "permissions" "resetchannels -@all ~credential-api:* +hello +client|setinfo +ping +get +set +getdel +del +cluster|shards") -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{/*
+klaus-gateway's user on the platform Valkey (agent-platform.valkeyACLUser),
+while its routing store is the platform Valkey (klausGateway.routing.store
+valkey, no own routing.valkey.url) and the installation declares
+valkey.valkey.auth.aclUsers.klaus-gateway; {} otherwise. Its keys share the
+base of the routing prefix (routing.valkey.keyPrefix, default
+klaus-gateway:route:, without route:): routes, reviews, delivery dedup,
+elicitation and idempotency records and the Slack locks. A routing prefix that
+does not end in route: fails the render. Its commands: the handshake, GET,
+SET, DEL, MGET, SCAN, the compare-and-set script (EVAL) and the lock scripts
+(EVALSHA, PEXPIREAT).
+Usage: include "agent-platform.klausGateway.valkey" $root | fromJson
+*/}}
+{{- define "agent-platform.klausGateway.valkey" -}}
+{{- $kg := .Values.klausGateway | default dict -}}
+{{- if and (eq (dig "routing" "store" "" $kg) "valkey") (not (dig "routing" "valkey" "url" "" $kg)) -}}
+{{- $route := dig "routing" "valkey" "keyPrefix" "" $kg | default "klaus-gateway:route:" -}}
+{{- if not (hasSuffix "route:" $route) -}}
+{{- fail (printf "klausGateway.routing.valkey.keyPrefix %q must end in route:: klaus-gateway keeps its other keys next to the routes, under the prefix without route:" $route) -}}
+{{- end -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "klaus-gateway" "prefix" (trimSuffix "route:" $route) "commands" (list "hello" "client|setname" "client|setinfo" "ping" "get" "set" "del" "mget" "scan" "eval" "evalsha" "pexpireat")) -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{/*
+The bundled mcp-kubernetes's user on the platform Valkey
+(agent-platform.valkeyACLUser), while its OAuth store is the platform Valkey
+and the installation declares valkey.valkey.auth.aclUsers.mcp-kubernetes; {}
+otherwise. Its keys are its store's prefix
+(mcp-kubernetes.mcpKubernetes.oauth.storage.valkey.keyPrefix, default
+<namespace>:mcp-kubernetes:), its commands mcp-oauth's Valkey storage's. A
+components.mcp-kubernetes.versionRange below 1.18.0, which has no named user,
+keeps mcp-kubernetes on the default user, and the declared user is denied
+everything.
+Usage: include "agent-platform.mcpKubernetes.valkey" $root | fromJson
+*/}}
+{{- define "agent-platform.mcpKubernetes.valkey" -}}
+{{- $oauth := dig "mcpKubernetes" "oauth" dict (index .Values "mcp-kubernetes" | default dict) -}}
+{{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "mcp-kubernetes" "versionRange" "" .Values.components) | default "0.0.0" -}}
+{{- if and (hasKey $users "mcp-kubernetes") $oauth.enabled (eq (dig "storage" "type" "valkey" $oauth) "valkey") (not (dig "storage" "valkey" "url" "" $oauth)) (ge ((semver $floor).Compare (semver "1.18.0")) 0) -}}
+{{- $prefix := dig "storage" "valkey" "keyPrefix" "" $oauth | default (printf "%s:mcp-kubernetes:" .Release.Namespace) -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "mcp-kubernetes" "prefix" $prefix) -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{/*
+muster's user on the platform Valkey (agent-platform.valkeyACLUser), while its
+OAuth store is the platform Valkey (muster.muster.oauth.server.storage.type
+valkey at agent-platform.valkeyAddress) and the installation declares
+valkey.valkey.auth.aclUsers.muster; {} otherwise. Its keys are its store's
+prefix (storage.valkey.keyPrefix, default muster:), its one channel
+<prefix>approval:{a}:completed, its commands those muster's installation guide
+lists (+select on a db other than 0) and cluster|shards, which its Valkey
+client sends on start to tell a cluster from a single server. A
+components.muster.versionRange below 5.80.0-rc.8, which has no named user,
+keeps muster on the default user, and the declared user is denied everything.
+Usage: include "agent-platform.muster.valkey" $root | fromJson
+*/}}
+{{- define "agent-platform.muster.valkey" -}}
+{{- $server := dig "muster" "oauth" "server" dict (.Values.muster | default dict) -}}
+{{- $store := dig "storage" "valkey" dict $server -}}
+{{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "muster" "versionRange" "" .Values.components) | default "0.0.0" -}}
+{{- if and (hasKey $users "muster") $server.enabled (eq (dig "storage" "type" "" $server) "valkey") (has ($store.url | default "") (list "" (include "agent-platform.valkeyAddress" .))) (ge ((semver $floor).Compare (semver "5.80.0-rc.8")) 0) -}}
+{{- $prefix := $store.keyPrefix | default "muster:" -}}
+{{- $commands := list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "getdel" "incr" "expire" "pexpire" "pttl" "persist" "scan" "hget" "hset" "hdel" "hexists" "hgetall" "hkeys" "hlen" "sadd" "srem" "smembers" "sismember" "zadd" "zrem" "zrange" "zcard" "zremrangebyscore" "eval" "evalsha" "publish" "subscribe" "unsubscribe" "punsubscribe" "sunsubscribe" "discard" "cluster|shards" -}}
+{{- if $store.db -}}{{- $commands = append $commands "select" -}}{{- end -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "muster" "prefix" $prefix "commands" $commands "channels" (list (printf "%sapproval:{a}:completed" $prefix))) -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{/*
+The platform Valkey's clients that log in as their own ACL user, as JSON
+{"list": [...]}: each one's agent-platform.valkeyACLUser while it is in use
+(skill-manager, workspace-manager, model-manager, toolchain-manager,
+klaus-gateway, the bundled mcp-kubernetes, muster). The Valkey release declares their permissions and admits
+their pods.
+Usage: (include "agent-platform.valkeyACLUsers" $root | fromJson).list
+*/}}
+{{- define "agent-platform.valkeyACLUsers" -}}
+{{- $users := list -}}
+{{- range $helper := list "skillManager" "workspaceManager" "modelManager" "toolchainManager" "klausGateway" "mcpKubernetes" "muster" -}}
+{{- with include (printf "agent-platform.%s.valkey" $helper) $ | fromJson -}}{{- $users = append $users . -}}{{- end -}}
+{{- end -}}
+{{- toJson (dict "list" $users) -}}
+{{- end -}}
+
+{{/*
+Whether the toolchain-manager holds its people's GitHub grants itself: "true"
+while the component is on and the installation names the GitHub App's OAuth
+client (toolchain-manager.github.oauth.client.id), empty otherwise (muster's
+grant, github.grantApp). The person connects the App at
+<its issuer>/connect/github after signing in through its own authorization
+server.
+Usage: include "agent-platform.toolchainManager.ownGrants" $root
+*/}}
+{{- define "agent-platform.toolchainManager.ownGrants" -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "toolchain-manager")) (dig "github" "oauth" "client" "id" "" (index .Values "toolchain-manager" | default dict)) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The toolchain-manager's user on the platform Valkey
+(agent-platform.valkeyACLUser), while it holds its people's GitHub grants
+(agent-platform.toolchainManager.ownGrants) and the installation declares
+valkey.valkey.auth.aclUsers.toolchain-manager; {} otherwise.
+Usage: include "agent-platform.toolchainManager.valkey" $root | fromJson
+*/}}
+{{- define "agent-platform.toolchainManager.valkey" -}}
+{{- if include "agent-platform.toolchainManager.ownGrants" . -}}
+{{- include "agent-platform.valkeyACLUser" (dict "root" . "name" "toolchain-manager") -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{/*
+The toolchain-manager's public route for the connectivity release
+(toolchainManager.connectRoute), while it holds its people's GitHub grants
+(agent-platform.toolchainManager.ownGrants): the connect flow
+(<issuer>/connect/github and its /callback) and the redirection endpoint of
+its sign-in at the platform's Dex (<issuer>/oauth/callback), nothing else of
+the server. {} otherwise.
+Usage: include "agent-platform.toolchainManager.connectRoute" $root | fromJson
+*/}}
+{{- define "agent-platform.toolchainManager.connectRoute" -}}
+{{- if include "agent-platform.toolchainManager.ownGrants" . -}}
+{{- include "agent-platform.managerBrowserRoute" (dict "root" . "name" "toolchain-manager" "paths" (list "/connect/github" "/oauth/callback")) -}}
+{{- else -}}{}{{- end -}}
+{{- end -}}
+
+{{- define "agent-platform.valkeyACLUser" -}}
+{{- $name := .name -}}
+{{- with .root -}}
+{{- $out := dict -}}
+{{- $users := dig "valkey" "auth" "aclUsers" dict (.Values.valkey | default dict) | default dict -}}
+{{- $user := get $users $name | default dict -}}
+{{- if and (hasKey $users $name) (include "agent-platform.componentEnabled" (dict "root" . "name" $name)) (eq (include "agent-platform.componentEnabled" (dict "root" . "name" "valkey")) "true") -}}
+{{- $passwordKey := dig "passwordKey" "" $user -}}
+{{- $secret := "" -}}
+{{- if $passwordKey -}}
+{{- $secret = required (printf "valkey.valkey.auth.aclUsers.%s needs the Valkey's users Secret (valkey.valkey.auth.usersExistingSecret)" $name) (include "agent-platform.valkeySecretName" .) -}}
+{{- else -}}
+{{- range dig "valkey" "valuesFromRefs" list .Values.components -}}
+{{- if and (eq .kind "Secret") (eq .targetPath (printf "valkey.auth.aclUsers.%s.password" $name)) -}}
+{{- $secret = .name -}}
+{{- $passwordKey = default "values.yaml" .valuesKey -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := required (printf "valkey.valkey.auth.aclUsers.%s.passwordKey is required when the Valkey HelmRelease has no Secret reference for the user's password" $name) $secret -}}
+{{- end -}}
+{{- $ns := include "agent-platform.componentNamespace" (dict "root" . "name" $name) -}}
+{{- $valkeyNs := include "agent-platform.componentNamespace" (dict "root" . "name" "valkey") -}}
+{{- if ne $ns $valkeyNs -}}
+{{- fail (printf "valkey.valkey.auth.aclUsers.%s: the %s (%s) and the Valkey (%s) are in different namespaces: install both in one namespace" $name $name $ns $valkeyNs) -}}
+{{- end -}}
+{{- $prefix := $.prefix | default (printf "%s:%s:" $ns $name) -}}
+{{- $commands := $.commands | default (list "hello" "client|setinfo" "ping" "info" "get" "set" "del" "exists" "expire" "pexpire" "persist" "pttl" "incr" "scan" "sadd" "srem" "sismember" "smembers" "zadd" "zcard" "zrange" "zrem" "zremrangebyscore" "eval" "cluster|shards") -}}
+{{- $channels := "" -}}
+{{- range $.channels -}}{{- $channels = printf "%s &%s" $channels . -}}{{- end -}}
+{{- $permissions := printf "resetchannels%s -@all ~%s* +%s" $channels $prefix (join " +" $commands) -}}
+{{- $v := .Values.valkey | default dict -}}
+{{- $podName := dig "nameOverride" "" (index .Values $name | default dict) | default $name | trunc 63 | trimSuffix "-" -}}
+{{- $out = dict "username" $name "passwordKey" $passwordKey "secret" $secret "address" (include "agent-platform.valkeyAddress" .) "port" (dig "valkey" "service" "port" 6379 $v) "namespace" $valkeyNs "clientNamespace" $ns "name" $podName "keyPrefix" $prefix "permissions" $permissions -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The skill-manager's public route for the connectivity release
+(skillManager.route), while the skill-manager is on with its OAuth and its
+authorization server: the host of its issuer
+(skill-manager.oauth.authorizationServer.issuer, else the chart's
+https://<fullname>.<global.domain>), its namespace, Service and port, and its
+pods' app.kubernetes.io/name. Emits
+JSON, {} otherwise or without a host.
+Usage: include "agent-platform.skillManager.route" . | fromJson
+*/}}
+{{- define "agent-platform.skillManager.route" -}}
+{{- $out := dict -}}
+{{- $sm := index .Values "skill-manager" | default dict -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "skill-manager")) (dig "oauth" "enabled" false $sm) (dig "oauth" "authorizationServer" "enabled" true $sm) -}}
+{{- $service := $sm.fullnameOverride | default "skill-manager" -}}
+{{- $issuer := dig "oauth" "authorizationServer" "issuer" "" $sm -}}
+{{- $domain := dig "domain" "" (.Values.global | default dict) -}}
+{{- $host := "" -}}
+{{- if $issuer -}}{{- $host = regexReplaceAll ":[0-9]+$" (urlParse $issuer).host "" -}}{{- else if $domain -}}{{- $host = printf "%s.%s" $service $domain -}}{{- end -}}
+{{- if $host -}}
+{{- $out = dict "hostname" $host "namespace" (include "agent-platform.componentNamespace" (dict "root" . "name" "skill-manager")) "service" $service "port" (int (dig "service" "port" 8080 $sm)) "name" (include "agent-platform.skillManager.name" $sm) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $out -}}
 {{- end -}}
 
 {{/*
@@ -8108,7 +8934,7 @@ Usage: include "agent-platform.skillManager.openIDProviderIssuer" .
 {{- $sm := index .Values "skill-manager" | default dict -}}
 {{- if dig "oauth" "enabled" false $sm -}}
 {{- $login := include "agent-platform.identity.musterLogin" .Values | fromJson -}}
-{{- dig "oauth" "dex" "issuerURL" "" $sm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
+{{- dig "oauth" "authorizationServer" "openIDProvider" "issuer" "" $sm | default (dig "identity" "issuerUrl" "" (.Values.global | default dict)) | default ($login.issuerURL | default "") -}}
 {{- end -}}
 {{- end -}}
 
@@ -8140,9 +8966,7 @@ without either), the
 toolset preset:full (it acts as the person), the component's labels on the
 Agent too (components.default-agent.labels) with managed-by, which
 agent-manager lists read-only, and default, which it reports as the
-installation's default agent, always set, and its model: defaultAgent.modelConfig,
-else modelConfig.name "" (no model), which agent-manager fills once with the
-installation's default model.
+installation's default agent, always set.
 Usage: include "agent-platform.defaultAgent.derived" $ | fromJson
 */}}
 {{- define "agent-platform.defaultAgent.derived" -}}
@@ -8164,7 +8988,13 @@ Usage: include "agent-platform.defaultAgent.derived" $ | fromJson
 {{- $_ := set $agent "systemMessage" (replace "[[ .DisplayName ]]" $displayName .) -}}
 {{- end -}}
 {{- $labels := mustMergeOverwrite (deepCopy ((index .Values.components "default-agent").labels | default dict)) (dict "agent-platform.giantswarm.io/default" "true" "agent-platform.giantswarm.io/managed-by" "agent-platform") -}}
-{{- $model := dig "modelConfig" "" $da | toString -}}
+{{- $defaults := .Values.default | default dict -}}
+{{- $override := dig "agent" "modelName" "" $defaults -}}
+{{- $legacyOverride := dig "modelConfig" "" $da -}}
+{{- if and $override $legacyOverride (ne $override $legacyOverride) -}}
+{{- fail "default.agent.modelName conflicts with deprecated defaultAgent.modelConfig" -}}
+{{- end -}}
+{{- $model := coalesce $override $legacyOverride (dig "model" "name" "" $defaults) | default "" -}}
 {{- $out := dict "muster" (dict "url" (include "agent-platform.musterMcpUrl" .)) "toolset" (list "preset:full") "labels" $labels "modelConfig" (dict "name" $model) -}}
 {{- $_ := set $out "agent" $agent -}}
 {{- $out | toJson -}}
@@ -8248,6 +9078,83 @@ needs (agent-platform.agentManager.organizations).
 {{- define "agent-platform.agentManager.organizationsFloor" -}}2.20.0{{- end -}}
 
 {{/*
+The first connector-manager release whose chart takes namespaces.flux (the
+flag --flux-namespace and its Role on Kustomizations there,
+giantswarm/connector-manager#86), from which the chart derives it
+(agent-platform.connectorManager.derived).
+*/}}
+{{- define "agent-platform.connectorManager.fluxNamespaceFloor" -}}0.5.0{{- end -}}
+
+{{/*
+Whether connector-manager's range admits only releases that take
+namespaces.flux: "true", else empty. The floor is read as Flux reads it
+(agent-platform.componentRef: gitops.prereleases widens >=0.5.0 to >=0.5.0-0)
+and compared with its prerelease, unlike componentFloorAtLeast: a floor of
+0.5.0-0 or 0.5.0-rc.N admits release candidates before 0.5.0. The threshold is a
+release, so every prerelease of 0.5.0, a branch build's
+(X.Y.Z-r<branch-hash>t<time>h<sha>) included, sorts below it, and a branch
+build of a later version (0.5.1-r…) above it, as its code follows 0.5.0.
+Usage: include "agent-platform.connectorManager.takesFluxNamespace" .
+*/}}
+{{- define "agent-platform.connectorManager.takesFluxNamespace" -}}
+{{- $range := (include "agent-platform.componentRef" (dict "root" . "key" "connector-manager") | fromJson).range -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $range -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver (include "agent-platform.connectorManager.fluxNamespaceFloor" .))) 0) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+The first model-manager release whose chart takes organizations.fluxNamespace
+(the flag --organizations-flux-namespace and its Role on Kustomizations and
+GitRepositories there, giantswarm/model-manager#602), from which the chart
+derives it (agent-platform.modelManager.organizations). The compare includes
+the prerelease: the earlier release candidates' schemas refuse the key. One
+line, no comment inside the define.
+*/}}
+{{- define "agent-platform.modelManager.fluxNamespaceFloor" -}}2.2.0-rc.29{{- end -}}
+
+{{/*
+model-manager's organization values, as JSON {organizations: {fluxNamespace}},
+or {} while off. organizations.fluxNamespace is
+agentPlatformOrganizations.fluxNamespace, the namespace whose Flux
+Kustomizations (agent-platform-operator's agents-<name> and
+public-agents-<name>) model-manager follows into an organization namespace by
+spec.targetNamespace to commit a model there, while the organizations are on
+(agent-platform.organizations.on), fluxNamespace is set, there is no remote
+target (agent-platform.targetSecretName, as for agent-manager's Kustomization
+reader, agent-platform.agentManager.kustomizationReader) and the floor of
+components.model-manager.versionRange as Flux reads it (after
+gitops.prereleases widens it), its prerelease included, is
+agent-platform.modelManager.fluxNamespaceFloor or later; a branch build's
+floor (X.Y.Z-r<branch-hash>t<time>h<sha>) derives nothing. Below the floor
+nothing is derived and the render does not fail: an organization namespace
+then has no commit target. model-manager's own release renders the Role (get
+and list on Kustomizations, get on GitRepositories) and its RoleBinding in
+that namespace. An own model-manager.organizations.fluxNamespace that differs
+fails the render; an equal one renders.
+Usage: include "agent-platform.modelManager.organizations" $root | fromJson
+*/}}
+{{- define "agent-platform.modelManager.organizations" -}}
+{{- $mm := index .Values "model-manager" | default dict -}}
+{{- $flux := "" -}}
+{{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) | default "" | toString -}}
+{{- $range := (include "agent-platform.componentRef" (dict "root" . "key" "model-manager") | fromJson).range -}}
+{{- $floor := include "agent-platform.semverRangeFloor" $range -}}
+{{- $takes := and $floor (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $floor).Prerelease))) (ge ((semver $floor).Compare (semver (include "agent-platform.modelManager.fluxNamespaceFloor" .))) 0) -}}
+{{- if and (include "agent-platform.organizations.on" .) $fluxNs (not (include "agent-platform.targetSecretName" .)) $takes -}}
+{{- $flux = $fluxNs -}}
+{{- end -}}
+{{- $own := "" -}}
+{{- $ownRaw := dig "organizations" "fluxNamespace" nil $mm -}}
+{{- if not (kindIs "invalid" $ownRaw) -}}{{- $own = toString $ownRaw -}}{{- end -}}
+{{- if and $own (ne $own $flux) -}}
+{{- fail (printf "model-manager.organizations.fluxNamespace (%s) differs from the Flux namespace the chart derives (%q: agentPlatformOrganizations.fluxNamespace while the organizations are on, without a remote target and with a model-manager range whose floor is %s or later, its prerelease included, else none): leave model-manager.organizations.fluxNamespace unset" $own $flux (include "agent-platform.modelManager.fluxNamespaceFloor" .)) -}}
+{{- end -}}
+{{- $out := dict -}}
+{{- with $flux -}}{{- $out = dict "organizations" (dict "fluxNamespace" .) -}}{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
 The first agent-manager release whose chart takes tenants.fluxNamespace (the
 flag --organizations-flux-namespace, giantswarm/agent-manager#556), from which
 the chart derives it (agent-platform.agentManager.organizations). The compare
@@ -8265,16 +9172,6 @@ it included) the chart derives it from toolchain-manager.registryPullSecret.
 One line, no comment inside the define.
 */}}
 {{- define "agent-platform.substrate.ateletPullSecretsFloor" -}}1.18.0{{- end -}}
-
-{{/*
-The first release of the toolchain-manager line (giantswarm/toolchain-manager)
-whose chart takes muster.mcpUrl and muster.agentManagerToolsPrefix
-(deprecate_toolchain asks agent-manager through muster); an earlier release's
-closed values schema refuses the keys. From it on the chart derives both
-(agent-platform.toolchainManager.derived). One line, no comment inside the
-define.
-*/}}
-{{- define "agent-platform.toolchainManager.deprecateFloor" -}}0.3.0{{- end -}}
 
 {{/*
 The first release of the toolchain-manager line whose chart takes
@@ -9176,7 +10073,8 @@ Fail the render for an organizations setup that cannot work
   - an own agentPlatformOrganizations.operator,
     agentPlatformOrganizations.approvalReader,
     agentPlatformOrganizations.musterSecretReader,
-    agentPlatformOrganizations.kustomizationReader, credentialApi.managers or
+    agentPlatformOrganizations.kustomizationReader, credentialApi.managers,
+    credentialApi.serviceAccount.name, credentialApi.managerPort or
     agentPlatformOrganizations.platformPublicAdmins value: the chart derives
     them, and the connectivity chart's admission policies admit and its
     bindings grant what they name;
@@ -9208,6 +10106,12 @@ Fail the render for an organizations setup that cannot work
 {{- end -}}
 {{- if dig "managers" list (.Values.credentialApi | default dict) -}}
 {{- fail "credentialApi.managers is set: the chart derives the managers the operator binds to credential-api:manager (agent-platform.operator.credentialApiManagers), and the connectivity chart's admission policies admit the ServiceAccounts it names in every organization namespace; leave credentialApi.managers unset" -}}
+{{- end -}}
+{{- if dig "serviceAccount" "name" "" (.Values.credentialApi | default dict) -}}
+{{- fail "credentialApi.serviceAccount.name is set: the chart derives credential-api's ServiceAccount from credential-api.serviceAccount.name (agent-platform.credentialApi.serviceAccount) and binds it to credential-api:writer beside the managers; set credential-api.serviceAccount.name and leave credentialApi.serviceAccount unset" -}}
+{{- end -}}
+{{- if ne (dig "managerPort" 8080 (.Values.credentialApi | default dict) | int) 8080 -}}
+{{- fail "credentialApi.managerPort is set: the chart derives the port of credential-api's manager API from the floor of components.credential-api.versionRange (agent-platform.credentialApi.managerPort); leave credentialApi.managerPort unset" -}}
 {{- end -}}
 {{- $ownMusterReader := dig "musterSecretReader" dict (.Values.agentPlatformOrganizations | default dict) | default dict -}}
 {{- if or $ownMusterReader.clusterRole (dig "serviceAccount" "namespace" "" $ownMusterReader) (dig "serviceAccount" "name" "" $ownMusterReader) -}}
@@ -9606,4 +10510,28 @@ wait "$server" || true
 mv "$stage/appendonlydir" /data/appendonlydir
 rm -rf "$stage"
 echo "converted dump.rdb ($keys keys) into /data/appendonlydir"
+{{- end -}}
+
+{{- define "agent-platform.workspaceManager.valkey" -}}
+{{- $wm := index .Values "workspace-manager" | default dict -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "workspace-manager")) (or (dig "github" "oauth" "client" "providerName" "" $wm) (dig "githubOAuth" "provider" "" $wm)) -}}
+{{- if not (and (dig "oauth" "enabled" false $wm) (dig "oauth" "authorizationServer" "enabled" true $wm) (dig "oauth" "authorizationServer" "openIDProvider" dict $wm)) -}}
+{{- fail "workspace-manager.githubOAuth needs OAuth authorizationServer with openIDProvider" -}}
+{{- end -}}
+{{- $store := include "agent-platform.valkeyACLUser" (dict "root" . "name" "workspace-manager") | fromJson -}}
+{{- if not $store -}}
+{{- fail "workspace-manager.githubOAuth needs an enabled platform Valkey and valkey.valkey.auth.aclUsers.workspace-manager" -}}
+{{- end -}}
+{{- if not (dig "oauth" "encryptionKey" "secretKeyRef" "name" "" $wm) -}}
+{{- fail "workspace-manager.githubOAuth needs oauth.encryptionKey.secretKeyRef.name" -}}
+{{- end -}}
+{{- if not (dig "oauth" "resourceServer" "trustedIssuers" list $wm) -}}
+{{- fail "workspace-manager.githubOAuth needs oauth.resourceServer.trustedIssuers for forwarded Dex callers" -}}
+{{- end -}}
+{{- $issuer := include "agent-platform.workspaceManager.baseURL" . | urlParse -}}
+{{- if not (and (eq $issuer.scheme "https") $issuer.host (empty $issuer.path)) -}}
+{{- fail "workspace-manager.githubOAuth needs an HTTPS issuer without a path" -}}
+{{- end -}}
+{{- toJson $store -}}
+{{- else -}}{}{{- end -}}
 {{- end -}}

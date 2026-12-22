@@ -21,6 +21,8 @@ The stricter of the connector's and the agent's setting holds. A person calling 
 
 Floors for your own servers go under `governance.roleFloors`; they add to the built-in ones and never narrow them.
 
+With the Model Manager MCPServer enabled, the chart adds `add_serving_backend` to the `modelManager` role floor in both modes. Muster 5.78 and 5.79 supply the built-in floor for `add_backend`.
+
 ```yaml
 governance:
   mode: governed

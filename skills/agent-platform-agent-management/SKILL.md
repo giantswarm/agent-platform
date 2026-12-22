@@ -135,7 +135,9 @@ Where the reference lives — fetch it, never quote it from memory:
   - The read failed: call again later.
 - **`platform`** — ships with the Agent Platform (the default agent itself). Every update, re-pin and
   delete is refused; it changes only through the platform's configuration and releases. Say so.
-  Its model is set once from the installation's default; `defaultAgent.modelConfig` pins or changes it.
+  The General Assistant uses `default.model.name` in the platform agent namespace.
+  `default.agent.modelName` overrides it. On installations without an explicit
+  reference, agent-manager fills it once from the namespace's default.
 - **`none`** — a bare Agent without a release.
 - **`unknown`**: a required Flux read was forbidden, so management details are unavailable.
   `releaseWithheld` explains which release namespace is involved. This is a successful partial
@@ -299,9 +301,10 @@ stored credentials; do not replace it to repair a retry. See
     report. An organization stays on chart 2.x (`Ready=False`, `ChartSourceHeld`) until every
     release there is on 3.x values and migrate ran again. The fix is replacing the key with
     `default: Ask`, never deleting it; never write the key.
-- **An organization's connectors**: a kagent `RemoteMCPServer` in the organization namespace
-  (`x_agent-manager_set_organization_connector`), not a Muster server, so no `toolset` selector
-  reaches it. From agent-manager 3.3.0 (`connectors` in `x_agent-manager_create_agent`'s schema;
+- **An organization's connectors**: write connectors through connector-manager with
+  `organization` and, for the organization's public namespace, `public: true`. They appear
+  in Muster and are available through the agent's tool list (`agent-platform-tools`).
+  Existing direct kagent `RemoteMCPServer` bindings use the separate `connectors` field. From agent-manager 3.3.0 (`connectors` in `x_agent-manager_create_agent`'s schema;
   without it the agent takes none), pass the names of the connectors that
   `x_agent-manager_list_organization_connectors` gives, with the agent's `organization` and
   `public`, as `connectors` to `create_agent`,
@@ -336,7 +339,10 @@ stored credentials; do not replace it to repair a retry. See
   `credentialSecret` and `credentialKey`: names only, never a value. Pass them as `secret` and `key`
   to `x_agent-manager_replace_organization_credential`, or as `credentialSecret` and `credentialKey`
   to `x_agent-manager_set_organization_model` and `x_agent-manager_set_organization_egress_policy`,
-  with the same `organization` and `public` as the list; never ask the person for them. A change of a model's provider, or of a Vertex model's project,
+  with the same `organization` and `public` as the list; never ask the person for them. Reuse a
+  key only for the same kind: a model's key for models, an egress policy's for egress policies.
+  A key named `tenant-credential-<name>`, without its kind, cannot be taken up by anything new:
+  admission refuses it, so ask for a new key instead. A change of a model's provider, or of a Vertex model's project,
   needs a new `credentialSecret` that does not exist yet.
   A credential link belongs to the provider account's issuer and subject. The
   person can open a link prepared in an MCP client through the portal using

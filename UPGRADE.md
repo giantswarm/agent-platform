@@ -2,6 +2,189 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (model-manager trusts the platform's Dex)
+
+From 2.1.0 the model-manager chart trusts no token issuer of its own accord, so model-manager refused the Dex ID tokens muster forwards. `components.model-manager.dexIDTokenCompatibility` is now on: the platform passes its Dex issuer, with muster's login client ID and `global.identity.kubernetes.audiences` as the accepted audiences.
+
+### Operator action
+
+- **None** for the default sign-in, or where `model-manager.oauth.resourceServer` sets `trustedIssuers` or `requireResourceAccessTokens: true`.
+- **An installation that sets model-manager's `oauth`, `global` or `muster` values through `components.model-manager.valuesFromRefs`** names the trusted issuer in those values.
+
+## \<current\> → \<next\> (connector-manager is the only connector writer)
+
+With `components.connector-manager` on, muster's `core_mcpserver_*` write tools and agent-manager's `set_organization_connector` refuse and name connector-manager's tools.
+
+| Component | Before | After |
+|---|---|---|
+| agent-manager | `>=4.9.0 <5.0.0` | `>=4.12.0 <5.0.0` |
+| connector-manager | `>=0.5.0 <0.6.0` | `>=0.6.1 <0.7.0` |
+
+agent-manager 4.12.0 is the first release that takes the setting. The pinned BOM (`examples/customer-bom.yaml`) moves both.
+
+### Operator action
+
+- **None while `components.connector-manager` is off**, the default.
+- **An installation that runs connector-manager** needs a portal that writes connectors through it (Backstage from 3.72.0-rc.1), and no agent-manager held below 4.12.0: an older chart refuses `tenants.connectors`.
+- **An own `connector-manager.image.name` or `connector-manager.registry.domain`** fails the release: the 0.6 chart names them `image.repository` and `image.registry`.
+
+## \<current\> → \<next\> (skill-manager 0.8, workspace-manager 0.20)
+
+Both releases bind an MCP session to the caller's authorization context. workspace-manager 0.20 can also keep people's GitHub grants itself.
+
+| Component | Before | After |
+|---|---|---|
+| skill-manager | `>=0.7.0 <0.8.0` | `>=0.8.0 <0.9.0` |
+| workspace-manager | `>=0.19.6 <0.20.0` | `>=0.20.0 <0.21.0` |
+
+### Operator action
+
+- **An installation with its own pin** on one of them: update it to `0.8.0` or `0.20.0`.
+- **None otherwise.** workspace-manager keeps taking muster's grant until `workspace-manager.github.oauth.client` is set ([docs/reference.md](docs/reference.md#workspace-manager-github-authorization)).
+
+## \<current\> → \<next\> (model-manager stays below 2.2 by default)
+
+`components.model-manager.versionRange` is `>=2.0.0 <2.2.0`. From model-manager 2.2 `list_models` and `delete_model` act on the models agents use. Up to 2.1 they are the old names of `list_downloaded_models` and `delete_downloaded_model`, which a portal on the 2.97 line still calls.
+
+### Operator action
+
+- An installation whose portal is 3.x takes model-manager 2.2 by setting `components.model-manager.versionRange: ">=2.2.0 <3.0.0"`.
+- An installation that already runs a 2.2 release candidate sets a range that admits it before it upgrades, for example `>=2.2.0-rc.32 <3.0.0`. Otherwise it goes back to 2.1.
+
+## \<current\> → \<next\> (credential-api 0.11)
+
+credential-api 0.11 serves the manager API on a port of its own, 8081, and its NetworkPolicy opens that port only to the managers' namespaces (giantswarm/credential-api#104). The chart derives the managers' URLs, their egress and that namespace list.
+
+| Component | Before | After |
+|---|---|---|
+| credential-api | `>=0.10.0 <0.11.0` | `>=0.11.0 <0.12.0` |
+
+### Operator action
+
+- **None while `components.credential-api` is off**, the default.
+- **An own `agent-manager.credentials.apiURL`, `model-manager.credentials.apiURL` or `connector-manager.credentials.apiURL`** that names port 8080: remove it, or name 8081. With an own connector-manager URL, also set `connector-manager.networkPolicy.credentialAPI.port: 8081`.
+
+## \<current\> → \<next\> (Valkey ACL users)
+
+The chart sets the permissions of every platform Valkey client's own user: skill-manager, workspace-manager, model-manager, toolchain-manager, klaus-gateway, the bundled mcp-kubernetes, muster and now credential-api, whose user gains `+hello +client|setinfo +ping`. An installation declares the user and its `passwordKey` only; `permissions` it sets on these users are replaced.
+
+A component held below the first version that logs in as a named user (muster 5.80.0-rc.8, mcp-kubernetes 1.18.0) now stays on the default user instead of failing the render, and its declared user gets no permissions.
+
+### Operator action
+
+- **None** for installations rendered by giantswarm-platform-manager.
+- **An installation that sets its own `permissions`** on one of these users loses them; tell us what the chart's set lacks.
+
+## \<current\> → \<next\> (muster 5.80)
+
+The default of `components.muster.versionRange` moves to muster 5.80.1, the first published stable release that logs in to the platform Valkey as a named ACL user (giantswarm/muster#2205). With it an installation can declare `valkey.valkey.auth.aclUsers.muster` without a muster range of its own.
+
+| Component | Before | After |
+|---|---|---|
+| muster | `>=5.78.0 <6.0.0` | `>=5.80.1 <6.0.0` |
+
+muster 5.80.1 changes, without any setting (5.80.0 was tagged but never published):
+
+- `filter_tools` and `describe_tool` no longer carry `connectorAdmin` (giantswarm/muster#2168). A client that read it reads connector-manager's `permissions` instead.
+- An agent asks for approval before model-manager's backend registration tools (giantswarm/muster#2181).
+- An enabled admin listener (`muster.aggregator.admin`, off by default) needs `aggregator.admin.tokenFile`, or muster does not start (giantswarm/muster#2192).
+- valkey-go 1.0.81 (giantswarm/muster#2216).
+
+### Operator action
+
+- **None with the default muster range**, or with no admin listener of your own.
+- **An installation that enables muster's admin listener** sets `muster.aggregator.admin.tokenFile` before it takes this release.
+- **An installation that holds a muster range below 5.80.1** keeps it; below 5.80.0-rc.8 it cannot declare muster's own Valkey user.
+
+## \<current\> → \<next\> (connector-manager declares Dex trust explicitly)
+
+The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` for the platform's Dex login. The current connector-manager chart accepts the same ID tokens with that entry. This prepares the platform for helm-mcp-lib 0.10, which requires an explicit list. [helm-mcp-lib#57](https://github.com/giantswarm/helm-mcp-lib/pull/57)
+
+- **For the default Dex trust**, leave `trustedIssuers` unset. The chart fills the issuer, keys endpoint, client and Kubernetes audiences, and CA Secret reference.
+- **For a custom trust list**, keep it set. The chart forwards it as written. If your installation qualifies for default Dex trust and sets `[]` to use helm-mcp-lib's old derivation, remove the empty list to use the meta chart's default. With other providers, configure an explicit trust list before moving to helm-mcp-lib 0.10.
+- **For `components.connector-manager.valuesFromRefs` that can change OAuth inputs**, add an explicit trust list before moving to helm-mcp-lib 0.10. The meta chart still supplies default trust when every reference uses `literal: true` and targets a dotted path, including list indexes and qualified keys, outside the settings that affect OAuth trust, such as the issuer, client ID, CA, or audiences. Examples include `image.name`, `registry.domain`, or `muster.mcpServer.description`. Connector-manager 0.5.0 accepts `image.name`. A literal `image.repository` reference also preserves Dex trust when the selected chart supports that key.
+
+## \<current\> → \<next\> (commit trailers)
+
+With `workspaces.enabled`, every Harness's git configuration gains the
+`agent-trailers` commit-msg hook: `GIT_CONFIG_COUNT` is `3`. A Harness with its
+own `GIT_CONFIG_*` entries keeps them and gets no hook; add
+`hook.agent-trailers.event` and `hook.agent-trailers.command` to it to keep the
+trailers. Set `git.trailers.coAuthorEmail` to the GitHub App bot account's email
+for the `Co-authored-by` trailer, or `git.trailers.enabled: false` for no hook
+([Workspace CLI configuration](docs/cli-environment.md)). An installation that
+set `workspaces.coAuthorEmail` (4.208.0 release candidates only) moves it to
+`git.trailers.coAuthorEmail`; the render refuses the old key.
+
+## \<current\> → \<next\> (toolchain-manager 0.8)
+
+`components.toolchain-manager.versionRange` selects `>=0.8.0 <0.9.0`, the
+first toolchain-manager on helm-mcp-lib's values layout. Update installation
+BOM pins to `0.8.0`. An installation's own range or pin with a floor below
+`0.8.0-rc.6` fails the render: raise it to `>=0.8.0 <0.9.0`. The chart derives `oauth.resourceServer.trustedIssuers`
+from the platform's login in place of `auth.*`, and fails the render while an
+installation sets `toolchain-manager.auth` or
+`toolchain-manager.muster.mcpServer.requiredAudiences`: name another issuer in
+`toolchain-manager.oauth.resourceServer.trustedIssuers` and the audiences in
+`toolchain-manager.muster.mcpServer.auth.requiredAudiences`. Move an own
+`toolchain-manager.serviceMonitor` to
+`toolchain-manager.observability.metrics.serviceMonitor`. Remove any
+`toolchain-manager.muster.mcpServer.auth.authorizationServer` GitHub App pin.
+To let the manager
+hold each person's GitHub App grant itself, set
+`toolchain-manager.github.oauth.client`, register the Dex client
+`toolchain-manager` (Secret `toolchain-manager-dex-client`, redirect URI
+`<issuer>/oauth/callback`), the App's callback
+`<issuer>/connect/github/callback`, and declare
+`valkey.valkey.auth.aclUsers.toolchain-manager`; the chart derives the rest
+(docs/reference.md).
+
+## \<current\> → \<next\> (workspace-manager 0.19)
+
+`components.workspace-manager.versionRange` selects `>=0.19.6 <0.20.0`.
+Update installation BOM pins to `0.19.6`. Before upgrading a pinned registration,
+register the provider App in muster with the same issuer and client Secret and
+name it in `workspace-manager.muster.mcpServer.auth.providerApps`. Session egress
+continues fetching credentials from muster's existing provider.
+
+## \<current\> → \<next\> (agent-platform-mcps 0.18)
+
+`components.agent-platform-mcps.versionRange` selects `>=0.18.0 <0.19.0`.
+Update installation BOM pins to `0.18.0`. Existing lists, keyed registrations
+and authorization aliases continue to work. Use `auth.requiredAudiences` for
+new registrations.
+
+## \<current\> → \<next\> (agent-platform-mcps 0.17)
+
+`components.agent-platform-mcps.versionRange` selects `>=0.17.0 <0.18.0`.
+Update installation BOM pins to `0.17.0` before using a map under
+`agent-platform-mcps.mcpServers`. Existing lists continue to work. When
+migrating layered values, convert the shared layer first while the installation
+overlay still supplies the complete list. Then switch the overlay to a map so
+Helm merges the entries by name.
+
+## \<current\> → \<next\> (skill-manager 0.7)
+
+`components.skill-manager.versionRange` selects `>=0.7.0 <0.8.0`.
+Update any installation BOM pin to `0.7.0`. Remove
+`SKILL_MANAGER_SERVICE_TOKEN` and `--service-token` from local overrides.
+When OAuth is enabled, callers of `POST /v1/resolve` authenticate with the
+person's bearer token. Private repositories also require their GitHub grant.
+
+## \<current\> → \<next\> (skill-manager 0.6)
+
+The default of `components.skill-manager.versionRange` moves to the 0.6 line. skill-manager 0.6 renders through helm-mcp-lib, muster signs in at its own authorization server instead of forwarding the person's ID token, and it keeps people's GitHub grants in its OAuth storage. The chart derives the new values: its OAuth on helm-mcp-lib's layout with its own Dex client and a trusted issuer for the ID tokens agent-manager and the portal forward, `networkPolicy.ingress`, `observability.metrics.serviceMonitor`, and its host `skill-manager.<global.domain>` on the data plane. The service token for agent-manager's migrate run is gone (the Secret `skill-manager-service-token` and `skill-manager.serviceToken`): only the 0.x to 1.x hop pinned skills, and this chart runs 1.x to 2.x.
+
+| Component | Before | After |
+|---|---|---|
+| skill-manager | `>=0.5.0 <0.6.0` | `>=0.6.0 <0.7.0` |
+
+### Operator action
+
+- **Register skill-manager's Dex client before the upgrade**: client ID `skill-manager`, redirect URI `https://skill-manager.<global.domain>/oauth/callback`, and its secret in the Secret `skill-manager-dex-client` (key `dex-client-secret`) in skill-manager's namespace. Without it muster cannot sign in to skill-manager, and its tools are unavailable.
+- **Keep the grants across restarts** by declaring skill-manager's Valkey user: add its password under a key of the Valkey's users Secret first, then set `valkey.valkey.auth.aclUsers.skill-manager.passwordKey` to that key. Declared without its password, the Valkey does not start.
+- **Own `skill-manager` values on the 0.5 layout** (`oauth.dex.*`, `oauth.existingSecret`, `serviceToken`, `serviceMonitor`, `networkPolicy.gatewayPeers`, `networkPolicy.ingressNamespaces`) are refused by the 0.6 chart: move them to the names in skill-manager's UPGRADE.md.
+
 ## \<current\> → \<next\> (actors get 2Gi of memory)
 
 Agent sandboxes were OOM-killed at kagent's 1Gi default while building and testing Go repositories (giantswarm/giantswarm#39980). The meta chart now sets `kagent.config.runtimeDefaults.memory: 2Gi` and raises the worker limit `kagent.substrateWorkerPool.template.resources.limits.memory` from `2Gi` to `2112Mi`. Substrate books an actor's whole limit on a worker, whose capacity is its memory limit less 64Mi, so each worker still holds one actor. The worker requests stay at `512Mi`: a worker can now use about 2.1Gi against them, and under node memory pressure the kubelet evicts it before pods that stay within their requests.
@@ -231,7 +414,7 @@ The platform Valkey no longer copies data from the PVC `muster-valkey`: the init
 
 ## \<current\> → \<next\> (model-manager 2.0 uses the shared MCP chart)
 
-The platform selects model-manager 2.x with `>=2.0.0 <3.0.0`. model-manager renders its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Connectivity retains its existing policies to keep running pods protected while the releases reconcile independently. Their grants remain additive, so stricter native ingress and egress, including collector-only metrics, take full effect after the staged cleanup. The removal is tracked in giantswarm/giantswarm#39788 and requires upgrade and rollback proof with the new policy active in both flavors.
+The platform selects model-manager 2.x. model-manager renders its network policy through helm-mcp-lib; `modelManager.networkPolicy` still supplies the platform destinations and additional peers. Connectivity retains its existing policies to keep running pods protected while the releases reconcile independently. Their grants remain additive, so stricter native ingress and egress, including collector-only metrics, take full effect after the staged cleanup. The removal is tracked in giantswarm/giantswarm#39788 and requires upgrade and rollback proof with the new policy active in both flavors.
 
 ### Operator action
 

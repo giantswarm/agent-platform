@@ -153,6 +153,11 @@ into organization namespaces:
     which credential-api reviews before it opens an operation in the
     namespace; the API server serves no such resource, so the role grants no
     Kubernetes access.
+  - credential-api, with credential-api:writer, while credentialApi.managers
+    names a manager: impersonate-on:user-info create and update on Secrets.
+    credential-api writes the Secret of an operation a manager opened in the
+    namespace by impersonating the person, so the person's RBAC and admission
+    still decide; the role lets it read nothing and do nothing as itself.
   - muster, while agentPlatformOrganizations.musterSecretReader is set
     (agent-platform.organizations.musterSecretReader), with get on Secrets:
     it reads the Secret a connector of the namespace names in headersFrom or
@@ -177,6 +182,10 @@ into organization namespaces:
 {{- end -}}
 {{- $key := printf "%s/%s" .namespace .name -}}
 {{- $_ := set $bindings $key (append (get $bindings $key | default list) "credential-api:manager") -}}
+{{- end -}}
+{{- with include "agent-platform.credentialApi.writer" . | fromJson -}}
+{{- $key := printf "%s/%s" .namespace .name -}}
+{{- $_ := set $bindings $key (append (get $bindings $key | default list) "credential-api:writer") -}}
 {{- end -}}
 {{- $bindings | toJson -}}
 {{- end -}}
@@ -470,4 +479,19 @@ never a list of names.
 matchExpressions:
   - key: {{ include "agent-platform.organizations.label" . }}
     operator: Exists
+{{- end -}}
+
+{{/*
+credential-api's ServiceAccount, bound to credential-api:writer wherever a
+manager is bound to credential-api:manager, as JSON {namespace, name}, or {}
+while credentialApi.managers is empty.
+Usage: include "agent-platform.credentialApi.writer" . | fromJson
+*/}}
+{{- define "agent-platform.credentialApi.writer" -}}
+{{- $api := .Values.credentialApi | default dict -}}
+{{- if $api.managers -}}
+{{- dict "namespace" $api.namespace "name" (dig "serviceAccount" "name" "" $api | default "credential-api") | toJson -}}
+{{- else -}}
+{}
+{{- end -}}
 {{- end -}}

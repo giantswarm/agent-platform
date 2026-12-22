@@ -1,0 +1,82 @@
+suite: model-manager shared jobs
+templates:
+  - components.yaml
+set:
+  components.flux.enabled: false
+  components.valkey.enabled: true
+  components.model-manager.versionRange: 2.2.0-rc.26
+  model-manager.replicaCount: 2
+  valkey.valkey.auth.usersExistingSecret: manager-passwords
+  valkey.valkey.auth.aclUsers.model-manager.passwordKey: model-manager-password
+tests:
+  - it: shares jobs through the managed ACL user even with only the resource server
+    documentSelector:
+      path: spec.chartRef.name
+      value: model-manager
+      skipEmptyTemplates: true
+    set:
+      model-manager.oauth.authorizationServer.enabled: false
+    asserts:
+      - equal:
+          path: spec.values.oauth.storage.type
+          value: valkey
+      - equal:
+          path: spec.values.oauth.storage.valkey.username
+          value: model-manager
+      - equal:
+          path: spec.values.jobs.shared
+          value: true
+  - it: keeps an explicit shared jobs opt-out
+    documentSelector:
+      path: spec.chartRef.name
+      value: model-manager
+      skipEmptyTemplates: true
+    set:
+      model-manager.jobs.shared: false
+    asserts:
+      - equal:
+          path: spec.values.jobs.shared
+          value: false
+  - it: leaves jobs local when the platform disables OAuth
+    documentSelector:
+      path: spec.chartRef.name
+      value: model-manager
+      skipEmptyTemplates: true
+    set:
+      muster.muster.oauth.server.enabled: false
+    asserts:
+      - equal:
+          path: spec.values.oauth.enabled
+          value: false
+      - notExists:
+          path: spec.values.jobs
+  - it: keeps legacy storage on model-manager versions before the layout change
+    documentSelector:
+      path: spec.chartRef.name
+      value: model-manager
+      skipEmptyTemplates: true
+    set:
+      components.model-manager.versionRange: 2.1.1
+    asserts:
+      - notExists:
+          path: spec.values.oauth.storage
+      - equal:
+          path: spec.values.oauth.authorizationServer.storage.type
+          value: valkey
+      - notExists:
+          path: spec.values.jobs
+  - it: preserves explicitly configured storage
+    documentSelector:
+      path: spec.chartRef.name
+      value: model-manager
+      skipEmptyTemplates: true
+    set:
+      model-manager.oauth.storage.type: memory
+    asserts:
+      - equal:
+          path: spec.values.oauth.storage.type
+          value: memory
+      - notExists:
+          path: spec.values.oauth.storage.valkey
+      - notExists:
+          path: spec.values.jobs

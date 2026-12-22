@@ -211,11 +211,11 @@ gitops:
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/kubectl
-      tag: v1.37.4
+      tag: v1.38.0
     helmImage:
       registry: gsoci.azurecr.io
       repository: giantswarm/alpine-k8s
-      tag: 1.37.4
+      tag: 1.38.0
   # === Self-management (the chart holds its own release) ===
   # Where the chart brings the engine, the engine also holds the chart: the
   # release renders its own OCIRepository + HelmRelease (both named after the
@@ -533,7 +533,11 @@ components:  # @schema additionalProperties: true
     # names they had in muster's namespace, x_slack_<tool> and not
     # x_public-agents_slack_<tool>. An installation that holds a range below
     # it keeps the namespace in those names.
-    versionRange: ">=5.78.0 <6.0.0"
+    # Floor 5.80.1 (giantswarm/agent-platform#1452): muster logs in to the
+    # platform Valkey as a named ACL user (giantswarm/muster#2205), so an
+    # installation may declare valkey.valkey.auth.aclUsers.muster without a
+    # muster range of its own.
+    versionRange: ">=5.80.1 <6.0.0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -656,7 +660,7 @@ components:  # @schema additionalProperties: true
   agent-platform-mcps:  # @schema additionalProperties: true
     chart: agent-platform-mcps
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    versionRange: ">=0.15.0 <0.16.0"
+    versionRange: ">=0.18.0 <0.19.0"
     valuesFrom: agent-platform-mcps
     # It renders the agentgateway data plane's one route to muster (the
     # hostless HTTPRoute behind the public /mcp, viaMuster), so it follows
@@ -1140,15 +1144,26 @@ components:  # @schema additionalProperties: true
     # inventory, pull, load/unload, delete and kagent ModelConfig wiring on
     # Ollama, LM Studio, Lemonade or KServe backends, as REST and MCP. On by
     # default with no backend (giantswarm/agent-platform#329): a backend is
-    # registered at runtime — by a person through the add_backend tool or the
+    # registered at runtime — by a person through the add_serving_backend tool or the
     # portal, by cluster-manager for a GPU node pool — as a labelled ConfigMap
     # in model-manager's namespace; nothing here names a serving endpoint. An
     # installation that does not want it sets enabled: false.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
     # 2.0 uses helm-mcp-lib values and native network-policy rules.
-    versionRange: ">=2.0.0 <3.0.0"
+    # The ceiling is 2.2: from there list_models and delete_model act on the
+    # models agents use, while up to 2.1 they are the old names of
+    # list_downloaded_models and delete_downloaded_model, which a portal on the
+    # 2.97 line still calls. An installation whose portal is 3.x sets
+    # ">=2.2.0 <3.0.0" (a candidate floor to follow candidates).
+    versionRange: ">=2.0.0 <2.2.0"
     valuesFrom: model-manager
     enabled: true
+    # muster forwards the person's Dex ID token, and from 2.1.0 the
+    # model-manager chart trusts no issuer of its own accord. Skipped while
+    # model-manager requires resource access tokens (its own sign-in).
+    dexIDTokenCompatibility:
+      enabled: true
+      acceptKubernetesAudiences: true
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app)
     # and wires ModelConfigs into the kagent namespace, which the connectivity
     # release creates; both references are dropped at render time when the
@@ -1161,14 +1176,18 @@ components:  # @schema additionalProperties: true
   credential-api:  # @schema additionalProperties: true
     chart: credential-api
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The values below are for the 0.9 line: it takes credential values only,
+    # The values below are for the 0.11 line: it takes credential values only,
     # opens an operation where a manager's ServiceAccount holds
-    # credential-api:manager (bound per namespace) and takes the platform
-    # Valkey's address as valkey.address; commit mode needs
-    # credential-api.commit.recipients (empty refuses it). 0.9 is the floor
-    # because it accepts a field's contentSchema, which managers send for a
-    # Google service account key; 0.8 refuses the request.
-    versionRange: ">=0.9.0 <0.10.0"
+    # credential-api:manager (bound per namespace), writes a person's Secret by
+    # impersonating the person where its own ServiceAccount holds
+    # credential-api:writer (bound beside it; Kubernetes 1.36 or later), takes
+    # claimMappings, derived from kagent.controller.auth.userIdClaim and
+    # kagent.controller.authorization, and the platform Valkey's address as
+    # valkey.address; commit mode needs credential-api.commit.recipients
+    # (empty refuses it). 0.11 is the floor because it serves the manager API
+    # on a port of its own, 8081, which its NetworkPolicy opens only to the
+    # managers' namespaces (networkPolicy.managerNamespaces, derived).
+    versionRange: ">=0.11.0 <0.12.0"
     valuesFrom: credential-api
     enabled: false
     injectGlobal: false
@@ -1270,14 +1289,20 @@ components:  # @schema additionalProperties: true
     # prerelease included (agent-platform.agentManager.fluxNamespaceFloor,
     # giantswarm/agent-manager#556); below it, and for a branch build's
     # floor, nothing is derived.
-    # 4.6.0 is the floor: its chart generates agent-manager's own OAuth
+    # From 4.6.0 its chart generates agent-manager's own OAuth
     # encryption key (<fullname>-oauth-encryption-key), from which mcp-oauth
     # derives the key sealing the MCP requestState of the URL mode
     # elicitations agent-manager relays; agent-manager.oauth.encryptionKey
     # names a Secret of the installation's own instead
     # (giantswarm/agent-manager#650).
+    # 4.12.0 is the floor: it takes tenants.connectors, by which it refuses
+    # its own connector writes while connector-manager runs
+    # (giantswarm/agent-manager#752). It is above 4.9.0, from which it takes
+    # credential-api's operation schema (credential-api/client v0.8.0,
+    # giantswarm/agent-manager#683): while credential-api is on, this chart
+    # derives agent-manager.credentials.apiURL only from that floor on.
     # Stable releases only: production installations follow no candidate.
-    versionRange: ">=4.6.0 <5.0.0"
+    versionRange: ">=4.12.0 <5.0.0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1306,9 +1331,15 @@ components:  # @schema additionalProperties: true
     # without it. The ceiling is the next minor: a skill-manager minor rolls
     # in with the chart release that renders its values.
     # mcp-oauth v1.15.0 permits private issuer JWKS without a blanket allowance.
-    # 0.5.0 is the floor: the first stable release whose MCPServer carries its
-    # tool approval (spec.approval, giantswarm/giantswarm#38902), and whose NetworkPolicy takes networkPolicy.gatewayPeers.
-    versionRange: ">=0.5.0 <0.6.0"
+    # 0.6.0 is the floor: its chart renders through helm-mcp-lib (the values
+    # this chart derives: oauth on helm-mcp-lib's layout, networkPolicy.ingress
+    # and .egress, observability.metrics), muster signs in at its own
+    # authorization server, and it keeps people's GitHub grants in its OAuth
+    # storage, the platform Valkey as its own user
+    # (agent-platform.skillManager.valkey).
+    # 0.7.0 removes the standalone service-token flag and environment variable.
+    # 0.8.0 binds an MCP session to the caller's authorization context.
+    versionRange: ">=0.8.0 <0.9.0"
     valuesFrom: skill-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster
     # app); the reference is dropped at render time when muster is off.
@@ -1488,7 +1519,11 @@ components:  # @schema additionalProperties: true
     # From 0.18.0, workspaces carry an opaque etag that update_workspace
     # accepts to detect conflicting edits without rejecting status-only
     # changes (giantswarm/workspace-manager#278).
-    versionRange: ">=0.18.0 <0.19.0"
+    # 0.19.6 ships the shared chart, HTTP drain and GitLab reads.
+    # 0.20.0 keeps people's GitHub grants in its own storage (oauth.storage,
+    # agent-platform.workspaceManager.oauthStorageFloor) and binds an MCP
+    # session to the caller's authorization context.
+    versionRange: ">=0.20.0 <0.21.0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With
@@ -1513,20 +1548,19 @@ components:  # @schema additionalProperties: true
     # (tools appear as x_toolchain-manager_<tool>). Off by default: toolchains
     # are an installation's opt-in.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # The floor is 0.5.0: create_toolchain, toolchain_build_status,
-    # published[] per toolchain, deprecate_toolchain, which asks agent-manager
-    # through muster which agents and Sessions use a toolchain (muster.mcpUrl
-    # and muster.agentManagerToolsPrefix, derived), and update_toolchain, whose
+    # The floor is 0.8.0, the first release on helm-mcp-lib's values layout
+    # (giantswarm/toolchain-manager#180): oauth.resourceServer.trustedIssuers
+    # in place of auth.*, muster.mcpServer.auth, observability.metrics; its
+    # schema refuses the earlier keys. create_toolchain, toolchain_build_status,
+    # published[] per toolchain, deprecate_toolchain (agent-manager's
+    # toolchain_users is called separately) and update_toolchain, whose
     # update is a pull request reviewed like any other: no approve_update, no
     # major-update ask. The outdated mark's notices go to a source's team
     # channel through klaus-gateway's team-review endpoint (klausGateway.url
     # and .audience, derived while klausGateway.reviews.enabled, which then
-    # lists the manager's ServiceAccount in its allowedCallers). The ceiling is
-    # the next minor: a toolchain-manager minor rolls in with the chart release
-    # that renders its values.
-    # 0.6.0 is the floor: the first stable release whose MCPServer carries its
-    # tool approval (spec.approval, giantswarm/giantswarm#38902), and whose chart takes observability.* and serviceMonitor.
-    versionRange: ">=0.6.0 <0.7.0"
+    # lists the manager's ServiceAccount in its allowedCallers). The range
+    # includes stable releases and admits RCs where gitops.prereleases is set.
+    versionRange: ">=0.8.0 <0.9.0"
     valuesFrom: toolchain-manager
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
@@ -1539,6 +1573,7 @@ components:  # @schema additionalProperties: true
     # the component is on (see components.yaml, gatedRoster): with it off the
     # connectivity release's values are exactly those of a chart that
     # predates it.
+    gatedValues: [toolchainManager]
     gatedRoster: true
   connector-manager:  # @schema additionalProperties: true
     chart: connector-manager
@@ -1548,7 +1583,7 @@ components:  # @schema additionalProperties: true
     # or in a pull request, as the signed-in person, through muster only
     # (x_connector-manager_<tool>). Off by default.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
-    # 0.4.0 is the floor (giantswarm/giantswarm#39961). From 0.3.0
+    # 0.4.0 was the previous floor (giantswarm/giantswarm#39961). From 0.3.0
     # (giantswarm/connector-manager#81) its tools take organization and
     # public in place of namespace, as agent-manager's do, and refuse a call
     # that still sends namespace; without organization they act on the
@@ -1559,9 +1594,18 @@ components:  # @schema additionalProperties: true
     # connector's permissions to get_connector and list_connectors
     # (giantswarm/connector-manager#83). The chart takes helm-mcp-lib's
     # oauth layout as from 0.2.0 (oauth.idp, the 0.1.x layout, fails the
-    # render; giantswarm/giantswarm#39899). The ceiling is the next minor.
-    versionRange: ">=0.4.0 <0.5.0"
+    # render; giantswarm/giantswarm#39899). From 0.5.0 connectors carry the
+    # mcp-toolkit etag, and update_connector and set_connector_approval take it
+    # as etag (giantswarm/connector-manager#88). 0.6.1 is the floor: a write
+    # that meets a new status of muster's is made again, not answered with a
+    # conflict (giantswarm/connector-manager#124). The ceiling is the next
+    # minor.
+    versionRange: ">=0.6.1 <0.7.0"
     valuesFrom: connector-manager
+    # An own empty namespaces.flux is not forwarded: the chart derives it
+    # (agentPlatformOrganizations.fluxNamespace), and with none derived an
+    # empty value must not reach the release.
+    omitEmptyKeys: [namespaces.flux]
     enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when muster is off.
@@ -1981,6 +2025,7 @@ components:  # @schema additionalProperties: true
     releasedWithChart: true
     versionRange: ""
     forwardAllValues: true
+    omitEmptyKeys: [toolchainManager]
     # helm-controller does not wait for a Job of this release to complete.
     # The agent-manager migrate run (agentManager.migration) is no Job of the
     # release: a post-upgrade hook creates it from a suspended CronJob, so its
@@ -2038,6 +2083,10 @@ components:  # @schema additionalProperties: true
       - skillManager
       - skill-manager
       - defaultAgent
+      - default
+      - models
+      # git configures the Harnesses of the kagent release only.
+      - git
       # agent-platform-operator's values (components.agent-platform-operator);
       # the connectivity chart reads agentPlatformOrganizations, never this
       # block.
@@ -3093,6 +3142,8 @@ muster:  # @schema skipProperties: true; additionalProperties: true
             # of install namespace. Override for an out-of-band Valkey.
             url: valkey:6379
             secretKeyPassword: valkey-password
+            # username: ""  # default: muster while valkey.valkey.auth.aclUsers.muster
+            #               # is declared, with that user's passwordKey (docs/reference.md#valkey)
     # Toolset presets: the named tool selections an agent's toolset refers
     # to as `preset:<name>` — through the agent chart's `toolset` value, the
     # X-Muster-Toolset header, or agent-manager's `toolset` argument. muster
@@ -3389,7 +3440,7 @@ valkey:  # @schema skipProperties: true; additionalProperties: true
             type: RuntimeDefault
 
 # Bundled agent-platform-mcps chart — renders the platform's MCP server CRs
-# from one abstract, vendor-neutral `mcpServers` list:
+# from one abstract, vendor-neutral `mcpServers` collection:
 #   .muster.enabled        — render muster.giantswarm.io MCPServer CRs (default true)
 #   .agentgateway.enabled  — render agentgateway.dev AgentgatewayBackend +
 #                            per-target AgentgatewayPolicy CRs (default false)
@@ -3419,14 +3470,14 @@ agent-platform-mcps:  # @schema skipProperties: true; additionalProperties: true
     # of the umbrella release name. Override only if the namespace differs.
     musterUrl: "http://muster.agent-platform.svc.cluster.local:8090/mcp"
 
-  # Flat list of MCP servers. Required per entry: cluster, group, url. See the
-  # sub-chart values for `defaults`, `identityProviders`, and per-entry `auth`.
+  # -- (map or list) MCP servers keyed by name on a compatible MCP chart, or supplied as a legacy list.
+  # Required per entry: cluster, group, url. See the child chart for per-entry auth.
   # Example:
   #   mcpServers:
   #     - cluster: <cluster>
   #       group: kubernetes
   #       url: https://example.com/mcp
-  mcpServers: []
+  mcpServers: null
 
 # kagent — Kubernetes-native AI agent runtime (controller + UI).
 # All keys pass through to the kagent subchart (no strict schema filtering).
@@ -4899,6 +4950,8 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
     #   url: ""             # default: <valkey.valkey.fullnameOverride>:6379
     #   existingSecret: ""  # default: valkey.valkey.auth.usersExistingSecret
     #   passwordKey: ""     # default: valkey.valkey.auth.aclUsers.default.passwordKey
+    #   username: ""        # default: klaus-gateway while valkey.valkey.auth.aclUsers.klaus-gateway
+    #                       # is declared, with that user's passwordKey (docs/reference.md#valkey)
 
   # Workspaces (klaus-gateway 4.3.0): the gateway calls the workspace-manager's
   # tools through muster as the person (it needs obo.enabled), by the name
@@ -5350,7 +5403,6 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
   oauth:
     issuer: ""
     clientId: credential-api
-    kubernetesAudience: ""
   gatewayAPI:
     enabled: true
     parentRefs: []
@@ -5359,10 +5411,20 @@ credentialApi:
   namespace: ""
   # -- Derived: the managers agent-platform-operator binds to
   # credential-api:manager in every organization namespace
-  # (agent-platform.operator.credentialApiManagers): agent-manager and
-  # connector-manager, each while it is on. Declared for the connectivity
-  # chart's schema only; an own value fails the render. Leave it unset.
-  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}}
+  # (agent-platform.operator.credentialApiManagers). A manager with
+  # installationNamespace also gets a binding in that namespace. Leave unset.
+  managers: []  # @schema item: object; itemProperties: {"namespace": {"type": "string", "minLength": 1}, "name": {"type": "string", "minLength": 1}, "installationNamespace": {"type": "string", "minLength": 1}}
+  serviceAccount:
+    # -- Derived: credential-api's ServiceAccount, bound to
+    # credential-api:writer beside the managers
+    # (agent-platform.credentialApi.serviceAccount, from
+    # credential-api.serviceAccount.name). Leave unset.
+    name: ""
+  # -- Derived: the port of credential-api's manager API, where the managers'
+  # egress goes: 8081 from credential-api 0.11, 8080 before
+  # (agent-platform.credentialApi.managerPort, from the floor of
+  # components.credential-api.versionRange). Leave unset.
+  managerPort: 8080  # @schema enum: [8080, 8081]
 
 # === Model manager (model-manager) ===
 # Values forwarded verbatim to the model-manager component release
@@ -5413,7 +5475,7 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
       headers: auto
   # No backend is configured here: model-manager (>= 0.22.0) starts with none
   # and the backends — Ollama, LM Studio, Lemonade, KServe — are registered at
-  # runtime as labelled ConfigMaps in its namespace (the add_backend tool, the
+  # runtime as labelled ConfigMaps in its namespace (the add_serving_backend tool, the
   # portal's "Add model backend" page, cluster-manager for a GPU node pool;
   # model-manager docs/backends.md), each carrying its own endpoint. A static
   # backend still works as before: `backends: [ollama, lemonade]` runs one
@@ -5450,8 +5512,6 @@ model-manager:  # @schema skipProperties: true; additionalProperties: true
 # The platform wiring and component policy inputs for model-manager. Inert while
 # components.model-manager.enabled is false.
 modelManager:  # @schema skipProperties: true; additionalProperties: true
-  # model-manager has no route on the edge: the portal, agents and every other
-  # caller reach it through muster (its MCPServer CR) as the signed-in person.
   kserve:
     # Fail the render when model-manager.backend is kserve and the
     # serving.kserve.io/v1alpha2 API (LLMInferenceService) is not on the
@@ -5528,7 +5588,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       # without the port, as the one matchName.
     # The workload clusters' API servers the kserve backend calls as the caller:
     # a backend cluster-manager registers targets a workload cluster's apiserver
-    # (list_backends, loads and fits all go there). Same shape as
+    # (list_serving_backends, serve_model and check_model_fit use it). Same shape as
     # clusterManager.networkPolicy.workloadClusters (fqdns: Cilium FQDN
     # selectors; cidrs: IP blocks, in the kubernetes flavor these blocks or else
     # every public destination; ports: default 443 and 6443). Empty, the
@@ -5552,7 +5612,7 @@ modelManager:  # @schema skipProperties: true; additionalProperties: true
       cidrs: []
     # Egress to backends registered at runtime. model-manager starts with no
     # backend; a backend — an in-cluster Ollama, an LM Studio on a node, a
-    # Lemonade Server — is registered while it runs (the add_backend tool, the
+    # Lemonade Server — is registered while it runs (the add_serving_backend tool, the
     # portal's Serving page, cluster-manager for a GPU node pool) as a
     # labelled ConfigMap the chart never sees, so nothing above opens its
     # endpoint: under an enforcing policy the registration succeeds and every
@@ -5997,19 +6057,25 @@ skillManager:
     secretName: agent-platform-shared-skills-token
 
 # Values forwarded verbatim to the skill-manager component release
-# (giantswarm/skill-manager). Derived, not set here: sources (from
-# skills.platformSource and skillManager.sources; a list set here fails the
-# render), networkPolicy.ingressNamespaces (its callers' namespaces: muster's,
-# the portal's, agent-manager's and the kagent namespace of agent-manager's
-# migrate run, after the block's own) and serviceToken.secretName (the
-# platform's bearer for that run, a Secret the connectivity release generates,
-# while agent-manager pins through the skill-manager). Identity as for
-# model-manager: an OAuth 2.1 resource server validating the session's token
-# muster forwards (its MCPServer CR, labelled for the agent-platform tool
-# group) and the one agent-manager forwards on its REST calls, acting as the
-# person; the issuer, client, secret and CA fall back to global.identity
-# inside the chart, and what both leave unset is filled from muster's login
-# (muster.muster.oauth.server, agent-platform.identity.apply). GitHub is read with the App (github.app.secretName) or
+# (giantswarm/skill-manager), on helm-mcp-lib's layout. Derived, not set here:
+# sources (from skills.platformSource and skillManager.sources; a list set
+# here fails the render); networkPolicy.ingress (muster, agentgateway and
+# agent-manager in its namespace and its callers' namespaces: muster's, the
+# portal's and agent-manager's) unless set here; and its OAuth
+# (agent-platform.skillManager.applyIdentity). muster signs in at its own
+# authorization server, https://<fullname>.<global.domain>, served on that host
+# by the connectivity release (skillManager.route); people sign in there at the
+# OpenID Provider as its own client, skill-manager, whose redirect URI
+# <issuer>/oauth/callback and Secret skill-manager-dex-client (key
+# dex-client-secret) the installation registers at Dex. agent-manager and the
+# portal forward the person's ID token of muster's client, which its
+# resource server trusts (oauth.resourceServer.trustedIssuers). With the
+# platform Valkey's user skill-manager declared
+# (valkey.valkey.auth.aclUsers.skill-manager.passwordKey, the key of its
+# password in the Valkey's users Secret), its tokens, clients and GitHub
+# grants are kept there under <its namespace>:skill-manager:, and its
+# NetworkPolicy reaches the Valkey (agent-platform.skillManager.valkey).
+# GitHub is read with the App (github.app.secretName) or
 # token Secret (github.tokenSecret.name) set here; empty: anonymous, public
 # repositories only. The connectivity chart registers it as muster's MCP
 # backend (networkPolicy.mcpBackends.skill-manager, derived) and opens
@@ -6023,24 +6089,37 @@ skill-manager:  # @schema skipProperties: true; additionalProperties: true
       endpoint: auto
       protocol: auto
       headers: auto
+    metrics:
+      # `auto` (the default) follows the resolved
+      # global.observability.metrics.serviceMonitor.enabled.
+      serviceMonitor:
+        enabled: auto  # auto | true | false
+        interval: 60s
+        # Routes the scrape to the right Mimir instance in the GS Observability
+        # Platform.
+        labels:
+          observability.giantswarm.io/tenant: giantswarm
   oauth:
     enabled: true
-    dex:
-      allowPrivateURLs: false
   muster:
     mcpServer:
       enabled: true
-      auth:
-        forwardToken: true
-        requiredAudiences:
-          - dex-k8s-authenticator
-  serviceMonitor:
-    enabled: auto  # auto | true | false
-    interval: 60s
-    # Routes the scrape to the right Mimir instance in the GS Observability
-    # Platform.
-    labels:
-      observability.giantswarm.io/tenant: giantswarm
+
+# Platform ModelConfigs installed by Helm, keyed by ModelConfig name.
+# Each entry takes model and provider settings and references existing credentials.
+# Organization models are managed separately.
+models: {}  # @schema type:object;additionalProperties:true
+
+# === Platform defaults ===
+default:
+  model:
+    # Platform default ModelConfig name in the platform agent namespace.
+    # Organization models and defaults are managed separately.
+    name: ""
+  agent:
+    # Model override for the platform General Assistant.
+    # Empty uses default.model.name.
+    modelName: ""
 
 # === Default agent (components.default-agent) ===
 defaultAgent:
@@ -6049,9 +6128,7 @@ defaultAgent:
   displayName: "General Assistant"  # @schema minLength: 1
   # The default agent's one-line description in the portal's agent lists.
   description: "Start here. Handles everyday tasks with your connectors and helps you find or create the right agent."
-  # ModelConfig in kagent the default agent runs on. Empty: it gets the
-  # installation's default model once, when it has none (agent-manager sets it).
-  # Set it to pin or change the model.
+  # Deprecated alias for default.agent.modelName.
   modelConfig: ""
 
 # === Cluster manager (cluster-manager) ===
@@ -6302,7 +6379,7 @@ governedServers:  # @schema additionalProperties: true
     safe: [list_sessions, list_session_checkpoints, list_sandbox_templates, list_sandboxes, get_sandbox, get_sandbox_process, read_sandbox_outputs, read_sandbox_file]
   model-manager:
     role: modelManager
-    safe: [get_info, get_backend, list_backends, list_models, get_model, list_loaded_models, list_presets, search_models, check_fit, list_nodes, list_jobs, get_job]
+    safe: [get_info, get_backend, list_backends, list_models, get_model, list_loaded_models, list_presets, search_models, check_fit, list_nodes, list_jobs, get_job, get_serving_backend, list_serving_backends, list_downloaded_models, get_downloaded_model, list_served_models, list_serving_presets, search_model_catalog, check_model_fit, list_serving_nodes]
   cluster-manager:
     role: clusterManager
     safe: [get_info, list_clusters, list_releases, list_node_pools]
@@ -6517,7 +6594,27 @@ agentPlatformOrganizations:
   # Kustomization only here. Below that floor, and for a branch build's
   # floor (X.Y.Z-r<hash>t<time>h<sha>), nothing is derived and an own
   # agent-manager.tenants.fluxNamespace is refused: agent-manager takes it
-  # in the namespace that the release's namespace label names. Empty: the
+  # in the namespace that the release's namespace label names. With the
+  # organizations, connector-manager and muster on, no remote target and the floor of
+  # components.connector-manager.versionRange at 0.5.0 or later (after
+  # gitops.prereleases widens it, its prerelease included: 0.5.0-0 is below),
+  # connector-manager.namespaces.flux is this namespace (derived):
+  # connector-manager follows the organizations' Kustomizations here into
+  # an organization namespace to commit its connectors, and its own release
+  # renders a Role here that lists Kustomizations, bound to its
+  # ServiceAccount; an own value that differs fails the render. The release
+  # identity (gitops.serviceAccountName, else agent-platform-flux or the
+  # installation's helm-controller) must then create Roles and RoleBindings
+  # here and itself list Kustomizations here, or the connector-manager
+  # release fails. With the organizations on, no remote target and the
+  # floor of components.model-manager.versionRange at 2.2.0-rc.29 or later
+  # (after gitops.prereleases widens it, its prerelease included),
+  # model-manager.organizations.fluxNamespace is this namespace (derived):
+  # model-manager follows the organizations' Kustomizations here into an
+  # organization namespace to commit a model, and its own release renders a
+  # Role here with get and list on Kustomizations and get on GitRepositories,
+  # bound to its ServiceAccount; an own value that differs fails the render.
+  # The release identity must then hold those reads here too. Empty: the
   # operator writes no Kustomization and no ServiceAccount outside the
   # organization namespaces.
   fluxNamespace: ""
@@ -7099,6 +7196,25 @@ workspaces:
   # nothing is granted cluster-wide.
   organizations: []  # @schema item: object; itemRequired: [name]; itemProperties: {"name": {"type": "string"}, "memberGroups": {"type": "array", "items": {"type": "string"}}, "memberEmails": {"type": "array", "items": {"type": "string"}}, "memberDomains": {"type": "array", "items": {"type": "string"}}}
 
+# git configures git in every agent Session the platform renders Harnesses for
+# (with workspaces.enabled: the forge CLI defaults of docs/cli-environment.md).
+git:
+  # trailers configures the commit-msg hook, defined in git configuration
+  # (git 2.54 or later; older git ignores it), that adds trailers to every
+  # commit a Session makes.
+  trailers:
+    # enabled adds the hook. It writes Agent-Session: <Session id>, read from
+    # the actor name kagent projects at /run/kagent/identity/name, and changes
+    # nothing outside a Session.
+    enabled: true
+    # coAuthorEmail is the email of the GitHub App's bot account the Sessions
+    # push through: <bot user id>+<app slug>[bot]@users.noreply.github.com,
+    # the bot user's id (GET /users/<app slug>[bot]), not the App's. Set, the
+    # hook also writes Co-authored-by: <Harness> <coAuthorEmail>, the Harness
+    # the hook runs in; GitHub shows the App as the commit's co-author. Empty
+    # writes no Co-authored-by.
+    coAuthorEmail: ""  # @schema pattern: ^([A-Za-z0-9._+-]+(\[bot\])?@[A-Za-z0-9.-]+)?$
+
 # Values forwarded verbatim to the workspace-manager component release
 # (giantswarm/workspace-manager), MCP only: tools appear as
 # x_workspace-manager_<tool> through the chart's own MCPServer CR, labelled for
@@ -7294,6 +7410,10 @@ workspace-manager:  # @schema skipProperties: true; additionalProperties: true
     labels:
       observability.giantswarm.io/tenant: giantswarm
 
+# The connectivity settings for toolchain-manager's browser routes.
+# The chart derives connectRoute from the OAuth issuer when GitHub is configured.
+toolchainManager: {}  # @schema skipProperties: true; additionalProperties: true
+
 # The wiring the connectivity chart renders for the workspace-manager
 # component (it reads this block, not the chart's). Inert while
 # workspaces.enabled is false. The tools reach muster in-cluster; only the
@@ -7371,20 +7491,25 @@ workspaceManager:  # @schema skipProperties: true; additionalProperties: true
 # Values forwarded verbatim to the toolchain-manager component release
 # (giantswarm/toolchain-manager), MCP only: tools appear as
 # x_toolchain-manager_<tool> through the chart's own MCPServer CR. Inert while
-# components.toolchain-manager.enabled is false. What the platform already
-# knows is derived (agent-platform.toolchainManager.derived), each own key
-# standing:
-#   - auth.dex.issuerURL and auth.trustedAudiences from the platform's login
-#     (global.identity, else muster.muster.oauth.server.dex), auth.dex.caSecret
-#     from global.identity.ca — the render fails without an issuer: the chart
-#     would serve its tools to anyone who reaches the Service;
+# components.toolchain-manager.enabled is false. The chart renders through
+# helm-mcp-lib (oauth, muster.mcpServer, observability, networkPolicy). What
+# the platform already knows is derived (agent-platform.toolchainManager.derived),
+# each own key standing:
+#   - oauth.resourceServer.trustedIssuers: the platform's login (global.identity,
+#     else muster.muster.oauth.server.dex), its client and the cross-client
+#     audiences muster requests at login as the audiences, the issuer's CA from
+#     global.identity.ca — the render fails without an issuer or a client: the
+#     chart would serve its tools to anyone who reaches the Service;
+#   - muster.mcpServer.auth.requiredAudiences from
+#     global.identity.kubernetes.audiences;
 #   - muster.mcpServer.enabled while the muster component is on;
 #   - github.grantApp, the workspace-manager's github provider App
 #     (agent-platform.workspaceManager.providerApps), so a person grants the
 #     installation's agents GitHub App once for workspaces and toolchains and
 #     muster attaches it in X-Muster-Grant-<instance>; with the
 #     workspace-manager's own deprecated pin (auth.provider),
-#     muster.mcpServer.authorizationServer pins this registration the same way;
+#     muster.mcpServer.auth.authorizationServer pins this registration the
+#     same way;
 #   - sources: the block's sources followed by additionalSources;
 # and on the other side of a toolchain (agent-platform.toolchains.registries):
 #   - agent-manager.toolchains.repository, the first source's registry (an
@@ -7397,6 +7522,24 @@ workspaceManager:  # @schema skipProperties: true; additionalProperties: true
 #     (klausGateway.reviews.audience) while klaus-gateway is on with
 #     klausGateway.reviews.enabled, which then lists the manager's
 #     ServiceAccount in klausGateway.reviews.allowedCallers (own callers kept).
+# With github.oauth.client.id set (agent-platform.toolchainManager.ownGrants),
+# the manager holds its people's GitHub grants itself and the chart derives:
+#   - oauth.authorizationServer: enabled, the issuer
+#     https://<fullnameOverride, else toolchain-manager>.<global.domain>, and
+#     the platform's Dex (global.identity, else muster's login) as its
+#     openIDProvider with its own client, toolchain-manager, whose secret is
+#     in the Secret toolchain-manager-dex-client (key dex-client-secret) and
+#     whose redirect URI is <issuer>/oauth/callback; the installation
+#     registers the client at Dex;
+#   - oauth.storage: the platform Valkey as its own ACL user, while the
+#     installation declares valkey.valkey.auth.aclUsers.toolchain-manager
+#     (agent-platform.valkeyACLUser), else the chart's memory store, which a
+#     restart or another replica loses (the chart's own policies, off by
+#     default, open their egress to the Valkey themselves);
+#   - the connectivity release's route to <issuer>/connect/github and
+#     <issuer>/oauth/callback (toolchainManager.connectRoute), the App's
+#     callback being <issuer>/connect/github/callback.
+# Without the client the manager takes muster's grant (github.grantApp).
 # The connectivity release admits muster to the manager's pods only
 # (networkPolicy.mcpBackends.toolchain-manager, derived while the component is
 # on).
@@ -7408,20 +7551,14 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
       endpoint: auto
       protocol: auto
       headers: auto
-  serviceMonitor:
-    enabled: auto  # auto | true | false
-    interval: 60s
-    # Routes the scrape to the right Mimir instance in the GS Observability
-    # Platform.
-    labels:
-      observability.giantswarm.io/tenant: giantswarm
-  muster:
-    mcpServer:
-      # Muster requests this cross-client audience at login. The manager's
-      # chart trusts it alongside auth.trustedAudiences so portal ID tokens
-      # are accepted when their Dex client differs from the platform's.
-      requiredAudiences:
-        - dex-k8s-authenticator
+    metrics:
+      serviceMonitor:
+        enabled: auto  # auto | true | false
+        interval: 60s
+        # Routes the scrape to the right Mimir instance in the GS
+        # Observability Platform.
+        labels:
+          observability.giantswarm.io/tenant: giantswarm
   # The installation's owners, who approve a source a person adds before its
   # toolchains are offered: Dex groups and verified emails. Without any, an
   # added source is never approved.
@@ -7455,6 +7592,15 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
     # App, https://github.com/apps/<slug>/installations/new; add_source names
     # it.
     appInstallURL: ""
+    # The toolchain-manager's GitHub App as an OAuth client: id, its client
+    # ID, and secretKeyRef, the Secret with its client secret in the
+    # manager's namespace. Set per installation; empty takes muster's grant.
+    oauth:
+      client:
+        id: ""
+        secretKeyRef:
+          name: ""
+          key: clientSecret
 
 # === connector-manager ===
 # Values forwarded to the connector-manager release
@@ -7494,13 +7640,19 @@ toolchain-manager:  # @schema skipProperties: true; additionalProperties: true
 # muster.muster.mcpServerNamespaceSelector, else none) and namespaces.public
 # (public-agents while platformPublicNamespace.changeOver is on and muster
 # serves public-agents, where new Public connectors then go; else none, and
-# they stay in muster's namespace) are derived too, and an own value that
-# differs fails the render. credentials.apiURL stays empty: this chart derives none of its
-# credential-api settings and no oauth.encryptionKey (docs/credential-api.md).
+# they stay in muster's namespace) and namespaces.flux
+# (agentPlatformOrganizations.fluxNamespace, where connector-manager follows
+# the organizations' Kustomizations, with the organizations on, no remote
+# target and connector-manager 0.5.0 or later; else none) are derived too, and
+# an own value that differs fails the render. While the operator binds
+# connector-manager to credential-api:manager, credentials.apiURL and
+# .audience and networkPolicy.credentialAPI follow components.credential-api;
+# with an own credentials.apiURL none of the three is derived
+# (docs/credential-api.md). oauth.encryptionKey is never derived.
 # The connector-manager chart generates its own key from 0.2.0-rc.10
 # (giantswarm/connector-manager#74); an own oauth.encryptionKey.secretKeyRef
 # (a Secret with a 32-byte key) stands, and an earlier release candidate
-# with credentials.apiURL needs one.
+# needs one with credential-api on.
 # The connectivity release gets networkPolicy.mcpBackends.connector-manager:
 # muster's egress to the MCP port (service.mcpPort), and on Cilium the pods'
 # egress to the Kubernetes API and the login, and a policy that admits the
@@ -7650,7 +7802,7 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
       registry: gsoci.azurecr.io
       name: giantswarm/kubectl
       # registry: gsoci.azurecr.io/giantswarm/kubectl
-      version: "v1.37.4"
+      version: "v1.38.0"
   # --- The backstage chart's own values (forwarded verbatim) ---
   ingress:
     enabled: false
@@ -8108,7 +8260,7 @@ hooks:
   kubectlImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-k8s
-    tag: 1.37.4
+    tag: 1.38.0
   opensslImage:
     registry: gsoci.azurecr.io
     repository: giantswarm/alpine-openssl

@@ -193,7 +193,7 @@ def main(connectivity: str, meta: str) -> int:
     workspace_args = [*base, "-f", "tests/fixtures/workspaces-values.yaml", "-f", coding]
     workspace_values = kagent_values(render(meta, workspace_args))
     harnesses = [workspace_values["harness"], *workspace_values["harnesses"]]
-    required = {"GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GITLAB_HOST", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"}
+    required = {"GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GITLAB_HOST", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2"}
     for harness in harnesses:
         environment = {entry["name"]: entry["value"] for entry in harness["env"]}
         if len(environment) != len(harness["env"]) or not required <= environment.keys():
@@ -204,6 +204,10 @@ def main(connectivity: str, meta: str) -> int:
             fail("workspace glab must clone through HTTPS")
         if environment["GIT_CONFIG_KEY_0"] != "credential.helper" or "password=kagent-credential-injected" not in environment["GIT_CONFIG_VALUE_0"]:
             fail("workspace git lacks an inert credential helper")
+        if environment["GIT_CONFIG_COUNT"] != "3" or (environment["GIT_CONFIG_KEY_1"], environment["GIT_CONFIG_VALUE_1"], environment["GIT_CONFIG_KEY_2"]) != ("hook.agent-trailers.event", "commit-msg", "hook.agent-trailers.command"):
+            fail("workspace git lacks the agent-trailers commit-msg hook")
+        if "Agent-Session: $s" not in environment["GIT_CONFIG_VALUE_2"] or "Co-authored-by" in environment["GIT_CONFIG_VALUE_2"]:
+            fail("without git.trailers.coAuthorEmail the hook writes Agent-Session and no Co-authored-by")
         if not environment["GH_TOKEN"].startswith("ghu_") or environment["GITLAB_TOKEN"] != "kagent-credential-injected":
             fail("workspace CLI defaults must contain inert literals")
     providers = yaml.safe_load(pathlib.Path("tests/fixtures/workspaces-values.yaml").read_text())["workspace-manager"]["providers"]
@@ -215,7 +219,7 @@ def main(connectivity: str, meta: str) -> int:
             fail("a GitHub-only installation must not spend its runtime environment on GitLab defaults")
     gitlab_providers = [provider for provider in providers if provider["kind"] == "gitlab"]
     gitlab_providers[0]["values"]["oauth"] = {"clientSecret": {"name": "gitlab-oauth", "key": "client-secret"}}
-    gitlab_values = kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(gitlab_providers), "--set", "workspace-manager.muster.mcpServer.auth.provider=gitlab", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.issuer=https://gitlab.example.com", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.clientCredentialsSecretRef.name=gitlab-oauth"]))
+    gitlab_values = kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(gitlab_providers), "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=gitlab", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.issuer=https://gitlab.example.com", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.clientCredentialsSecretRef.name=gitlab-oauth"]))
     for harness in [gitlab_values["harness"], *gitlab_values["harnesses"]]:
         names = {entry["name"] for entry in harness["env"]}
         if "GH_TOKEN" in names or not {"GITLAB_TOKEN", "GITLAB_HOST", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GLAB_CHECK_UPDATE"} <= names:
@@ -259,7 +263,26 @@ def main(connectivity: str, meta: str) -> int:
         environment = {entry["name"]: entry["value"] for entry in harness["env"]}
         if environment.get("GITLAB_HOST") != "gitlab.example.com:8080" or environment.get("GLAB_API_PROTOCOL") != "http":
             fail("an HTTP GitLab host must select glab's HTTP API protocol")
-    print("ok: workspace CLI configuration reaches all four Harnesses; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol")
+    email = "41898282+ci-agents[bot]@users.noreply.github.com"
+    attributed = kagent_values(render(meta, [*workspace_args, "--set", f"git.trailers.coAuthorEmail={email}"]))
+    for harness in [attributed["harness"], *attributed["harnesses"]]:
+        command = {entry["name"]: entry["value"] for entry in harness["env"]}["GIT_CONFIG_VALUE_2"]
+        name = harness.get("name", "kagent")
+        if f"Co-authored-by: {name} <{email}>" not in command or "Agent-Session: $s" not in command:
+            fail(f"git.trailers.coAuthorEmail must reach Harness {name}'s commit-msg hook as the Co-authored-by email, named {name}")
+    for bad in ['a"b@example.com', "a$(id)@example.com", "a b@example.com"]:
+        refused = subprocess.run(["helm", "template", "t", meta, *workspace_args, "--skip-schema-validation", "--set", f"git.trailers.coAuthorEmail={bad}"], capture_output=True, text=True)
+        if refused.returncode == 0 or "git.trailers.coAuthorEmail" not in refused.stderr:
+            fail(f"git.trailers.coAuthorEmail {bad!r} must fail the render: the hook runs it in a shell")
+    off = kagent_values(render(meta, [*workspace_args, "--set", "git.trailers.enabled=false", "--set", f"git.trailers.coAuthorEmail={email}"]))
+    for harness in [off["harness"], *off["harnesses"]]:
+        git_entries = {entry["name"]: entry["value"] for entry in harness["env"] if entry["name"].startswith("GIT_CONFIG_")}
+        if git_entries != {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": environment["GIT_CONFIG_VALUE_0"]}:
+            fail(f"git.trailers.enabled false must leave only the credential helper, got {sorted(git_entries)}")
+    moved = subprocess.run(["helm", "template", "t", meta, *workspace_args, "--set", f"workspaces.coAuthorEmail={email}"], capture_output=True, text=True)
+    if moved.returncode == 0 or "coAuthorEmail" not in moved.stderr:
+        fail("the old workspaces.coAuthorEmail must fail the render")
+    print("ok: workspace CLI configuration reaches all four Harnesses; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol; the commit-msg hook writes Agent-Session, and Co-authored-by with git.trailers.coAuthorEmail, which must be an email, naming the Harness; git.trailers.enabled false renders no hook; workspaces.coAuthorEmail is refused")
 
     am_on = ["--set", "components.agent-manager.enabled=true"]
     egress = yaml.safe_load(open(coding))["agent-manager"]["harness"]["egress"]

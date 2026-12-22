@@ -106,6 +106,18 @@ spec:
             - port: "8080"
               protocol: TCP
     {{- end }}
+    {{- range list (dig "route" dict (.Values.skillManager | default dict)) (dig "connectRoute" dict (.Values.modelManager | default dict)) (dig "connectRoute" dict (.Values.toolchainManager | default dict)) }}
+    {{- if .hostname }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: {{ .name }}
+            io.kubernetes.pod.namespace: {{ .namespace }}
+      toPorts:
+        - ports:
+            - port: {{ .port | int | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- end }}
     {{- if dig "credential-api" "enabled" false .Values.components }}
     - toEndpoints:
         - matchLabels:

@@ -548,13 +548,25 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "managerPort": {
+                    "type": "integer",
+                    "description": "The port of credential-api's manager API, where agent-manager's egress goes: 8081 from credential-api 0.11, 8080 before. The meta chart derives it from components.credential-api.versionRange (agent-platform.credentialApi.managerPort there), and this default follows the meta chart's range. Never set it yourself.",
+                    "enum": [
+                        8080,
+                        8081
+                    ]
+                },
                 "managers": {
                     "type": "array",
-                    "description": "The managers agent-platform-operator binds to credential-api:manager in every organization namespace, as ServiceAccounts {namespace, name}: the meta chart derives them (agent-platform.operator.credentialApiManagers there), agent-manager and connector-manager while each is on. With the organizations on, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Empty: no binding is admitted. Never set it yourself.",
+                    "description": "The managers agent-platform-operator binds to credential-api:manager in every organization namespace, as ServiceAccounts {namespace, name}: the meta chart derives them (agent-platform.operator.credentialApiManagers there). An entry with installationNamespace also gets a binding in that namespace. With the organizations on, this chart's admission policies admit that binding by the operator alone; credential-api's chart renders the ClusterRole. Empty: no binding is admitted. Never set it yourself.",
                     "items": {
                         "type": "object",
                         "additionalProperties": false,
                         "properties": {
+                            "installationNamespace": {
+                                "type": "string",
+                                "minLength": 1
+                            },
                             "name": {
                                 "type": "string",
                                 "minLength": 1
@@ -568,6 +580,16 @@
                 },
                 "namespace": {
                     "type": "string"
+                },
+                "serviceAccount": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "credential-api's ServiceAccount in credentialApi.namespace. Wherever a manager may open operations (credential-api:manager), it is bound to credential-api:writer: credential-api writes a person's Secret there by impersonating the person, and only Secret create and update. The meta chart derives it from credential-api.serviceAccount.name. Never set it yourself."
+                        }
+                    }
                 }
             }
         },
@@ -2441,6 +2463,10 @@
         "provider": {
             "type": "string"
         },
+        "skillManager": {
+            "type": "object",
+            "additionalProperties": true
+        },
         "subscriptionID": {
             "type": "string"
         },
@@ -2579,6 +2605,10 @@
                     }
                 }
             }
+        },
+        "toolchainManager": {
+            "type": "object",
+            "additionalProperties": true
         },
         "valkey": {
             "type": "object",

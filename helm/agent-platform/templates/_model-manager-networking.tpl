@@ -39,9 +39,10 @@
 
 {{- define "agent-platform.tokenExchangeEndpoint" -}}
 {{- $broker := dict -}}
-{{- $url := dig "github" "tokenExchange" "tokenEndpoint" "" .chart -}}
+{{- $endpoint := dig "github" "oauth" "tokenExchange" "tokenEndpoint" "" .chart -}}
+{{- $url := $endpoint | default (dig "github" "tokenExchange" "tokenEndpoint" "" .chart) -}}
 {{- if and .oauthOn $url -}}
-{{- $key := printf "%s.github.tokenExchange.tokenEndpoint" .component -}}
+{{- $key := printf "%s.github.%stokenExchange.tokenEndpoint" .component (ternary "oauth." "" (not (empty $endpoint))) -}}
 {{- if not (regexMatch "^https://[^/]+" $url) -}}
 {{- fail (printf "%s requires an HTTPS broker endpoint" $key) -}}
 {{- end -}}
@@ -504,7 +505,8 @@
 {{- $oauthOn := include "agent-platform.modelManager.oauthEnabled" . }}
 {{- $broker := include "agent-platform.tokenExchangeEndpoint" (dict "chart" $chart "oauthOn" $oauthOn "component" "model-manager") | fromJson }}
 
-{{- $commitOn := dig "github" "enabled" false $chart }}
+{{- $directGitHub := or (dig "github" "oauth" "client" "id" "" $chart) (dig "githubOAuth" "provider" "" $chart) (dig "github" "oauthClient" "existingSecret" "" $chart) }}
+{{- $commitOn := or (dig "github" "enabled" false $chart) $directGitHub (dig "github" "oauth" "tokenExchange" "tokenEndpoint" "" $chart) }}
 
 {{- $peers := $mm.networkPolicy.ingress.additionalPeers }}
 {{- range $peers }}
@@ -539,6 +541,13 @@
 {{- $readsServing := include "agent-platform.modelManager.serves" . }}
 {{- $servingNs := include "agent-platform.modelManager.servingNamespace" . }}
 {{- $shape := include "agent-platform.modelServing.podShape" . | fromJson }}
+{{- $credentialNamespace := dig "credential-api" "targetNamespace" "agent-platform-credential-api" .Values.components }}
+{{- /* Egress follows the port of the in-cluster URL model-manager calls
+(agent-platform.credentialApi.managerURL): this context's components carry no
+versionRange. */ -}}
+{{- $credentialURL := dig "credentials" "apiURL" "" $chart }}
+{{- $credentialPort := regexFind "[0-9]+$" $credentialURL }}
+{{- $credentialAPI := and (has $credentialPort (list "8080" "8081")) (eq $credentialURL (printf "http://credential-api.%s.svc:%s" $credentialNamespace $credentialPort)) }}
 
 {{- if eq (include "agent-platform.networkPolicyFlavor" .) "cilium" }}
 ciliumNetworkPolicy:
@@ -552,9 +561,37 @@ ciliumNetworkPolicy:
     {{- end }}
     - toEntities:
         - kube-apiserver
+    {{- if $credentialAPI }}
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: credential-api
+            io.kubernetes.pod.namespace: {{ $credentialNamespace | quote }}
+      toPorts:
+        - ports:
+            - port: {{ $credentialPort | quote }}
+              protocol: TCP
+    {{- end }}
     {{- if $oauthOn }}
     {{- include "agent-platform.openIDProviderEgress.cilium" (dict "ctx" $ "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | trim | nindent 4 }}
     {{- include "agent-platform.oauth.trustedIssuerEgress" (dict "ctx" . "flavor" "cilium" "component" "model-manager" "provider" (include "agent-platform.modelManager.openIDProviderType" .) "issuerUrl" (include "agent-platform.modelManager.openIDProviderIssuer" .)) | nindent 4 }}
+    {{- $musterUrl := dig "muster" "oauth" "server" "baseUrl" "" (.Values.muster | default dict) }}
+    {{- if and $musterUrl (eq (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) "true") }}
+    {{- with include "agent-platform.modelManager.endpointTarget" $musterUrl | fromJson }}
+    # muster's Client ID Metadata Document, fetched on sign-in: muster's
+    # client_id is its URL (muster.muster.oauth.server.baseUrl).
+    {{- if .isIP }}
+    - toCIDR:
+        - {{ .cidr }}
+    {{- else }}
+    - toFQDNs:
+        - matchName: {{ .host }}
+    {{- end }}
+      toPorts:
+        - ports:
+            - port: {{ .port | quote }}
+              protocol: TCP
+    {{- end }}
+    {{- end }}
     {{- end }}
     {{- if $kserveOn }}
     {{- with $hf.fqdns }}
@@ -628,6 +665,9 @@ ciliumNetworkPolicy:
     {{- if $commitOn }}
     - toFQDNs:
         - matchName: api.github.com
+        {{- if $directGitHub }}
+        - matchName: github.com
+        {{- end }}
       toPorts:
         - ports:
             - port: "443"
@@ -729,6 +769,18 @@ networkPolicy:
           protocol: TCP
         - port: 6443
           protocol: TCP
+    {{- if $credentialAPI }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $credentialNamespace | quote }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: credential-api
+      ports:
+        - port: {{ $credentialPort | int }}
+          protocol: TCP
+    {{- end }}
     {{- if $readsServing }}
     - to:
         - namespaceSelector:
