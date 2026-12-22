@@ -2,6 +2,19 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (credential-api 0.11)
+
+credential-api 0.11 serves the manager API on a port of its own, 8081, and its NetworkPolicy opens that port only to the managers' namespaces (giantswarm/credential-api#104). The chart derives the managers' URLs, their egress and that namespace list.
+
+| Component | Before | After |
+|---|---|---|
+| credential-api | `>=0.10.0 <0.11.0` | `>=0.11.0 <0.12.0` |
+
+### Operator action
+
+- **None while `components.credential-api` is off**, the default.
+- **An own `agent-manager.credentials.apiURL`, `model-manager.credentials.apiURL` or `connector-manager.credentials.apiURL`** that names port 8080: remove it, or name 8081. With an own connector-manager URL, also set `connector-manager.networkPolicy.credentialAPI.port: 8081`.
+
 ## \<current\> → \<next\> (Valkey ACL users)
 
 The chart sets the permissions of every platform Valkey client's own user: skill-manager, workspace-manager, model-manager, toolchain-manager, klaus-gateway, the bundled mcp-kubernetes, muster and now credential-api, whose user gains `+hello +client|setinfo +ping`. An installation declares the user and its `passwordKey` only; `permissions` it sets on these users are replaced.
