@@ -1158,6 +1158,12 @@ components:  # @schema additionalProperties: true
     versionRange: ">=2.0.0 <2.2.0"
     valuesFrom: model-manager
     enabled: true
+    # muster forwards the person's Dex ID token, and from 2.1.0 the
+    # model-manager chart trusts no issuer of its own accord. Skipped while
+    # model-manager requires resource access tokens (its own sign-in).
+    dexIDTokenCompatibility:
+      enabled: true
+      acceptKubernetesAudiences: true
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app)
     # and wires ModelConfigs into the kagent namespace, which the connectivity
     # release creates; both references are dropped at render time when the

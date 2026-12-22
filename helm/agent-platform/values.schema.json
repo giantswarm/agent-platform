@@ -1265,6 +1265,18 @@
                                 "type": "string"
                             }
                         },
+                        "dexIDTokenCompatibility": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "acceptKubernetesAudiences": {
+                                    "type": "boolean"
+                                },
+                                "enabled": {
+                                    "type": "boolean"
+                                }
+                            }
+                        },
                         "enabled": {
                             "type": "boolean"
                         },

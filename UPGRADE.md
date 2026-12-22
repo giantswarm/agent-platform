@@ -2,6 +2,15 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (model-manager trusts the platform's Dex)
+
+From 2.1.0 the model-manager chart trusts no token issuer of its own accord, so model-manager refused the Dex ID tokens muster forwards. `components.model-manager.dexIDTokenCompatibility` is now on: the platform passes its Dex issuer, with muster's login client ID and `global.identity.kubernetes.audiences` as the accepted audiences.
+
+### Operator action
+
+- **None** for the default sign-in, or where `model-manager.oauth.resourceServer` sets `trustedIssuers` or `requireResourceAccessTokens: true`.
+- **An installation that sets model-manager's `oauth`, `global` or `muster` values through `components.model-manager.valuesFromRefs`** names the trusted issuer in those values.
+
 ## \<current\> → \<next\> (connector-manager is the only connector writer)
 
 With `components.connector-manager` on, muster's `core_mcpserver_*` write tools and agent-manager's `set_organization_connector` refuse and name connector-manager's tools.

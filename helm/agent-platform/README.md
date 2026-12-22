@@ -628,6 +628,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.model-manager.versionRange | string | `">=2.0.0 <2.2.0"` |  |
 | components.model-manager.valuesFrom | string | `"model-manager"` |  |
 | components.model-manager.enabled | bool | `true` |  |
+| components.model-manager.dexIDTokenCompatibility.enabled | bool | `true` |  |
+| components.model-manager.dexIDTokenCompatibility.acceptKubernetesAudiences | bool | `true` |  |
 | components.model-manager.dependsOn[0] | string | `"muster"` |  |
 | components.model-manager.dependsOn[1] | string | `"kagent"` |  |
 | components.model-manager.dependsOn[2] | string | `"kserve-llmisvc-resources"` |  |
