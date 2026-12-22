@@ -1448,6 +1448,23 @@
                         "injectGlobal": {
                             "type": "boolean"
                         },
+                        "installStrategy": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "enum": [
+                                        "RemediateOnFailure",
+                                        "RetryOnFailure"
+                                    ]
+                                },
+                                "retryInterval": {
+                                    "type": "string",
+                                    "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
+                                }
+                            }
+                        },
                         "omitEmptyKeys": {
                             "type": "array",
                             "items": {
@@ -1558,6 +1575,23 @@
                         },
                         "injectGlobal": {
                             "type": "boolean"
+                        },
+                        "installStrategy": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "enum": [
+                                        "RemediateOnFailure",
+                                        "RetryOnFailure"
+                                    ]
+                                },
+                                "retryInterval": {
+                                    "type": "string",
+                                    "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
+                                }
+                            }
                         },
                         "repository": {
                             "type": "string"

@@ -467,7 +467,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agentgateway-upstream/controller
-          tag: 2.6.10
+          tag: 2.7.0-rc.1
         podDisruptionBudget:
           maxUnavailable: 1
           unhealthyPodEvictionPolicy: AlwaysAllow
@@ -501,7 +501,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agentgateway-upstream/agentgateway
-          tag: 2.6.10
+          tag: 2.7.0-rc.1
       resources:
         limits:
           cpu: 500m
@@ -1909,7 +1909,7 @@ spec:
       image:
         registry: gsoci.azurecr.io
         repository: giantswarm/agentgateway-upstream/controller
-        tag: 2.6.10
+        tag: 2.7.0-rc.1
       podDisruptionBudget:
         maxUnavailable: 1
         unhealthyPodEvictionPolicy: AlwaysAllow
@@ -1969,7 +1969,7 @@ spec:
       image:
         registry: gsoci.azurecr.io
         repository: giantswarm/agentgateway-upstream/agentgateway
-        tag: 2.6.10
+        tag: 2.7.0-rc.1
     resources:
       limits:
         cpu: 500m
@@ -2657,7 +2657,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=2.8.25 <3.0.0"
+    semver: ">=2.9.0-rc.1 <3.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1

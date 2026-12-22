@@ -608,6 +608,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.substrate-podcert.injectGlobal | bool | `false` |  |
 | components.substrate-podcert.targetNamespace | string | `"podcertificate-controller-system"` |  |
 | components.substrate-podcert.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
+| components.substrate-podcert.installStrategy.name | string | `"RetryOnFailure"` |  |
+| components.substrate-podcert.installStrategy.retryInterval | string | `"1m"` |  |
 | components.substrate-podcert.driftDetection.mode | string | `"enabled"` |  |
 | components.substrate-atelet.chart | string | `"substrate-atelet"` |  |
 | components.substrate-atelet.repository | string | `"oci://gsoci.azurecr.io/giantswarm/substrate/helm"` |  |
@@ -616,6 +618,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.substrate-atelet.injectGlobal | bool | `false` |  |
 | components.substrate-atelet.targetNamespace | string | `"ate-system"` |  |
 | components.substrate-atelet.dependsOn[0] | string | `"substrate"` |  |
+| components.substrate-atelet.installStrategy.name | string | `"RetryOnFailure"` |  |
+| components.substrate-atelet.installStrategy.retryInterval | string | `"1m"` |  |
 | components.substrate-atelet.driftDetection.mode | string | `"enabled"` |  |
 | components.substrate-atelet.valuesFromRefs[0].kind | string | `"ConfigMap"` |  |
 | components.substrate-atelet.valuesFromRefs[0].name | string | `"kagent-images"` |  |

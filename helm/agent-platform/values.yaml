@@ -952,13 +952,19 @@ components:  # @schema additionalProperties: true
     # range as components.substrate. Before the substrate release, whose pods
     # cannot start without their certificates. Drift detection re-creates its
     # objects if the substrate release's move from 1.x removes the copies it
-    # rendered before.
+    # rendered before. On a 1.x installation its first install takes over the
+    # running 1.x controller; RetryOnFailure keeps a failed install (a CA pool
+    # not minted yet) from uninstalling it, which would stop every Substrate
+    # certificate.
     repository: oci://gsoci.azurecr.io/giantswarm/substrate/helm
     versionRange: ">=2.0.0 <2.1.0"
     valuesFrom: substrate-podcert
     injectGlobal: false
     targetNamespace: podcertificate-controller-system
     dependsOn: [agent-platform-connectivity]
+    installStrategy:  # @schema additionalProperties: true
+      name: RetryOnFailure  # @schema enum: [RemediateOnFailure, RetryOnFailure]
+      retryInterval: 1m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
     driftDetection:  # @schema additionalProperties: true
       mode: enabled
   substrate-atelet:  # @schema additionalProperties: true
@@ -970,13 +976,17 @@ components:  # @schema additionalProperties: true
     # components.substrate. After the substrate release, whose ServiceAccount
     # grants and API server atelet uses; drift detection re-creates its
     # objects if the substrate release's move from 1.x removes the DaemonSet
-    # it rendered before.
+    # it rendered before. Its first install takes over the 1.x DaemonSet;
+    # RetryOnFailure keeps a failed install from uninstalling it.
     repository: oci://gsoci.azurecr.io/giantswarm/substrate/helm
     versionRange: ">=2.0.0 <2.1.0"
     valuesFrom: substrate
     injectGlobal: false
     targetNamespace: ate-system
     dependsOn: [substrate]
+    installStrategy:  # @schema additionalProperties: true
+      name: RetryOnFailure  # @schema enum: [RemediateOnFailure, RetryOnFailure]
+      retryInterval: 1m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
     driftDetection:  # @schema additionalProperties: true
       mode: enabled
     # atelet's pinned image set comes from the kagent release: its chart

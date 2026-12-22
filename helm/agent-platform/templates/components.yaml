@@ -667,8 +667,18 @@ spec:
     {{- if $c.disableWaitForJobs }}
     disableWaitForJobs: true
     {{- end }}
+    {{- /* The entry's installStrategy is spec.install.strategy as written.
+    RetryOnFailure retries a failed install as an upgrade every retryInterval
+    and never uninstalls it, so the objects a release took over stay; no
+    remediation block renders beside it. */ -}}
+    {{- with $c.installStrategy }}
+    strategy:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- if ne (dig "name" "" ($c.installStrategy | default dict)) "RetryOnFailure" }}
     remediation:
       retries: {{ $g.retries }}
+    {{- end }}
   upgrade:
     {{- with $c.crds }}
     crds: {{ . }}
