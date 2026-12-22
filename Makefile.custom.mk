@@ -4774,6 +4774,13 @@ verify-secret-deletes: ## Assert agent-platform-secret-deletes in every namespac
 	@HELM="$(HELM)" python3 tests/verify-secret-deletes.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 	@echo "ok: $@"
 
+.PHONY: verify-impersonated-secret-writes
+verify-impersonated-secret-writes: ## Assert agent-platform-impersonated-secret-writes (credential-api security review SR19, giantswarm/giantswarm#39279), with server-side dry runs on a local API server (tests/apiserver.py: envtest's etcd and kube-apiserver, RBAC on): with credentialApi.managers and the organizations on, the policy (Fail) and its organization and installation-namespace bindings (Deny) render, none without a manager; with credential-api's own roles rendered from its chart at the meta chart's floor and a staff group bound to cluster-admin, in an organization namespace and in the installation namespace, credential-api's token impersonating staff creates a prefixed Opaque Secret and is refused any other name, type or update by the policy, and refused a credential-id extra by RBAC (it holds no impersonation of userextras); staff impersonated without a credential-id is held the same; staff with one (a sign-in) and Flux's kustomize-controller write any Secret; a namespace with credential-api:writer but no binding is not held. Needs PyYAML and openssl. HELM selects the binary. Network: gsoci.azurecr.io, github.com (the envtest binaries, cached in .bin/).
+	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
+	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
+	@HELM="$(HELM)" python3 tests/verify-impersonated-secret-writes.py $(CHART_DIR) $(CONNECTIVITY_DIR)
+	@echo "ok: $@"
+
 .PHONY: verify-shared-skills-credential
 verify-shared-skills-credential: ## Verify default-off shared credentials, canonical source derivation and the verified-release gate; exercise artifact URL/key admission, non-artifact consumers, Secret mutation/deletion and tenant RBAC on a disposable local API server.
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"

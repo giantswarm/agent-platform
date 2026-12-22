@@ -56,6 +56,8 @@ agent-manager's ServiceAccount is also bound to `credential-api:manager`:
 
 credential-api is bound to `credential-api:writer` beside it there (`<agent-manager>-credential-api-writer`), and in Model Manager's installation model namespace (`credential-api-writer`).
 
+credential-api's ServiceAccount token may name any user and groups it impersonates, so a stolen token could act as a staff group bound to `cluster-admin`. In every namespace where `credential-api:writer` is bound, the ValidatingAdmissionPolicy `agent-platform-impersonated-secret-writes` therefore holds a Secret create or update to a name starting with `tenant-credential-` and type `Opaque` when the requester is no ServiceAccount and carries no `authentication.kubernetes.io/credential-id` extra. The API server sets that extra on everyone who signs in: a client certificate, a ServiceAccount token, and an OIDC token with a `jti`, which Dex puts in every ID token. credential-api holds no impersonation of `userextras`, so it cannot assert one. People who sign in themselves, Flux and other controllers are not held. Requests made by impersonating someone without that extra are: credential-api's, `kubectl --as`, and agent-manager acting as an organization principal. `make verify-impersonated-secret-writes` proves it on an API server, with credential-api's own roles.
+
 The chart binds no other manager. Where a key may be sent is not credential-api's: only `agent-platform:admin` and the organization's Flux write the objects that name a key in an organization namespace ([docs/reference.md](reference.md)).
 
 ## agent-manager
