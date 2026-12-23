@@ -136,7 +136,11 @@ policy holds:
   WorkerPool's ServiceAccount by its name and no other ServiceAccount and no
   RoleBinding; a WorkerPool there is a copy of the platform pool but for
   replicas, for the operator too, only the operator writes one, only
-  Substrate's controllers write a worker, and no one execs into a worker.
+  Substrate's controllers write a worker, and no one execs into a worker;
+- Substrate's conversion Job (ate-system:ate-convert, the 1.x to 2.0 upgrade's
+  crds prepare and restore) deletes and creates the operator's WorkerPool
+  copies in the organization namespaces and public-agents, and no other copy
+  or worker; kubernetes-admin stays refused.
 
 Needs helm (gsoci.azurecr.io), openssl, PyYAML and github.com on the first run
 (the envtest binaries, the Flux install manifest, the Kyverno CRD). HELM
@@ -182,6 +186,11 @@ PUBLIC_FLUX_SA = f"system:serviceaccount:{FLUX_NS}:public-agents-payments"  # na
 SOURCE_CONTROLLER = f"system:serviceaccount:{FLUX_NS}:source-controller"
 NS_CONTROLLER = "system:serviceaccount:kube-system:namespace-controller"
 PERSON = "jose"  # with system:masters: a cluster-admin
+KUBE_ADMIN = "kubernetes-admin"  # the kubeadm admin, with system:masters: a cluster-admin
+# Substrate's conversion Job (ate-convert), which moves every WorkerPool to
+# ate.dev/v1 in the 1.x to 2.0 upgrade: crds prepare deletes them, crds restore
+# creates them again.
+CONVERT = "system:serviceaccount:ate-system:ate-convert"
 ALICE = "alice"  # organizations-admin by ClusterRoleBinding (platform staff)
 CAROL = "carol"  # organizations-admin by a RoleBinding in PLAIN
 BOB = "bob"  # agent-platform:editor in the organization namespace
@@ -506,7 +515,9 @@ def sar(user, verb, group, resource, ns, groups=()):
 
 def case(name, rc_out, by=None, msg=None):
     """by=None: admitted. by=<policy>: refused by that ValidatingAdmissionPolicy,
-    with msg in its message when given. by='RBAC:<text>': refused by the
+    with msg in its message when given; by=(<policy>, ...): refused by one of
+    them (the API server reports one refusing policy, in no fixed order).
+    by='RBAC:<text>': refused by the
     authorizer with that text; by='API:<text>': refused with that text by the
     API server itself (a registry check) or by a policy expression that fails
     to evaluate."""
@@ -514,13 +525,14 @@ def case(name, rc_out, by=None, msg=None):
     last = out.strip().splitlines()[-1] if out.strip() else ""
     if by is None:
         ok = rc == 0
-    elif by.startswith(("RBAC:", "API:")):
+    elif isinstance(by, str) and by.startswith(("RBAC:", "API:")):
         ok = rc != 0 and by.split(":", 1)[1] in out
     else:
         # The policy's own message, not an evaluation error: an expression
         # that fails to evaluate refuses too (failurePolicy Fail), naming
         # the policy, and would read as the refusal under test.
-        ok = (rc != 0 and f"ValidatingAdmissionPolicy '{by}'" in out and "denied request" in out
+        policies = by if isinstance(by, tuple) else (by,)
+        ok = (rc != 0 and any(f"ValidatingAdmissionPolicy '{p}'" in out for p in policies) and "denied request" in out
               and "resulted in error" not in out and "failed expression" not in out and (msg is None or msg in out))
     results.append((ok, name))
     print(("ok:  " if ok else "FAIL:"), name, "|", last)
@@ -1838,6 +1850,39 @@ def prove_sandbox():
          "agent-platform-organization-workers")
 
 
+def prove_conversion():
+    """Substrate's conversion Job (ate-system:ate-convert) moves the WorkerPools
+    to ate.dev/v1 in the 1.x to 2.0 upgrade: it deletes and creates the
+    operator's WorkerPool copies in the organization namespaces and in the
+    platform public namespace, and writes nothing else the operator alone
+    writes there. A cluster-admin stays refused."""
+    workers, copies = "agent-platform-organization-workers", "agent-platform-organization-copies"
+    public_workers = f"agent-platform-{PLATFORM_PUBLIC}-workers"
+
+    def copy(namespace):
+        pool = workerpool(namespace)
+        pool["metadata"]["labels"] = {OBJECT_LABEL: "curated"}
+        pool["metadata"]["annotations"] = {"agent-platform.giantswarm.io/copied-from": f"kagent/{POOL}"}
+        return pool
+
+    must(create(copy(ORG), as_=OP, dry=False), f"the operator copies the platform WorkerPool into {ORG}")
+    case("the conversion Job deletes an organization's WorkerPool copy (crds prepare)", delete("workerpool", POOL, ORG, as_=CONVERT))
+    case("the conversion Job creates an organization's WorkerPool copy (crds restore)", create(copy(ORG2), as_=CONVERT))
+    case("kubernetes-admin deletes no organization's WorkerPool copy", delete("workerpool", POOL, ORG, as_=KUBE_ADMIN), (workers, copies))
+    case("kubernetes-admin creates no organization's WorkerPool copy", create(copy(ORG2), as_=KUBE_ADMIN), (workers, copies))
+    case("kubernetes-admin creates no unlabelled WorkerPool in an organization namespace", create(workerpool(ORG2), as_=KUBE_ADMIN), workers,
+         "only agent-platform-operator")
+    case("the conversion Job deletes no other copy of the operator (WorkerPools only)", delete("ocirepository", "agent", ORG, as_=CONVERT), copies)
+    deployment = {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": f"{POOL}-x", "namespace": ORG, "labels": {"ate.dev/worker-pool": POOL}},
+                  "spec": {"selector": {"matchLabels": {"app": "w"}}, "template": {"metadata": {"labels": {"app": "w"}},
+                           "spec": {"containers": [{"name": "c", "image": "registry.k8s.io/pause:3.10"}]}}}}
+    case("the conversion Job writes no worker Deployment in an organization namespace", create(deployment, as_=CONVERT), workers,
+         "only Substrate controllers write deployments")
+    case("the conversion Job deletes the WorkerPool copy in public-agents (crds prepare)", delete("workerpool", POOL, PLATFORM_PUBLIC, as_=CONVERT))
+    case("kubernetes-admin deletes no WorkerPool copy in public-agents", delete("workerpool", POOL, PLATFORM_PUBLIC, as_=KUBE_ADMIN), public_workers,
+         f"in the platform public namespace {PLATFORM_PUBLIC} only agent-platform-operator")
+
+
 def kagent_object(kind, name, namespace, spec):
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": kind, "metadata": {"name": name, "namespace": namespace}, "spec": spec}
 
@@ -2025,7 +2070,7 @@ def main():
             install(roles, policies)
             for prove in (prove_roles, prove_operator, prove_label_repair, prove_organizations, prove_names, prove_switch_off, prove_flux_role, prove_secret_deletes, prove_labels, prove_admin_bindings, prove_subjects, prove_helmreleases,
                           prove_delete_intent, prove_egress_floor, prove_copies, prove_sandbox, prove_platform_public_namespace,
-                          prove_muster_credential_refs):
+                          prove_conversion, prove_muster_credential_refs):
                 prove()
             prove_kustomization_reader(others["kustomization-reader"])
             prove_everyone_oidc(others["oidc"])
