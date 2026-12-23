@@ -10462,10 +10462,8 @@ agent-platform.organizations.operator, in the store's account. */ -}}
 {{- end -}}
 {{- $_ := set $derived "snapshots" $snapshots -}}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}
-{{- $erasure := dict
-      "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict))
-      "kagent" (dict "target" (include "agent-platform.kagent.controllerAddress" .) "audience" (include "agent-platform.kagent.tokenAudience" .)) -}}
-{{- $_ := set $derived "erasure" $erasure -}}
+{{- $_ := set $derived "erasure" (dict "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict))) -}}
+{{- $_ := set $derived "kagent" (dict "target" (include "agent-platform.kagent.controllerAddress" .) "audience" (include "agent-platform.kagent.tokenAudience" .)) -}}
 {{- with include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray -}}
 {{- $_ := set $derived "additionalRoleBindings" . -}}
 {{- end -}}

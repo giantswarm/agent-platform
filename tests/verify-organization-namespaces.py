@@ -234,9 +234,9 @@ def check_meta(chart):
     expect(v["helmReleaseServiceAccount"] == "kagent-flux", "an organization's HelmReleases run as kagent.fluxServiceAccountName")
     e = v["erasure"]
     expect(e["fluxNamespace"] == "flux-giantswarm", "the erasure's Flux namespace is agentPlatformOrganizations.fluxNamespace")
-    expect(e["kagent"] == {"target": "grpc://kagent-controller.kagent.svc:8083", "audience": "kagent"},
-           "the erasure reaches the kagent controller's API Service with kagent's machine audience")
-    expect(set(e) == {"fluxNamespace", "kagent"}, f"the operator reaches Substrate through kagent only: no other erasure target ({sorted(e)})")
+    expect(v["kagent"] == {"target": "grpc://kagent-controller.kagent.svc:8083", "audience": "kagent"},
+           "the operator reaches the kagent controller's API Service with kagent's machine audience")
+    expect(set(e) == {"fluxNamespace"}, f"the operator reaches Substrate through kagent only: no erasure target ({sorted(e)})")
     hook = [d for d in docs(connectivity(f"{chart}/../agent-platform-connectivity")) if d["kind"] == "Job" and "substrate-bootstrap" in d["metadata"]["name"]]
     script = "\n".join(arg for d in hook for c in d["spec"]["template"]["spec"]["containers"] for arg in c.get("command", []) + c.get("args", []))
     expect(hook and 'trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity' in script,

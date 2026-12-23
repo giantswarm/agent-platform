@@ -164,6 +164,8 @@ Substrate 1.x moves to 2.0 only with its state converted while it is stopped (th
 
 - Check that every Agent is `Ready` and that a Session answers a message.
 - Converted Sessions move onto their agent's current revision on the controller's sweep; until then the WorkerPool carries the label `kagent.dev/worker-pool: kagent-default` that the converted templates select.
+- kagent 2.0 keeps the Sessions of a deleted Agent; kagent 1.x deleted them. agent-platform-operator deletes them now (its `sessionSweep`, on by default), and it is installed only with `agentPlatformOrganizations.enabled`. Without it a deleted Agent's Sessions stay until their idle timeout, or until each person deletes their own.
+- An own value `agent-platform-operator.erasure.kagent` moves to `agent-platform-operator.kagent`, and `agent-platform-operator.curated.kagentApiVersion` to `agent-platform-operator.kagent.apiVersion`; `agent-platform-operator.erasure.substrate` goes. The operator's chart refuses the old keys.
 - Delete the `kagent-cr-backup-<n>` Secrets once you no longer need a way back. They hold every converted object.
 
 ### Rolling back

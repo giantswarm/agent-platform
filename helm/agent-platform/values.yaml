@@ -1649,7 +1649,7 @@ components:  # @schema additionalProperties: true
     # organization runs 0 workers and its agents never become ready
     # (agent-platform-operator#50, giantswarm/giantswarm#39250). It watches
     # Agent metadata in every namespace, which its ClusterRole already
-    # grants, and asks for the sessions through the erasure's kagent target,
+    # grants, and asks for the sessions through its kagent.target,
     # which this chart already derives, binds (organization-erasure) and
     # opens in the network policies: no new wiring here. kagent admits that
     # call as a machine caller only with its controller-extensions controller
@@ -1685,10 +1685,11 @@ components:  # @schema additionalProperties: true
     # 0.9.0 keeps and adopts the agent chart's source kagent/agent in the
     # platform namespace (giantswarm/agent-platform-operator#96), which the
     # operator-scope policy admits from this chart; it needs no other wiring.
-    # 0.10.0 is the floor: the erasure calls kagent 2.0's kagent.api.v1
-    # SessionService and Substrate 2.0's ate-api, and the curated copies are
-    # kagent 2.0 Agents and ate.dev/v1 WorkerPools
-    # (giantswarm/agent-platform-operator#121); 0.9 speaks the 1.x APIs. The
+    # 0.10.0 is the floor: the operator calls kagent 2.0's kagent.api.v1
+    # only, for the sessions and for Substrate's actors, takes kagent.target
+    # and kagent.audience, and its curated copies are kagent 2.0 Agents and
+    # ate.dev/v1 WorkerPools (giantswarm/agent-platform-operator#121); 0.9
+    # speaks the 1.x APIs. The
     # next minor (0.11.0) is outside the range.
     versionRange: ">=0.10.0-0 <0.11.0-0"
     valuesFrom: agent-platform-operator
@@ -6798,7 +6799,7 @@ agentPlatformOrganizations:
 # bucket or container of the Harness snapshot location,
 # kagent.harness.snapshotLocation) and snapshots.region (the Crossplane AWS
 # store's region); erasure.fluxNamespace (agentPlatformOrganizations.fluxNamespace);
-# erasure.kagent.target and .audience (the kagent controller's API Service and
+# kagent.target and .audience (the kagent controller's API Service and
 # the controller's machine audience); publicNamespace.everyone
 # (tenants.platform.users, every subject, a ServiceAccount without a namespace
 # in the kagent namespace, each RBAC identity once; forwarded from operator
