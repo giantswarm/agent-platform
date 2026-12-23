@@ -5962,11 +5962,16 @@ without the groups their allowlists are written for. The message names the key.
 muster.muster.toolsetPresets: a preset named like one of muster's built-ins
 (read-only, none, full), or one that includes a preset nobody defines (an
 installation that sets agent-platform to null while default includes it), makes
-the muster pod refuse to start, out of sight in Flux. Fail the render here
-instead, naming the preset.
+the muster pod refuse to start, out of sight in Flux. Without the preset
+default muster refuses every tool call of an agent that sets no tools, which
+agent chart 4.x renders as preset:default. Fail the render here instead, naming
+the preset.
 */}}
 {{- define "agent-platform.validateToolsetPresets" -}}
-{{- $presets := dig "muster" "toolsetPresets" dict (.Values.muster | default dict) -}}
+{{- $presets := dig "muster" "toolsetPresets" dict (.Values.muster | default dict) | default dict -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (not (hasKey $presets "default")) -}}
+{{- fail "muster.muster.toolsetPresets has no preset default: an agent that sets no tools uses it, and muster refuses every tool call of an agent whose preset does not exist; keep it and change default.include instead" -}}
+{{- end -}}
 {{- $clash := list -}}
 {{- range $name, $preset := $presets -}}
 {{- if has $name (list "read-only" "none" "full") -}}
@@ -5974,7 +5979,7 @@ instead, naming the preset.
 {{- end -}}
 {{- range $rule := dig "include" list ($preset | default dict) | default list -}}
 {{- $included := dig "preset" "" $rule -}}
-{{- if and $included (not (has $included (list "read-only" "none" "full"))) (not (get $presets $included)) -}}
+{{- if and $included (not (has $included (list "read-only" "none" "full"))) (not (hasKey $presets $included)) -}}
 {{- fail (printf "muster.muster.toolsetPresets.%s includes the preset %q, which does not exist (the muster pod would refuse to start, naming it); define it or change %s.include" $name $included $name) -}}
 {{- end -}}
 {{- end -}}
@@ -9299,7 +9304,7 @@ Usage: include "agent-platform.defaultAgent.approval" (dict "root" $ "release" $
 {{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.defaultAgent.derived" .root | fromJson) -}}
 {{- $approval := dict -}}
 {{- range $key := list "tools" "toolApproval" -}}
-{{- if not (kindIs "invalid" (get $vals $key)) -}}{{- $_ := set $approval $key (get $vals $key) -}}{{- end -}}
+{{- if and (hasKey $vals $key) (not (kindIs "invalid" (get $vals $key))) -}}{{- $_ := set $approval $key (get $vals $key) -}}{{- end -}}
 {{- end -}}
 {{- $muster := dict -}}
 {{- range $key := list "requireApproval" "enabled" -}}

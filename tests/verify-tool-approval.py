@@ -1049,7 +1049,7 @@ def check_default_agent_on_remote_target() -> None:
         if want not in lines:
             fail(f"platformAgents must carry the default agent kagent/default-agent, its release flux-giantswarm/wc1-default-agent and its tools; missing {want!r}:\n{agents}")
     for key in ["toolApproval:", "requireApproval:"]:
-        if (key in lines) != (("\n    " + key) in da or ("\n      " + key) in da):
+        if any(line.startswith(key) for line in lines) != (("\n    " + key) in da or ("\n      " + key) in da):
             fail(f"platformAgents' {key} must match the default agent's release values:\n{agents}\n{da}")
     if "tools:\n    - preset:full" not in da:
         fail(f"the default agent's release carries tools [preset:full]:\n{da}")

@@ -3212,6 +3212,15 @@ verify-presets: ## Assert the infrastructure / agent-platform / default toolset 
 	elif ! grep -q 'default includes the preset "agent-platform"' $(VERIFY_TMP)/vp-dangling.out; then \
 		echo "FAIL: the include guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-dangling.out; exit 1; \
 	else echo "ok: a dangling include refused"; fi
+	@echo "--> the preset default cannot be removed, alone or with the whole map; an empty preset is one"
+	@for gone in 'muster.muster.toolsetPresets.default=null' 'muster.muster.toolsetPresets=null'; do \
+		if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json "$$gone" >$(VERIFY_TMP)/vp-nodefault.out 2>&1; then \
+			echo "FAIL: $$gone passed the render"; exit 1; \
+		elif ! grep -q 'has no preset default' $(VERIFY_TMP)/vp-nodefault.out; then \
+			echo "FAIL: $$gone failed for the wrong reason"; cat $(VERIFY_TMP)/vp-nodefault.out; exit 1; fi; \
+	done
+	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.empty={}' --set-json 'muster.muster.toolsetPresets.mine={"include":[{"preset":"empty"}]}' >$(VERIFY_TMP)/vp-empty.out 2>&1 || { cat $(VERIFY_TMP)/vp-empty.out; exit 1; }
+	@echo "ok: default stays, an include of an empty preset renders"
 	@echo "--> preset icons only from a muster floor of $(PRESETS_ICONS_MUSTER_MIN), which takes toolsetPresets.<name>.icon"
 	@for gate in "off:$(PRESETS_ICONS_MUSTER_BELOW)" "on:$(PRESETS_ICONS_MUSTER_MIN)-0"; do \
 		$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set "components.muster.versionRange=>=$${gate#*:} <6.0.0" >$(VERIFY_TMP)/vp-icons.out 2>&1 || { cat $(VERIFY_TMP)/vp-icons.out; exit 1; }; \

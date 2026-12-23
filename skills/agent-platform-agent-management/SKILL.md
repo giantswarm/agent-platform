@@ -309,8 +309,8 @@ stored credentials; do not replace it to repair a retry. See
   - Agent chart 3.0 removes `muster.requireApproval`: agent-manager's migrate rewrites `true` to
     `default: Ask` (`toolApproval: Ask` on chart 4.x, which also renames `toolset` to `tools`) in the releases it owns and reports the others (GitOps, `valuesFrom`); check its
     report. An organization stays on chart 2.x (`Ready=False`, `ChartSourceHeld`) until every
-    release there is on 3.x values and migrate ran again. The fix is replacing the key with
-    `default: Ask`, never deleting it; never write the key.
+    release there is on the new values and migrate ran again. The fix is replacing the key with
+    `toolApproval: Ask` (`default: Ask` on chart 3.x), never deleting it; never write the key.
 - **An organization's connectors**: write connectors through connector-manager with
   `organization` and, for the organization's public namespace, `public: true`. They appear
   in Muster and are available through the agent's tool list (`agent-platform-tools`).
