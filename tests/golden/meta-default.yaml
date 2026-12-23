@@ -1709,7 +1709,6 @@ spec:
       image:
         registry: gsoci.azurecr.io
         repository: giantswarm/substrate
-      images: {}
       metrics:
         podMonitor:
           enabled: false

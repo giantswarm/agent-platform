@@ -4748,6 +4748,11 @@ verify-substrate-images: ## Assert the substrate chart's third-party images (gia
 	@python3 tests/verify-substrate-images.py $(CHART_DIR)
 	@echo "ok: $@"
 
+.PHONY: verify-emptied-values
+verify-emptied-values: ## Assert no HelmRelease value the previous chart (tests/golden/ at GOLDEN_REF) renders as a filled map renders as {} or null in the committed goldens: Helm's server-side apply leaves such a map null in the live HelmRelease, and the null deletes the component chart's defaults.
+	@echo "====> $@ (tests/golden/, $(GOLDEN_REF))"
+	@python3 tests/verify-emptied-values.py "$(GOLDEN_REF)"
+
 .PHONY: verify-substrate-egress-ephemeral-storage
 verify-substrate-egress-ephemeral-storage: ## Assert the Substrate egress gateway's ephemeral storage is bounded on the release components.substrate.versionRange pins (giantswarm/agent-platform#880, Kyverno's require-emptydir-requests-and-limits): the substrate chart at the range's floor, rendered with the values the meta chart forwards, passes the rule on its atenet-egress pod template — by itself from the release agent-platform.substrate.egressStorageFloor names (the forwarded substrate.atenetEgress keys), below it with the one kustomize strategic-merge patch the substrate HelmRelease's postRenderers carry merged by name (every container and volume the patch names rendered by the release; the chart's own render fails the rule there, so the floor is not stale); the three knobs null render no patch; the forwarded block carries values.yaml's substrate.atenetEgress verbatim. Network: gsoci.azurecr.io. Needs PyYAML.
 	@echo "====> $@ ($(CHART_DIR))"

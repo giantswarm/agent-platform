@@ -233,6 +233,8 @@ def main(meta: str) -> int:
     forwarded = cc.hr_values(rendered[("HelmRelease", "substrate")])
     if (yaml.safe_load(forwarded).get("images") or {}) != pins:
         cc.fail("the substrate HelmRelease does not forward values.yaml's substrate.images verbatim")
+    if not pins and "images" in yaml.safe_load(forwarded):
+        cc.fail("the substrate HelmRelease carries an empty images map: after an upgrade from a chart that filled it, it is null in the cluster and deletes the substrate chart's defaults; leave the key out")
     url, rng = cc.source(rendered[("OCIRepository", "substrate")])
     floor = worker.floor_of(rng)
     releases = admitted_releases(url, rng)

@@ -1971,7 +1971,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | substrate.otel.endpoint | string | `"auto"` |  |
 | substrate.otel.metrics.enabled | bool | `false` |  |
 | substrate.podLabels."observability.giantswarm.io/tenant" | string | `"auto"` |  |
-| substrate.images | object | `{}` |  |
 | substrate.atenetEgress.extraCredentialProviders[0].name | string | `"google-access-token.k8s.io"` |  |
 | substrate.atenetEgress.extraCredentialProviders[0].address | string | `"google-access-token-credential-provider.ate-system.svc:50051"` |  |
 | substrate.atenetEgress.agentgateway.resources.requests.ephemeral-storage | string | `"16Mi"` |  |
