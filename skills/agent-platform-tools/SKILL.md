@@ -368,7 +368,7 @@ clients. Procedure and version prerequisites:
   search instead (`filter_tools {"pattern": "x_model-manager_*"}`, no wildcard in front): a client
   that takes MCP URL elicitations then shows the person the sign-in. Where the client takes none, add
   `tool:core_auth_login` to the agent's list (`["preset:default", "tool:core_auth_login"]` for an agent
-  without one). An entry with an `error` and no `auth_tool` cannot be signed in to from this session: tell the person its `error` as is and do
+  without one, beside the `server:<name>` of the connector it signs in to). An entry with an `error` and no `auth_tool` cannot be signed in to from this session: tell the person its `error` as is and do
   not call `core_auth_login`, which refuses it the same way.
 - A connector pinning `spec.auth.authorizationServer` reads `Auth Required` until the person signs
   in, even when its backend lists tools without a token and refuses only the calls (Google's remote
