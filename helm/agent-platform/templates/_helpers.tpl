@@ -3955,7 +3955,7 @@ line refused. One line, no comment inside the define.
 
 {{/*
 The first agent-manager whose migrate has the Generic chart 2.x or 3.x -> 4.x
-hop (giantswarm/agent-manager#710) and writes that chart's tools and
+hop (giantswarm/agent-manager#764) and writes that chart's tools and
 toolApproval (giantswarm/agent-manager#764): it calls kagent.api.v1 and composes
 every agent for chart 4.x, the Agent of kagent 2. Unset, the 4.x line, the only one
 this chart renders, is refused. One line, no comment inside the define.
@@ -4251,7 +4251,7 @@ operator either way. Emits nothing; fails naming the key and the fix.
 {{- end -}}
 {{- $k2Floor := include "agent-platform.agentManager.agentChartV4Floor" . -}}
 {{- if not $k2Floor -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, the Agent of kagent 2: the agent-manager that composes it (agent-platform.agentManager.agentChartV4Floor, giantswarm/agent-manager#710) is not released yet" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, the Agent of kagent 2: the agent-manager that composes it (agent-platform.agentManager.agentChartV4Floor, giantswarm/agent-manager#764) is not released yet" $range) -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $k2Floor)) -}}
 {{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, but components.agent-manager.versionRange %q admits a release below %s: an earlier agent-manager calls no kagent.api.v1, writes 2.x values and its migrate has no hop to 4.x; move components.agent-manager.versionRange to %s or later" $range (dig "agent-manager" "versionRange" "" .Values.components) $k2Floor $k2Floor) -}}

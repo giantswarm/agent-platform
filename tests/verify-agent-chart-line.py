@@ -70,7 +70,7 @@ V4 = ">=4.0.0 <5.0.0"
 AM = ["--set", "components.agent-manager.versionRange=>={floor}-rc.1 <6.0.0-0"]
 MUSTER = ["--set", "components.muster.versionRange=>={floor} <6.0.0"]
 KAGENT2 = "this chart runs kagent 2, whose Agent only the 4.x line renders"
-UNRELEASED = "agent-platform.agentManager.agentChartV4Floor, giantswarm/agent-manager#710) is not released yet"
+UNRELEASED = "agent-platform.agentManager.agentChartV4Floor, giantswarm/agent-manager#764) is not released yet"
 
 failures: list[str] = []
 
