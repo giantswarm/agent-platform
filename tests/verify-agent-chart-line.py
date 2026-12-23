@@ -104,6 +104,7 @@ def line(r: str) -> list[str]:
 # The releases that do not carry what the 4.x line needs: a floor at or below
 # them would let it through against a muster that ignores toolApproval: Ask or an
 # agent-manager that writes 2.x values and has no hop to 4.x.
+# agentChartV4Floor: the last release whose agents get `toolset` instead of `tools`.
 LAST_WITHOUT = {"muster.agentApprovalFloor": "5.67.0-rc.60", "agentManager.agentChartV3Floor": "4.0.1",
                 "agentManager.toolApprovalFloor": "4.0.1", "muster.governanceFloor": "5.67.0-rc.60",
                 "muster.sessionBindingsPortFloor": "5.67.0-rc.60", "agentManager.agentChartV4Floor": "5.0.0-rc.83"}

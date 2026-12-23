@@ -1344,7 +1344,7 @@ components:  # @schema additionalProperties: true
     # agent: one release of the Generic
     # agent chart in kagent with the values of agents/default-agent/values.yaml
     # and the platform's skills (skills/) pinned to the release's commit. Its
-    # muster.url, agent.iconUrl, toolset, labels and modelConfig.name are
+    # muster.url, agent.iconUrl, tools, labels and modelConfig.name are
     # derived (defaultAgent). On while kagent, muster and agent-manager
     # are on; false leaves it out.
     chart: agent
