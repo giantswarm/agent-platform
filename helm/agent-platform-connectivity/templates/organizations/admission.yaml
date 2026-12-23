@@ -213,6 +213,9 @@ these.
     what it holds (every field but metadata and status), its label or its
     copied-from annotation, or deletes one, but the namespace and garbage
     collectors. Another controller's finalizer, label or annotation passes.
+    Substrate's conversion Job (agent-platform.substrate.conversionUser)
+    deletes and creates the WorkerPool copies (ate.dev workerpools only) when
+    it moves them to ate.dev/v1 in the 1.x to 2.0 upgrade.
 
 The sandbox shape of an organization's workers (its WorkerPool a copy of the
 platform's, written by the operator; the worker pods written by Substrate's
@@ -1293,9 +1296,13 @@ spec:
         request.operation == 'UPDATE' && variables.marks[0] == variables.marks[1] &&
         dyn(object).all(k, k in ['metadata', 'status'] || (k in dyn(oldObject) && dyn(object)[k] == dyn(oldObject)[k])) &&
         dyn(oldObject).all(k, k in ['metadata', 'status'] || k in dyn(object))
+    - name: conversion
+      expression: >-
+        request.userInfo.username == {{ include "agent-platform.substrate.conversionUser" . | squote }} &&
+        request.resource.group == 'ate.dev' && request.resource.resource == 'workerpools'
   validations:
     - expression: >-
-        variables.unchanged || (request.operation == 'DELETE' && request.userInfo.username in {{ $collectors }})
+        variables.unchanged || variables.conversion || (request.operation == 'DELETE' && request.userInfo.username in {{ $collectors }})
       reason: Forbidden
       messageExpression: >-
         {{ printf "'only the agent-platform-operator (%s) writes its copies in an organization namespace (labelled %s); refused for ' + request.userInfo.username + ': ' + request.operation + ' ' + request.resource.resource + ' ' + request.name" $operator $objectLabel }}
