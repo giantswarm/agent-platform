@@ -14,8 +14,8 @@ kagent moves to its 2.0 line (kagent v1.0.x, upstream's GA line) and Agent Subst
 | substrate-crds | `>=1.18.0 <1.19.0` | `>=2.0.0 <2.1.0` |
 | substrate-podcert | none | `>=2.0.0 <2.1.0` |
 | substrate-atelet | none | `>=2.0.0 <2.1.0` |
-| agent-manager | `>=4.12.0 <5.0.0` | `>=5.0.0-rc.81 <6.0.0-0` |
-| muster | `>=5.80.1 <6.0.0` | `>=5.81.0-0 <6.0.0-0` |
+| agent-manager | `>=4.12.0 <5.0.0` | `>=5.0.0-rc.94 <6.0.0-0` |
+| muster | `>=5.80.1 <6.0.0` | `>=5.81.0-rc.2 <6.0.0-0` |
 | klaus-gateway | `>=4.23.0 <5.0.0` | `>=5.0.0-0 <6.0.0-0` |
 | agent-platform-operator | `>=0.8.0 <0.10.0` | `>=0.10.0-0 <0.11.0-0` |
 | backstage | `>=2.68.0 <4.0.0` | `>=3.68.0-0 <4.0.0-0` |

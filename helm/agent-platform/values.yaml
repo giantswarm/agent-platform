@@ -533,12 +533,12 @@ components:  # @schema additionalProperties: true
     # names they had in muster's namespace, x_slack_<tool> and not
     # x_public-agents_slack_<tool>. An installation that holds a range below
     # it keeps the namespace in those names.
-    # Floor 5.81.0-0 (kagent 2.0, giantswarm/giantswarm#39525): a session
-    # binding without providers authorizes the bound actor for every provider
-    # (giantswarm/muster#2175), which agent-manager's kagent.api.v1 line sends:
-    # kagent 2.0 lists no providers on a Session, and its compiled egress
-    # policy is the one gate of which providers the gateway asks muster for.
-    versionRange: ">=5.81.0-0 <6.0.0-0"
+    # Floor 5.81.0-rc.2 (kagent 2.0, giantswarm/giantswarm#39525): a session
+    # binding may leave out its providers (giantswarm/muster#2174), as
+    # agent-manager's kagent.api.v1 line sends it. The actor's EgressPolicy
+    # selects them, and the admission policies of the connectivity chart hold
+    # who writes one that sends a person's credential.
+    versionRange: ">=5.81.0-rc.2 <6.0.0-0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -1288,13 +1288,12 @@ components:  # @schema additionalProperties: true
     # calls kagent.api.v1alpha1, which kagent 2.0 does not serve. The floor
     # names a release candidate that exists: the migrate run starts
     # agent-manager at the floor (agentManager.migration.image.tag).
-    # 5.0.0-rc.81 is the first of the line that takes tenants.connectors, by
-    # which it refuses its own connector writes while connector-manager runs
-    # (giantswarm/agent-manager#751). It is above 5.0.0-rc.68, from which it
-    # takes muster.resourceIdentifier, which this chart derives
-    # (agent-platform.agentManager.musterResourceIdentifierFloor,
-    # giantswarm/agent-manager#679).
-    versionRange: ">=5.0.0-rc.81 <6.0.0-0"
+    # 5.0.0-rc.94 is the first release of giantswarm/agent-manager#710
+    # (agent-platform.agentManager.agentChartV4Floor). It is above 5.0.0-rc.81,
+    # from which it takes tenants.connectors (giantswarm/agent-manager#751),
+    # and 5.0.0-rc.68, from which it takes muster.resourceIdentifier
+    # (agent-platform.agentManager.musterResourceIdentifierFloor).
+    versionRange: ">=5.0.0-rc.94 <6.0.0-0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the

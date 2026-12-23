@@ -153,13 +153,17 @@ KAGENT = ["kagent-crds", "kagent"]
 UNRELEASED: dict[str, str] = {
     # The kagent.api.v1 lines of kagent 2.0's callers (giantswarm/giantswarm#39525).
     "agent-platform-operator": "0.10.0-rc.1",
+    # The agent chart line of kagent 2's Agent.
+    "default-agent": "4.0.0",
     "klaus-gateway": "5.0.0-rc.1",
-    "muster": "5.81.0-rc.1",
 }
 # component -> a published branch build that already carries the schema of the
 # release UNRELEASED waits for, when the newest release's schema would refuse a
 # value the meta chart forwards. The entry goes with the release.
-RENDER_AGAINST: dict[str, str] = {}
+RENDER_AGAINST: dict[str, str] = {
+    "agent-platform-operator": "0.9.12-rfb0c2b9et20261223122158h922be4f",  # giantswarm/agent-platform-operator#121
+    "default-agent": "4.0.0-rc.2",
+}
 # The layer every OCIRepository of the meta chart selects, and the manifest
 # types a Helm chart artifact is fetched as.
 HELM_CHART_LAYER = "application/vnd.cncf.helm.chart.content.v1.tar+gzip"

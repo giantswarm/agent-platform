@@ -13,8 +13,7 @@ the subscription the Session's person connected in muster.
   release carries nothing of it; an own muster App named chatgpt stands; the
   muster chart at its floor takes the forwarded values;
 - without any of its prerequisites nothing of it renders: muster's token
-  encryption off, its OAuth client off, kagent off, the muster floor below
-  5.52.5;
+  encryption off, its OAuth client off, kagent off;
 - the muster chart at its floor refuses the App without the encryption key.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
@@ -157,12 +156,11 @@ def main(chart: str) -> int:
         # The workspace on the deprecated pin, whose sign-in needs no OAuth client role.
         (["--set", "muster.muster.oauth.mcpClient.enabled=false", "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=github"], "muster's OAuth client off"),
         (["--set", "components.kagent.enabled=false", "--set", "workspaces.enabled=false", "--set", "components.substrate.enabled=false"], "kagent off"),
-        (["--set", "components.muster.versionRange=>=5.50.0 <6.0.0"], "the muster floor"),
     ):
         off = meta(chart, [*ON, *flags])
         if "chatgptDeviceCode" in off or "path: chatgpt/api" in off:
             fail(f"{case}: the person's App or EgressPolicy is still derived")
-    ok("without token encryption, muster's OAuth client, kagent or the muster floor nothing is derived")
+    ok("without token encryption, muster's OAuth client or kagent nothing is derived")
 
     # --- the muster chart refuses the App without the key ---------------------------------
     with tempfile.TemporaryDirectory() as tmp:

@@ -131,6 +131,7 @@ POLICIES = ("agent-platform-platform-public-secrets", "agent-platform-platform-p
             "agent-platform-platform-tenant-credential-refs", "agent-platform-organizations-admin-rolebindings",
             "agent-platform-platform-tenant-session-credentials")
 SECRETS, BINDINGS, EGRESS, VERTEX, REFS, ORG_ADMIN, SESSION = POLICIES
+OPERATOR_SCOPE = "agent-platform-organization-operator-scope"
 KAGENT_CRDS = ("egresspolicies.api.kagent.dev", "modelconfigs.api.kagent.dev", "agents.api.kagent.dev")
 
 API = None
@@ -283,13 +284,14 @@ def delete(kind, name, ns, as_):
 def case(name, rc_out, by=None, msg=None):
     """by=None: admitted. by=<policy>: refused by that ValidatingAdmissionPolicy,
     with msg in its message, never by an expression that fails to evaluate
-    (which refuses too under failurePolicy Fail)."""
+    (which refuses too under failurePolicy Fail). A tuple names every policy that
+    refuses the write: the API server's answer carries one of them."""
     rc, out = rc_out
     last = out.strip().splitlines()[-1] if out.strip() else ""
     if by is None:
         ok = rc == 0
     else:
-        ok = (rc != 0 and f"ValidatingAdmissionPolicy '{by}'" in out and "denied request" in out
+        ok = (rc != 0 and any(f"ValidatingAdmissionPolicy '{p}'" in out for p in ([by] if isinstance(by, str) else by)) and "denied request" in out
               and "resulted in error" not in out and "failed expression" not in out and (msg is None or msg in out))
     results.append((ok, name))
     print(("ok:  " if ok else "FAIL:"), name, "|", last)
@@ -494,7 +496,7 @@ def prove_egress():
     refused("an admin's EgressPolicy sending a person's grant", lambda as_: create(grant, as_), SESSION, "only the platform writes")
     case("the operator's copy of a policy sending a person's grant is admitted", create(grant, OPERATOR))
     case("the operator's policy sending a person's grant in the kagent namespace is refused",
-         create({**grant, "metadata": {"name": "github-person", "namespace": KAGENT}}, OPERATOR), SESSION, "only the platform writes")
+         create({**grant, "metadata": {"name": "github-person", "namespace": KAGENT}}, OPERATOR), (SESSION, OPERATOR_SCOPE))
 
 
 def prove_modelconfigs():

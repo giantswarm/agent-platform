@@ -38,7 +38,7 @@ gitops:
   interval: 30m
 
 components:
-  muster:                        { versionRange: "5.81.0-rc.1" }
+  muster:                        { versionRange: "5.81.0-rc.2" }
   agentgateway:                  { versionRange: "2.9.0-rc.1" }
   valkey:                        { versionRange: "0.4.22" }
   agent-platform-mcps:         { versionRange: "0.18.0" }
@@ -54,7 +54,7 @@ components:
   dicebear:                      { versionRange: "0.3.10" }
   model-manager:                 { versionRange: "2.0.0" }
   credential-api:                { versionRange: "0.11.0" }
-  agent-manager:                 { versionRange: "5.0.0-rc.81" }
+  agent-manager:                 { versionRange: "5.0.0-rc.94" }
   # The default agent (components.default-agent): the agent chart.
   default-agent:       { versionRange: "4.0.0" }
   vm-manager:                    { versionRange: "0.30.0" }

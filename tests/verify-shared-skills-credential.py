@@ -51,6 +51,7 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from apiserver import APIServer  # noqa: E402
+from chart_line_floors import line_floor_copy  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("components_charts", os.path.join(HERE, "verify-components-charts.py"))
 cc = importlib.util.module_from_spec(_spec)
@@ -194,16 +195,17 @@ def meta_checks(meta):
     for version in (">=5.0.0-rc.50 <6.0.0", ">=5.0.0-rc.51 <6.0.0", ">=5.0.0 <6.0.0"):
         am, conn = derived(meta_render(meta, *ON, "--set", f"components.agent-manager.versionRange={version}"))
         results.append((am == want and conn == want, f"the verified floor and later versions work: {version}"))
+    older = line_floor_copy(meta)
     for version in (">=4.9.0 <5.0.0", ">=5.0.0-rc.49 <6.0.0", ">=5.0.0-0 <6.0.0",
                     ">=5.0.0-rc.50 <6.0.0 || >=4.9.0 <5.0.0"):
-        r = meta_render(meta, *ON, "--set", f"components.agent-manager.versionRange={version}")
+        r = meta_render(older, *ON, "--set", f"components.agent-manager.versionRange={version}")
         results.append((r.returncode != 0 and "floor of 5.0.0-rc.50" in r.stderr,
                         f"a range that admits an unimplemented version is refused: {version}"))
-    # The existing migration-image gate rejects an unbounded range before the
+    # The agent chart line's guard rejects an unbounded range before the
     # shared-credential helper is reached. Require that concrete refusal.
     r = meta_render(meta, *ON, "--set", "components.agent-manager.versionRange=<6.0.0")
-    results.append((r.returncode != 0 and "agentManager.migration.image.tag is empty" in r.stderr
-                    and '"<6.0.0" has no floor' in r.stderr, "the existing gate refuses an unbounded range"))
+    results.append((r.returncode != 0 and 'components.agent-manager.versionRange "<6.0.0" admits a release below' in r.stderr,
+                    "the agent chart line's guard refuses an unbounded range"))
     manager_chart(meta)
     for what, extra, message in (
             ("the organizations off", ["--set", "agentPlatformOrganizations.enabled=false"], "needs agentPlatformOrganizations.enabled"),

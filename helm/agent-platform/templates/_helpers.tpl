@@ -3959,7 +3959,7 @@ hop (giantswarm/agent-manager#710): it calls kagent.api.v1 and composes every
 agent for chart 4.x, the Agent of kagent 2. Unset, the 4.x line, the only one
 this chart renders, is refused. One line, no comment inside the define.
 */}}
-{{- define "agent-platform.agentManager.agentChartV4Floor" -}}{{- end -}}
+{{- define "agent-platform.agentManager.agentChartV4Floor" -}}5.0.0-rc.94{{- end -}}
 
 {{/*
 The tag of agent-manager's image the connectivity chart's migrate run starts
