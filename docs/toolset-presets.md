@@ -114,4 +114,4 @@ With an authenticated muster CLI context:
 muster call --context <installation> -o json filter_tools --json '{"include_presets": true, "toolset": ["preset:infrastructure"]}'
 ```
 
-`presets` lists the built-ins and the shipped/installation presets with their descriptions; `tools` is what the preset resolves to for the caller (a server the caller has not signed in to contributes nothing); `toolset_unmatched` names selectors that matched nothing. The same call with `["preset:agent-platform"]` or `["preset:default"]` returns the managers' tools.
+`presets` lists the built-ins and the shipped/installation presets with their descriptions; `tools` is what the preset resolves to for the caller (a server the caller has not signed in to contributes nothing); `toolset_unmatched` names selectors that matched nothing. The same call with `["preset:agent-platform"]` returns the managers' tools, and so does `["preset:default"]` unless the installation changed its `include`.

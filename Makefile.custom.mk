@@ -3221,6 +3221,9 @@ verify-presets: ## Assert the infrastructure / agent-platform / default toolset 
 	done
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.empty={}' --set-json 'muster.muster.toolsetPresets.mine={"include":[{"preset":"empty"}]}' >$(VERIFY_TMP)/vp-empty.out 2>&1 || { cat $(VERIFY_TMP)/vp-empty.out; exit 1; }
 	@echo "ok: default stays, an include of an empty preset renders"
+	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.default.include=[]' >$(VERIFY_TMP)/vp-nothing.out 2>&1 || { cat $(VERIFY_TMP)/vp-nothing.out; exit 1; }
+	@if grep -q 'preset: agent-platform$$' $(VERIFY_TMP)/vp-nothing.out; then echo "FAIL: an emptied default still includes agent-platform"; exit 1; fi
+	@echo "ok: an installation can empty default"
 	@echo "--> preset icons only from a muster floor of $(PRESETS_ICONS_MUSTER_MIN), which takes toolsetPresets.<name>.icon"
 	@for gate in "off:$(PRESETS_ICONS_MUSTER_BELOW)" "on:$(PRESETS_ICONS_MUSTER_MIN)-0"; do \
 		$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set "components.muster.versionRange=>=$${gate#*:} <6.0.0" >$(VERIFY_TMP)/vp-icons.out 2>&1 || { cat $(VERIFY_TMP)/vp-icons.out; exit 1; }; \
