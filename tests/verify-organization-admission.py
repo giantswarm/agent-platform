@@ -313,8 +313,10 @@ def organization_objects(objs):
 
 
 # The policies of the kagent namespace that hold the platform public namespace
-# by name too (tenants/platform-helmreleases.yaml, platform-tenant-credential-refs.yaml).
-PLATFORM_POLICIES = ("agent-platform-platform-helmreleases", "agent-platform-platform-tenant-credential-refs")
+# by name too (tenants/platform-helmreleases.yaml, platform-tenant-credential-refs.yaml,
+# platform-tenant-session-credentials.yaml).
+PLATFORM_POLICIES = ("agent-platform-platform-helmreleases", "agent-platform-platform-tenant-credential-refs",
+                     "agent-platform-platform-tenant-session-credentials")
 
 
 def check_render(chart):
@@ -1939,7 +1941,7 @@ def prove_platform_public_namespace():
     a fixed name with no organization label. The kagent namespace's policies
     hold it by name; the operator writes its copies there and nothing else;
     its workers are held as an organization's (SR1)."""
-    lock, refs = PLATFORM_POLICIES
+    lock, refs, _ = PLATFORM_POLICIES
     scope, objects = "agent-platform-organization-operator-scope", "agent-platform-organization-operator-objects"
     workers, copy = f"agent-platform-{PLATFORM_PUBLIC}-workers", f"agent-platform-{PLATFORM_PUBLIC}-workerpool-copy"
     case("a cluster-admin creates the namespace public-agents, as the chart does (no organization namespace rule holds the name)",

@@ -230,7 +230,8 @@ def check_connectivity(m, c):
     check(migrate_sa in bindings and bindings[migrate_sa]["subjects"] == [{"kind": "ServiceAccount", "name": migrate_sa, "namespace": kagent_ns}],
           f"migrate's Role in {PUBLIC} binds its ServiceAccount of {kagent_ns}")
 
-    for policy in ("agent-platform-platform-helmreleases", "agent-platform-platform-tenant-credential-refs"):
+    for policy in ("agent-platform-platform-helmreleases", "agent-platform-platform-tenant-credential-refs",
+                   "agent-platform-platform-tenant-session-credentials"):
         vap = on_.find(c, "ValidatingAdmissionPolicy", policy)
         got = selector_names(vap["spec"]["matchConstraints"]["namespaceSelector"]) if vap else None
         check(got is not None and sorted(got) == sorted([kagent_ns, PUBLIC]), f"{policy} selects {kagent_ns} and {PUBLIC} by name ({got})")
