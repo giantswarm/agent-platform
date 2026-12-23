@@ -103,11 +103,14 @@ def assert_presets(text: str, where: str) -> None:
 def preset_block(text: str, name: str) -> list:
     """The stripped lines of preset `name` under toolsetPresets."""
     lines = text.splitlines()
-    seen = False
+    parent = None  # the indent of toolsetPresets, while inside it
     for i, line in enumerate(lines):
-        seen = seen or line.strip() == "toolsetPresets:"
-        if seen and line.strip() == f"{name}:":
-            indent = len(line) - len(line.lstrip())
+        indent = len(line) - len(line.lstrip())
+        if line.strip() == "toolsetPresets:":
+            parent = indent
+        elif line.strip() and parent is not None and indent <= parent:
+            parent = None
+        if parent is not None and line.strip() == f"{name}:":
             block = []
             for inner in lines[i + 1:]:
                 if inner.strip() and len(inner) - len(inner.lstrip()) <= indent:
