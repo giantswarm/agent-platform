@@ -53,7 +53,9 @@ namespace; an organization's own connector is no Muster server and no selector r
 unknown preset is an error on every meta-tool call, never a fall-back to everything. A request without
 any toolset sees the person's whole catalogue. An agent on chart 4.x always sends one: without a list of
 its own it gets `preset:default`, and `preset:full` gives it everything the person can use. An agent on an
-older chart without a toolset has implicit full access.
+older chart without a toolset has implicit full access. `preset:default` and `preset:agent-platform`
+select no `core_*` tool: where this skill names one, an agent on them has it only with `tool:<name>` in
+its list.
 
 Inline toolsets allow at most 128 selectors and 8192 UTF-8 bytes when joined with commas, from Muster
 5.63.7 (32 selectors before; the `toolset.maxItems` of `x_agent-manager_create_agent` gives the current

@@ -3222,8 +3222,7 @@ verify-presets: ## Assert the infrastructure / agent-platform / default toolset 
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.empty={}' --set-json 'muster.muster.toolsetPresets.mine={"include":[{"preset":"empty"}]}' >$(VERIFY_TMP)/vp-empty.out 2>&1 || { cat $(VERIFY_TMP)/vp-empty.out; exit 1; }
 	@echo "ok: default stays, an include of an empty preset renders"
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.default.include=[]' >$(VERIFY_TMP)/vp-nothing.out 2>&1 || { cat $(VERIFY_TMP)/vp-nothing.out; exit 1; }
-	@if grep -q 'preset: agent-platform$$' $(VERIFY_TMP)/vp-nothing.out; then echo "FAIL: an emptied default still includes agent-platform"; exit 1; fi
-	@grep -A3 '^ *default:$$' $(VERIFY_TMP)/vp-nothing.out | grep -q 'include: \[\]' || { echo "FAIL: an emptied default is gone from muster's values"; exit 1; }
+	@python3 tests/verify-toolset-presets.py empty-default $(VERIFY_TMP)/vp-nothing.out
 	@echo "ok: an installation can empty default"
 	@echo "--> preset icons only from a muster floor of $(PRESETS_ICONS_MUSTER_MIN), which takes toolsetPresets.<name>.icon"
 	@for gate in "off:$(PRESETS_ICONS_MUSTER_BELOW)" "on:$(PRESETS_ICONS_MUSTER_MIN)-0"; do \

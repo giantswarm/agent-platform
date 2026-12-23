@@ -136,6 +136,11 @@ def main() -> None:
     if len(sys.argv) == 4 and sys.argv[1] == "icons" and sys.argv[3] in ("on", "off"):
         assert_icons(open(sys.argv[2], encoding="utf-8").read(), sys.argv[3])
         return
+    if len(sys.argv) == 3 and sys.argv[1] == "empty-default":
+        values = values_block(muster_release(open(sys.argv[2], encoding="utf-8").read()))
+        if "include: []" not in preset_block(values, "default"):
+            fail("muster's values do not carry the emptied preset default")
+        return
     if len(sys.argv) != 3 or sys.argv[1] not in ("release-values", "configmap"):
         print(__doc__, file=sys.stderr)
         sys.exit(2)
