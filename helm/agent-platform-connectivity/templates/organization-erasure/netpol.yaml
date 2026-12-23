@@ -1,6 +1,8 @@
 {{- /*
-agent-platform-operator's network (agentPlatformOrganizations.enabled, with
-networkPolicy.enabled; both flavors). The operator's pods carry the operator
+agent-platform-operator's network (agentPlatformOrganizations.enabled; both
+flavors). networkPolicy.enabled false renders only the operator's way in to
+the pods the substrate chart isolates with NetworkPolicies of its own, which
+no value turns off: ate-api-server and the bundled RustFS. The operator's pods carry the operator
 chart's selector label (agent-platform.organizations.operatorPodLabels) in
 this release's namespace.
 
@@ -19,7 +21,9 @@ this release's namespace.
     substrate-ate-api-server, which admits Substrate's components and the
     kagent controller).
 */ -}}
-{{- if and (include "agent-platform.organizations.enabled" .) .Values.networkPolicy.enabled }}
+{{- if include "agent-platform.organizations.enabled" . }}
+{{- $policies := .Values.networkPolicy.enabled }}
+{{- $flavor := ternary (include "agent-platform.networkPolicyFlavor" .) "kubernetes" $policies }}
 {{- $sa := include "agent-platform.organizations.operatorServiceAccount" . | fromJson }}
 {{- $kagentNs := .Values.kagent.namespaceOverride | default .Release.Namespace }}
 {{- /* The kagent controller's API port, as the controller's own policies name it. */ -}}
@@ -36,10 +40,10 @@ existing bucket named in kagent.harness.snapshotLocation. The configured in-clus
 {{- if include "agent-platform.substrateStore.s3proxy" . }}
 {{- $store = dict "namespace" .Release.Namespace "labels" (dict "app.kubernetes.io/name" "s3proxy" "app.kubernetes.io/component" "snapshot-store") "port" 8080 }}
 {{- else if dig "rustfs" "enabled" false (.Values.substrate | default dict) }}
-{{- $store = dict "namespace" $substrateNs "labels" (dict "app" "rustfs") "port" 9000 }}
+{{- $store = dict "namespace" $substrateNs "labels" (dict "app" "rustfs") "port" 9000 "isolated" true }}
 {{- end }}
 {{- $s3 := and (hasPrefix "s3://" $location) (not $store) }}
-{{- if eq (include "agent-platform.networkPolicyFlavor" .) "cilium" }}
+{{- if eq $flavor "cilium" }}
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -138,7 +142,8 @@ spec:
             - port: "443"
               protocol: TCP
 {{- end }}
-{{- else if eq (include "agent-platform.networkPolicyFlavor" .) "kubernetes" }}
+{{- else if eq $flavor "kubernetes" }}
+{{- if $policies }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -236,6 +241,7 @@ spec:
       ports:
         - port: {{ $controllerPort | int }}
           protocol: TCP
+{{- end }}
 {{- if $substrate }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -264,16 +270,17 @@ spec:
 {{- end }}
 {{- end }}
 {{- with $store }}
+{{- if or $policies .isolated }}
 ---
-apiVersion: {{ ternary "cilium.io/v2" "networking.k8s.io/v1" (eq (include "agent-platform.networkPolicyFlavor" $) "cilium") }}
-kind: {{ ternary "CiliumNetworkPolicy" "NetworkPolicy" (eq (include "agent-platform.networkPolicyFlavor" $) "cilium") }}
+apiVersion: {{ ternary "cilium.io/v2" "networking.k8s.io/v1" (eq $flavor "cilium") }}
+kind: {{ ternary "CiliumNetworkPolicy" "NetworkPolicy" (eq $flavor "cilium") }}
 metadata:
   name: {{ include "name" $ }}-operator-to-snapshot-store
   namespace: {{ .namespace }}
   labels:
     {{- include "labels.common" $ | nindent 4 }}
 spec:
-  {{- if eq (include "agent-platform.networkPolicyFlavor" $) "cilium" }}
+  {{- if eq $flavor "cilium" }}
   endpointSelector:
     matchLabels:
       {{- toYaml .labels | nindent 6 }}
@@ -303,5 +310,6 @@ spec:
         - port: {{ .port }}
           protocol: TCP
   {{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
