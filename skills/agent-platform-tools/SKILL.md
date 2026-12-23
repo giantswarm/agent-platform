@@ -366,9 +366,9 @@ clients. Procedure and version prerequisites:
   conversation and give the person the sign-in link it returns. An agent whose tool list leaves
   `core_auth_login` out (`preset:default`, `preset:agent-platform`) names that one connector in a
   search instead (`filter_tools {"pattern": "x_model-manager_*"}`, no wildcard in front): a client
-  that takes MCP URL elicitations then shows the person the sign-in. Where the client takes none, add
-  `tool:core_auth_login` to the agent's list (`["preset:default", "tool:core_auth_login"]` for an agent
-  without one). Either way the connector itself has to be in the list: a connector of your own is not in
+  that takes MCP URL elicitations then shows the person the sign-in. A client that takes none gets the
+  link in the result of a call to one of the connector's tools; to sign in without knowing one, the agent
+  needs `tool:core_auth_login` in its list. Either way the connector itself has to be in the list: a connector of your own is not in
   `preset:default`, add its `server:<name>`. An entry with an `error` and no `auth_tool` cannot be signed
   in to from this session: tell the person its `error` as is and do not call `core_auth_login`, which refuses it the same way.
 - A connector pinning `spec.auth.authorizationServer` reads `Auth Required` until the person signs
