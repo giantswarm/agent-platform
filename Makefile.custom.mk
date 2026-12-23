@@ -255,7 +255,10 @@ WIRING_PG_GOLDEN_DROP += $(CREDENTIAL_DESTINATIONS)
 # KAGENT_REVIEWS_RBAC is new with kagent 2.0, whose chart no longer renders the
 # controller's TokenReview and SubjectAccessReview rights; verify-kagent-authorization
 # asserts them. Drop it once GOLDEN_REF carries it.
-GOLDEN_EXCLUDE := kagent-declarative-seccomp agent-platform-connectivity-kagent-controller-ingress kagent $(DASHBOARDS_GOLDEN_DROP) $(TENANT_RBAC_ALL) $(TENANT_EGRESS_ADMISSION) $(TENANT_SECRET_DELETES) $(CREDENTIAL_DESTINATIONS) agent-platform-tenant-flux $(KAGENT_REVIEWS_RBAC)
+# agent-platform-tenant-credential-kind-names and its -warn twin (giantswarm/giantswarm#40002)
+# are new with kagent on; verify-tenant-credential-kind-names asserts them. Drop them once
+# GOLDEN_REF carries them.
+GOLDEN_EXCLUDE := kagent-declarative-seccomp agent-platform-connectivity-kagent-controller-ingress kagent $(DASHBOARDS_GOLDEN_DROP) $(TENANT_RBAC_ALL) $(TENANT_EGRESS_ADMISSION) $(TENANT_SECRET_DELETES) $(CREDENTIAL_DESTINATIONS) agent-platform-tenant-flux $(KAGENT_REVIEWS_RBAC) agent-platform-tenant-credential-kind-names agent-platform-tenant-credential-kind-names-warn
 # Any reference is enough: the assertions read the rendered exception, not the image.
 PGVECTOR_IMG := gsoci.azurecr.io/giantswarm/pgvector:0.8.2-18-bookworm
 

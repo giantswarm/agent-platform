@@ -1289,10 +1289,13 @@ components:  # @schema additionalProperties: true
     # calls kagent.api.v1alpha1, which kagent 2.0 does not serve. The floor
     # names a release candidate that exists: the migrate run starts
     # agent-manager at the floor (agentManager.migration.image.tag).
-    # 5.0.0-rc.68 takes muster.resourceIdentifier, which this chart derives
+    # 5.0.0-rc.81 is the first of the line that takes tenants.connectors, by
+    # which it refuses its own connector writes while connector-manager runs
+    # (giantswarm/agent-manager#751). It is above 5.0.0-rc.68, from which it
+    # takes muster.resourceIdentifier, which this chart derives
     # (agent-platform.agentManager.musterResourceIdentifierFloor,
     # giantswarm/agent-manager#679).
-    versionRange: ">=5.0.0-rc.68 <6.0.0-0"
+    versionRange: ">=5.0.0-rc.81 <6.0.0-0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -2088,6 +2091,8 @@ components:  # @schema additionalProperties: true
       # The installation's EgressPolicies: the connectivity release gets the
       # derived map (agent-platform.egressPolicies), never this input.
       - egressPolicies
+      # git configures the Harnesses of the kagent release only.
+      - git
       # agent-platform-operator's values (components.agent-platform-operator);
       # the connectivity chart reads agentPlatformOrganizations, never this
       # block.
@@ -5441,10 +5446,6 @@ credential-api:  # @schema skipProperties: true; additionalProperties: true
 
 credentialApi:
   namespace: ""
-  # -- Derived: credential-api's ServiceAccount, which the connectivity chart
-  # binds to the writer role (agent-platform.credentialApi.serviceAccount).
-  # Leave unset.
-  serviceAccountName: ""
   # -- Derived: the managers agent-platform-operator binds to
   # credential-api:manager in every organization namespace
   # (agent-platform.operator.credentialApiManagers). A manager with

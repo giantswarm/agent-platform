@@ -520,7 +520,7 @@ providers above, so no merge rule decides between a 0 and an own 4. */ -}}
 {{- with (include "agent-platform.kagent.telemetry" $src | fromJson) }}
 {{- $_ := set $vals "config" (mergeOverwrite (get $vals "config" | default dict) .) }}
 {{- end }}
-{{- include "agent-platform.kagent.cliEnvironment" (dict "values" $vals "providers" (dig "providers" (list) (index $root.Values "workspace-manager" | default dict))) }}
+{{- include "agent-platform.kagent.cliEnvironment" (dict "values" $vals "providers" (dig "providers" (list) (index $root.Values "workspace-manager" | default dict)) "trailers" (dig "trailers" dict ($root.Values.git | default dict))) }}
 {{- end }}
 {{- end }}
 {{- /* On the mirror, every source reference of the release's values moves there.

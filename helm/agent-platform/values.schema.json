@@ -1795,9 +1795,15 @@
                 "namespace": {
                     "type": "string"
                 },
-                "serviceAccountName": {
-                    "type": "string",
-                    "description": "Derived: credential-api's ServiceAccount, which the connectivity chart binds to the writer role (agent-platform.credentialApi.serviceAccount). Leave unset."
+                "serviceAccount": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "name": {
+                            "type": "string",
+                            "description": "Derived: credential-api's ServiceAccount, bound to credential-api:writer beside the managers (agent-platform.credentialApi.serviceAccount, from credential-api.serviceAccount.name). Leave unset."
+                        }
+                    }
                 }
             }
         },

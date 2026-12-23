@@ -5,7 +5,11 @@ override these defaults by name. Git's indexed configuration is one unit: any
 explicit GIT_CONFIG_* entry replaces all git defaults. Every Harness of the
 kagent release's harnesses map gets them (kagent, claude and codex while on,
 and additional[]), with or without workspaces; safe.directory admits the
-repository mirrors under /mirrors, which another user owns.
+repository mirrors under /mirrors, which another user owns. The commit-msg hook
+is defined in git configuration (git 2.54), on unless git.trailers.enabled is
+false, and writes its trailers only in a Session, whose actor name kagent
+projects at /run/kagent/identity/name. Its Co-authored-by names the Harness
+the hook is rendered for; the Session identifies the agent.
 */}}
 {{- define "agent-platform.kagent.cliEnvironment" -}}
 {{- $hosts := list -}}
@@ -26,8 +30,13 @@ repository mirrors under /mirrors, which another user owns.
 {{- if eq (len $hosts) 1 -}}
 {{- $gitlabHost = first $hosts -}}
 {{- end -}}
-{{- $git := list
-  (dict "name" "GIT_CONFIG_COUNT" "value" "2")
+{{- $trailers := .trailers | default dict -}}
+{{- $hookOn := ne (toString $trailers.enabled) "false" -}}
+{{- $coAuthorEmail := $trailers.coAuthorEmail | default "" -}}
+{{- if not (regexMatch "^([A-Za-z0-9._+-]+(\\[bot\\])?@[A-Za-z0-9.-]+)?$" $coAuthorEmail) -}}
+{{- fail (printf "git.trailers.coAuthorEmail (%s) is not an email such as 41898282+agents[bot]@users.noreply.github.com" $coAuthorEmail) -}}
+{{- end -}}
+{{- $credentialHelper := list
   (dict "name" "GIT_CONFIG_KEY_0" "value" "credential.helper")
   (dict "name" "GIT_CONFIG_VALUE_0" "value" "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=kagent-credential-injected\\n'; }; f")
   (dict "name" "GIT_CONFIG_KEY_1" "value" "safe.directory")
@@ -52,9 +61,13 @@ repository mirrors under /mirrors, which another user owns.
 {{- $harnesses := .values.harnesses | default dict -}}
 {{- $entries := list -}}
 {{- range $runtime := list "kagent" "claude" "codex" -}}
-{{- with index $harnesses $runtime -}}{{- if ne (toString .enabled) "false" -}}{{- $entries = append $entries . -}}{{- end -}}{{- end -}}
+{{- with index $harnesses $runtime -}}{{- if ne (toString .enabled) "false" -}}{{- $entries = append $entries (dict "harness" . "name" (.name | default (printf "%s-default" $runtime))) -}}{{- end -}}{{- end -}}
 {{- end -}}
-{{- range concat $entries ($harnesses.additional | default list) -}}
+{{- range ($harnesses.additional | default list) -}}
+{{- $entries = append $entries (dict "harness" . "name" .name) -}}
+{{- end -}}
+{{- range $entry := $entries -}}
+{{- with $entry.harness -}}
 {{- $configured := .env | default list -}}
 {{- $names := dict -}}
 {{- range $configured -}}
@@ -71,14 +84,14 @@ repository mirrors under /mirrors, which another user owns.
 {{- end -}}
 {{- end -}}
 {{- if not $gitConfigured -}}
-{{- $environment = append $environment (dict "name" "GIT_CONFIG_COUNT" "value" (ternary "3" "1" $hookOn)) -}}
+{{- $environment = append $environment (dict "name" "GIT_CONFIG_COUNT" "value" (ternary "4" "2" $hookOn)) -}}
 {{- $environment = concat $environment (deepCopy $credentialHelper) -}}
 {{- if $hookOn -}}
 {{- $environment = concat $environment (list
-  (dict "name" "GIT_CONFIG_KEY_1" "value" "hook.agent-trailers.event")
-  (dict "name" "GIT_CONFIG_VALUE_1" "value" "commit-msg")
-  (dict "name" "GIT_CONFIG_KEY_2" "value" "hook.agent-trailers.command")
-  (dict "name" "GIT_CONFIG_VALUE_2" "value" (include "agent-platform.kagent.gitTrailersHook" (dict "harness" (.name | default "kagent") "email" $coAuthorEmail)))
+  (dict "name" "GIT_CONFIG_KEY_2" "value" "hook.agent-trailers.event")
+  (dict "name" "GIT_CONFIG_VALUE_2" "value" "commit-msg")
+  (dict "name" "GIT_CONFIG_KEY_3" "value" "hook.agent-trailers.command")
+  (dict "name" "GIT_CONFIG_VALUE_3" "value" (include "agent-platform.kagent.gitTrailersHook" (dict "harness" $entry.name "email" $coAuthorEmail)))
 ) -}}
 {{- end -}}
 {{- end -}}
@@ -88,6 +101,7 @@ repository mirrors under /mirrors, which another user owns.
 {{- end -}}
 {{- end -}}
 {{- $_ := set . "env" (concat $environment $configured) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

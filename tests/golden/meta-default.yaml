@@ -403,7 +403,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agent-manager
-          tag: 5.0.0-rc.68
+          tag: 5.0.0-rc.81
       networkPolicy:
         egress:
           cidrs: []

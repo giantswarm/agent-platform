@@ -674,7 +674,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-manager.versionRange | string | `">=5.0.0-rc.68 <6.0.0-0"` |  |
+| components.agent-manager.versionRange | string | `">=5.0.0-rc.81 <6.0.0-0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
 | components.agent-manager.enabled | bool | `false` |  |
@@ -863,14 +863,15 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[14] | string | `"default"` |  |
 | components.agent-platform-connectivity.omitKeys[15] | string | `"models"` |  |
 | components.agent-platform-connectivity.omitKeys[16] | string | `"egressPolicies"` |  |
-| components.agent-platform-connectivity.omitKeys[17] | string | `"agent-platform-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[18] | string | `"platformPublicNamespace"` |  |
-| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.operator"` |  |
-| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.approvalReader"` |  |
-| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
-| components.agent-platform-connectivity.omitKeys[22] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
-| components.agent-platform-connectivity.omitKeys[23] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
-| components.agent-platform-connectivity.omitKeys[24] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[17] | string | `"git"` |  |
+| components.agent-platform-connectivity.omitKeys[18] | string | `"agent-platform-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[19] | string | `"platformPublicNamespace"` |  |
+| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.approvalReader"` |  |
+| components.agent-platform-connectivity.omitKeys[22] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
+| components.agent-platform-connectivity.omitKeys[23] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
+| components.agent-platform-connectivity.omitKeys[24] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
+| components.agent-platform-connectivity.omitKeys[25] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1567,7 +1568,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | credential-api.gatewayAPI.enabled | bool | `true` |  |
 | credential-api.gatewayAPI.parentRefs | list | `[]` |  |
 | credentialApi.namespace | string | `""` |  |
-| credentialApi.serviceAccountName | string | `""` | Derived: credential-api's ServiceAccount, which the connectivity chart binds to the writer role (agent-platform.credentialApi.serviceAccount). Leave unset. |
 | credentialApi.managers | list | `[]` | Derived: the managers agent-platform-operator binds to credential-api:manager in every organization namespace (agent-platform.operator.credentialApiManagers). A manager with installationNamespace also gets a binding in that namespace. Leave unset. |
 | credentialApi.serviceAccount.name | string | `""` | Derived: credential-api's ServiceAccount, bound to credential-api:writer beside the managers (agent-platform.credentialApi.serviceAccount, from credential-api.serviceAccount.name). Leave unset. |
 | credentialApi.managerPort | int | `8080` | Derived: the port of credential-api's manager API, where the managers' egress goes: 8081 from credential-api 0.11, 8080 before (agent-platform.credentialApi.managerPort, from the floor of components.credential-api.versionRange). Leave unset. |

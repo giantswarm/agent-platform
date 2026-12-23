@@ -1039,7 +1039,7 @@ overwrite would hide a values file that still spells the old key.
     Its atelet.imageCache.pinnedImages is NOT derived here: the kagent release's
     ConfigMap kagent-images feeds it through the HelmRelease's valuesFrom
     (components.substrate-atelet.valuesFromRefs), so no copy of a digest lives here.
-Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key) | fromJson
+Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson
 */}}
 {{- /* What muster and agent-manager take while connector-manager runs beside
 muster: their own connector writes refuse, naming the tools that write
@@ -2243,6 +2243,25 @@ where the installation's models are. */ -}}
 {{- end -}}
 {{- if and (eq .name "model-manager") (not (dig "github" "oauthClient" "existingSecret" "" (index .root.Values "model-manager" | default dict))) (not (dig "muster" "oauth" "server" "enabled" true (.root.Values.muster | default dict))) -}}
 {{- $_ := set $derived "oauth" (dict "enabled" false) -}}
+{{- end -}}
+{{- if eq .name "model-manager" -}}
+{{- $model := index .root.Values "model-manager" | default dict -}}
+{{- $oauth := get $derived "oauth" | default dict -}}
+{{- $storage := dig "oauth" "storage" dict $model -}}
+{{- with include "agent-platform.modelManager.valkey" .root | fromJson -}}
+{{- $valkey := include "agent-platform.valkeyACLUserStorage" . | fromJson -}}
+{{- $storage = dict "type" "valkey" "valkey" $valkey -}}
+{{- if include "agent-platform.modelManager.usesTopLevelStorage" $.root -}}
+{{- $_ := set $oauth "storage" $storage -}}
+{{- else -}}
+{{- $_ := set $oauth "authorizationServer" (dict "storage" $storage) -}}
+{{- end -}}
+{{- $_ := set $derived "oauth" $oauth -}}
+{{- end -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig "model-manager" "versionRange" "" .root.Values.components) -}}
+{{- if and $floor (ge ((semver $floor).Compare (semver "2.2.0-rc.26")) 0) (gt (int (dig "replicaCount" 1 $model)) 1) (dig "enabled" (dig "oauth" "enabled" true $model) $oauth) (eq (dig "type" "" $storage) "valkey") (dig "valkey" "username" "" $storage) (dig "valkey" "keyPrefix" "" $storage) (not (hasKey (dig "jobs" dict $model) "shared")) -}}
+{{- $_ := set $derived "jobs" (dict "shared" true) -}}
+{{- end -}}
 {{- end -}}
 {{- /* The substrate and substrate-atelet releases read the one substrate
 block (components.substrate-atelet), so the store's identity, its S3
@@ -9409,16 +9428,6 @@ release candidates' schemas refuse the key. One line, no comment inside the
 define.
 */}}
 {{- define "agent-platform.agentManager.fluxNamespaceFloor" -}}4.2.0-rc.20{{- end -}}
-
-{{/*
-The first release of the toolchain-manager line (giantswarm/toolchain-manager)
-whose chart takes muster.mcpUrl and muster.agentManagerToolsPrefix
-(deprecate_toolchain asks agent-manager through muster); an earlier release's
-closed values schema refuses the keys. From it on the chart derives both
-(agent-platform.toolchainManager.derived). One line, no comment inside the
-define.
-*/}}
-{{- define "agent-platform.toolchainManager.deprecateFloor" -}}0.3.0{{- end -}}
 
 {{/*
 The first release of the toolchain-manager line whose chart takes
