@@ -310,7 +310,8 @@ stored credentials; do not replace it to repair a retry. See
     `default: Ask` (`toolApproval: Ask` on chart 4.x, which also renames `toolset` to `tools`) in the releases it owns and reports the others (GitOps, `valuesFrom`); check its
     report. An organization stays on chart 2.x (`Ready=False`, `ChartSourceHeld`) until every
     release there is on the new values and migrate ran again. The fix is replacing the key with
-    `toolApproval: Ask` (`default: Ask` on chart 3.x), never deleting it; never write the key.
+    `toolApproval: Ask` (`default: Ask` on chart 3.x), never deleting it; an agent on
+    `preset:none` takes no approval setting, drop the key there. Never write the key.
 - **An organization's connectors**: write connectors through connector-manager with
   `organization` and, for the organization's public namespace, `public: true`. They appear
   in Muster and are available through the agent's tool list (`agent-platform-tools`).
