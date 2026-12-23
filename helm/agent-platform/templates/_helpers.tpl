@@ -5969,7 +5969,8 @@ the preset.
 */}}
 {{- define "agent-platform.validateToolsetPresets" -}}
 {{- $presets := dig "muster" "toolsetPresets" dict (.Values.muster | default dict) | default dict -}}
-{{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (not (hasKey $presets "default")) -}}
+{{- $musterOn := include "agent-platform.componentEnabled" (dict "root" . "name" "muster") -}}
+{{- if and $musterOn (not (hasKey $presets "default")) -}}
 {{- fail "muster.muster.toolsetPresets has no preset default: an agent that sets no tools uses it, and muster refuses every tool call of an agent whose preset does not exist; keep it and change default.include instead" -}}
 {{- end -}}
 {{- $clash := list -}}
@@ -5979,7 +5980,7 @@ the preset.
 {{- end -}}
 {{- range $rule := dig "include" list ($preset | default dict) | default list -}}
 {{- $included := dig "preset" "" $rule -}}
-{{- if and $included (not (has $included (list "read-only" "none" "full"))) (not (hasKey $presets $included)) -}}
+{{- if and $musterOn $included (not (has $included (list "read-only" "none" "full"))) (not (hasKey $presets $included)) -}}
 {{- fail (printf "muster.muster.toolsetPresets.%s includes the preset %q, which does not exist (the muster pod would refuse to start, naming it); define it or change %s.include" $name $included $name) -}}
 {{- end -}}
 {{- end -}}
