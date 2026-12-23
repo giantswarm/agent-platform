@@ -194,7 +194,7 @@ credential-api URL elicitation change, a client without URL support gets a tool 
 link. Report that error to the person. The separate 4.x agent-manager form can still return a
 form link in `credentials[].next`. After the person saves, follow the tool's continuation and
 check with `x_agent-manager_list_organization_connectors`
-(non-empty `credentials`); `core_mcpserver_detect` probes the URL.
+(non-empty `credentials`, `accepted: true`); where your toolset has it, `core_mcpserver_detect` probes the URL.
 
 Whether an organization's connector is usable, from agent-manager 3.3.0: in
 `x_agent-manager_list_organization_connectors`, each credential's `state` is `present` or
