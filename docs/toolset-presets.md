@@ -104,7 +104,7 @@ Rules of the road:
 - A `server:` rule names the `MCPServer` CR (or family) as muster exposes it; a `pattern:` is a glob on the exposed tool name (`x_<server>_<tool>`, `workflow_<name>`, `core_*`).
 - `include` rules are a union, never an intersection: `preset: infrastructure` next to `readOnly: true` resolves to every infrastructure tool plus every read-only tool of the whole catalogue, not to the infrastructure's read-only tools. Narrow a set with `exclude` (by `pattern:` or `tool:`) as `safe-ops` does; `readOnly: false` is not a rule — muster rejects it at startup.
 - Never name a preset `read-only`, `none` or `full` — see above.
-- A preset that matches nothing is not an error: the agent simply has no tool from it. An agent naming a preset that does not exist gets an error on every meta-tool call — remove a preset only after no agent's `tools` names it.
+- A preset that matches nothing is not an error: the agent simply has no tool from it. An agent naming a preset that does not exist gets an error on every meta-tool call — remove a preset only after no agent's `tools` and no other preset (`default` includes `agent-platform`) names it.
 
 ## Verifying on a cluster
 
