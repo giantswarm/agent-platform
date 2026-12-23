@@ -1056,7 +1056,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | muster.muster.toolsetPresets.infrastructure.include[0].label | string | `"agent-platform.giantswarm.io/tool-group=infrastructure"` |  |
 | muster.muster.toolsetPresets.agent-platform.description | string | `"The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager and kagent's session tools."` |  |
 | muster.muster.toolsetPresets.agent-platform.include[0].label | string | `"agent-platform.giantswarm.io/tool-group=agent-platform"` |  |
-| muster.muster.toolsetPresets.default.description | string | `"What an agent gets when it doesn't choose its tools. Includes the preset agent-platform."` |  |
+| muster.muster.toolsetPresets.default.description | string | `"What an agent gets when it doesn't choose its tools."` |  |
 | muster.muster.toolsetPresets.default.include[0].preset | string | `"agent-platform"` |  |
 | muster.muster.observability.otel.endpoint | string | `"auto"` |  |
 | muster.muster.observability.otel.protocol | string | `"auto"` |  |

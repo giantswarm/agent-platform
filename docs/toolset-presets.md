@@ -33,7 +33,7 @@ muster:
         include:
           - label: agent-platform.giantswarm.io/tool-group=agent-platform
       default:
-        description: What an agent gets when it doesn't choose its tools. Includes the preset agent-platform.
+        description: What an agent gets when it doesn't choose its tools.
         include:
           - preset: agent-platform
 ```
