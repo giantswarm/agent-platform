@@ -237,6 +237,8 @@ def main(meta: str) -> int:
     substrate = block(block(docs.get(("HelmRelease", "substrate"), ""), "atenetEgress", 4), "extraCredentialProviders", 6)
     if "name: muster.giantswarm.io" not in substrate or "address: muster.agent-platform.svc:50051" not in substrate:
         fail(f"the substrate release's atenetEgress.extraCredentialProviders lacks muster's FetchSecret:\n{substrate}")
+    if "cacheTtl: 0s" not in substrate:
+        fail(f"the substrate release caches muster's credentials, so a reconnected person keeps the old one:\n{substrate}")
     off = documents(helm(meta, [*KAGENT, *IDENTITY, "--set", "components.substrate.enabled=true"]))
     off_provider = block(block(off.get(("HelmRelease", "muster"), ""), "muster", 4), "credentialProvider", 6)
     if "actorBearer:" not in off_provider or "releasable:" in off_provider or "gitUsers:" in off_provider:

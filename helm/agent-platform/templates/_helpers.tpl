@@ -2338,7 +2338,10 @@ own list stands. */ -}}
 {{- end -}}
 {{- if and $substrateRelease (include "agent-platform.componentEnabled" (dict "root" .root "name" "muster")) -}}
 {{- /* The egress gateway resolves ate-secret://muster.giantswarm.io/ URIs
-through muster's FetchSecret, in the namespace muster lands in. */ -}}
+through muster's FetchSecret, in the namespace muster lands in. cacheTtl 0s
+asks muster on every request: a cached credential outlives the person's
+reconnect. An own entry's cacheTtl stands. */ -}}
+{{- $cacheTtl := "0s" -}}
 {{- $address := printf "%s.%s.svc:50051" (include "agent-platform.musterFullname" .root) (include "agent-platform.muster.namespace" .root) -}}
 {{- $providers := list -}}
 {{- range (dig "atenetEgress" "extraCredentialProviders" list (.root.Values.substrate | default dict)) -}}
@@ -2346,12 +2349,13 @@ through muster's FetchSecret, in the namespace muster lands in. */ -}}
 {{- if ne (toString .address) $address -}}
 {{- fail (printf "substrate.atenetEgress.extraCredentialProviders names muster.giantswarm.io at %s, but muster's FetchSecret is %s (agent-platform.muster.namespace): leave the entry out, the chart adds it" .address $address) -}}
 {{- end -}}
+{{- $cacheTtl = .cacheTtl | default $cacheTtl -}}
 {{- else -}}
 {{- $providers = append $providers . -}}
 {{- end -}}
 {{- end -}}
 {{- $egress := get $derived "atenetEgress" | default dict -}}
-{{- $_ := set $egress "extraCredentialProviders" (prepend $providers (dict "name" "muster.giantswarm.io" "address" $address)) -}}
+{{- $_ := set $egress "extraCredentialProviders" (prepend $providers (dict "name" "muster.giantswarm.io" "address" $address "cacheTtl" $cacheTtl)) -}}
 {{- $_ := set $derived "atenetEgress" $egress -}}
 {{- end -}}
 {{- if eq .name "substrate-atelet" -}}

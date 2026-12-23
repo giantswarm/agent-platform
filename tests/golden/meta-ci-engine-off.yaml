@@ -3184,6 +3184,7 @@ spec:
             ephemeral-storage: 16Mi
       extraCredentialProviders:
       - address: muster.default.svc:50051
+        cacheTtl: 0s
         name: muster.giantswarm.io
       - address: google-access-token-credential-provider.ate-system.svc:50051
         name: google-access-token.k8s.io
@@ -3298,6 +3299,7 @@ spec:
             ephemeral-storage: 16Mi
       extraCredentialProviders:
       - address: muster.default.svc:50051
+        cacheTtl: 0s
         name: muster.giantswarm.io
       - address: google-access-token-credential-provider.ate-system.svc:50051
         name: google-access-token.k8s.io
