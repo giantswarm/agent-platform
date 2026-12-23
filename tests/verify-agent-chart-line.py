@@ -266,6 +266,10 @@ if CONN:
     pre_orgs = migrate_cluster_rules(*pre, "--set", "agentPlatformOrganizations.enabled=true")
     if ns_rule not in pre_orgs or 'resources: ["helmreleases"]\n    verbs: ["get", "list"]' not in pre_orgs:
         fail("a 3.x preflight range on the 2.x line grants the reads its dry run needs")
+    r = subprocess.run([*conn_base, *v3], capture_output=True, text=True)
+    roles = [d for d in r.stdout.split("\n---\n") if "\nkind: Role\n" in "\n" + d and "-agent-manager-migrate\n" in d]
+    if not roles or any('resources: ["modelconfigs"]\n    verbs: ["list"]' not in d for d in roles):
+        fail("the migrate run's Role in each platform namespace lists ModelConfigs")
     r = subprocess.run([*conn_base, *pre], capture_output=True, text=True)
     cron = [d for d in r.stdout.split("\n---\n") if "\nkind: CronJob\n" in "\n" + d and "-agent-manager-preflight\n" in d]
     if len(cron) != 1:
@@ -296,7 +300,7 @@ if CONN:
             fail(f"UPGRADE.md does not name the CronJob {name} in its kubectl create job --from=cronjob/ command")
     if ns_rule not in three or "helm.toolkit.fluxcd.io" in three:
         fail("3.x line without organizations: the run lists namespaces (and finds none) and reads no release cluster-wide")
-    for want in ('resources: ["helmreleases"]\n    verbs: ["get", "list"]', 'resources: ["ocirepositories"]\n    verbs: ["get", "list"]', 'resources: ["agents", "egresspolicies"]\n    verbs: ["list"]', ns_rule):
+    for want in ('resources: ["helmreleases"]\n    verbs: ["get", "list"]', 'resources: ["ocirepositories"]\n    verbs: ["get", "list"]', 'resources: ["agents", "egresspolicies", "modelconfigs"]\n    verbs: ["list"]', ns_rule):
         if want not in three_orgs:
             fail(f"4.x line with organizations: the migrate run's ClusterRole lacks {want!r}")
     # D-GO-03, D-GO-27: on the 3.x line itself (not a preflight) and only
@@ -324,7 +328,7 @@ if CONN:
         for verb in ("create", "update", "patch", "delete", "watch"):
             if f'"{verb}"' in org_rules(text):
                 fail(f"{what}: the migrate run's cluster-wide rights carry {verb}; only the 3.x line with organizations writes")
-    if '"get", "list"]\n' in rules.split('resources: ["agents", "egresspolicies"]', 1)[-1][:40]:
+    if '"get", "list"]\n' in rules.split('resources: ["agents", "egresspolicies", "modelconfigs"]', 1)[-1][:40]:
         fail("the run lists Agents in organization namespaces, it gets none")
     # In an organization namespace the run reads the skills credential only to
     # move a release off an earlier name of it, and a refused read keeps that
