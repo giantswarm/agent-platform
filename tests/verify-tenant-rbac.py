@@ -235,10 +235,10 @@ def check_egress_admission(docs: list, label: str) -> None:
     cel = " ".join(v["expression"] for v in spec.get("variables", []))
     if "secretKeyRef" not in cel or "startsWith('tenant-credential-')" not in cel:
         fail(f"{name} does not hold secretKeyRef to the tenant-credential- prefix: {cel}")
-    providers = [v["expression"] for v in spec["validations"] if "variables.provided" in v["expression"]]
-    if "credentialProvider" not in cel or "d.overrides" not in cel or len(providers) != 1:
-        fail(f"{name} does not hold the credentialProviders and the overrides: {cel}")
-    ok(f"{name} refuses, in the Organizations' namespaces but kagent, an EgressPolicy naming a non-tenant-credential- Secret or a credentialProvider")
+    session = [v["expression"] for v in spec["validations"] if "variables.sessionCredentials" in v["expression"]]
+    if any(s not in cel for s in ("credentialProvider", "actorJwt", "d.overrides")) or len(session) != 1:
+        fail(f"{name} does not hold the credentialProviders, the actorJwts and the overrides: {cel}")
+    ok(f"{name} refuses, in the Organizations' namespaces but kagent, an EgressPolicy naming a non-tenant-credential- Secret, a credentialProvider or an actorJwt")
     name = "agent-platform-tenant-credentials"
     vap = find(docs, "ValidatingAdmissionPolicy", name)
     vapb = find(docs, "ValidatingAdmissionPolicyBinding", name)

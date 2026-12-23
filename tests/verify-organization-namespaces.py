@@ -834,6 +834,8 @@ def egress_policy(ns, secret):
 
 MUSTER_CREDENTIAL = {"header": "Authorization", "prefix": "Bearer ", "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}
 
+ACTOR_JWT = {"header": "Authorization", "prefix": "Bearer ", "actorJwt": {"audiences": ["https://muster.example.com"]}}
+
 
 def egress_policy_with(ns, name="provided", authentication=None, override=None):
     """An EgressPolicy to a host of its author's choice, with the authentication on the destination or on an override."""
@@ -963,7 +965,7 @@ def prove_label(meta_chart, k8s):
 
 
 def prove_egress_providers():
-    """A credentialProvider and an override's Secret in an organization's EgressPolicy."""
+    """A credentialProvider, an actorJwt and an override's Secret in an organization's EgressPolicy."""
     by = "agent-platform-tenant-egress-credentials"
     op = f"system:serviceaccount:{RELEASE_NS}:agent-platform-operator"
     tenant_secret = lambda name: {"header": "Authorization", "secretKeyRef": {"name": name, "key": "token"}}
@@ -971,9 +973,12 @@ def prove_egress_providers():
     case("an EgressPolicy with a credentialProvider on an override", create(egress_policy_with(ORG_NS, override=MUSTER_CREDENTIAL)), by)
     case("the operator's copy of a curated EgressPolicy with credentialProviders",
          create(egress_policy_with(ORG_NS, authentication=MUSTER_CREDENTIAL, override=MUSTER_CREDENTIAL), as_=op))
+    case("an EgressPolicy with an actorJwt", create(egress_policy_with(ORG_NS, authentication=ACTOR_JWT)), by)
+    case("an EgressPolicy with an actorJwt on an override", create(egress_policy_with(ORG_NS, override=ACTOR_JWT)), by)
+    case("the operator's copy of a curated EgressPolicy with an actorJwt", create(egress_policy_with(ORG_NS, authentication=ACTOR_JWT), as_=op))
     labelled = egress_policy_with(ORG_NS, authentication=MUSTER_CREDENTIAL)
-    labelled["metadata"]["labels"] = {"agent-platform.giantswarm.io/organization-object": "curated", "agent-platform.giantswarm.io/curated": "true"}
-    case("an EgressPolicy with a credentialProvider and the operator's own labels, not from the operator", create(labelled), by)
+    labelled["metadata"]["labels"] = {"agent-platform.giantswarm.io/curated": "true"}
+    case("an EgressPolicy with a credentialProvider and the curated label, not from the operator", create(labelled), by)
     case(f"an EgressPolicy with a credentialProvider in {TENANT_NS}", create(egress_policy_with(TENANT_NS, authentication=MUSTER_CREDENTIAL)))
     case("an override naming a Secret outside tenant-credential-*", create(egress_policy_with(ORG_NS, override=tenant_secret("platform-key"))), by)
     case("an override naming a tenant credential", create(egress_policy_with(ORG_NS, override=tenant_secret("tenant-credential-key"))))
