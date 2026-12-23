@@ -4253,7 +4253,7 @@ operator either way. Emits nothing; fails naming the key and the fix.
 {{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, the Agent of kagent 2: the agent-manager that composes it (agent-platform.agentManager.agentChartV4Floor, giantswarm/agent-manager#764) is not released yet" $range) -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $k2Floor)) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, but components.agent-manager.versionRange %q admits a release below %s: an earlier agent-manager calls no kagent.api.v1, writes 2.x values and its migrate has no hop to 4.x; move components.agent-manager.versionRange to %s or later" $range (dig "agent-manager" "versionRange" "" .Values.components) $k2Floor $k2Floor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, but components.agent-manager.versionRange %q admits a release below %s: an earlier agent-manager does not write the tools and toolApproval of chart 4.x; move components.agent-manager.versionRange to %s or later" $range (dig "agent-manager" "versionRange" "" .Values.components) $k2Floor $k2Floor) -}}
 {{- end -}}
 {{- if and (has $major (list "3" "4")) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- $amFloor := include "agent-platform.agentManager.agentChartV3Floor" . -}}
