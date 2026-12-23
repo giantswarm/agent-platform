@@ -1459,8 +1459,9 @@ spec:
             protocol: grpc
         toolsetPresets:
           agent-platform:
-            description: The platform's own management surface — agent-manager, model-manager,
-              vm-manager, cluster-manager and kagent's session tools.
+            description: The platform's own management surface — the managers of agents,
+              models, connectors, skills, workspaces, toolchains, VMs and clusters, and
+              kagent's session tools.
             include:
             - label: agent-platform.giantswarm.io/tool-group=agent-platform
           default:
@@ -2314,8 +2315,9 @@ spec:
           protocol: grpc
       toolsetPresets:
         agent-platform:
-          description: The platform's own management surface — agent-manager, model-manager,
-            vm-manager, cluster-manager and kagent's session tools.
+          description: The platform's own management surface — the managers of agents,
+            models, connectors, skills, workspaces, toolchains, VMs and clusters, and
+            kagent's session tools.
           icon: data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiM1MzRBQjciLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTYgOWwxLjggNS4yTDIzIDE2bC01LjIgMS44TDE2IDIzbC0xLjgtNS4yTDkgMTZsNS4yLTEuOHoiLz48L2c+PC9zdmc+
           include:
           - label: agent-platform.giantswarm.io/tool-group=agent-platform

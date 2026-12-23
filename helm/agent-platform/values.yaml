@@ -3175,14 +3175,14 @@ muster:  # @schema skipProperties: true; additionalProperties: true
     #
     # icon: optional `data:` URI (svg, png, jpeg, webp; ≤ 65536 chars), muster
     # ≥ 5.61.0 (giantswarm/muster#1817). The chart sets one on each preset
-    # below that has none, once the range's floor is 5.61.0 or later.
+    # below that has none.
     toolsetPresets:
       infrastructure:
         description: The servers for the infrastructure underneath the platform (Giant Swarm installations' management clusters) — mcp-kubernetes, mcp-capi, mcp-prometheus.
         include:
           - label: agent-platform.giantswarm.io/tool-group=infrastructure
       agent-platform:
-        description: The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager and kagent's session tools.
+        description: The platform's own management surface — the managers of agents, models, connectors, skills, workspaces, toolchains, VMs and clusters, and kagent's session tools.
         include:
           - label: agent-platform.giantswarm.io/tool-group=agent-platform
       default:

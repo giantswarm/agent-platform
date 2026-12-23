@@ -894,8 +894,7 @@ overwrite would hide a values file that still spells the old key.
     once), while that list is not empty; mcpServerEditor's not while
     agent-platform.muster.closesOwnNamespace holds (the team writes
     connectors in public-agents then). And toolsetPresets.<name>.icon for
-    the shipped presets left without one (agent-platform.muster.presetIcons),
-    from the muster floor that takes the key.
+    the shipped presets left without one (agent-platform.muster.presetIcons).
   agent-manager: flux.helmReleaseServiceAccount from kagent.fluxServiceAccountName;
                  tenants.enabled from agentPlatformOrganizations.enabled and,
                  from agent-manager 4.2.0-rc.20 while it reads the
@@ -5958,10 +5957,31 @@ without the groups their allowlists are written for. The message names the key.
 {{- end -}}
 
 {{/*
+The first circle of includes reached from the preset `name`, as
+"a -> b -> a"; empty without one. Takes a dict: presets
+(muster.muster.toolsetPresets), name, path (the presets on the way to name).
+*/}}
+{{- define "agent-platform.toolsetPresetCycle" -}}
+{{- $path := append .path .name -}}
+{{- if has .name .path -}}
+{{- join " -> " $path -}}
+{{- else -}}
+{{- $cycle := "" -}}
+{{- range $rule := dig "include" list (get .presets .name | default dict) | default list -}}
+{{- $included := dig "preset" "" $rule -}}
+{{- if and $included (not $cycle) -}}
+{{- $cycle = include "agent-platform.toolsetPresetCycle" (dict "presets" $.presets "name" $included "path" $path) -}}
+{{- end -}}
+{{- end -}}
+{{- $cycle -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 muster.muster.toolsetPresets: a preset named like one of muster's built-ins
 (read-only, none, full), or one that includes a preset nobody defines (an
-installation that sets agent-platform to null while default includes it), makes
-the muster pod refuse to start, out of sight in Flux. Without the preset
+installation that sets agent-platform to null while default includes it), or
+presets that include each other in a circle, make the muster pod refuse to start, out of sight in Flux. Without the preset
 default muster refuses every tool call of an agent that sets no tools, which
 agent chart 4.x renders as preset:default. Fail the render here instead, naming
 the preset.
@@ -5981,6 +6001,13 @@ the preset.
 {{- $included := dig "preset" "" $rule -}}
 {{- if and $musterOn $included (not (has $included (list "read-only" "none" "full"))) (not (hasKey $presets $included)) -}}
 {{- fail (printf "muster.muster.toolsetPresets.%s includes the preset %q, which does not exist (the muster pod would refuse to start, naming it); define it or change %s.include" $name $included $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $musterOn -}}
+{{- range $name := keys $presets | sortAlpha -}}
+{{- with include "agent-platform.toolsetPresetCycle" (dict "presets" $presets "name" $name "path" list) -}}
+{{- fail (printf "muster.muster.toolsetPresets includes presets in a circle: %s (the muster pod would refuse to start, naming it); remove one of these includes" .) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -7764,12 +7791,6 @@ agentPlatformOrganizations.enabled refuses a lower muster floor
 {{- define "agent-platform.muster.outboundSafetyFloor" -}}5.68.0-rc.1{{- end -}}
 
 {{/*
-The first muster release that takes toolsetPresets.<name>.icon. One line, no
-comment inside the define.
-*/}}
-{{- define "agent-platform.muster.presetIconsFloor" -}}5.61.0{{- end -}}
-
-{{/*
 The first muster release that reads the governance configuration
 (muster.governance: the mode and the servers it names per role) and enforces
 tool approval (Governing tool calls): 5.67.0-rc.61 (giantswarm/muster#1912).
@@ -8294,15 +8315,13 @@ Usage: include "agent-platform.muster.redirectAllowlist" $root | fromJsonArray
 {{- end -}}
 
 {{/*
-Icons of the shipped presets (infrastructure, agent-platform), for each one
-muster.muster.toolsetPresets still defines and leaves without an icon, while
-the floor of components.muster.versionRange is at least
-agent-platform.muster.presetIconsFloor. Emits JSON, {} otherwise.
+Icons of the shipped presets (infrastructure, agent-platform, default), for
+each one muster.muster.toolsetPresets still defines and leaves without an icon.
+Emits JSON, {} when none is left without one.
 Usage: include "agent-platform.muster.presetIcons" $root | fromJson
 */}}
 {{- define "agent-platform.muster.presetIcons" -}}
 {{- $out := dict -}}
-{{- if include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" (include "agent-platform.muster.presetIconsFloor" .)) -}}
 {{- $icons := dict
       "infrastructure" "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiM5OTNDMUQiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIxMCIgeT0iOSIgd2lkdGg9IjEyIiBoZWlnaHQ9IjYiIHJ4PSIxLjUiLz48cmVjdCB4PSIxMCIgeT0iMTciIHdpZHRoPSIxMiIgaGVpZ2h0PSI2IiByeD0iMS41Ii8+PHBhdGggZD0iTTEzIDEyaC4wMU0xMyAyMGguMDEiLz48L2c+PC9zdmc+"
       "agent-platform" "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiM1MzRBQjciLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTYgOWwxLjggNS4yTDIzIDE2bC01LjIgMS44TDE2IDIzbC0xLjgtNS4yTDkgMTZsNS4yLTEuOHoiLz48L2c+PC9zdmc+"
@@ -8312,7 +8331,6 @@ Usage: include "agent-platform.muster.presetIcons" $root | fromJson
 {{- $p := get $presets $name -}}
 {{- if and (kindIs "map" $p) (not $p.icon) -}}
 {{- $_ := set $out $name (dict "icon" $icon) -}}
-{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}

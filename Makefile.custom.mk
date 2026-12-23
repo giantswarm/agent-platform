@@ -3177,9 +3177,6 @@ verify-kyverno: ## Assert the Kyverno PolicyExceptions of Agent Substrate: every
 # meta chart forwards, so the check reads the real schema and template of that
 # version, not a copy. Recursive (=), so it is read only when a recipe uses it.
 PRESETS_MUSTER_MIN := 5.12.0
-# agent-platform.muster.presetIconsFloor, and a release below it.
-PRESETS_ICONS_MUSTER_MIN := 5.61.0
-PRESETS_ICONS_MUSTER_BELOW := 5.60.1
 PRESETS_MUSTER_VERSION = $(shell $(FLOORS) pin muster)
 # The muster chart's own render guards want the OAuth inputs an installation
 # supplies; these are placeholders for the render, not part of the assertion.
@@ -3212,6 +3209,12 @@ verify-presets: ## Assert the infrastructure / agent-platform / default toolset 
 	elif ! grep -q 'default includes the preset "agent-platform"' $(VERIFY_TMP)/vp-dangling.out; then \
 		echo "FAIL: the include guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-dangling.out; exit 1; \
 	else echo "ok: a dangling include refused"; fi
+	@echo "--> presets that include each other in a circle are refused by the meta chart before they reach muster"
+	@if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.default.include=[{"preset":"mine"}]' --set-json 'muster.muster.toolsetPresets.mine={"include":[{"preset":"default"}]}' >$(VERIFY_TMP)/vp-cycle.out 2>&1; then \
+		echo "FAIL: a circle of includes passed the render"; exit 1; \
+	elif ! grep -q 'default -> mine -> default' $(VERIFY_TMP)/vp-cycle.out; then \
+		echo "FAIL: the circle guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-cycle.out; exit 1; \
+	else echo "ok: a circle of includes refused"; fi
 	@echo "--> the preset default cannot be removed, alone or with the whole map; an empty preset is one"
 	@for gone in 'muster.muster.toolsetPresets.default=null' 'muster.muster.toolsetPresets=null'; do \
 		if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json "$$gone" >$(VERIFY_TMP)/vp-nodefault.out 2>&1; then \
@@ -3224,11 +3227,7 @@ verify-presets: ## Assert the infrastructure / agent-platform / default toolset 
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.default.include=[]' >$(VERIFY_TMP)/vp-nothing.out 2>&1 || { cat $(VERIFY_TMP)/vp-nothing.out; exit 1; }
 	@python3 tests/verify-toolset-presets.py empty-default $(VERIFY_TMP)/vp-nothing.out
 	@echo "ok: an installation can empty default"
-	@echo "--> preset icons only from a muster floor of $(PRESETS_ICONS_MUSTER_MIN), which takes toolsetPresets.<name>.icon"
-	@for gate in "off:$(PRESETS_ICONS_MUSTER_BELOW)" "on:$(PRESETS_ICONS_MUSTER_MIN)-0"; do \
-		$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set "components.muster.versionRange=>=$${gate#*:} <6.0.0" >$(VERIFY_TMP)/vp-icons.out 2>&1 || { cat $(VERIFY_TMP)/vp-icons.out; exit 1; }; \
-		python3 tests/verify-toolset-presets.py icons $(VERIFY_TMP)/vp-icons.out $${gate%%:*} || exit 1; \
-	done
+	@python3 tests/verify-toolset-presets.py icons $(VERIFY_TMP)/vp-flux.out
 	@echo "ok: presets reach muster's config"
 
 .PHONY: verify-mirror

@@ -29,7 +29,7 @@ muster:
         include:
           - label: agent-platform.giantswarm.io/tool-group=infrastructure
       agent-platform:
-        description: The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager and kagent's session tools.
+        description: The platform's own management surface — the managers of agents, models, connectors, skills, workspaces, toolchains, VMs and clusters, and kagent's session tools.
         include:
           - label: agent-platform.giantswarm.io/tool-group=agent-platform
       default:
@@ -41,12 +41,12 @@ muster:
 | Preset | Resolves to | Label stamped by |
 |---|---|---|
 | `infrastructure` | The mcp-kubernetes, mcp-capi and mcp-prometheus families — every management cluster's servers, one selector. | agent-platform-mcps ≥ 0.9.0 (`muster.families.<group>.toolGroup`, default `infrastructure`; per-entry `toolGroup` override) |
-| `agent-platform` | agent-manager, model-manager, vm-manager, cluster-manager, kagent's session tools (`x_kagent_list_sessions`, `x_kagent_invoke_agent`, the session, task, checkpoint, fork and sandbox tools: the person's other sessions, a message to one, a checkpoint or a fork of one). | agent-manager ≥ 0.3.0, model-manager ≥ 0.18.0 (fixed `agent-platform`; `muster.mcpServer.labels` can override); the connectivity chart's `MCPServer kagent` (`kagent.controllerRoute.mcp`) |
+| `agent-platform` | agent-manager, model-manager, connector-manager, skill-manager, workspace-manager, toolchain-manager, vm-manager, cluster-manager, kagent's session tools (`x_kagent_list_sessions`, `x_kagent_invoke_agent`, the session, task, checkpoint, fork and sandbox tools: the person's other sessions, a message to one, a checkpoint or a fork of one). | each manager's chart, agent-manager from 0.3.0 and model-manager from 0.18.0 (`agent-platform`; `muster.mcpServer.labels` can override); the connectivity chart's `MCPServer kagent` (`kagent.controllerRoute.mcp`) |
 | `default` | What `agent-platform` resolves to. | none: composition |
 
 `default` is the preset the agent chart (4.x) renders for an agent whose `tools` is not set. It is a name of its own so an installation can change what such an agent gets without touching the agents that chose `agent-platform`: Helm replaces lists, so set `default.include` in the installation's values. Never remove it (an agent that names a missing preset gets an error on every tool call).
 
-Each also gets an icon (`icon`, an svg `data:` URI) once the floor of `components.muster.versionRange` is 5.61.0 or later, the release expected to carry giantswarm/muster#1817; an own `icon` wins.
+Each also gets an icon (`icon`, an svg `data:` URI); an own `icon` wins.
 
 No shipped preset reaches muster's core tools; an agent that needs one names it explicitly (`tool:core_workflow_list`) or uses `preset:full`.
 

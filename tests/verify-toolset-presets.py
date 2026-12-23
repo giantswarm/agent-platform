@@ -11,9 +11,8 @@ with exactly what the meta chart forwards.
 `configmap <render>` reads a render of the muster chart's ConfigMap and checks
 the presets landed in muster's config.yaml, where muster reads them at startup.
 
-`icons <render> on|off` reads the meta chart's render and checks every preset
-in the muster HelmRelease values carry an svg `data:` icon (on) or no icon
-(off): the chart sets them only from the muster floor that takes the key.
+`icons <render>` reads the meta chart's render and checks every preset in the
+muster HelmRelease values carries an svg `data:` icon.
 
 Deliberately stdlib-only: the CI image has no PyYAML. The render is split on
 document separators and the values block is cut by indentation, which is all
@@ -126,20 +125,18 @@ def preset_icon(values: str, name: str) -> str:
     return next((l for l in preset_block(values, name) if l.startswith("icon:")), "")
 
 
-def assert_icons(text: str, want: str) -> None:
+def assert_icons(text: str) -> None:
     values = values_block(muster_release(text))
     for name in PRESETS:
         icon = preset_icon(values, name)
-        if want == "on" and not icon.startswith("icon: data:image/svg+xml;base64,"):
+        if not icon.startswith("icon: data:image/svg+xml;base64,"):
             fail(f"preset {name} carries no svg data: icon")
-        if want == "off" and icon:
-            fail(f"preset {name} carries an icon below the muster floor that takes it")
-    print(f"ok: preset icons {want}", file=sys.stderr)
+    print("ok: preset icons", file=sys.stderr)
 
 
 def main() -> None:
-    if len(sys.argv) == 4 and sys.argv[1] == "icons" and sys.argv[3] in ("on", "off"):
-        assert_icons(open(sys.argv[2], encoding="utf-8").read(), sys.argv[3])
+    if len(sys.argv) == 3 and sys.argv[1] == "icons":
+        assert_icons(open(sys.argv[2], encoding="utf-8").read())
         return
     if len(sys.argv) == 3 and sys.argv[1] == "empty-default":
         values = values_block(muster_release(open(sys.argv[2], encoding="utf-8").read()))
