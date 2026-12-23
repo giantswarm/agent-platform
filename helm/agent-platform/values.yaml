@@ -920,8 +920,7 @@ components:  # @schema additionalProperties: true
     injectGlobal: false
     # With agentPlatformOrganizations.enabled the render refuses any other
     # namespace (agent-platform.validateOrganizations): the connectivity
-    # chart's operator egress rule and the operator-to-ate-api ingress policy
-    # name ate-system, where the operator calls ate-api.
+    # chart's policies for Substrate and its snapshot store name ate-system.
     targetNamespace: ate-system
     dependsOn: [substrate-crds, substrate-podcert, agent-platform-connectivity]
     # Bounds every Helm action of this release (HelmRelease spec.timeout; the
@@ -6567,16 +6566,13 @@ musterMcpServerViewers: null  # @schema type: [array, null]; item: object; itemR
 #   - the operator's access for cleanup of a deleted organization
 #     (giantswarm/giantswarm#38988): the kagent controller admits its
 #     ServiceAccount as a machine caller that lists and deletes every
-#     creator's Sessions; its network policies (the cluster DNS, the API
-#     server, the kagent controller's API port, ate-api-server and, with the
-#     an S3 snapshot location, S3 and STS); with the Crossplane AWS snapshot store
+#     creator's Sessions and lists every Substrate actor; its network
+#     policies (the cluster DNS, the API server, the kagent controller's API
+#     port and, with an S3 snapshot location, S3 and STS); with the Crossplane AWS snapshot store
 #     the IAM role <store role>-operator, which deletes keys under an
 #     organization's UID prefix of the bucket only, named on the operator's
 #     ServiceAccount (IRSA). RustFS and the s3proxy facade use path-style
-#     endpoints and a credential Secret in the operator namespace;
-#   - ate-api-server's serving roots, which the operator verifies it with:
-#     the ClusterTrustBundles of servicedns.podcert.ate.dev/identity
-#     labelled podcert.ate.dev/canarying: live, projected into its pod.
+#     endpoints and a credential Secret in the operator namespace.
 # The operator's own values are the agent-platform-operator block below.
 # With components.agent-manager on, agent-manager's tenants.enabled follows
 # this switch, so it serves the organization tools (the floor of
@@ -6803,10 +6799,7 @@ agentPlatformOrganizations:
 # kagent.harness.snapshotLocation) and snapshots.region (the Crossplane AWS
 # store's region); erasure.fluxNamespace (agentPlatformOrganizations.fluxNamespace);
 # erasure.kagent.target and .audience (the kagent controller's API Service and
-# the controller's machine audience); erasure.substrate.target, .audience and
-# .caClusterTrustBundle (ate-api-server's Service, the audience its
-# authentication config accepts, and the signer and labels of the
-# ClusterTrustBundles with its serving roots); publicNamespace.everyone
+# the controller's machine audience); publicNamespace.everyone
 # (tenants.platform.users, every subject, a ServiceAccount without a namespace
 # in the kagent namespace, each RBAC identity once; forwarded from operator
 # 0.7.0-rc.1 and only when it names one, an own value is held to it all the

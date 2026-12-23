@@ -6,7 +6,11 @@ kagent's machine audience, which the kagent-extensions controller admits as a
 machine caller (machineCallers in its extensions.yaml) and reviews the
 listing of as `list` on sessions.api.kagent.dev with no namespace. No tenant
 role grants it: the list carries the Session names of
-every tenant. The `delete` is for kagent's review of a delete of another
+every tenant. The operator then lists the organization's Substrate actors
+through kagent (ListSubstrateActors), which reviews `list` on
+substrateactors.api.kagent.dev per namespace and leaves out the actors of a
+namespace it refuses: the grant is cluster-wide, so an organization that still
+has actors never looks empty and its snapshots are not deleted under them. The `delete` is for kagent's review of a delete of another
 creator's session: kagent's session service deletes only the caller's own
 sessions for any caller but its control plane today, so the operator's
 erasure stops at that step until kagent reviews such a delete as a
@@ -30,6 +34,9 @@ rules:
   - apiGroups: [api.kagent.dev]
     resources: [sessions]
     verbs: [list, delete]
+  - apiGroups: [api.kagent.dev]
+    resources: [substrateactors]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

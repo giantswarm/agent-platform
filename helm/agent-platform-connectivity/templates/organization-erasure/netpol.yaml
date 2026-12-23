@@ -1,25 +1,21 @@
 {{- /*
 agent-platform-operator's network (agentPlatformOrganizations.enabled; both
 flavors). networkPolicy.enabled false renders only the operator's way in to
-the pods the substrate chart isolates with NetworkPolicies of its own, which
-no value turns off: ate-api-server and the bundled RustFS. The operator's pods carry the operator
+the bundled RustFS, which the substrate chart isolates with a NetworkPolicy of
+its own that no value turns off. The operator's pods carry the operator
 chart's selector label (agent-platform.organizations.operatorPodLabels) in
 this release's namespace.
 
   * <name>-operator-egress: what the operator's pods reach, and nothing else:
     the cluster DNS, the API server, the kagent controller's API port (8083:
-    the operator lists and deletes a deleted organization's Sessions there,
-    directly, as the operator's ServiceAccount; the route's JWT policy takes
-    people's tokens only), Substrate's ate-api-server on 443 (the operator asks
-    it until a deleted organization has no actor left) and, with an S3
+    the operator lists and deletes a deleted organization's Sessions and lists
+    its Substrate actors there, directly, as the operator's ServiceAccount; the route's JWT policy takes
+    people's tokens only) and, with an S3
     snapshot location (the Crossplane AWS store or an existing bucket), the
     world on 443 (S3, where it deletes the organization's snapshots, and STS,
     where it exchanges its IRSA token).
   * <name>-operator-to-kagent-controller: the controller's side of that call
     (additive to the controller's own ingress policy: the gateway and the UI).
-  * <name>-operator-to-ate-api: ate-api-server's side (additive to
-    substrate-ate-api-server, which admits Substrate's components and the
-    kagent controller).
 */ -}}
 {{- if include "agent-platform.organizations.enabled" . }}
 {{- $policies := .Values.networkPolicy.enabled }}
@@ -29,7 +25,6 @@ this release's namespace.
 {{- /* The kagent controller's API port, as the controller's own policies name it. */ -}}
 {{- $controllerPort := "8083" }}
 {{- $pods := include "agent-platform.organizations.operatorPodLabels" . | fromYaml }}
-{{- $substrate := include "agent-platform.substrate.enabled" . }}
 {{- $substrateNs := include "agent-platform.substrate.namespace" . }}
 {{- /* S3 (and STS for IRSA) whenever the snapshot location is an S3 bucket
 outside the cluster, whoever provisioned it: the Crossplane AWS store, or an
@@ -69,16 +64,6 @@ spec:
         - ports:
             - port: {{ $controllerPort | quote }}
               protocol: TCP
-    {{- if $substrate }}
-    - toEndpoints:
-        - matchLabels:
-            app: ate-api-server
-            io.kubernetes.pod.namespace: {{ $substrateNs }}
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
-    {{- end }}
     {{- with $store }}
     - toEndpoints:
         - matchLabels:
@@ -119,29 +104,6 @@ spec:
         - ports:
             - port: {{ $controllerPort | quote }}
               protocol: TCP
-{{- if $substrate }}
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: {{ include "name" . }}-operator-to-ate-api
-  namespace: {{ $substrateNs }}
-  labels:
-    {{- include "labels.common" . | nindent 4 }}
-spec:
-  endpointSelector:
-    matchLabels:
-      app: ate-api-server
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            {{- toYaml $pods | nindent 12 }}
-            io.kubernetes.pod.namespace: {{ $sa.namespace }}
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
-{{- end }}
 {{- else if eq $flavor "kubernetes" }}
 {{- if $policies }}
 ---
@@ -178,18 +140,6 @@ spec:
       ports:
         - port: {{ $controllerPort | int }}
           protocol: TCP
-    {{- if $substrate }}
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ $substrateNs }}
-          podSelector:
-            matchLabels:
-              app: ate-api-server
-      ports:
-        - port: 443
-          protocol: TCP
-    {{- end }}
     {{- with $store }}
     - to:
         - namespaceSelector:
@@ -240,32 +190,6 @@ spec:
               {{- toYaml $pods | nindent 14 }}
       ports:
         - port: {{ $controllerPort | int }}
-          protocol: TCP
-{{- end }}
-{{- if $substrate }}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: {{ include "name" . }}-operator-to-ate-api
-  namespace: {{ $substrateNs }}
-  labels:
-    {{- include "labels.common" . | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels:
-      app: ate-api-server
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ $sa.namespace }}
-          podSelector:
-            matchLabels:
-              {{- toYaml $pods | nindent 14 }}
-      ports:
-        - port: 443
           protocol: TCP
 {{- end }}
 {{- end }}

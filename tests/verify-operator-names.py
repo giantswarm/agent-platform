@@ -52,10 +52,8 @@ must agree on:
   credential providers' Secret readers and, with tool approval on in the CI
   shape, agent-manager's release reader) are the pairs the admission policy
   admits;
-- the ClusterTrustBundles it trusts (erasure.substrate.caClusterTrustBundle)
-  are the signer and label the connectivity chart's bootstrap publishes;
-- the kagent controller's API port and ate-api-server's port it calls
-  (erasure.*.target) are the ports its egress policy opens;
+- the kagent controller's API port it calls (erasure.kagent.target) is the
+  port its egress policy opens;
 - the agent chart's OCIRepository name (the last segment of agentChart.ociUrl)
   is the one the admission policy admits; commit mode's source, path prefix
   and SOPS key Secret are the ones it holds the Kustomizations to; the Helm
@@ -86,7 +84,7 @@ must agree on:
   three flags of the forwarded values.
 Each check reads the one object that must match (the named policy, rule or
 CEL variable), never a string anywhere in the render. Teeth: on a copy of the
-kubernetes shape's connectivity render, a changed ate-api-server egress port,
+kubernetes shape's connectivity render, a changed kagent controller egress port,
 ingress namespace, swapped Secret-reader roles, a renamed workers' policy,
 other operator pod labels, another commit-mode source and another everyone
 each fail it.
@@ -414,8 +412,7 @@ def agreement(m, c):
     out.append((bool(egress) and egress["metadata"]["namespace"] == ns and selector == names["podLabels"],
                 "the connectivity chart's operator egress policy selects podLabels in its namespace"))
     operator = (ns, frozenset(names["podLabels"].items()))
-    for call, policy, whom in ((ov["erasure"]["kagent"]["target"], "operator-to-kagent-controller", "the kagent controller"),
-                               (ov["erasure"]["substrate"]["target"], "operator-to-ate-api", "ate-api-server")):
+    for call, policy, whom in ((ov["erasure"]["kagent"]["target"], "operator-to-kagent-controller", "the kagent controller"),):
         callee_ns, port = target(call)
         ingress = find(c, kind, f"agent-platform-connectivity-{policy}")
         callee = None
@@ -440,13 +437,6 @@ def agreement(m, c):
     for b in grants(ov.get("additionalRoleBindings") or []):
         pair = f"{b['serviceAccount']['namespace']}/{b['serviceAccount']['name']}"
         out.append((b["clusterRole"] in admitted.get(pair, []), f"the admission policy admits the operator's binding {pair} -> {b['clusterRole']}"))
-
-    ctb = ov["erasure"]["substrate"]["caClusterTrustBundle"]
-    script = "\n".join(a for d in c if d["kind"] == "Job" and "substrate-bootstrap" in d["metadata"]["name"]
-                       for ct in d["spec"]["template"]["spec"]["containers"] for a in ct.get("command", []) + ct.get("args", []))
-    labels = "".join(f'"{k}": "{v}"' for k, v in ctb["matchLabels"].items())
-    out.append((f" {ctb['signerName']}\n" in script + "\n" and f"labels: {{{labels}}}" in script,
-                f"the bootstrap publishes ClusterTrustBundles of {ctb['signerName']} labelled {ctb['matchLabels']}, the ones the operator trusts"))
 
     helmreleases = flat(vaps.get("agent-platform-organization-helmreleases", {}))
     source = ov["agentChart"]["ociUrl"].rsplit("/", 1)[1]
@@ -517,13 +507,13 @@ def check_teeth(m, c):
         edit(objs)
         return [msg for good, msg in agreement(m, objs) if not good]
 
-    def ate_egress_port(objs):
+    def kagent_egress_port(objs):
         for r in find(objs, "NetworkPolicy", "agent-platform-connectivity-operator-egress")["spec"]["egress"]:
-            if any(p.get("podSelector", {}).get("matchLabels") == {"app": "ate-api-server"} for p in r.get("to", [])):
+            if any(p.get("podSelector", {}).get("matchLabels", {}).get("app.kubernetes.io/name") == "kagent" for p in r.get("to", [])):
                 r["ports"] = [{"port": 8443, "protocol": "TCP"}]
 
-    def ate_ingress_namespace(objs):
-        find(objs, "NetworkPolicy", "agent-platform-connectivity-operator-to-ate-api")["metadata"]["namespace"] = "ate-x"
+    def kagent_ingress_namespace(objs):
+        find(objs, "NetworkPolicy", "agent-platform-connectivity-operator-to-kagent-controller")["metadata"]["namespace"] = "kagent-x"
 
     def swapped_bindings(objs):
         for v in find(objs, "ValidatingAdmissionPolicy", "agent-platform-organization-operator-objects")["spec"]["variables"]:
@@ -551,7 +541,7 @@ def check_teeth(m, c):
             if v["name"] == "everyone":
                 v["expression"] = json.dumps(json.loads(v["expression"]) + ["Group/customer:other"])
 
-    for what, edit in (("ate-api-server's egress port", ate_egress_port), ("ate-api-server's ingress namespace", ate_ingress_namespace),
+    for what, edit in (("the kagent controller's egress port", kagent_egress_port), ("the kagent controller's ingress namespace", kagent_ingress_namespace),
                        ("the bindings' ClusterRoles swapped", swapped_bindings), ("a worker policy renamed", renamed_worker_policy),
                        ("the operator egress policy's pod labels", other_pod_labels), ("commit mode's source", other_source),
                        ("the everyone admission admits", other_everyone),

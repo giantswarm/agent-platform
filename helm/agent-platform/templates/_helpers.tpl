@@ -5112,8 +5112,9 @@ differ from an own value (public-agents added to an own list). */ -}}
 {{- $callers = append $callers (printf "%s/%s" $wmNs $saName) -}}
 {{- end -}}
 {{- /* agent-platform-operator, while agentPlatformOrganizations.enabled is on:
-it lists and deletes a deleted organization's Sessions as its own
-ServiceAccount (connectivity organization-erasure/kagent-sessions-rbac.yaml),
+it lists and deletes a deleted organization's Sessions and lists its Substrate
+actors as its own ServiceAccount (connectivity
+organization-erasure/kagent-sessions-rbac.yaml),
 and from 0.4.0 lists whether a live organization with a ModelConfig and no
 Agent has a session (its worker replica rule, agent-platform-operator#50). */ -}}
 {{- if include "agent-platform.organizations.on" . -}}
@@ -10332,15 +10333,15 @@ Fail the render for an organizations setup that cannot work
     them, and the connectivity chart's admission policies admit and its
     bindings grant what they name;
   - the switch on without kagent or Agent Substrate: the operator copies the
-    curated kagent objects and the WorkerPool, and its cleanup process asks ate-api;
+    curated kagent objects and the WorkerPool;
     without kagent.fluxServiceAccountName, without the llm listener's routing
     of ModelConfigs (llmRouting.enabled, llmRouting.modelConfigPolicy.enabled),
     and without the installation's API hostnames (global.domain or
     agentPlatformOrganizations.apiHostnames);
-  - components.substrate.targetNamespace other than ate-system: the operator
-    calls ate-api there, but the connectivity chart's operator egress rule
-    and operator-to-ate-api ingress policy name ate-system
-    (agent-platform.substrate.namespace there), so the call is dropped.
+  - components.substrate.targetNamespace other than ate-system: the
+    connectivity chart's Substrate policies, the operator's way to the bundled
+    snapshot store among them, name ate-system
+    (agent-platform.substrate.namespace there).
 */}}
 {{- define "agent-platform.validateOrganizations" -}}
 {{- $on := include "agent-platform.organizations.on" . -}}
@@ -10388,7 +10389,7 @@ Fail the render for an organizations setup that cannot work
 {{- fail "agentPlatformOrganizations.enabled needs kagent (components.kagent.enabled): agent-platform-operator copies the curated kagent objects into every organization namespace" -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "substrate")) -}}
-{{- fail "agentPlatformOrganizations.enabled needs Agent Substrate (components.substrate): an organization's agents run on its copy of the platform WorkerPool, and cleanup of a deleted organization asks ate-api until it has no actor left" -}}
+{{- fail "agentPlatformOrganizations.enabled needs Agent Substrate (components.substrate): an organization's agents run on its copy of the platform WorkerPool" -}}
 {{- end -}}
 {{- /* The namespace the substrate HelmRelease installs into, as
 components.yaml derives it: the kagent namespace with inKagentNamespace,
@@ -10397,7 +10398,7 @@ else targetNamespace, else the platform's. */ -}}
 {{- $ateNs := toString ($sc.targetNamespace | default (include "agent-platform.targetNamespace" .)) -}}
 {{- if $sc.inKagentNamespace -}}{{- $ateNs = include "agent-platform.kagent.namespace" . -}}{{- end -}}
 {{- if ne $ateNs "ate-system" -}}
-{{- fail (printf "components.substrate.targetNamespace: Agent Substrate installs into %s, not ate-system: with agentPlatformOrganizations.enabled the operator calls ate-api in Substrate's namespace, but the connectivity chart's operator egress rule and the operator-to-ate-api ingress policy name ate-system, so the call is dropped and the erasure of a deleted organization stops at the ate-api step — set components.substrate.targetNamespace to ate-system and leave components.substrate.inKagentNamespace unset" $ateNs) -}}
+{{- fail (printf "components.substrate.targetNamespace: Agent Substrate installs into %s, not ate-system: with agentPlatformOrganizations.enabled the connectivity chart's policies for Substrate and its snapshot store name ate-system — set components.substrate.targetNamespace to ate-system and leave components.substrate.inKagentNamespace unset" $ateNs) -}}
 {{- end -}}
 {{- if not (include "agent-platform.kagent.fluxServiceAccountName" .) -}}
 {{- fail "agentPlatformOrganizations.enabled needs kagent.fluxServiceAccountName: it is the operator's helmReleaseServiceAccount, the ServiceAccount an organization's HelmReleases run as" -}}
@@ -10456,12 +10457,10 @@ agent-platform.organizations.operator, in the store's account. */ -}}
 {{- $_ := set $derived "serviceAccount" (dict "annotations" (dict "eks.amazonaws.com/role-arn" (include "agent-platform.substrateStore.awsRoleArnOf" (dict "root" . "role" $role)))) -}}
 {{- end -}}
 {{- $_ := set $derived "snapshots" $snapshots -}}
-{{- $ateNs := dig "substrate" "targetNamespace" "ate-system" .Values.components -}}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}
 {{- $erasure := dict
       "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict))
-      "kagent" (dict "target" (include "agent-platform.kagent.controllerAddress" .) "audience" (include "agent-platform.kagent.tokenAudience" .))
-      "substrate" (dict "target" (printf "grpcs://api.%s.svc:443" $ateNs) "audience" (printf "api.%s.svc" $ateNs) "caClusterTrustBundle" (dict "signerName" "servicedns.podcert.ate.dev/identity" "matchLabels" (dict "podcert.ate.dev/canarying" "live"))) -}}
+      "kagent" (dict "target" (include "agent-platform.kagent.controllerAddress" .) "audience" (include "agent-platform.kagent.tokenAudience" .)) -}}
 {{- $_ := set $derived "erasure" $erasure -}}
 {{- with include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray -}}
 {{- $_ := set $derived "additionalRoleBindings" . -}}

@@ -3422,16 +3422,13 @@ musterMcpServerViewers: null  # @schema type: [array, null]; item: object; itemR
 #   - the operator's access for the erasure of a deleted organization
 #     (giantswarm/giantswarm#38988): the kagent controller admits its
 #     ServiceAccount as a machine caller that lists and deletes every
-#     creator's Sessions; its network policies (the cluster DNS, the API
-#     server, the kagent controller's API port, ate-api-server and, with the
-#     an S3 snapshot location, S3 and STS); with the Crossplane AWS snapshot store
+#     creator's Sessions and lists every Substrate actor; its network
+#     policies (the cluster DNS, the API server, the kagent controller's API
+#     port and, with an S3 snapshot location, S3 and STS); with the Crossplane AWS snapshot store
 #     the IAM role <store role>-operator, which deletes keys under an
 #     organization's UID prefix of the bucket only, named on the operator's
 #     ServiceAccount (IRSA). The capz and s3proxy stores give the operator no
-#     snapshot access yet: there the erasure stops at the snapshots' step;
-#   - ate-api-server's serving roots, which the operator verifies it with:
-#     the ClusterTrustBundles of servicedns.podcert.ate.dev/identity
-#     labelled podcert.ate.dev/canarying: live, projected into its pod.
+#     snapshot access yet: there the erasure stops at the snapshots' step.
 # The operator's own values are the agent-platform-operator block below.
 # This chart renders the ClusterRole agent-platform-tenant-flux the operator
 # binds; agent-manager's chart (2.20.0 and later) leaves it to this one.

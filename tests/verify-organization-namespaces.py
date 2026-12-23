@@ -236,15 +236,11 @@ def check_meta(chart):
     expect(e["fluxNamespace"] == "flux-giantswarm", "the erasure's Flux namespace is agentPlatformOrganizations.fluxNamespace")
     expect(e["kagent"] == {"target": "grpc://kagent-controller.kagent.svc:8083", "audience": "kagent"},
            "the erasure reaches the kagent controller's API Service with kagent's machine audience")
-    expect(e["substrate"] == {"target": "grpcs://api.ate-system.svc:443", "audience": "api.ate-system.svc",
-                              "caClusterTrustBundle": {"signerName": "servicedns.podcert.ate.dev/identity",
-                                                       "matchLabels": {"podcert.ate.dev/canarying": "live"}}},
-           "the erasure reaches ate-api with the audience its authentication config accepts and trusts the ClusterTrustBundles its serving certificate's signer publishes")
+    expect(set(e) == {"fluxNamespace", "kagent"}, f"the operator reaches Substrate through kagent only: no other erasure target ({sorted(e)})")
     hook = [d for d in docs(connectivity(f"{chart}/../agent-platform-connectivity")) if d["kind"] == "Job" and "substrate-bootstrap" in d["metadata"]["name"]]
     script = "\n".join(arg for d in hook for c in d["spec"]["template"]["spec"]["containers"] for arg in c.get("command", []) + c.get("args", []))
-    expect(hook and 'trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity' in script
-           and "agent-platform-operator-ate-api-ca" not in script,
-           "the bootstrap hook publishes the signer's ClusterTrustBundle the operator projects, and copies no CA ConfigMap")
+    expect(hook and 'trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity' in script,
+           "the bootstrap hook publishes the ClusterTrustBundle of the signer of Substrate's serving certificates")
     conn_chart = f"{chart}/../agent-platform-connectivity"
     conn_docs = docs(connectivity(conn_chart))
     tenant_flux = find(conn_docs, "ClusterRole", "agent-platform-tenant-flux")
@@ -409,9 +405,8 @@ def check_meta(chart):
     expect(conn["components"].get("agent-platform-operator") == {"enabled": True} and "agent-platform-operator" not in conn,
            "the connectivity release sees the operator in the roster, never its values block")
 
-    erasure = release(docs(meta(chart, *ON, "--set", "components.substrate.targetNamespace=ate-system")), "agent-platform-operator")["values"]["erasure"]["substrate"]
-    expect(erasure["target"] == "grpcs://api.ate-system.svc:443" and erasure["audience"] == "api.ate-system.svc",
-           "on with components.substrate.targetNamespace ate-system, the render succeeds and the operator calls ate-api in ate-system, where the connectivity chart's operator policies point")
+    expect(meta(chart, *ON, "--set", "components.substrate.targetNamespace=ate-system").returncode == 0,
+           "on with components.substrate.targetNamespace ate-system, the render succeeds")
     off_moved = meta(chart, "--set", "components.substrate.targetNamespace=ate-x")
     expect(off_moved.returncode == 0, f"off, another components.substrate.targetNamespace is not refused by the organizations check:\n{off_moved.stderr}")
 
