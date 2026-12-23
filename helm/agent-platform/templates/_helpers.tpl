@@ -3946,8 +3946,8 @@ Usage: include "agent-platform.muster.sessionBindings" . | fromJson
 {{/*
 The first agent-manager whose migrate has the Generic chart 2.x -> 3.x hop
 : agent chart 3.0 removes
-muster.requireApproval, and that migrate rewrites it to toolApproval: Ask before
-it moves a namespace's chart source. The same release as
+muster.requireApproval, and that migrate rewrites it to default: Ask (the 3.x
+name of toolApproval) before it moves a namespace's chart source. The same release as
 agent-platform.agentManager.toolApprovalFloor; unset, it keeps every 3.x
 line refused. One line, no comment inside the define.
 */}}
@@ -3955,8 +3955,9 @@ line refused. One line, no comment inside the define.
 
 {{/*
 The first agent-manager whose migrate has the Generic chart 2.x or 3.x -> 4.x
-hop (giantswarm/agent-manager#710): it calls kagent.api.v1 and composes every
-agent for chart 4.x, the Agent of kagent 2. Unset, the 4.x line, the only one
+hop (giantswarm/agent-manager#710) and writes that chart's tools and
+toolApproval (giantswarm/agent-manager#764): it calls kagent.api.v1 and composes
+every agent for chart 4.x, the Agent of kagent 2. Unset, the 4.x line, the only one
 this chart renders, is refused. One line, no comment inside the define.
 */}}
 {{- define "agent-platform.agentManager.agentChartV4Floor" -}}{{- end -}}
@@ -4265,7 +4266,7 @@ operator either way. Emits nothing; fails naming the key and the fix.
 {{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.agent-manager.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, and only agent-manager %s's migrate rewrites it to toolApproval: Ask before it moves a namespace's chart source; move components.agent-manager.versionRange to %s or later in the same change" $range (dig "agent-manager" "versionRange" "" .Values.components) $amFloor $amFloor $amFloor) -}}
 {{- end -}}
 {{- if not (and (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" $musterFloor))) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.muster.versionRange %q admits a release below %s: chart 3.0 replaces muster.requireApproval with toolApproval: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.muster.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, whose replacement on 4.x is toolApproval: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
 {{- end -}}
 {{- $ownTa := dig "muster" "toolApproval" "enabled" nil $am -}}
 {{- if and (not (kindIs "invalid" $ownTa)) (not $ownTa) -}}
@@ -5959,15 +5960,23 @@ without the groups their allowlists are written for. The message names the key.
 
 {{/*
 muster.muster.toolsetPresets: a preset named like one of muster's built-ins
-(read-only, none, full) makes the muster pod refuse to start, out of sight in
-Flux. Fail the render here instead, naming the preset.
+(read-only, none, full), or one that includes a preset nobody defines (an
+installation that sets agent-platform to null while default includes it), makes
+the muster pod refuse to start, out of sight in Flux. Fail the render here
+instead, naming the preset.
 */}}
 {{- define "agent-platform.validateToolsetPresets" -}}
 {{- $presets := dig "muster" "toolsetPresets" dict (.Values.muster | default dict) -}}
 {{- $clash := list -}}
-{{- range $name, $_ := $presets -}}
+{{- range $name, $preset := $presets -}}
 {{- if has $name (list "read-only" "none" "full") -}}
 {{- $clash = append $clash $name -}}
+{{- end -}}
+{{- range $rule := dig "include" list ($preset | default dict) | default list -}}
+{{- $included := dig "preset" "" $rule -}}
+{{- if and $included (not (has $included (list "read-only" "none" "full"))) (not (get $presets $included)) -}}
+{{- fail (printf "muster.muster.toolsetPresets.%s includes the preset %q, which does not exist (the muster pod would refuse to start, naming it); define it or change %s.include" $name $included $name) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- with $clash -}}
@@ -9290,7 +9299,7 @@ Usage: include "agent-platform.defaultAgent.approval" (dict "root" $ "release" $
 {{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.defaultAgent.derived" .root | fromJson) -}}
 {{- $approval := dict -}}
 {{- range $key := list "tools" "toolApproval" -}}
-{{- if hasKey $vals $key -}}{{- $_ := set $approval $key (get $vals $key) -}}{{- end -}}
+{{- if not (kindIs "invalid" (get $vals $key)) -}}{{- $_ := set $approval $key (get $vals $key) -}}{{- end -}}
 {{- end -}}
 {{- $muster := dict -}}
 {{- range $key := list "requireApproval" "enabled" -}}

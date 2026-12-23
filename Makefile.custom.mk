@@ -3206,6 +3206,12 @@ verify-presets: ## Assert the infrastructure / agent-platform / default toolset 
 	elif ! grep -q "built into muster" $(VERIFY_TMP)/vp-builtin.out; then \
 		echo "FAIL: the built-in guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-builtin.out; exit 1; \
 	else echo "ok: built-in names refused"; fi
+	@echo "--> a preset that includes one nobody defines is refused by the meta chart before it reaches muster"
+	@if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.agent-platform=null' >$(VERIFY_TMP)/vp-dangling.out 2>&1; then \
+		echo "FAIL: default passed the render without the preset it includes"; exit 1; \
+	elif ! grep -q 'default includes the preset "agent-platform"' $(VERIFY_TMP)/vp-dangling.out; then \
+		echo "FAIL: the include guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-dangling.out; exit 1; \
+	else echo "ok: a dangling include refused"; fi
 	@echo "--> preset icons only from a muster floor of $(PRESETS_ICONS_MUSTER_MIN), which takes toolsetPresets.<name>.icon"
 	@for gate in "off:$(PRESETS_ICONS_MUSTER_BELOW)" "on:$(PRESETS_ICONS_MUSTER_MIN)-0"; do \
 		$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set "components.muster.versionRange=>=$${gate#*:} <6.0.0" >$(VERIFY_TMP)/vp-icons.out 2>&1 || { cat $(VERIFY_TMP)/vp-icons.out; exit 1; }; \

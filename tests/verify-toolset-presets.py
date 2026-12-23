@@ -82,12 +82,11 @@ def assert_presets(text: str, where: str) -> None:
     if "toolsetPresets:" not in text:
         fail(f"{where}: no toolsetPresets key")
     for name, rules in PRESETS.items():
-        if f"{name}:" not in text:
-            fail(f"{where}: preset {name} missing")
-        for rule in rules:
-            if rule not in text:
-                fail(f"{where}: preset {name} lacks the rule `{rule}`")
-        if f"{name}:\n" in text and "description:" not in text:
+        block = preset_block(text, name)
+        found = [line.removeprefix("- ") for line in block if line.startswith("- ")]
+        if found != rules:
+            fail(f"{where}: preset {name} includes {found}, want {rules}")
+        if not any(line.startswith("description:") for line in block):
             fail(f"{where}: preset {name} has no description")
     if "core_*" in text:
         fail(f"{where}: a shipped preset reaches muster's core tools")
@@ -97,22 +96,27 @@ def assert_presets(text: str, where: str) -> None:
             fail(f"{where}: a preset redefines the built-in {name}")
 
 
-def preset_icon(values: str, name: str) -> str:
-    """The icon line of preset `name` under toolsetPresets, "" without one."""
-    lines = values.splitlines()
+def preset_block(text: str, name: str) -> list:
+    """The stripped lines of preset `name` under toolsetPresets."""
+    lines = text.splitlines()
     seen = False
     for i, line in enumerate(lines):
         seen = seen or line.strip() == "toolsetPresets:"
         if seen and line.strip() == f"{name}:":
             indent = len(line) - len(line.lstrip())
+            block = []
             for inner in lines[i + 1:]:
                 if inner.strip() and len(inner) - len(inner.lstrip()) <= indent:
                     break
-                if inner.strip().startswith("icon:"):
-                    return inner.strip()
-            return ""
+                block.append(inner.strip())
+            return block
     fail(f"preset {name} missing")
-    return ""  # unreachable
+    return []  # unreachable
+
+
+def preset_icon(values: str, name: str) -> str:
+    """The icon line of preset `name` under toolsetPresets, "" without one."""
+    return next((l for l in preset_block(values, name) if l.startswith("icon:")), "")
 
 
 def assert_icons(text: str, want: str) -> None:
