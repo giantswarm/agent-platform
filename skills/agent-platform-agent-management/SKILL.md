@@ -281,7 +281,7 @@ stored credentials; do not replace it to repair a retry. See
   **Only once agent-manager ships per-agent tool lists** (`create_agent`'s schema has `tools`;
   `update_agent_access` and `set_agent_approval` exist; `describe_tool` them first): the toolset
   becomes the agent's **tool list**, the same selectors each optionally `Allow`, `Ask` or `Block`,
-  plus a `default`; at most 32 entries, an unlisted tool invisible.
+  plus a `default`; at most `tools.maxItems` entries, an unlisted tool invisible.
   - An agent's settings only tighten its connectors' (the strictest wins). `Allow` over a
     connector's `Ask` is an **exception** only a connector admin of that connector grants, through
     `set_agent_approval` (it asks the person whenever an agent calls it); a save drops the

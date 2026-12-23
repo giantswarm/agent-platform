@@ -51,7 +51,9 @@ namespace is `server:<namespace>/<name>`; a bare name selects only a server of m
 namespace; an organization's own connector is no Muster server and no selector reaches it), sent as the `X-Muster-Toolset` header or bound to the session when it starts. `filter_tools`, `describe_tool`, `list_tools` and
 `call_tool` all answer within it; a call outside it is refused with an error naming the toolset. An
 unknown preset is an error on every meta-tool call, never a fall-back to everything. A request without
-any toolset sees the person's whole catalogue — an agent without a toolset has implicit full access.
+any toolset sees the person's whole catalogue. An agent on chart 4.x always sends one: without a list of
+its own it gets `preset:default`, and `preset:full` gives it everything the person can use. An agent on an
+older chart without a toolset has implicit full access.
 
 Inline toolsets allow at most 128 selectors and 8192 UTF-8 bytes when joined with commas, from Muster
 5.63.7 (32 selectors before; the `toolset.maxItems` of `x_agent-manager_create_agent` gives the current

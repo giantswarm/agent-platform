@@ -84,6 +84,8 @@ def assert_presets(text: str, where: str) -> None:
     for name, rules in PRESETS.items():
         block = preset_block(text, name)
         found = [line.removeprefix("- ") for line in block if line.startswith("- ")]
+        if any(line.startswith("exclude:") for line in block):
+            fail(f"{where}: preset {name} excludes tools")
         if found != rules:
             fail(f"{where}: preset {name} includes {found}, want {rules}")
         if not any(line.startswith("description:") for line in block):
