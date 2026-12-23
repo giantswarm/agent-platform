@@ -107,7 +107,8 @@ function of its own (contract: the `agent-platform-tools` skill). Read each sche
   `public`, with `public: true` alone the agents of every organization's public namespace
   (`agent-platform-organizations`).
 - **One agent's readiness**: `x_agent-manager_get_agent_status`.
-- **The connectors**: `core_mcpserver_list` — every MCP server with its state.
+- **The connectors**: `core_mcpserver_list` — every MCP server with its state, where your toolset has it
+  (`preset:agent-platform` does not).
 - **The models**: `x_agent-manager_list_model_configs`; serving: the `agent-platform-tools` skill.
 - **The skills and plugins**: `x_skill-manager_list_skills`; their sources: `x_skill-manager_list_skill_sources`; one skill's SKILL.md and files: `x_skill-manager_get_skill`, `x_skill-manager_get_skill_file`.
 - **Capabilities**: `x_agent-manager_get_info`.

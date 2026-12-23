@@ -107,7 +107,7 @@ namespace takes it by name with
 connector with the connector's credential, not through Muster.
 
 The Dev Portal calls MCP servers **connectors** (Customize → Connectors). Each is an `MCPServer`
-resource (`muster.giantswarm.io`); `core_mcpserver_list` shows them with their state. A
+resource (`muster.giantswarm.io`); `core_mcpserver_list` shows them with their state, where your toolset has it (`preset:agent-platform` does not). A
 platform-shipped one carries the label `agent-platform.giantswarm.io/tool-group` (`agent-platform`:
 the managers and kagent's session tools; `infrastructure`: the clusters underneath), and the presets
 of those names select by it (`default`, what an agent without a list gets, includes `agent-platform`); no label means an installation or a person registered it. States:
