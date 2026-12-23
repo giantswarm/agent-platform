@@ -370,7 +370,8 @@ clients. Procedure and version prerequisites:
   link in the result of a call to one of the connector's tools; to sign in without knowing one, the agent
   needs `tool:core_auth_login` in its list (`["preset:default", "tool:core_auth_login"]` for an agent
   without one, as a written list replaces the default). Either way the connector itself has to be in the list: a connector of your own is not in
-  `preset:default`, add its `server:<name>`. An entry with an `error` and no `auth_tool` cannot be signed
+  `preset:default`, add its `server:<name>` (the key `servers_requiring_auth` shows, `server:<namespace>/<name>`
+  for one outside muster's namespace). An entry with an `error` and no `auth_tool` cannot be signed
   in to from this session: tell the person its `error` as is and do not call `core_auth_login`, which refuses it the same way.
 - A connector pinning `spec.auth.authorizationServer` reads `Auth Required` until the person signs
   in, even when its backend lists tools without a token and refuses only the calls (Google's remote
