@@ -1045,18 +1045,18 @@ def check_default_agent_on_remote_target() -> None:
         fail(f"with a remote target agent-manager cannot read the release: no platformReleases, got\n{plain}")
     lines = [line.strip().lstrip("- ").strip() for line in agents.split("\n")[1:] if line.strip()]
     for want in ["name: default-agent", "namespace: kagent", "release:", "name: wc1-default-agent", "namespace: flux-giantswarm",
-                 "values:", "toolset:", "preset:full"]:
+                 "values:", "tools:", "preset:full"]:
         if want not in lines:
-            fail(f"platformAgents must carry the default agent kagent/default-agent, its release flux-giantswarm/wc1-default-agent and its toolset; missing {want!r}:\n{agents}")
-    for key in ["tools:", "default:", "requireApproval:"]:
+            fail(f"platformAgents must carry the default agent kagent/default-agent, its release flux-giantswarm/wc1-default-agent and its tools; missing {want!r}:\n{agents}")
+    for key in ["toolApproval:", "requireApproval:"]:
         if (key in lines) != (("\n    " + key) in da or ("\n      " + key) in da):
             fail(f"platformAgents' {key} must match the default agent's release values:\n{agents}\n{da}")
-    if "toolset:\n    - preset:full" not in da:
-        fail(f"the default agent's release carries toolset [preset:full]:\n{da}")
+    if "tools:\n    - preset:full" not in da:
+        fail(f"the default agent's release carries tools [preset:full]:\n{da}")
     agents, plain, _ = releases(["--set", "components.default-agent.enabled=false"])
     if agents or plain:
         fail("no default agent, no platform agent")
-    print("ok: with a remote target agent-manager gets the default agent's approval values (muster.toolApproval.platformAgents: kagent/default-agent, release <Flux namespace>/<target>-default-agent, the release's toolset) instead of platformReleases; none without the default agent")
+    print("ok: with a remote target agent-manager gets the default agent's approval values (muster.toolApproval.platformAgents: kagent/default-agent, release <Flux namespace>/<target>-default-agent, the release's tools) instead of platformReleases; none without the default agent")
 
 
 # The portal on with the platform's identity (client `platform`).

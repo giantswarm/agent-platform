@@ -107,8 +107,8 @@ connector with the connector's credential, not through Muster.
 The Dev Portal calls MCP servers **connectors** (Customize → Connectors). Each is an `MCPServer`
 resource (`muster.giantswarm.io`); `core_mcpserver_list` shows them with their state. A
 platform-shipped one carries the label `agent-platform.giantswarm.io/tool-group` (`agent-platform`:
-the managers and Muster's `core_*` tools; `infrastructure`: the clusters underneath), and the presets
-of those names select by it; no label means an installation or a person registered it. States:
+the managers and kagent's session tools; `infrastructure`: the clusters underneath), and the presets
+of those names select by it (`default`, what an agent without a list gets, includes `agent-platform`); no label means an installation or a person registered it. States:
 
 - **`Auth Required`** is healthy: reachable, waiting for a person's sign-in.
 - **`Awaiting Session`**: healthy, used with each caller's own identity; no sign-in to run. It turns

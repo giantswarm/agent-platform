@@ -1020,7 +1020,7 @@ def prove_migrate_scope(chart):
         return kubectl(["replace", "-f", "-", "--dry-run=server"], yaml.safe_dump(obj), user)
 
     def with_meta(**meta):
-        obj = hr(ORG_NS, {"default": "Ask"})
+        obj = hr(ORG_NS, {"toolApproval": "Ask"})
         obj["metadata"].update(meta)
         return obj
     owner = [{"apiVersion": "v1", "kind": "ConfigMap", "name": "gone", "uid": "00000000-0000-0000-0000-000000000000"}]
@@ -1029,9 +1029,9 @@ def prove_migrate_scope(chart):
                        ("an owner", {"ownerReferences": owner}),
                        ("a finalizer", {"finalizers": ["example.com/hold"]})):
         case(f"migrate adds {what} to an organization release", replace(with_meta(**meta)), "agent-platform-organization-migrate-scope")
-    case("migrate rewrites an organization release's values", replace(hr(ORG_NS, {"default": "Ask"})))
-    case("migrate changes more than an organization release's values", replace(hr(ORG_NS, {"default": "Ask"}, "20m")), "agent-platform-organization-migrate-scope")
-    case(f"migrate rewrites a release in {PLAIN_NS}", replace(hr(PLAIN_NS, {"default": "Ask"})), "agent-platform-organization-migrate-scope")
+    case("migrate rewrites an organization release's values", replace(hr(ORG_NS, {"toolApproval": "Ask"})))
+    case("migrate changes more than an organization release's values", replace(hr(ORG_NS, {"toolApproval": "Ask"}, "20m")), "agent-platform-organization-migrate-scope")
+    case(f"migrate rewrites a release in {PLAIN_NS}", replace(hr(PLAIN_NS, {"toolApproval": "Ask"})), "agent-platform-organization-migrate-scope")
     report = lambda ns, name="agent-manager-migrate-report": {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name, "namespace": ns}}
     case("migrate writes its report in an organization namespace", create(report(ORG_NS), as_=user))
     marked = report(ORG_NS) | {"metadata": {"name": "agent-manager-migrate-report", "namespace": ORG_NS,
@@ -1100,9 +1100,9 @@ def prove_move_scope(chart):
         return kubectl(["replace", "-f", "-", "--dry-run=server"], yaml.safe_dump(obj), user)
     report = lambda ns, name=MOVE_REPORT: {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": name, "namespace": ns}}
     by = "agent-platform-organization-migrate-scope"
-    case("connector move: migrate rewrites a release's values in a named organization namespace", replace(hr(ORG_NS, {"default": "Ask"})))
-    case("connector move: migrate rewrites a release in an organization namespace the move does not name", replace(hr(OTHER_ORG_NS, {"default": "Ask"})), by)
-    case(f"connector move: migrate rewrites a release in {PLAIN_NS}, named but no organization namespace", replace(hr(PLAIN_NS, {"default": "Ask"})), by)
+    case("connector move: migrate rewrites a release's values in a named organization namespace", replace(hr(ORG_NS, {"toolApproval": "Ask"})))
+    case("connector move: migrate rewrites a release in an organization namespace the move does not name", replace(hr(OTHER_ORG_NS, {"toolApproval": "Ask"})), by)
+    case(f"connector move: migrate rewrites a release in {PLAIN_NS}, named but no organization namespace", replace(hr(PLAIN_NS, {"toolApproval": "Ask"})), by)
     case("connector move: the move's report in a named organization namespace", create(report(ORG_NS), as_=user))
     marked = report(ORG_NS)
     marked["metadata"]["annotations"] = {"agent-platform.giantswarm.io/agent-chart-ready-major": "3"}
@@ -1150,7 +1150,7 @@ def prove_move_scope(chart):
          create(report(OTHER_ORG_NS, "agent-manager-migrate-report"), as_=user))
     case("connector move and cut-over: the move's report in a named organization namespace", create(report(ORG_NS), as_=user))
     case("connector move and cut-over: migrate rewrites a release in an organization namespace the move does not name",
-         replace(hr(OTHER_ORG_NS, {"default": "Ask"})))
+         replace(hr(OTHER_ORG_NS, {"toolApproval": "Ask"})))
 
     for d in docs_:
         must(kubectl(["delete", d["kind"].lower(), d["metadata"]["name"]]), f"delete {d['kind']} {d['metadata']['name']}")

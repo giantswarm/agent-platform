@@ -3,14 +3,15 @@
 
 `release-values <render>` reads the meta chart's render, finds the muster
 HelmRelease, checks its values carry the `infrastructure`
-and `agent-platform` presets selecting by the tool-group label, and prints the
+and `agent-platform` presets selecting by the tool-group label and `default`
+including `agent-platform`, none of them reaching muster's core tools, and prints the
 values block as a plain values file so the muster chart itself can be rendered
 with exactly what the meta chart forwards.
 
 `configmap <render>` reads a render of the muster chart's ConfigMap and checks
 the presets landed in muster's config.yaml, where muster reads them at startup.
 
-`icons <render> on|off` reads the meta chart's render and checks both presets
+`icons <render> on|off` reads the meta chart's render and checks every preset
 in the muster HelmRelease values carry an svg `data:` icon (on) or no icon
 (off): the chart sets them only from the muster floor that takes the key.
 
@@ -24,7 +25,8 @@ import sys
 LABEL_KEY = "agent-platform.giantswarm.io/tool-group"
 PRESETS = {
     "infrastructure": [f"label: {LABEL_KEY}=infrastructure"],
-    "agent-platform": [f"label: {LABEL_KEY}=agent-platform", "pattern: core_*"],
+    "agent-platform": [f"label: {LABEL_KEY}=agent-platform"],
+    "default": ["preset: agent-platform"],
 }
 BUILT_IN = ("read-only", "none", "full")
 
@@ -87,6 +89,8 @@ def assert_presets(text: str, where: str) -> None:
                 fail(f"{where}: preset {name} lacks the rule `{rule}`")
         if f"{name}:\n" in text and "description:" not in text:
             fail(f"{where}: preset {name} has no description")
+    if "core_*" in text:
+        fail(f"{where}: a shipped preset reaches muster's core tools")
     for name in BUILT_IN:
         # A top-level preset named like a built-in makes muster refuse to start.
         if f"\n  {name}:\n" in text or f"\n      {name}:\n" in text:
@@ -135,12 +139,12 @@ def main() -> None:
         values = values_block(muster_release(text))
         assert_presets(values, "muster release values")
         sys.stdout.write(values)
-        print("ok: muster release values carry both presets", file=sys.stderr)
+        print("ok: muster release values carry the presets", file=sys.stderr)
     else:
         if "kind: ConfigMap" not in text:
             fail("the muster render carries no ConfigMap")
         assert_presets(text, "muster ConfigMap")
-        print("ok: muster ConfigMap carries both presets", file=sys.stderr)
+        print("ok: muster ConfigMap carries the presets", file=sys.stderr)
 
 
 if __name__ == "__main__":

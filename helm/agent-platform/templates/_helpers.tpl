@@ -3946,7 +3946,7 @@ Usage: include "agent-platform.muster.sessionBindings" . | fromJson
 {{/*
 The first agent-manager whose migrate has the Generic chart 2.x -> 3.x hop
 : agent chart 3.0 removes
-muster.requireApproval, and that migrate rewrites it to default: Ask before
+muster.requireApproval, and that migrate rewrites it to toolApproval: Ask before
 it moves a namespace's chart source. The same release as
 agent-platform.agentManager.toolApprovalFloor; unset, it keeps every 3.x
 line refused. One line, no comment inside the define.
@@ -4207,10 +4207,10 @@ read as the lower major. Takes a dict: range, major (the one major found).
 {{/*
 The agent chart line (agent-manager.agentChart.semver) is 4.x, the line that
 renders the Agent of kagent 2, from an agent-manager at
-agent-platform.agentManager.agentChartV4Floor. 4.x is on the 3.x values
-contract: muster.requireApproval is gone, agent-manager's migrate rewrites it
-to `default: Ask` (agent-platform.agentManager.agentChartV3Floor), and while
-muster is a component it enforces `default: Ask` from
+agent-platform.agentManager.agentChartV4Floor. muster.requireApproval is
+gone there, agent-manager's migrate rewrites it to `toolApproval: Ask`
+(agent-platform.agentManager.agentChartV3Floor), and while muster is a
+component it enforces that from
 agent-platform.muster.agentApprovalFloor with agent-manager binding it
 (agent-manager.muster.toolApproval, derived on from those floors). Without
 muster an agent has no muster binding, so nothing asks there; kagent's own
@@ -4259,17 +4259,17 @@ operator either way. Emits nothing; fails naming the key and the fix.
 {{- $amFloor := include "agent-platform.agentManager.agentChartV3Floor" . -}}
 {{- $musterFloor := include "agent-platform.muster.agentApprovalFloor" . -}}
 {{- if not (and $amFloor $musterFloor) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, which removes muster.requireApproval: this chart does not know yet which releases make that safe — the agent-manager whose migrate rewrites requireApproval to default: Ask (agent-platform.agentManager.agentChartV3Floor) and the muster that enforces default: Ask (agent-platform.muster.agentApprovalFloor) are unset; a platform release sets them" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, which removes muster.requireApproval: this chart does not know yet which releases make that safe — the agent-manager whose migrate rewrites requireApproval to toolApproval: Ask (agent-platform.agentManager.agentChartV3Floor) and the muster that enforces toolApproval: Ask (agent-platform.muster.agentApprovalFloor) are unset; a platform release sets them" $range) -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $amFloor)) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.agent-manager.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, and only agent-manager %s's migrate rewrites it to default: Ask before it moves a namespace's chart source; move components.agent-manager.versionRange to %s or later in the same change" $range (dig "agent-manager" "versionRange" "" .Values.components) $amFloor $amFloor $amFloor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.agent-manager.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, and only agent-manager %s's migrate rewrites it to toolApproval: Ask before it moves a namespace's chart source; move components.agent-manager.versionRange to %s or later in the same change" $range (dig "agent-manager" "versionRange" "" .Values.components) $amFloor $amFloor $amFloor) -}}
 {{- end -}}
 {{- if not (and (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" $musterFloor))) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.muster.versionRange %q admits a release below %s: chart 3.0 replaces muster.requireApproval with default: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.muster.versionRange %q admits a release below %s: chart 3.0 replaces muster.requireApproval with toolApproval: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
 {{- end -}}
 {{- $ownTa := dig "muster" "toolApproval" "enabled" nil $am -}}
 {{- if and (not (kindIs "invalid" $ownTa)) (not $ownTa) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but agent-manager.muster.toolApproval.enabled is false: an agent migrated from muster.requireApproval to default: Ask would start no Session (agent-manager refuses settings it does not bind); leave the key unset" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but agent-manager.muster.toolApproval.enabled is false: an agent migrated from muster.requireApproval to toolApproval: Ask would start no Session (agent-manager refuses settings it does not bind); leave the key unset" $range) -}}
 {{- end -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "default-agent") -}}
@@ -8291,7 +8291,8 @@ Usage: include "agent-platform.muster.presetIcons" $root | fromJson
 {{- if include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" (include "agent-platform.muster.presetIconsFloor" .)) -}}
 {{- $icons := dict
       "infrastructure" "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiM5OTNDMUQiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIxMCIgeT0iOSIgd2lkdGg9IjEyIiBoZWlnaHQ9IjYiIHJ4PSIxLjUiLz48cmVjdCB4PSIxMCIgeT0iMTciIHdpZHRoPSIxMiIgaGVpZ2h0PSI2IiByeD0iMS41Ii8+PHBhdGggZD0iTTEzIDEyaC4wMU0xMyAyMGguMDEiLz48L2c+PC9zdmc+"
-      "agent-platform" "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiM1MzRBQjciLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTYgOWwxLjggNS4yTDIzIDE2bC01LjIgMS44TDE2IDIzbC0xLjgtNS4yTDkgMTZsNS4yLTEuOHoiLz48L2c+PC9zdmc+" -}}
+      "agent-platform" "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiM1MzRBQjciLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTYgOWwxLjggNS4yTDIzIDE2bC01LjIgMS44TDE2IDIzbC0xLjgtNS4yTDkgMTZsNS4yLTEuOHoiLz48L2c+PC9zdmc+"
+      "default" "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTYiIGZpbGw9IiM1MzRBQjciLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTYgOWwxLjggNS4yTDIzIDE2bC01LjIgMS44TDE2IDIzbC0xLjgtNS4yTDkgMTZsNS4yLTEuOHoiLz48L2c+PC9zdmc+" -}}
 {{- $presets := dig "muster" "toolsetPresets" dict (.Values.muster | default dict) -}}
 {{- range $name, $icon := $icons -}}
 {{- $p := get $presets $name -}}
@@ -9265,7 +9266,7 @@ Usage: include "agent-platform.defaultAgent.derived" $ | fromJson
 {{- if and $audience (ge ((semver $chartFloor).Compare (semver (include "agent-platform.agentChart.musterActorJwtFloor" .))) 0) -}}
 {{- $_ := set $muster "actorJwt" (dict "audiences" (list $audience)) -}}
 {{- end -}}
-{{- $out := dict "muster" $muster "toolset" (list "preset:full") "labels" $labels "modelConfig" (dict "name" $model) -}}
+{{- $out := dict "muster" $muster "tools" (list "preset:full") "labels" $labels "modelConfig" (dict "name" $model) -}}
 {{- $_ := set $out "agent" $agent -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -9277,7 +9278,7 @@ the target and cannot read the release on this cluster: the Agent (the
 platform's namespace, agent-platform.platformNamespace, where the release
 installs it; values agent.name else the release name default-agent), the
 release its Flux labels name (.release: {namespace, name}) and the approval
-values of the release's spec.values — tools, toolset, default and
+values of the release's spec.values — tools, toolApproval and
 muster.requireApproval / muster.enabled — taken from the values the release
 is rendered with (components.default-agent.valuesFile under
 agent-platform.defaultAgent.derived, as components.yaml merges them).
@@ -9288,7 +9289,7 @@ Usage: include "agent-platform.defaultAgent.approval" (dict "root" $ "release" $
 {{- $vals := include "agent-platform.componentValuesFile" (dict "root" .root "path" $c.valuesFile) | fromJson -}}
 {{- $vals = mergeOverwrite (deepCopy $vals) (include "agent-platform.defaultAgent.derived" .root | fromJson) -}}
 {{- $approval := dict -}}
-{{- range $key := list "tools" "toolset" "default" -}}
+{{- range $key := list "tools" "toolApproval" -}}
 {{- if hasKey $vals $key -}}{{- $_ := set $approval $key (get $vals $key) -}}{{- end -}}
 {{- end -}}
 {{- $muster := dict -}}

@@ -307,7 +307,7 @@ stored credentials; do not replace it to repair a retry. See
     exception until agent-manager tells muster again: say so. A governed platform's asks cannot be
     lifted per agent; to make an agent ask before every call, set `default: Ask`.
   - Agent chart 3.0 removes `muster.requireApproval`: agent-manager's migrate rewrites `true` to
-    `default: Ask` in the releases it owns and reports the others (GitOps, `valuesFrom`); check its
+    `default: Ask` (`toolApproval: Ask` on chart 4.x, which also renames `toolset` to `tools`) in the releases it owns and reports the others (GitOps, `valuesFrom`); check its
     report. An organization stays on chart 2.x (`Ready=False`, `ChartSourceHeld`) until every
     release there is on 3.x values and migrate ran again. The fix is replacing the key with
     `default: Ask`, never deleting it; never write the key.
