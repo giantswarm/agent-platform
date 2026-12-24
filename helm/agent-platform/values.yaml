@@ -1137,12 +1137,11 @@ components:  # @schema additionalProperties: true
     # installation that does not want it sets enabled: false.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
     # 2.0 uses helm-mcp-lib values and native network-policy rules.
-    # The ceiling is 2.2: from there list_models and delete_model act on the
-    # models agents use, while up to 2.1 they are the old names of
-    # list_downloaded_models and delete_downloaded_model, which a portal on the
-    # 2.97 line still calls. An installation whose portal is 3.x sets
-    # ">=2.2.0 <3.0.0" (a candidate floor to follow candidates).
-    versionRange: ">=2.0.0 <2.2.0"
+    # The floor is 2.2.0-rc.40: earlier releases do not know kagent 2.0's
+    # ChatGPT models. It moves together with the portal's floor: from 2.2
+    # list_models and delete_model act on the models agents use, while a portal
+    # on the 2.97 line still calls them for downloaded models.
+    versionRange: ">=2.2.0-rc.40 <3.0.0-0"
     valuesFrom: model-manager
     enabled: true
     # muster forwards the person's Dex ID token, and from 2.1.0 the
@@ -1740,10 +1739,10 @@ components:  # @schema additionalProperties: true
     # The floor is 2.68.0: the image preloads the OpenTelemetry SDK and the
     # chart takes observability.otel, the OTLP trace export
     # global.observability.traces.otlp derives (giantswarm/giantswarm#36711).
-    # The floor is 3.68.0-0: the portal backend speaks kagent 2.0's
+    # The floor is 3.73.0-rc.1: the portal backend speaks kagent 2.0's
     # kagent.api.v1 (giantswarm/backstage#3879); earlier portals speak
     # kagent.api.v1alpha1, which kagent 2.0 does not serve.
-    versionRange: ">=3.68.0-0 <4.0.0-0"
+    versionRange: ">=3.73.0-rc.1 <4.0.0-0"
     valuesFrom: backstage
     # The backstage chart validates its values with additionalProperties: false,
     # and these keys are not its own: the connectivity chart reads them for the

@@ -19,10 +19,11 @@ kagent moves to its 2.0 line (kagent v1.0.x, upstream's GA line) and Agent Subst
 | klaus-gateway | `>=4.23.0 <5.0.0` | `>=5.0.0-rc.1 <6.0.0-0` |
 | agent-platform-operator | `>=0.8.0 <0.10.0` | `>=0.10.0-rc.1 <0.11.0-0` |
 | workspace-manager | `>=0.20.0 <0.21.0` | `>=0.21.0-rc.2 <0.22.0-0` |
-| backstage | `>=2.68.0 <4.0.0` | `>=3.68.0-0 <4.0.0-0` |
+| backstage | `>=2.68.0 <4.0.0` | `>=3.73.0-rc.1 <4.0.0-0` |
+| model-manager | `>=2.0.0 <2.2.0` | `>=2.2.0-rc.40 <3.0.0-0` |
 | agent chart (`agent-manager.agentChart.semver`, `components.default-agent.versionRange`) | `>=2.6.0 <3.0.0` | `>=4.0.0 <5.0.0` |
 
-kagent 2.0 serves only `kagent.api.v1`, so every component that calls kagent moves to the line that speaks it in the same release (agent-manager, klaus-gateway, agent-platform-operator, workspace-manager, the Dev Portal), and muster to the line that admits agent-manager's session bindings without a provider list. An own `versionRange` of one of them below its new floor leaves it calling an API kagent no longer serves.
+kagent 2.0 serves only `kagent.api.v1`, so every component that calls kagent moves to the line that speaks it in the same release (agent-manager, klaus-gateway, agent-platform-operator, workspace-manager, the Dev Portal), and muster to the line that admits agent-manager's session bindings without a provider list. An own `versionRange` of one of them below its new floor leaves it calling an API kagent no longer serves. model-manager moves with the Dev Portal: from 2.2 it knows kagent 2.0's ChatGPT models, and its `list_models` and `delete_model` act on the models agents use, which a portal older than 3.x reads as the downloaded ones.
 
 The move is one way. The kagent chart's migration job converts the 1.x database in place (migration `giantswarm/000003`), and there is no way back to 1.x without restoring the database from a backup taken before the upgrade. The kagent-crds chart's conversion rewrites every `api.kagent.dev` object to the 2.0 shape and keeps the 1.x objects in Secrets.
 
