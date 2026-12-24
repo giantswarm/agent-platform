@@ -62,7 +62,7 @@ components:
   cluster-manager:               { versionRange: "0.40.0" }
   # The workspace surface (components.workspace-manager, follows
   # workspaces.enabled, off by default).
-  workspace-manager:             { versionRange: "0.20.0" }
+  workspace-manager:             { versionRange: "0.21.0-rc.2" }
   # The toolchain surface (components.toolchain-manager, off by default).
   toolchain-manager:             { versionRange: "0.8.0" }
   # The connector surface (components.connector-manager, off by default).

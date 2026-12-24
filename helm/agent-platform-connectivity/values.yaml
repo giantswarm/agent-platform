@@ -3433,13 +3433,7 @@ musterMcpServerViewers: null  # @schema type: [array, null]; item: object; itemR
 # This chart renders the ClusterRole agent-platform-tenant-flux the operator
 # binds; agent-manager's chart (2.20.0 and later) leaves it to this one.
 # The switch is the rollout gate, off by default for now: it turns on by default
-# once the capz and s3proxy snapshot stores give the operator access and the
-# kagent line carries giantswarm/kagent-extensions#27.
-# Before you turn this on in an installation: the kagent line must carry
-# giantswarm/kagent-extensions#27 (kagent reviews a delete of another
-# creator's Session as a cluster-wide `delete`); until it does, the erasure of
-# an organization that holds a person's Session stops at the Sessions' step,
-# with the reason, and erases nothing after it.
+# once the capz and s3proxy snapshot stores give the operator access.
 agentPlatformOrganizations:
   # -- Install agent-platform-operator and render the organizations' role,
   # admission policies and access. Needs kagent (components.kagent.enabled),

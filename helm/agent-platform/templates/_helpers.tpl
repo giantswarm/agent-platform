@@ -242,7 +242,7 @@ agent-platform.operator.additionalRoleBindingsFloor or later; else empty.
 */}}
 {{- define "agent-platform.operator.keepsBindings" -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
-{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.additionalRoleBindingsFloor" .)) (regexReplaceAll "-0$" $floor "")) -}}true{{- end -}}
+{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s-0" (include "agent-platform.operator.additionalRoleBindingsFloor" .)) (regexReplaceAll "-0$" $floor "")) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -1745,12 +1745,8 @@ PersistentVolumeClaim names. */ -}}
 {{- end -}}
 {{- $_ := set $derived "storage" (dict "storageClassName" .) -}}
 {{- end -}}
-{{- /* A Session's directory lives as long as the Session: kagent deletes an
-idle Session after kagent.config.sessions.idleTtl and its directory goes at
-once, so that TTL is sessions.cleanupAfter unless the block sets a shorter one
-(a longer one would never apply), written in whole hours when it is a multiple
-of an hour. 0s never deletes a Session and derives nothing: the manager
-refuses a cleanupAfter of 0. */ -}}
+{{- /* A Session's directory lives until kagent deletes the Session, so
+kagent.config.sessions.idleTtl is the one limit on it. */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent") -}}
 {{- if dig "controller" "sessionIdleTTL" "" (.root.Values.kagent | default dict) -}}
 {{- fail "kagent.controller.sessionIdleTTL is gone from the kagent chart: set kagent.config.sessions.idleTtl, in seconds (1209600s for 336h)" -}}
@@ -1759,17 +1755,9 @@ refuses a cleanupAfter of 0. */ -}}
 {{- if and $ttl (not (regexMatch "^[0-9]+(\\.[0-9]+)?s$" $ttl)) -}}
 {{- fail (printf "kagent.config.sessions.idleTtl (%s) is not a duration in seconds such as 1209600s" $ttl) -}}
 {{- end -}}
-{{- $ttlSeconds := include "agent-platform.durationSeconds" $ttl -}}
-{{- if and $ttlSeconds (gt (float64 $ttlSeconds) 0.0) -}}
-{{- $own := toString (dig "sessions" "cleanupAfter" "" (index .root.Values "workspace-manager" | default dict)) -}}
-{{- $whole := int64 (float64 $ttlSeconds) -}}
-{{- $goTTL := ternary (printf "%dh" (div $whole 3600)) $ttl (and (eq (float64 $whole) (float64 $ttlSeconds)) (eq (mod $whole 3600) 0)) -}}
-{{- if not $own -}}
-{{- $_ := set $derived "sessions" (dict "cleanupAfter" $goTTL) -}}
-{{- else if gt (float64 (include "agent-platform.durationSeconds" $own | default "0")) (float64 $ttlSeconds) -}}
-{{- fail (printf "workspace-manager.sessions.cleanupAfter (%s) is longer than kagent.config.sessions.idleTtl (%s): kagent deletes the idle Session first and its directory with it, so the cleanup never applies — leave workspace-manager.sessions.cleanupAfter unset (it follows the TTL) or raise the TTL" $own $ttl) -}}
 {{- end -}}
-{{- end -}}
+{{- if hasKey (dig "sessions" dict (index .root.Values "workspace-manager" | default dict)) "cleanupAfter" -}}
+{{- fail "workspace-manager.sessions.cleanupAfter is gone from the workspace-manager chart: a Session's directory lives until kagent deletes the Session (kagent.config.sessions.idleTtl); set workspace-manager.sessions.unknownTtl for a directory whose Session kagent does not know" -}}
 {{- end -}}
 {{- /* The Organizations whose members manage workspaces, from
 workspaces.organizations: the manager checks a caller's groups against them. */ -}}
@@ -5131,7 +5119,9 @@ Agent has a session (its worker replica rule, agent-platform-operator#50). */ -}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}
 {{- $callers = append $callers (printf "%s/%s" $op.namespace $op.name) -}}
 {{- end -}}
-{{- $issuer := dict "issuer" $auth.issuer "jwksURL" $auth.jwksURL -}}
+{{- /* jwks_url is the field's proto name: its JSON name differs between the
+binary's releases, and each accepts the proto name. */ -}}
+{{- $issuer := dict "issuer" $auth.issuer "jwks_url" $auth.jwksURL -}}
 {{- with $auth.audiences }}{{- $_ := set $issuer "audiences" . -}}{{- end -}}
 {{- dict
   "oidcIssuers" (list $issuer)
@@ -8341,25 +8331,6 @@ Usage: include "agent-platform.muster.presetIcons" $root | fromJson
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
-{{- end -}}
-
-{{/*
-A Go duration (time.ParseDuration: 720h, 1h30m, 0, 1.5h) in seconds, empty
-for anything else (a sign, a day unit, a bare number other than 0).
-Usage: include "agent-platform.durationSeconds" "720h"
-*/}}
-{{- define "agent-platform.durationSeconds" -}}
-{{- $d := toString . -}}
-{{- $unit := dict "h" 3600.0 "m" 60.0 "s" 1.0 "ms" 0.001 "us" 0.000001 "µs" 0.000001 "ns" 0.000000001 -}}
-{{- $num := "([0-9]+(\\.[0-9]*)?|\\.[0-9]+)" -}}
-{{- if eq $d "0" -}}0
-{{- else if regexMatch (printf "^(%s(ns|us|µs|ms|h|m|s))+$" $num) $d -}}
-{{- $total := 0.0 -}}
-{{- range regexFindAll (printf "%s(ns|us|µs|ms|h|m|s)" $num) $d -1 -}}
-{{- $total = addf $total (mulf (float64 (regexFind $num .)) (get $unit (regexReplaceAll (printf "^%s" $num) . ""))) -}}
-{{- end -}}
-{{- $total -}}
-{{- end -}}
 {{- end -}}
 
 {{/*
