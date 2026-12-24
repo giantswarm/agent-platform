@@ -2931,7 +2931,7 @@ Usage: include "agent-platform.componentFloorAtLeast" (dict "root" $root "name" 
 */}}
 {{- define "agent-platform.componentFloorAtLeast" -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig .name "versionRange" "" .root.Values.components) -}}
-{{- if or (not (contains "-" (.version | default ""))) (dig .name "semverFilter" "" .root.Values.components) (regexMatch "-r[0-9a-f]{8}t[0-9]{14}h" $floor) -}}{{- $floor = regexReplaceAll "-.*$" $floor "" -}}{{- end -}}
+{{- if or (not (contains "-" (.version | default ""))) (dig .name "semverFilter" "" .root.Values.components) (regexMatch "-r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" $floor) -}}{{- $floor = regexReplaceAll "-.*$" $floor "" -}}{{- end -}}
 {{- if and $floor .version (ge ((semver $floor).Compare (semver .version)) 0) -}}true{{- end -}}
 {{- end -}}
 
@@ -3986,8 +3986,8 @@ on) starts an agent-manager release: a tag
 agent-manager.agentChart.semver or agentManager.migration.preflightSemver
 selects agent chart 3.x it is a release version at or above
 agent-platform.agentManager.agentChartV3Floor, and 4.x at or above
-agent-platform.agentManager.agentChartV4Floor, a release candidate of it
-included (as agent-platform.componentFloorAtLeast reads it): an older migrate has no
+agent-platform.agentManager.agentChartV4Floor (as
+agent-platform.componentFloorAtLeast reads release candidates and branch builds): an older migrate has no
 hop to that line and would read its range as a path it does not know.
 Emits nothing; fails naming the key and the fix.
 */}}
@@ -4009,7 +4009,10 @@ Emits nothing; fails naming the key and the fix.
 {{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" $tag) -}}
 {{- fail (printf "agentManager.migration.image.tag %q is not a release version, and agent chart 3.x or later (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q) needs a migrate run at %s or later: leave the tag empty (the floor of components.agent-manager.versionRange) or name a release" $tag $line $pre $floor) -}}
 {{- end -}}
-{{- if lt ((semver (regexReplaceAll "-.*$" $tag "")).Compare (semver $floor)) 0 -}}
+{{- $have := $tag -}}
+{{- $channel := and (not (dig "image" "tag" "" $m)) (dig "agent-manager" "semverFilter" "" .Values.components) -}}
+{{- if or (not (contains "-" $floor)) $channel (regexMatch "-r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" $tag) -}}{{- $have = regexReplaceAll "-.*$" $tag "" -}}{{- end -}}
+{{- if lt ((semver $have).Compare (semver $floor)) 0 -}}
 {{- fail (printf "agentManager.migration.image.tag %q is below the floor %s of the selected agent chart line (agent-platform.agentManager.agentChartV3Floor for 3.x, agentChartV4Floor for 4.x; agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q): that release's migrate has no hop to that line; leave the tag empty (the floor of components.agent-manager.versionRange) or name %s or later" $tag $floor $line $pre $floor) -}}
 {{- end -}}
 {{- end -}}
