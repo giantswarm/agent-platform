@@ -736,7 +736,7 @@ spec:
           enabled: true
           unhealthyPodEvictionPolicy: AlwaysAllow
         podAnnotations:
-          checksum/kagent-extensions: caaa18b3a404966b27e42f47ebcce12614905b33bdaffc84adecb7f1113f21fd
+          checksum/kagent-extensions: 769dc68646799de3cdffe18b1a883b995af882f8a4cfd2bc8b5fa0e59b7034ac
           karpenter.sh/do-not-disrupt: "true"
         resources:
           limits:
@@ -2359,7 +2359,7 @@ spec:
         enabled: true
         unhealthyPodEvictionPolicy: AlwaysAllow
       podAnnotations:
-        checksum/kagent-extensions: caaa18b3a404966b27e42f47ebcce12614905b33bdaffc84adecb7f1113f21fd
+        checksum/kagent-extensions: 769dc68646799de3cdffe18b1a883b995af882f8a4cfd2bc8b5fa0e59b7034ac
         karpenter.sh/do-not-disrupt: "true"
       resources:
         limits:
@@ -4137,7 +4137,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=2.0.0 <2.2.0"
+    semver: ">=2.2.0-rc.40 <3.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1

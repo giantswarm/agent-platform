@@ -618,13 +618,18 @@ model_user = [
 ]
 docs = render(META, *ON, *FLOORS, *model_user)
 model = find(docs, "HelmRelease", "model-manager")["spec"]["values"]
-model_storage = model["oauth"]["authorizationServer"]["storage"]
-if model_storage != {"type": "valkey", "valkey": {
+want_storage = {"type": "valkey", "valkey": {
     "address": "valkey:6379", "username": "model-manager", "tls": False,
     "keyPrefix": "agent-platform:model-manager:",
     "password": {"secretKeyRef": {"name": "valkey-credentials", "key": "model-manager-password"}},
-}}:
-    fail(f"model-manager's OAuth storage is {model_storage!r}")
+}}
+if model["oauth"].get("storage") != want_storage or "storage" in model["oauth"].get("authorizationServer", {}):
+    fail(f"model-manager's OAuth storage is {model['oauth']!r}")
+# A range that admits releases below 2.2.0-rc.13 gets the earlier key.
+older = find(render(META, *ON, *FLOORS, *model_user, "--set", "components.model-manager.versionRange=>=2.0.0 <2.2.0"),
+             "HelmRelease", "model-manager")["spec"]["values"]["oauth"]
+if older.get("authorizationServer", {}).get("storage") != want_storage or "storage" in older:
+    fail(f"model-manager's OAuth storage below 2.2.0-rc.13 is {older!r}")
 valkey = find(docs, "HelmRelease", "valkey")["spec"]["values"]
 model_acl = valkey["valkey"]["auth"]["aclUsers"]["model-manager"]
 if model_acl["passwordKey"] != "model-manager-password" or model_acl["permissions"] != user["permissions"].replace(":skill-manager:", ":model-manager:"):
@@ -650,8 +655,8 @@ with tempfile.NamedTemporaryFile("w", suffix=".yaml") as f:
             }], "ports": [{"port": 6379, "protocol": "TCP"}]}
         if not policy or expected not in policy["spec"]["egress"]:
             fail(f"model-manager's {flavor} egress does not reach Valkey")
-model = find(render(META, *ON, *FLOORS, *model_user, "--set", "model-manager.oauth.authorizationServer.storage.type=memory"), "HelmRelease", "model-manager")["spec"]["values"]
-if model["oauth"]["authorizationServer"]["storage"] != {"type": "memory"}:
+model = find(render(META, *ON, *FLOORS, *model_user, "--set", "model-manager.oauth.storage.type=memory"), "HelmRelease", "model-manager")["spec"]["values"]
+if model["oauth"]["storage"] != {"type": "memory"}:
     fail("model-manager's explicit storage is not kept")
 print("ok: model-manager's declared Valkey user gets dedicated OAuth storage and network access")
 
