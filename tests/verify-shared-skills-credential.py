@@ -184,7 +184,9 @@ def derived(r):
     return am, conn
 
 
-def meta_checks(meta):
+def meta_checks(chart):
+    # The shared credential's floor is below the agent chart line's.
+    meta = line_floor_copy(chart)
     want = {"secretName": SHARED, "repositories": ["https://github.com/giantswarm/agent-skills", LISTED]}
     am, conn = derived(meta_render(meta, *ON))
     results.append((am == want and conn == want, "the meta chart hands both releases the shared credential"))
@@ -195,10 +197,9 @@ def meta_checks(meta):
     for version in (">=5.0.0-rc.50 <6.0.0", ">=5.0.0-rc.51 <6.0.0", ">=5.0.0 <6.0.0"):
         am, conn = derived(meta_render(meta, *ON, "--set", f"components.agent-manager.versionRange={version}"))
         results.append((am == want and conn == want, f"the verified floor and later versions work: {version}"))
-    older = line_floor_copy(meta)
     for version in (">=4.9.0 <5.0.0", ">=5.0.0-rc.49 <6.0.0", ">=5.0.0-0 <6.0.0",
                     ">=5.0.0-rc.50 <6.0.0 || >=4.9.0 <5.0.0"):
-        r = meta_render(older, *ON, "--set", f"components.agent-manager.versionRange={version}")
+        r = meta_render(meta, *ON, "--set", f"components.agent-manager.versionRange={version}")
         results.append((r.returncode != 0 and "floor of 5.0.0-rc.50" in r.stderr,
                         f"a range that admits an unimplemented version is refused: {version}"))
     # The agent chart line's guard rejects an unbounded range before the

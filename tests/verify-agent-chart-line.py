@@ -227,6 +227,19 @@ with tempfile.TemporaryDirectory() as tmp:
                        ("muster, exact alternatives", ["--set", "components.muster.versionRange=5.89.0 || 5.66.2", *am]),
                        ("agent-manager", ["--set", "components.agent-manager.versionRange=>=5.90.0 || >=4.6.0", *muster])):
         refused(f"|| range of {what} below its floor", "admits a release below", *args)
+# A floor that names a release candidate refuses the ones before it.
+with tempfile.TemporaryDirectory() as tmp:
+    META = with_floors(tmp, TEST_FLOORS | {"agentManager.agentChartV4Floor": "5.90.0-rc.10"})
+    muster = [a.replace("{floor}", TEST_FLOORS["muster.agentApprovalFloor"]) for a in MUSTER]
+    for r in ("5.90.0-rc.9", ">=5.90.0-rc.9 <6.0.0-0", ">=5.90.0-0 <6.0.0-0"):
+        refused(f"agent-manager {r} below an rc floor", "admits a release below 5.90.0-rc.10", "--set", f"components.agent-manager.versionRange={r}", *muster)
+    for r in ("5.90.0-rc.10", ">=5.90.0-rc.11 <6.0.0-0", ">=5.90.0-rc.100 <6.0.0-0", ">=5.90.0 <6.0.0"):
+        renders(f"agent-manager {r} at an rc floor", "--set", f"components.agent-manager.versionRange={r}", *muster)
+    # A branch build has no order among the release candidates.
+    build = "5.90.0-r0a1b2c3dt20261218000000h0a1b2c3"
+    renders("an agent-manager branch build at an rc floor", "--set", f"components.agent-manager.versionRange={build}", *muster)
+    renders("agent-manager on a dev channel at an rc floor", "--set", "components.agent-manager.versionRange=>=5.90.0-0 <6.0.0-0",
+            "--set", "components.agent-manager.semverFilter=^.*-r0a1b2c3dt[0-9]{14}h[0-9a-f]{7}$", *muster)
 with tempfile.TemporaryDirectory() as tmp:
     META = with_floors(tmp, TEST_FLOORS | {"agentManager.agentChartV4Floor": ""})
     refused("agentChartV4Floor unset, every other floor set", UNRELEASED)
