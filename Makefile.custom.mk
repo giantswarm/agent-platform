@@ -1562,7 +1562,7 @@ verify-workspace-storage: ## Assert the workspace StorageClass value and its pre
 	@echo "workspace storage verified."
 
 .PHONY: verify-session-retention
-verify-session-retention: ## Assert a workspace Session's directory lives as long as its Session (giantswarm/agent-platform#1007): the kagent release carries config.sessions.idleTtl 1209600s by default (the kagent chart's is 604800s), workspaces off too; with workspaces on the workspace-manager release's sessions.cleanupAfter is the TTL, in whole hours when it is a multiple of an hour (an own TTL followed); an own cleanupAfter not longer than the TTL stands, a longer one fails naming both keys; a TTL of 0s reaches kagent and derives none; a TTL that is not in seconds and the 1.x sessionIdleTTL fail naming the key. HELM selects the binary.
+verify-session-retention: ## Assert kagent's idle TTL is the one limit on a workspace Session's directory (giantswarm/agent-platform#1007): the kagent release carries config.sessions.idleTtl 1209600s by default (the kagent chart's is 604800s), workspaces off too, and an own TTL, 0s included; the workspace-manager release carries no sessions block, only an own sessions.unknownTtl; sessions.cleanupAfter, a TTL that is not in seconds and the 1.x sessionIdleTTL fail naming the key. HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR))"
 	@python3 tests/verify-session-retention.py $(CHART_DIR)
 	@echo "session retention verified."

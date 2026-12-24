@@ -1514,7 +1514,11 @@ components:  # @schema additionalProperties: true
     # 0.20.0 keeps people's GitHub grants in its own storage (oauth.storage,
     # agent-platform.workspaceManager.oauthStorageFloor) and binds an MCP
     # session to the caller's authorization context.
-    versionRange: ">=0.20.0 <0.21.0"
+    # 0.21.0-rc.2 is the floor: the manager lists kagent's Sessions on
+    # kagent.api.v1, which 0.20 does not speak, and takes sessions.unknownTtl
+    # in place of sessions.cleanupAfter (giantswarm/workspace-manager#281,
+    # giantswarm/workspace-manager#321).
+    versionRange: ">=0.21.0-rc.2 <0.22.0-0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With
@@ -1530,7 +1534,7 @@ components:  # @schema additionalProperties: true
     gatedValues: [workspace-manager, workspaceManager, workspaces]
     gatedRoster: true
     # An empty key takes the chart's own default instead of overriding it.
-    omitEmptyKeys: [providers, oauth.baseURL, grant.signingKey, muster.mcpServer.auth.provider, muster.mcpServer.auth.authorizationServer, sync.cycle, sessions.cleanupAfter, storage.sizing.factor, storage.sizing.headroom, storage.sizing.maxSize]
+    omitEmptyKeys: [providers, oauth.baseURL, grant.signingKey, muster.mcpServer.auth.provider, muster.mcpServer.auth.authorizationServer, sync.cycle, sessions.unknownTtl, storage.sizing.factor, storage.sizing.headroom, storage.sizing.maxSize]
   toolchain-manager:  # @schema additionalProperties: true
     chart: toolchain-manager
     # The toolchain surface of the Agent Platform (giantswarm/toolchain-manager):
@@ -1690,7 +1694,7 @@ components:  # @schema additionalProperties: true
     # ate.dev/v1 WorkerPools (giantswarm/agent-platform-operator#121); 0.9
     # speaks the 1.x APIs. The
     # next minor (0.11.0) is outside the range.
-    versionRange: ">=0.10.0-0 <0.11.0-0"
+    versionRange: ">=0.10.0-rc.1 <0.11.0-0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
@@ -3546,9 +3550,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # How long a Session lives after its last activity, in seconds: 14 days.
       # Running tasks and turns waiting for input do not expire; 0s never
       # deletes one. Deleting a Session deletes its workspace directory at
-      # once, so workspace-manager's sessions.cleanupAfter is derived from it
-      # (with kagent on and a TTL other than 0s) and an own cleanupAfter longer
-      # than it fails the render (README "Workspaces").
+      # once, so this is the one limit on a directory's life.
       idleTtl: 1209600s
     # Agent Substrate: the controller calls ate-api and reaches the agents
     # through the atenet router in ate-system. The router admits only mTLS
@@ -6596,13 +6598,7 @@ musterMcpServerViewers: null  # @schema type: [array, null]; item: object; itemR
 # connectivity chart renders the ClusterRole agent-platform-tenant-flux the
 # operator binds.
 # The switch is the rollout gate, off by default for now: it turns on by default
-# once the capz and s3proxy snapshot stores give the operator access and the
-# kagent line carries giantswarm/kagent-extensions#27.
-# Before you turn this on in an installation: the kagent line must carry
-# giantswarm/kagent-extensions#27 (kagent reviews a delete of another
-# creator's Session as a cluster-wide `delete`); until it does, cleanup of
-# an organization that holds a person's Session stops at the Sessions' step,
-# with the reason, and performs no further cleanup.
+# once the capz and s3proxy snapshot stores give the operator access.
 agentPlatformOrganizations:
   # -- Install agent-platform-operator and render the organizations' role,
   # admission policies and access. Needs kagent (components.kagent.enabled),
@@ -7422,14 +7418,12 @@ workspace-manager:  # @schema skipProperties: true; additionalProperties: true
   # the chart's default.
   sync:
     cycle: ""
-  # How long a Session's directory outlives the Session's last turn (a Go
-  # duration): then it is deleted, at once when the Session is. Empty, the
-  # default: kagent.config.sessions.idleTtl (1209600s, 336h) with kagent on and
-  # a TTL other than 0s, so a directory lives exactly as long as its Session;
-  # otherwise the chart's default (720h). A shorter value of its own stands; a
-  # longer one fails the render, since kagent deletes the Session first.
+  # How long a directory whose Session kagent does not know stays, from the
+  # sync that first found it (a Go duration). Empty takes the chart's default
+  # (336h). A Session kagent lists keeps its directory until kagent deletes the
+  # Session (kagent.config.sessions.idleTtl).
   sessions:
-    cleanupAfter: ""
+    unknownTtl: ""
   # The size a workspace volume is created with where the StorageClass
   # provisions a size: the mirrors' measured size times factor, plus headroom,
   # capped at maxSize. Empty takes the chart's defaults; maxSize unset sets no

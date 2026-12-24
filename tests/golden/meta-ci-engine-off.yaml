@@ -697,7 +697,7 @@ spec:
           - audiences:
             - agent-platform
             issuer: https://dex.ci.example.com
-            jwksURL: http://dex.giantswarm.svc.cluster.local:5556/keys
+            jwks_url: http://dex.giantswarm.svc.cluster.local:5556/keys
           oidcUsernameClaim: email
           oidcUsernamePrefix: ""
           sessionReader: ""
@@ -730,7 +730,7 @@ spec:
           enabled: true
           unhealthyPodEvictionPolicy: AlwaysAllow
         podAnnotations:
-          checksum/kagent-extensions: c74997b32db10cd299b00e91a0af45cdb8e9ea526c370458e3c5dca1ce148f37
+          checksum/kagent-extensions: caaa18b3a404966b27e42f47ebcce12614905b33bdaffc84adecb7f1113f21fd
           karpenter.sh/do-not-disrupt: "true"
         resources:
           limits:
@@ -2251,7 +2251,7 @@ spec:
         enabled: true
         unhealthyPodEvictionPolicy: AlwaysAllow
       podAnnotations:
-        checksum/kagent-extensions: c74997b32db10cd299b00e91a0af45cdb8e9ea526c370458e3c5dca1ce148f37
+        checksum/kagent-extensions: caaa18b3a404966b27e42f47ebcce12614905b33bdaffc84adecb7f1113f21fd
         karpenter.sh/do-not-disrupt: "true"
       resources:
         limits:

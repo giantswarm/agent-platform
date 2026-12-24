@@ -17,11 +17,12 @@ kagent moves to its 2.0 line (kagent v1.0.x, upstream's GA line) and Agent Subst
 | agent-manager | `>=4.12.0 <5.0.0` | `>=5.0.0-rc.94 <6.0.0-0` |
 | muster | `>=5.80.1 <6.0.0` | `>=5.81.0-rc.2 <6.0.0-0` |
 | klaus-gateway | `>=4.23.0 <5.0.0` | `>=5.0.0-0 <6.0.0-0` |
-| agent-platform-operator | `>=0.8.0 <0.10.0` | `>=0.10.0-0 <0.11.0-0` |
+| agent-platform-operator | `>=0.8.0 <0.10.0` | `>=0.10.0-rc.1 <0.11.0-0` |
+| workspace-manager | `>=0.20.0 <0.21.0` | `>=0.21.0-rc.2 <0.22.0-0` |
 | backstage | `>=2.68.0 <4.0.0` | `>=3.68.0-0 <4.0.0-0` |
 | agent chart (`agent-manager.agentChart.semver`, `components.default-agent.versionRange`) | `>=2.6.0 <3.0.0` | `>=4.0.0 <5.0.0` |
 
-kagent 2.0 serves only `kagent.api.v1`, so every component that calls kagent moves to the line that speaks it in the same release (agent-manager, klaus-gateway, agent-platform-operator, the Dev Portal), and muster to the line that admits agent-manager's session bindings without a provider list. An own `versionRange` of one of them below its new floor leaves it calling an API kagent no longer serves. workspace-manager 0.19 still lists Sessions on `kagent.api.v1alpha1` for its session-directory cleanup, which fails against kagent 2.0 until giantswarm/workspace-manager#281 is released.
+kagent 2.0 serves only `kagent.api.v1`, so every component that calls kagent moves to the line that speaks it in the same release (agent-manager, klaus-gateway, agent-platform-operator, workspace-manager, the Dev Portal), and muster to the line that admits agent-manager's session bindings without a provider list. An own `versionRange` of one of them below its new floor leaves it calling an API kagent no longer serves. workspace-manager 0.19 still lists Sessions on `kagent.api.v1alpha1` for its session-directory cleanup, which fails against kagent 2.0 until giantswarm/workspace-manager#281 is released.
 
 The move is one way. The kagent chart's migration job converts the 1.x database in place (migration `giantswarm/000003`), and there is no way back to 1.x without restoring the database from a backup taken before the upgrade. The kagent-crds chart's conversion rewrites every `api.kagent.dev` object to the 2.0 shape and keeps the 1.x objects in Secrets.
 
@@ -47,6 +48,8 @@ The move is one way. The kagent chart's migration job converts the 1.x database 
 
 ### What changes in the values
 
+- **A Session's workspace directory lives until kagent deletes the Session**, so `kagent.config.sessions.idleTtl` is its one limit. `workspace-manager.sessions.cleanupAfter` is gone and fails the render: remove it. `workspace-manager.sessions.unknownTtl` is the window of a directory whose Session kagent does not know.
+- **Where workspace-manager keeps people's GitHub grants** (`workspace-manager.github.oauth.client.id`), register `<issuer>/connect/<providerName>/callback` on the GitHub App before the upgrade. The path was `/connect/github-<client ID>/callback`, and people authorize the App once more.
 - **kagent's controller settings moved to `kagent.config`**, the 2.0 chart's controller configuration file. Durations are seconds: `kagent.controller.sessionIdleTTL: 336h` is now `kagent.config.sessions.idleTtl: 1209600s`, and an own `sessionIdleTTL` fails the render. `kagent.controller.substrate`, `kagent.controller.agentImage`, `kagent.controller.metrics.bindAddress` and `secureServing`, and `kagent.database.postgres.vectorEnabled` and `vectorSchema` moved to `kagent.config.substrate`, `kagent.config.metrics` and `kagent.config.database`. An own `kagent.controller.session.admission.jwt` moves to `kagent.config.sessions.admission.jwt` with the keys `jwksUrl` and `allowHttp`.
 - **The kagent-extensions settings are a file.** The controller reads `/etc/kagent-extensions/extensions.yaml` from the ConfigMap `kagent-controller-extensions`, which the connectivity release renders in the kagent namespace, and restarts when it changes (`checksum/kagent-extensions`). The `KAGENT_EXTENSIONS_*` variables are not read any more: move an own `kagent.controller.env` entry of that name to the matching key of `kagent.controller.extensionsConfig` (lowerCamelCase, as in the [kagent-extensions README](https://github.com/giantswarm/kagent-extensions#configuration)), where it wins over the derived value, and delete the entry. An own `KAGENT_EXTENSIONS_OIDC_ISSUERS` becomes `extensionsConfig.oidcIssuers`, a list rather than a JSON string.
 - **A crashed agent runtime recovers on the next message** (`kagent.config.sessions.automaticRecovery: true`).

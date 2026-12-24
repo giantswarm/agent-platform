@@ -717,7 +717,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.cluster-manager.gatedValues[1] | string | `"clusterManager"` |  |
 | components.workspace-manager.chart | string | `"workspace-manager"` |  |
 | components.workspace-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.workspace-manager.versionRange | string | `">=0.20.0 <0.21.0"` |  |
+| components.workspace-manager.versionRange | string | `">=0.21.0-rc.2 <0.22.0-0"` |  |
 | components.workspace-manager.valuesFrom | string | `"workspace-manager"` |  |
 | components.workspace-manager.dependsOn[0] | string | `"muster"` |  |
 | components.workspace-manager.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
@@ -731,7 +731,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.workspace-manager.omitEmptyKeys[3] | string | `"muster.mcpServer.auth.provider"` |  |
 | components.workspace-manager.omitEmptyKeys[4] | string | `"muster.mcpServer.auth.authorizationServer"` |  |
 | components.workspace-manager.omitEmptyKeys[5] | string | `"sync.cycle"` |  |
-| components.workspace-manager.omitEmptyKeys[6] | string | `"sessions.cleanupAfter"` |  |
+| components.workspace-manager.omitEmptyKeys[6] | string | `"sessions.unknownTtl"` |  |
 | components.workspace-manager.omitEmptyKeys[7] | string | `"storage.sizing.factor"` |  |
 | components.workspace-manager.omitEmptyKeys[8] | string | `"storage.sizing.headroom"` |  |
 | components.workspace-manager.omitEmptyKeys[9] | string | `"storage.sizing.maxSize"` |  |
@@ -755,7 +755,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.connector-manager.gatedRoster | bool | `true` |  |
 | components.agent-platform-operator.chart | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-operator.versionRange | string | `">=0.10.0-0 <0.11.0-0"` |  |
+| components.agent-platform-operator.versionRange | string | `">=0.10.0-rc.1 <0.11.0-0"` |  |
 | components.agent-platform-operator.valuesFrom | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
 | components.agent-platform-operator.gatedRoster | bool | `true` |  |
@@ -1846,7 +1846,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | workspace-manager.providers | list | `[]` |  |
 | workspace-manager.grant.signingKey | object | `{}` |  |
 | workspace-manager.sync.cycle | string | `""` |  |
-| workspace-manager.sessions.cleanupAfter | string | `""` |  |
+| workspace-manager.sessions.unknownTtl | string | `""` |  |
 | workspace-manager.storage.sizing.factor | string | `""` |  |
 | workspace-manager.storage.sizing.headroom | string | `""` |  |
 | workspace-manager.storage.sizing.maxSize | string | `""` |  |

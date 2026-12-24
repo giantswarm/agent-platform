@@ -114,7 +114,7 @@ def main() -> None:
     c = controller([*ON, *WORKSPACES])
     expect(c["image"]["repository"], REPOSITORY, "on by default: the controller runs the binary the kagent line publishes")
     want = {
-        "oidcIssuers": [{"issuer": "https://dex.ci.example.com", "jwksURL": ka.DEX_KEYS, "audiences": ["platform"]}],
+        "oidcIssuers": [{"issuer": "https://dex.ci.example.com", "jwks_url": ka.DEX_KEYS, "audiences": ["platform"]}],
         "oidcUsernameClaim": "email",
         "oidcGroupsClaim": "groups",
         "oidcUsernamePrefix": "",
@@ -135,7 +135,7 @@ def main() -> None:
 
     expect(config(["--set", f"{ka.AUTH}.audiences={{portal,kagent-cli}}"])["oidcIssuers"][0]["audiences"], ["portal", "kagent-cli"],
            "the extensions binary receives the native controller's explicit trust set")
-    own_issuers = [{"issuer": "https://own.example.com", "audiences": ["own-client"], "jwksURL": "https://own.example.com/keys"}]
+    own_issuers = [{"issuer": "https://own.example.com", "audiences": ["own-client"], "jwks_url": "https://own.example.com/keys"}]
     own = config(["--set-json", "kagent.controller.extensionsConfig=" + json.dumps({"oidcIssuers": own_issuers, "logLevel": "debug"})])
     expect((own["oidcIssuers"], own["logLevel"], own["machineAudience"]), (own_issuers, "debug", "kagent"),
            "an own key of kagent.controller.extensionsConfig wins, the derived ones stay")

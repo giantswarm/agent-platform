@@ -11,12 +11,8 @@ through kagent (ListSubstrateActors), which reviews `list` on
 substrateactors.api.kagent.dev per namespace and leaves out the actors of a
 namespace it refuses: the grant is cluster-wide, so an organization that still
 has actors never looks empty and its snapshots are not deleted under them. The `delete` is for kagent's review of a delete of another
-creator's session: kagent's session service deletes only the caller's own
-sessions for any caller but its control plane today, so the operator's
-erasure stops at that step until kagent reviews such a delete as a
-cluster-wide `delete` here: giantswarm/kagent-extensions#27. The erasure of
-an organization with a person's session works once that change ships in the
-kagent line. From agent-platform-operator 0.4.0 the worker replica rule lists
+creator's session, which it admits for a cluster-wide `delete` only
+(giantswarm/kagent-extensions#27). From agent-platform-operator 0.4.0 the worker replica rule lists
 the same way whether an organization with a ModelConfig and no Agent has a
 session (agent-platform-operator#50), so live organizations need the `list`
 too.
