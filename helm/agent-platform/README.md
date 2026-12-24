@@ -1121,6 +1121,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agent-platform-mcps.mcpServers | map or list | `nil` | MCP servers keyed by name on a compatible MCP chart, or supplied as a legacy list. Required per entry: cluster, group, url. See the child chart for per-entry auth. Example:   mcpServers:     - cluster: <cluster>       group: kubernetes       url: https://example.com/mcp |
 | kagent.fullnameOverride | string | `"kagent"` |  |
 | kagent.registry | string | `"gsoci.azurecr.io"` |  |
+| kagent.config.server.auth.mode | string | `"trusted-proxy"` |  |
 | kagent.config.runtimeDefaults.memory | string | `"2Gi"` |  |
 | kagent.config.sessions.automaticRecovery | bool | `true` |  |
 | kagent.config.sessions.idleTtl | string | `"1209600s"` |  |

@@ -662,6 +662,9 @@ spec:
           secure: false
         runtimeDefaults:
           memory: 2Gi
+        server:
+          auth:
+            mode: trusted-proxy
         sessions:
           automaticRecovery: true
           idleTtl: 1209600s
@@ -730,7 +733,7 @@ spec:
           enabled: true
           unhealthyPodEvictionPolicy: AlwaysAllow
         podAnnotations:
-          checksum/kagent-extensions: caaa18b3a404966b27e42f47ebcce12614905b33bdaffc84adecb7f1113f21fd
+          checksum/kagent-extensions: 769dc68646799de3cdffe18b1a883b995af882f8a4cfd2bc8b5fa0e59b7034ac
           karpenter.sh/do-not-disrupt: "true"
         resources:
           limits:
@@ -2231,6 +2234,9 @@ spec:
         secure: false
       runtimeDefaults:
         memory: 2Gi
+      server:
+        auth:
+          mode: trusted-proxy
       sessions:
         automaticRecovery: true
         idleTtl: 1209600s
@@ -2255,7 +2261,7 @@ spec:
         enabled: true
         unhealthyPodEvictionPolicy: AlwaysAllow
       podAnnotations:
-        checksum/kagent-extensions: caaa18b3a404966b27e42f47ebcce12614905b33bdaffc84adecb7f1113f21fd
+        checksum/kagent-extensions: 769dc68646799de3cdffe18b1a883b995af882f8a4cfd2bc8b5fa0e59b7034ac
         karpenter.sh/do-not-disrupt: "true"
       resources:
         limits:

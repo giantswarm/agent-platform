@@ -851,6 +851,9 @@ spec:
           secure: false
         runtimeDefaults:
           memory: 2Gi
+        server:
+          auth:
+            mode: trusted-proxy
         sessions:
           automaticRecovery: true
           idleTtl: 1209600s

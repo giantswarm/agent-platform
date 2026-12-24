@@ -3537,10 +3537,16 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # namespace, the listeners and the Secret paths; the meta chart derives
   # database.readWrite/owner roles, sessions.admission.jwt,
   # sessions.toolImageRepositories, gateway.publicUrl and telemetry
-  # (agent-platform.componentDerivedValues). server.auth is not set: the
-  # kagent-extensions binary authenticates from the bearer token alone, and
-  # refuses to start with server.auth.serviceAccount set.
+  # (agent-platform.componentDerivedValues). The kagent-extensions binary
+  # authenticates from the bearer token alone and refuses to start with
+  # server.auth.serviceAccount set.
   config:  # @schema additionalProperties: true
+    # trusted-proxy makes the kagent chart turn off tool discovery for its own
+    # RemoteMCPServer kagent-api, whose endpoint answers no call without a
+    # token. The line's own controller authenticates in this mode as well.
+    server:
+      auth:
+        mode: trusted-proxy
     # Each actor's sandbox limit, which kagent compiles into every agent
     # revision. Substrate books the whole limit on a worker, whose capacity is
     # its own limits.memory less 64Mi: keep
