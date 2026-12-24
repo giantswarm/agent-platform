@@ -5067,9 +5067,9 @@ release receives them (an own value, else the derived one):
   controller.authorization's groupsClaim, usernamePrefix and groupsPrefix;
 - namespaceSelector and includeNamespaces: the namespaces a collection read
   ranges over;
-- machineCallers: workspace-manager's ServiceAccount while workspaces are on,
+- allowedServiceAccounts: workspace-manager's ServiceAccount while workspaces are on,
   agent-platform-operator's while organizations are on, with the audience of
-  their token (machineAudience, serviceAccountTokenAudience); sessionReader:
+  their token (serviceAccountAudience, serviceAccountTokenAudience); sessionReader:
   klaus-gateway's ServiceAccount while refusal notices are on;
 - chartRelease: the floor of components.kagent.versionRange.
 The connectivity release grants the controller its TokenReviews and
@@ -5138,8 +5138,8 @@ binary's releases, and each accepts the proto name. */ -}}
   "authorizationMode" "kubernetes"
   "namespaceSelector" (toString (dig "namespaceSelector" "" $authz))
   "includeNamespaces" (dig "includeNamespaces" list $authz)
-  "machineAudience" (include "agent-platform.kagent.tokenAudience" .)
-  "machineCallers" $callers
+  "serviceAccountAudience" (include "agent-platform.kagent.tokenAudience" .)
+  "allowedServiceAccounts" $callers
   "sessionReader" (toString (dig "sessionReaderServiceAccount" "" $authz))
   "chartRelease" (include "agent-platform.semverRangeFloor" $range) | toJson -}}
 {{- end -}}

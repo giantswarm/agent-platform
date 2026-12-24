@@ -3,7 +3,7 @@ agent-platform-operator erases a deleted organization's kagent sessions: it
 lists every creator's Sessions (ListSessions with all_creators) and deletes
 each (DeleteSession), as its own ServiceAccount with a projected token of
 kagent's machine audience, which the kagent-extensions controller admits as a
-machine caller (machineCallers in its extensions.yaml) and reviews the
+machine caller (allowedServiceAccounts in its extensions.yaml) and reviews the
 listing of as `list` on sessions.api.kagent.dev with no namespace. No tenant
 role grants it: the list carries the Session names of
 every tenant. The operator then lists the organization's Substrate actors
