@@ -385,7 +385,7 @@ def main(meta: str, connectivity: str) -> int:
             # machine caller (tests/verify-kagent-extensions.py pins it): the
             # connectivity release's extensions.yaml, whose checksum restarts
             # the controller.
-            callers = block(block(block(block(conn_on, "kagent", 4), "controller", 6), "extensionsConfig", 8), "machineCallers", 10)
+            callers = block(block(block(block(conn_on, "kagent", 4), "controller", 6), "extensionsConfig", 8), "allowedServiceAccounts", 10)
             if not re.search(r"^\s+- \S+/workspace-manager$", callers, re.M):
                 fail(f"switching workspaces on did not make workspace-manager the binary's machine caller:\n{callers}")
             checksum = re.compile(r"^(\s+checksum/kagent-extensions: )(\S+)$", re.M)

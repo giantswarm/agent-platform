@@ -15,7 +15,7 @@ Each case pins one property:
   the derived egressService, kagentTarget and kagentAudience, and its own keys
   (agentURLTemplate) beside them; the controller's binary admits
   agent-platform/klaus-gateway as its session reader with the token audience
-  (machineAudience in extensions.yaml), the connectivity release admits
+  (serviceAccountAudience in extensions.yaml), the connectivity release admits
   klaus-gateway's pods to its API port (kagent.controller.networkPolicy.from)
   and opens the
   gateway's egress to atenet-egress's stats port and the controller's API
@@ -183,7 +183,7 @@ def main() -> None:
            "floor raised: the klaus-gateway release runs the notices with the derived targets and its own keys")
     expect((reader, peer, conn), (READER, True, True),
            "floor raised: the controller admits klaus-gateway as session reader and to its API port, connectivity on")
-    expect(binary_config(docs).get("machineAudience"), "kagent",
+    expect(binary_config(docs).get("serviceAccountAudience"), "kagent",
            "floor raised: the controller's TokenReview audience is the gateway's token audience")
     for flavor in ("kubernetes", "cilium"):
         cdocs = connectivity(render(["--set", f"networkPolicy.flavor={flavor}"], floors=True))
