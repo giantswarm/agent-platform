@@ -52,7 +52,7 @@ components:
   klaus-gateway:                 { versionRange: "5.0.0-rc.1" }
   agent-sandbox:                 { versionRange: "0.2.31" }
   dicebear:                      { versionRange: "0.3.10" }
-  model-manager:                 { versionRange: "2.0.0" }
+  model-manager:                 { versionRange: "2.2.0-rc.40" }
   credential-api:                { versionRange: "0.11.0" }
   agent-manager:                 { versionRange: "5.0.0-rc.94" }
   # The default agent (components.default-agent): the agent chart.
@@ -76,7 +76,7 @@ components:
   # installation turns them on). Snapshot of the agent-platform-standalone
   # chart's tested pins on 2026-09-08; the kserve charts move together (one
   # upstream repository).
-  backstage:                     { versionRange: "3.68.0-rc.1" }
+  backstage:                     { versionRange: "3.73.0-rc.1" }
   mcp-kubernetes:                { versionRange: "1.16.0" }
   cloudnative-pg:                { versionRange: "0.29.0" }
   kserve-llmisvc-crd:            { versionRange: "0.7.1" }
