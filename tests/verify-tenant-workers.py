@@ -320,7 +320,7 @@ EGRESS_POLICIES = ("agent-platform-tenant-egress-credentials", "agent-platform-t
                    "agent-platform-tenant-credential-kind-names", "agent-platform-tenant-credential-kind-names-warn")
 # A tenant's own ModelConfig (giantswarm/agent-platform#759) selects the label
 # with kagent and agentPlatformOrganizations on; verify-tenant-modelconfigs asserts it.
-# So does the RemoteMCPServer audit (giantswarm/giantswarm#39598); verify-remotemcpserver-target asserts it.
+# So does the RemoteMCPServer policy (giantswarm/giantswarm#39276); verify-remotemcpserver-target asserts it.
 MODEL_POLICIES = {("ValidatingAdmissionPolicy", "agent-platform-tenant-model-routing"),
                   ("ValidatingAdmissionPolicy", "agent-platform-tenant-remotemcpserver-target"),
                   ("ValidatingAdmissionPolicy", "agent-platform-tenant-secret-creation"),

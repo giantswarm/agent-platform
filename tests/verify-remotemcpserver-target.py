@@ -1,30 +1,27 @@
 #!/usr/bin/env python3
 """Assert agent-platform-tenant-remotemcpserver-target on a local API server
-(connector-manager plan, slice 10a; giantswarm/giantswarm#39598).
+(connector-manager plan, slice 10; giantswarm/giantswarm#39276).
 
 The connectivity chart renders the policy with kagent and
 agentPlatformOrganizations.enabled, and none with the organizations off. With
 muster in the kagent namespace (components.muster.inKagentNamespace), the
 meta chart gives the connectivity release (muster.mcpUrl) the muster URL that
 agent-manager gives every agent, and the policy compares with it. On a local API server
-(tests/apiserver.py, with the audit log on at Metadata for RemoteMCPServers,
-kagent's RemoteMCPServer CRD at the floor of components.kagent-crds.versionRange),
-every write below is admitted, since the binding audits and warns only:
+(tests/apiserver.py, with kagent's RemoteMCPServer CRD at the floor of
+components.kagent-crds.versionRange):
 
 - in an organization namespace, a RemoteMCPServer at muster's URL with a
-  literal X-Muster-Toolset header gets no warning and no audit annotation;
+  literal X-Muster-Toolset header is admitted;
 - one at another URL (an external host, muster's host on another port or
   scheme, a URL without a scheme) or with a headersFrom value from a Secret or
-  a ConfigMap gets the policy's warning and its validation_failure audit
-  annotation, with the policy's own message, never an evaluation error;
+  a ConfigMap is refused with the policy's own message, never an evaluation
+  error;
 - in the kagent namespace, labelled as an organization's too, the kagent
-  controller's endpoint gets no warning;
-- an update that moves a RemoteMCPServer at muster to another URL is flagged;
-- a flagged RemoteMCPServer being deleted has its finalizer removed with no
-  warning, and a change of its spec.url is flagged.
-
-The API server's apiserver_validating_admission_policy_check_total then counts
-the policy with enforcement_action "audit", the series an alert reads.
+  controller's endpoint is admitted;
+- an update that moves a RemoteMCPServer at muster to another URL is refused;
+- one written before the policy can be moved to muster and deleted; while it
+  is being deleted its finalizer can be removed, and a change of its spec.url
+  is refused.
 
 Needs helm (gsoci.azurecr.io), openssl, PyYAML and github.com on the first
 run (the envtest binaries). HELM selects the binary.
@@ -36,7 +33,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 
 import yaml
 
@@ -50,7 +46,6 @@ ORG = "agents-acme"
 LABEL = "agent-platform.giantswarm.io/organization"
 MUSTER = "http://muster.agent-platform.svc.cluster.local:8090/mcp"
 TOOLSET = [{"name": "X-Muster-Toolset", "value": "default"}]
-FAILURE = "validation.policy.admission.k8s.io/validation_failure"
 CRD = "remotemcpservers.api.kagent.dev"
 BASE = [
     "--namespace", "agent-platform",
@@ -67,10 +62,6 @@ BASE = [
     "-f", os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "organizations-operator-values.yaml"),
 ]
 ORGS = ["--set", "agentPlatformOrganizations.enabled=true", "--set", "kagent.fluxServiceAccountName=kagent-flux"]
-AUDIT_POLICY = {"apiVersion": "audit.k8s.io/v1", "kind": "Policy", "omitStages": ["RequestReceived"],
-                "rules": [{"level": "Metadata", "resources": [{"group": "api.kagent.dev", "resources": ["remotemcpservers"]}]},
-                          {"level": "None"}]}
-
 API = None
 results = []
 
@@ -166,40 +157,36 @@ def server(name, ns, url, headers=None, finalizers=None):
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "RemoteMCPServer", "metadata": meta, "spec": spec}
 
 
-def annotations(ns, name, verb):
-    """The audit annotations of the request's events (the log is written as
-    the request completes: wait for the event a short while)."""
-    deadline = time.time() + 10
-    while True:
-        events = [e for e in API.audit_events()
-                  if e.get("verb") == verb and e.get("stage") == "ResponseComplete"
-                  and e.get("objectRef", {}).get("namespace") == ns and e.get("objectRef", {}).get("name") == name]
-        if events or time.time() > deadline:
-            return [e.get("annotations") or {} for e in events]
-        time.sleep(0.2)
-
-
-def case(name, ns, obj_name, verb, rc_out, flagged):
+def case(name, rc_out, refused):
     rc, out = rc_out
-    warned = f"Validation failed for ValidatingAdmissionPolicy '{POLICY}'" in out
-    audited = [a for a in annotations(ns, obj_name, verb) if f'"policy":"{POLICY}"' in a.get(FAILURE, "")]
-    clean = "failed expression" not in out and "resulted in error" not in out and "Written by" in out if flagged else True
-    ok = rc == 0 and warned == flagged and bool(audited) == flagged and clean
+    denied = f"ValidatingAdmissionPolicy '{POLICY}'" in out and "denied request" in out
+    clean = "failed expression" not in out and "resulted in error" not in out and "Written by" in out if refused else True
+    ok = (rc != 0) == refused and denied == refused and clean
     results.append((ok, name))
     last = out.strip().splitlines()[-1] if out.strip() else ""
-    print(("ok:  " if ok else "FAIL:"), name, f"| rc={rc} warned={warned} audited={bool(audited)} |", last)
+    print(("ok:  " if ok else "FAIL:"), name, f"| rc={rc} denied={denied} |", last)
 
 
-def create(name, obj, flagged):
-    case(name, obj["metadata"]["namespace"], obj["metadata"]["name"], "create",
-         kubectl(["create", "--dry-run=server", "-f", "-"], yaml.safe_dump(obj), as_="alice", groups=("system:masters",)),
-         flagged)
+def create(name, obj, refused):
+    case(name, kubectl(["create", "--dry-run=server", "-f", "-"], yaml.safe_dump(obj), as_="alice", groups=("system:masters",)), refused)
+
+
+def patch(name, obj_name, body, refused, kind="merge", dry_run=True):
+    case(name, kubectl(["patch", CRD, obj_name, "-n", ORG, f"--type={kind}", *(["--dry-run=server"] if dry_run else []),
+                        "-p", json.dumps(body)]), refused)
 
 
 def fixtures():
     for ns in (ORG, KAGENT):
         # kagent carries the organization label too: the policy leaves it out by name.
         apply({"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns, "labels": {LABEL: ns}}})
+
+
+def before():
+    """RemoteMCPServers at an external URL, written before the policy."""
+    for name, finalizers in (("old", None), ("leaving", ["example.com/hold"]), ("leaving-changed", ["example.com/hold"])):
+        must(kubectl(["create", "-f", "-"], yaml.safe_dump(server(name, ORG, "https://mcp.example.com/mcp", finalizers=finalizers))),
+             f"create the RemoteMCPServer {name}")
 
 
 def install(objs):
@@ -209,43 +196,31 @@ def install(objs):
 
 
 def prove():
-    create("an organization's RemoteMCPServer at muster with a literal toolset header passes",
-           server("muster", ORG, MUSTER, TOOLSET), flagged=False)
+    create("an organization's RemoteMCPServer at muster with a literal toolset header is admitted",
+           server("muster", ORG, MUSTER, TOOLSET), refused=False)
     for n, url in enumerate(["https://mcp.example.com/mcp", "http://muster.agent-platform.svc.cluster.local:8091/mcp",
                              "https://muster.agent-platform.svc.cluster.local:8090/mcp",
                              "http://muster.agent-platform.svc:8090/mcp", "muster.agent-platform.svc.cluster.local:8090/mcp"]):
-        create(f"an organization's RemoteMCPServer at {url} is flagged", server(f"url-{n}", ORG, url, TOOLSET), flagged=True)
+        create(f"an organization's RemoteMCPServer at {url} is refused", server(f"url-{n}", ORG, url, TOOLSET), refused=True)
     for kind in ("Secret", "ConfigMap"):
         headers = TOOLSET + [{"name": "Authorization", "valueFrom": {"type": kind, "name": "tenant-credential-x", "key": "k"}}]
-        create(f"an organization's RemoteMCPServer at muster with a headersFrom {kind} is flagged",
-               server(f"from-{kind.lower()}", ORG, MUSTER, headers), flagged=True)
+        create(f"an organization's RemoteMCPServer at muster with a headersFrom {kind} is refused",
+               server(f"from-{kind.lower()}", ORG, MUSTER, headers), refused=True)
+    create("the kagent controller's endpoint in the kagent namespace is admitted",
+           server("kagent-tools", KAGENT, "http://kagent-controller.kagent.svc:8083/mcp"), refused=False)
+
+    elsewhere = {"spec": {"url": "https://other.example.com/mcp"}}
     must(kubectl(["create", "-f", "-"], yaml.safe_dump(server("moving", ORG, MUSTER, TOOLSET))), "create a RemoteMCPServer at muster")
-    case("an update that moves a RemoteMCPServer at muster to another URL is flagged", ORG, "moving", "patch",
-         kubectl(["patch", "remotemcpservers.api.kagent.dev", "moving", "-n", ORG, "--type=merge", "--dry-run=server",
-                  "-p", json.dumps({"spec": {"url": "https://mcp.example.com/mcp"}})]), flagged=True)
-    create("the kagent controller's endpoint in the kagent namespace passes",
-           server("kagent-tools", KAGENT, "http://kagent-controller.kagent.svc:8083/mcp"), flagged=False)
+    patch("an update that moves a RemoteMCPServer at muster to another URL is refused", "moving", elsewhere, refused=True)
+    patch("one written before the policy is refused another external URL", "old", elsewhere, refused=True)
+    patch("one written before the policy can be moved to muster", "old", {"spec": {"url": MUSTER}}, refused=False)
+    case("one written before the policy can be deleted", kubectl(["delete", CRD, "old", "-n", ORG]), refused=False)
 
-    # A flagged object is admitted; once deleted, its finalizer goes without a
-    # warning, and a spec change is still flagged. One object each: the audit
-    # events are told apart by object and verb.
     for name in ("leaving", "leaving-changed"):
-        must(kubectl(["create", "-f", "-"], yaml.safe_dump(server(name, ORG, "https://mcp.example.com/mcp", finalizers=["example.com/hold"]))),
-             f"create the deleting RemoteMCPServer {name}")
-        must(kubectl(["delete", "remotemcpservers.api.kagent.dev", name, "-n", ORG, "--wait=false"]), f"delete {name}")
-    case("a flagged RemoteMCPServer being deleted is flagged when its spec.url changes", ORG, "leaving-changed", "patch",
-         kubectl(["patch", "remotemcpservers.api.kagent.dev", "leaving-changed", "-n", ORG, "--type=merge", "--dry-run=server",
-                  "-p", json.dumps({"spec": {"url": "https://other.example.com/mcp"}})]), flagged=True)
-    case("a flagged RemoteMCPServer being deleted has its finalizer removed with no warning", ORG, "leaving", "patch",
-         kubectl(["patch", "remotemcpservers.api.kagent.dev", "leaving", "-n", ORG, "--type=json",
-                  "-p", json.dumps([{"op": "remove", "path": "/metadata/finalizers"}])]), flagged=False)
-
-    metrics = must(kubectl(["get", "--raw", "/metrics"]), "read the API server's metrics")
-    series = [line for line in metrics.splitlines() if line.startswith("apiserver_validating_admission_policy_check_total{")
-              and f'policy="{POLICY}"' in line and 'enforcement_action="audit"' in line]
-    ok = bool(series) and not any(f'enforcement_action="deny"' in line and f'policy="{POLICY}"' in line for line in metrics.splitlines())
-    results.append((ok, "the check counter counts the policy's audits and no denial"))
-    print(("ok:  " if ok else "FAIL:"), "the check counter counts the policy's audits and no denial |", series[:1])
+        must(kubectl(["delete", CRD, name, "-n", ORG, "--wait=false"]), f"delete {name}")
+    patch("one being deleted is refused a change of its spec.url", "leaving-changed", elsewhere, refused=True)
+    patch("one being deleted has its finalizer removed", "leaving", [{"op": "remove", "path": "/metadata/finalizers"}],
+          refused=False, kind="json", dry_run=False)
 
 
 def main():
@@ -254,11 +229,12 @@ def main():
     objs = check_render(chart)
     check_meta(meta, chart)
     crd = kagent_crd(meta)
-    API = APIServer(audit_policy=AUDIT_POLICY)
+    API = APIServer()
     try:
         apply(crd)
         must(kubectl(["wait", "--for=condition=Established", f"crd/{CRD}", "--timeout=60s"]), "wait for the CRD")
         fixtures()
+        before()
         install(objs)
         prove()
     finally:
