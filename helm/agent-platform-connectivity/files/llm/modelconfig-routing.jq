@@ -1,5 +1,5 @@
-# The ModelConfigs of the kagent namespace, reconciled to llmRouting: one merge
-# patch per ModelConfig that needs one, as {name, patch} lines (jq -c).
+# The ModelConfigs of one namespace, reconciled to llmRouting: one merge patch
+# per ModelConfig that needs one, as {name, patch} lines (jq -c).
 #
 # Input: kubectl get modelconfigs -o json. Arguments:
 #   $mode    on | off: llmRouting.enabled
@@ -8,6 +8,7 @@
 #   $origin  the listener origin (agent-platform.llmBaseUrl); an OpenAI
 #            ModelConfig reaches it at $origin/v1
 #   $mark    the annotation that records the baseUrl the chart wrote
+#   $scope   platform | organization: the kind of namespace read
 #
 # A baseUrl belongs to the chart when it equals the mark, or, unmarked, is the
 # listener URL on an object Helm does not manage: what the
@@ -21,6 +22,11 @@
 # chart baseUrl becomes the current listener URL, marked. A ModelConfig without
 # a baseUrl stays as it is: the policy routes it at its next write, and the
 # cutover of the default ModelConfig stays the second step of the README.
+#
+# In an organization namespace a ModelConfig of a served provider names the
+# listener or is refused (agent-platform-tenant-model-routing), so a chart
+# baseUrl there only ever moves to the current listener URL; one the listener
+# does not serve stays as it is, since taking its baseUrl off would be refused.
 #
 # No single quote anywhere in this file: the hook passes it to jq inside one.
 
@@ -39,5 +45,6 @@ def listenerUrl: $origin + (if ascii_downcase == "openai" then "/v1" else "" end
 | ((.spec.openAI.credentialType // "") == "chatgptOAuth") as $chatgpt
 | (if $mode == "on" and ($chatgpt | not) and any($served[]; . == ($provider | ascii_downcase)) then ($provider | listenerUrl) else null end) as $want
 | select($chart and ($want != $current or $marked == null))
+| select($scope == "platform" or $want != null)
 | $want
 | {name: $mc.metadata.name, patch: {metadata: {resourceVersion: $mc.metadata.resourceVersion, annotations: {($mark): .}}, spec: {($key): {baseUrl: .}}}}

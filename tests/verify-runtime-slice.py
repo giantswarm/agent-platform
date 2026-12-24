@@ -6,7 +6,7 @@ release that runs agents on a workload cluster managed from the installation.
 Each case pins one property the slice relies on:
 
 - the profile renders exactly the runtime component set — kagent-crds,
-  substrate-crds, substrate, kagent, cloudnative-pg (their database's operator),
+  substrate-crds, substrate-podcert, substrate, substrate-atelet, kagent, cloudnative-pg (their database's operator),
   agentgateway (the workload cluster runs no
   controller of its own) and the connectivity release; no muster, dicebear,
   valkey, Backstage, agent-manager, model-manager or MCP server, the engine off;
@@ -37,8 +37,10 @@ FLEET_APIS = ["--api-versions", "kyverno.io/v1", "--api-versions", "cilium.io/v2
 # The installation's platform inputs the profile is layered over.
 INSTALLATION = ["--namespace", "org-acme", "--set", "global.domain=wc01.example.com", "--set", "global.identity.issuerUrl=https://dex.mc.example.com",
                 "--set", "kagent.controller.auth.audiences[0]=agent-platform"]
-# google-access-token-credential-provider follows kagent like the Substrate entries.
-RUNTIME = {"kagent-crds", "substrate-crds", "substrate", "google-access-token-credential-provider", "kagent", "cloudnative-pg", "agentgateway", "agent-platform-connectivity"}
+# google-access-token-credential-provider follows kagent like the Substrate
+# entries; Substrate 2.0 is four releases (substrate-podcert, substrate,
+# substrate-atelet, substrate-crds).
+RUNTIME = {"kagent-crds", "substrate-crds", "substrate-podcert", "substrate", "substrate-atelet", "google-access-token-credential-provider", "kagent", "cloudnative-pg", "agentgateway", "agent-platform-connectivity"}
 KUBECONFIG = "wc01-kubeconfig"
 SNAPSHOTS = "s3://<bucket>/<cluster>"
 

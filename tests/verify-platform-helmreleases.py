@@ -81,7 +81,7 @@ def render(chart, *extra, fails=None):
     """fails: the render must fail with this text in its error."""
     r = subprocess.run([HELM, "template", "t", chart, "--namespace", "agent-platform",
                         "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                        "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+                        "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
                         "--set", "components.agent-manager.enabled=true", "--set", "agent-manager.oauth.enabled=false",
                         "--set", f"agent-manager.skills.gitAuthSecretName={SKILLS}",
                         "--set", f"agent-manager.skills.previousGitAuthSecretNames[0]={SKILLS_OLD}", *extra],

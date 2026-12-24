@@ -19,8 +19,9 @@
 # kagent and kagent-crds pin the SAME release of the kagent line (one build;
 # the chart carries its own image tag and Go ADK digest, nothing in values.yaml
 # names them). substrate and substrate-crds pin the SAME release of the
-# Substrate line; the pin is also the worker image the kagent WorkerPool runs:
-# the meta chart derives ateom-gvisor:<this pin> for the kagent release, so the
+# Substrate line, and so do substrate-podcert and substrate-atelet; the pin is
+# also the worker image the kagent WorkerPool runs: the meta chart derives
+# ateworker-gvisor:<this pin> for the kagent release, so the
 # kagent pin may move on its own — the worker never follows a kagent build's
 # stamp (giantswarm/agent-platform#466).
 # agent-platform-connectivity is NOT pinned here and must not be: it is
@@ -37,29 +38,31 @@ gitops:
   interval: 30m
 
 components:
-  muster:                        { versionRange: "5.80.1" }
-  agentgateway:                  { versionRange: "2.8.25" }
+  muster:                        { versionRange: "5.81.0-rc.2" }
+  agentgateway:                  { versionRange: "2.9.0-rc.1" }
   valkey:                        { versionRange: "0.4.22" }
   agent-platform-mcps:         { versionRange: "0.18.0" }
-  kagent:                        { versionRange: "1.34.0" }
-  kagent-crds:                   { versionRange: "1.34.0" }
-  substrate:                     { versionRange: "1.18.0" }
-  substrate-crds:                { versionRange: "1.18.0" }
+  kagent:                        { versionRange: "2.0.0" }
+  kagent-crds:                   { versionRange: "2.0.0" }
+  substrate:                     { versionRange: "2.0.0" }
+  substrate-crds:                { versionRange: "2.0.0" }
+  substrate-podcert:             { versionRange: "2.0.0" }
+  substrate-atelet:              { versionRange: "2.0.0" }
   google-access-token-credential-provider: { versionRange: "0.3.0" }
-  klaus-gateway:                 { versionRange: "4.23.0" }
+  klaus-gateway:                 { versionRange: "5.0.0-rc.1" }
   agent-sandbox:                 { versionRange: "0.2.31" }
   dicebear:                      { versionRange: "0.3.10" }
-  model-manager:                 { versionRange: "2.0.0" }
+  model-manager:                 { versionRange: "2.2.0-rc.40" }
   credential-api:                { versionRange: "0.11.0" }
-  agent-manager:                 { versionRange: "4.12.0" }
+  agent-manager:                 { versionRange: "5.0.0-rc.94" }
   # The default agent (components.default-agent): the agent chart.
-  default-agent:       { versionRange: "2.6.0" }
+  default-agent:       { versionRange: "4.0.0" }
   vm-manager:                    { versionRange: "0.30.0" }
   # The cluster write surface (components.cluster-manager, off by default).
   cluster-manager:               { versionRange: "0.40.0" }
   # The workspace surface (components.workspace-manager, follows
   # workspaces.enabled, off by default).
-  workspace-manager:             { versionRange: "0.20.0" }
+  workspace-manager:             { versionRange: "0.21.0-rc.2" }
   # The toolchain surface (components.toolchain-manager, off by default).
   toolchain-manager:             { versionRange: "0.8.0" }
   # The connector surface (components.connector-manager, off by default).
@@ -68,12 +71,12 @@ components:
   skill-manager:                 { versionRange: "0.8.0" }
   # The organizations' operator (components.agent-platform-operator, follows
   # agentPlatformOrganizations.enabled, off by default).
-  agent-platform-operator:       { versionRange: "0.8.0" }
+  agent-platform-operator:       { versionRange: "0.10.0-rc.1" }
   # The standalone chart's extras (off by default; the pins apply when an
   # installation turns them on). Snapshot of the agent-platform-standalone
   # chart's tested pins on 2026-09-08; the kserve charts move together (one
   # upstream repository).
-  backstage:                     { versionRange: "2.68.0" }
+  backstage:                     { versionRange: "3.73.0-rc.1" }
   mcp-kubernetes:                { versionRange: "1.16.0" }
   cloudnative-pg:                { versionRange: "0.29.0" }
   kserve-llmisvc-crd:            { versionRange: "0.7.1" }

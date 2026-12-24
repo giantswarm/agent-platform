@@ -26,8 +26,9 @@ Render checks, on the meta chart with the organizations on and the CI shape
   hands it, renders that ClusterRole with exactly one rule, get on
   helm.toolkit.fluxcd.io helmreleases;
 - the pair follows the tool approval agent-manager's release gets: absent with
-  muster off (the derived value false) and with an own
-  agent-manager.muster.toolApproval.enabled false, present with an own true;
+  muster off (the derived value false), present with an own true; an own
+  agent-manager.muster.toolApproval.enabled false with muster on is refused
+  by the 4.x line;
   absent with an agent-manager floor below 4.1.6 (whose agent-manager reads
   the RemoteMCPServer with the reader that read the release and starts the
   Session without the valuesFrom check), with agent-manager off, with a remote
@@ -45,6 +46,12 @@ Render checks, on the meta chart with the organizations on and the CI shape
 Needs PyYAML. HELM selects the binary.
 
 Usage: verify-approval-reader.py META_CHART CONNECTIVITY_CHART
+
+An agent-manager below agent-platform.agentManager.agentChartV4Floor cannot
+render on the agent chart 4.x line: the meta chart renders here run on a copy
+whose line floors admit the older agent-manager ranges these checks pin
+(chart_line_floors.line_floor_copy), so their feature floors are what the
+render reads.
 """
 
 import os
@@ -53,6 +60,8 @@ import sys
 import tempfile
 
 import yaml
+
+from chart_line_floors import line_floor_copy
 
 HELM = os.environ.get("HELM", "helm")
 RELEASE_NS = "agent-platform"
@@ -128,6 +137,7 @@ def connectivity(conn, values, *extra):
 
 def main():
     chart, conn = sys.argv[1:3]
+    chart = line_floor_copy(chart)
 
     on = releases(meta(chart, *ON), "on")
     entry, derived = pair_of(on)
@@ -148,7 +158,6 @@ def main():
     # Each with the tool approval agent-manager's release gets (None: no release).
     for what, extra, prefix, ta in (
             ("muster off (agent-manager's derived tool approval false)", ["--set", "components.muster.enabled=false"], "", False),
-            ("an own agent-manager.muster.toolApproval.enabled false", ["--set", "agent-manager.muster.toolApproval.enabled=false"], "", False),
             ("agent-manager's floor 4.1.5", ["--set", "components.agent-manager.versionRange=>=4.1.5 <5.0.0"], "", True),
             ("agent-manager off", ["--set", "components.agent-manager.enabled=false"], "", None),
             ("a remote target", ["--set", "gitops.target.kubeConfig.secretRef.name=wc-kubeconfig", "--set", "gitops.target.name=wc",
@@ -156,6 +165,9 @@ def main():
         rel = releases(meta(chart, *ON, *extra), what, prefix)
         check(pair_of(rel) == (None, None) and tool_approval(rel) is ta,
               f"{what}: tool approval {ta}, no entry in the operator's list, no pair on the connectivity release ({pair_of(rel)}, {tool_approval(rel)})")
+    r = meta(chart, *ON, "--set", "agent-manager.muster.toolApproval.enabled=false")
+    check(r.returncode != 0 and "agent-manager.muster.toolApproval.enabled is false" in r.stderr,
+          f"an own agent-manager.muster.toolApproval.enabled false with muster on: the 4.x line refuses it ({r.stderr.strip()[-160:]})")
     off = releases(meta(chart), "organizations off")
     check("agent-platform-operator" not in off and (off["agent-platform-connectivity"]["values"].get("agentPlatformOrganizations") or {}).get("approvalReader") is None,
           "the organizations off: no operator, no pair on the connectivity release")

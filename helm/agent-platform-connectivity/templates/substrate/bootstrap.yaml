@@ -2,10 +2,11 @@
 The Agent Substrate bootstrap: what the substrate chart mounts but does not
 render, minted once by a pre-install / pre-upgrade hook Job and kept.
 
-  * the CA pools service-dns-ca-pool and pod-identity-ca-pool in
-    podcertificate-controller-system — the podcertificate-controller signs the
-    Substrate pods' PodCertificateRequests from them — and the two signers'
-    ClusterTrustBundles servicedns.podcert.ate.dev:identity:primary-bundle and
+  * the CA pools service-dns-ca-pool, pod-identity-ca-pool and postgres-ca-pool
+    in podcertificate-controller-system — the podcertificate-controller signs
+    the Substrate pods' PodCertificateRequests from them, the PostgreSQL client
+    certificates from the third, and does not start without all three — and
+    the first two signers' ClusterTrustBundles servicedns.podcert.ate.dev:identity:primary-bundle and
     podidentity.podcert.ate.dev:identity:primary-bundle, the roots of those
     pools as PEM, which every Substrate pod projects as its trust anchor for
     ate-api-server and its peers;
@@ -75,7 +76,7 @@ the default.
       "script" (include "agent-platform.substrate.bootstrap.namespaces" (dict "namespaces" (list $pcNs $ns)))) }}
 ---
 {{ include "agent-platform.hooks.job" (dict "root" $ "name" "substrate-bootstrap" "hook" "pre-install,pre-upgrade"
-      "about" (printf "mint the Agent Substrate CA/JWT pools and ate-api-server's authentication config in %s and %s when they are missing, keep them when they exist; publish the trust anchors derived from the pools (actor-id-ca-certs, the podcert signers' ClusterTrustBundles)" $ns $pcNs)
+      "about" (printf "mint the Agent Substrate CA/JWT pools in %s and %s when they are missing and keep them when they exist, write ate-api-server's authentication config when it differs; publish the trust anchors derived from the pools (actor-id-ca-certs, the podcert signers' ClusterTrustBundles)" $ns $pcNs)
       "init" (dict "name" "openssl" "image" (include "agent-platform.hooks.imageRef" .Values.hooks.opensslImage) "script" (include "agent-platform.substrate.bootstrap.mint" .))
       "memory" "256Mi"
       "script" (include "agent-platform.substrate.bootstrap.apply" (dict "root" $ "ns" $ns "pcNs" $pcNs))) }}
@@ -112,10 +113,11 @@ jwt_pool() {
 }
 ca_pool service-dns-ca-pool
 ca_pool pod-identity-ca-pool
+ca_pool postgres-ca-pool
 ca_pool actor-id-ca-pool
 ca_pool egress-mitm-ca-pool ec
 jwt_pool actor-id-jwt-pool
-echo "candidates minted for 4 CA pools and 1 JWT authority pool"
+echo "candidates minted for 5 CA pools and 1 JWT authority pool"
 {{- end -}}
 
 {{- /* The namespaces the bootstrap writes into: a Role cannot precede its
@@ -196,6 +198,7 @@ trust_bundle() {
 }
 ca_pool "$pc_ns" service-dns-ca-pool
 ca_pool "$pc_ns" pod-identity-ca-pool
+ca_pool "$pc_ns" postgres-ca-pool
 trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity
 trust_bundle "$pc_ns" pod-identity-ca-pool podidentity.podcert.ate.dev/identity
 jwt_pool "$ns" actor-id-jwt-pool
@@ -215,22 +218,23 @@ echo "trust anchor $ns/actor-id-ca-certs: $state (the active root of actor-id-ca
 issuer=$(kubectl get --raw /.well-known/openid-configuration | jq -r '.issuer // empty')
 [ -n "$issuer" ] || { echo "the apiserver's OpenID discovery document names no issuer"; exit 1; }
 {
-  printf 'actorIdentityJWTProvider: kubernetes\njwtProviders:\n- name: kubernetes\n  issuer: %s\n  audiences: [%s]\n' "$issuer" "$audience"
+  printf 'jwtProviders:\n- name: kubernetes\n  issuer: %s\n  audiences: [%s]\n' "$issuer" "$audience"
   case "$issuer" in
     https://kubernetes.default.svc|https://kubernetes.default.svc.cluster.local)
       printf '  certificateAuthorityFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt\n  discoveryTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token\n' ;;
   esac
 } > /tmp/authentication.yaml
-if kubectl -n "$ns" get configmap ate-api-authentication >/dev/null 2>&1; then
-  have=$(kubectl -n "$ns" get configmap ate-api-authentication -o jsonpath='{.data.authentication\.yaml}' | sed -n 's/^  issuer: //p' | head -1)
-  if [ "$have" = "$issuer" ]; then
-    echo "authentication config $ns/ate-api-authentication: present (issuer $issuer)"
-  else
-    echo "authentication config $ns/ate-api-authentication: present, kept — its issuer '$have' is not the apiserver's '$issuer'; ate-api-server reads it at start, rewrite it by hand if the apiserver's issuer changed"
-  fi
+# Substrate 2.x parses this file strictly, so a 1.x copy (which carried
+# actorIdentityJWTProvider) is rewritten, and so is one whose issuer the
+# apiserver no longer names.
+have=$(kubectl -n "$ns" get configmap ate-api-authentication -o jsonpath='{.data.authentication\.yaml}' 2>/dev/null || true)
+if [ "$have" = "$(cat /tmp/authentication.yaml)" ]; then
+  echo "authentication config $ns/ate-api-authentication: present (issuer $issuer)"
 else
-  kubectl -n "$ns" create configmap ate-api-authentication --from-file=authentication.yaml=/tmp/authentication.yaml >/dev/null
-  echo "authentication config $ns/ate-api-authentication: created (issuer $issuer, audience $audience)"
+  if [ -n "$have" ]; then state=rewritten; else state=created; fi
+  kubectl -n "$ns" create configmap ate-api-authentication --from-file=authentication.yaml=/tmp/authentication.yaml --dry-run=client -o yaml \
+    | kubectl apply --server-side --force-conflicts --field-manager=agent-platform-connectivity -f - >/dev/null
+  echo "authentication config $ns/ate-api-authentication: $state (issuer $issuer, audience $audience)"
 fi
 echo "Agent Substrate bootstrap complete"
 {{- end -}}

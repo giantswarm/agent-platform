@@ -533,11 +533,12 @@ components:  # @schema additionalProperties: true
     # names they had in muster's namespace, x_slack_<tool> and not
     # x_public-agents_slack_<tool>. An installation that holds a range below
     # it keeps the namespace in those names.
-    # Floor 5.80.1 (giantswarm/agent-platform#1452): muster logs in to the
-    # platform Valkey as a named ACL user (giantswarm/muster#2205), so an
-    # installation may declare valkey.valkey.auth.aclUsers.muster without a
-    # muster range of its own.
-    versionRange: ">=5.80.1 <6.0.0"
+    # Floor 5.81.0-rc.2 (kagent 2.0, giantswarm/giantswarm#39525): a session
+    # binding may leave out its providers (giantswarm/muster#2174), as
+    # agent-manager's kagent.api.v1 line sends it. The actor's EgressPolicy
+    # selects them, and the admission policies of the connectivity chart hold
+    # who writes one that sends a person's credential.
+    versionRange: ">=5.81.0-rc.2 <6.0.0-0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -622,9 +623,12 @@ components:  # @schema additionalProperties: true
     # (giantswarm/agentgateway#139), where the agentgateway block below sets the
     # controller's budget: through 2.8.24 that schema closed the block
     # (additionalProperties: false) and refused every key, so the release
-    # failed to render. Pin first: this floor moves with the release, and the
-    # values below only work above it.
-    versionRange: ">=2.8.25 <3.0.0"
+    # failed to render. The floor is 2.9.0-rc.1, the first packaging release on
+    # upstream v1.7.0 (giantswarm/agentgateway#142), the release the line's
+    # 2.7 controller and data plane below are built on and whose CRDs carry
+    # the fields that release reads. Pin first: this floor moves with the
+    # release, and the values below only work above it.
+    versionRange: ">=2.9.0-rc.1 <3.0.0-0"
     valuesFrom: agentgateway
     enabled: true
     # The slice profiles set this per target: on for a workload cluster, off
@@ -691,80 +695,23 @@ components:  # @schema additionalProperties: true
     # Upstream's chart shape: keys at the chart root, the CRDs as their own
     # chart (kagent-crds below), no values schema.
     repository: oci://gsoci.azurecr.io/giantswarm/kagent/helm
-    # The line's 1.0 releases. A patch of the line is carried patches or a
-    # rebuild on the same upstream pin and never changes a runtime contract
-    # (the Harness template's shape, the CRD fields this chart forwards); a
-    # re-pin onto another upstream release is at least a minor — so the ceiling
-    # is the next minor, and moving the floor is the re-pin. Flux resolves the
-    # range with Masterminds semver, which skips every prerelease while no bound
-    # of the range carries one — and evaluates them all as soon as one bound
-    # does — so the range carries no `-0`: `<1.1.0-0` would admit the line's
-    # 1.0.x-r588f3d76t… builds (the dev channel is a consumer's `-0` range
-    # plus a semverFilter, README "Dev channel"). The build's image tag and Go
-    # ADK digest travel inside
-    # the chart (stamped at publish), not here. Re-pinning the line is one
-    # values change: this range and kagent-crds' range move together, and the
-    # Substrate range follows when the line's own Substrate pin moves (README
-    # "Re-pinning the kagent line"). The floor is 1.0.3
-    # (giantswarm/kagent-upstream#81): the release whose ModelConfig carries
-    # spec.ollama.think, which model-manager writes on the Ollama models it
-    # wires that have the thinking capability, so their agents answer instead of
-    # thinking before every answer or replying with nothing. From 1.2.0 the
-    # chart takes its OTel settings in the SDK-spec shape kagent.otel below
-    # carries (otel.exporter.otlp, otel.traces, otel.logs); an older chart
-    # ignores them and exports nothing. From 1.13.0 a kagent.harnesses entry
-    # takes runtime: codex on the chart's codex-harness image
-    # (giantswarm/kagent-upstream#606). From 1.15.0 the controller compiles a
-    # workspace Session's provider hosts into credential URIs of
-    # kagent.controller.session.credentialAuthority (derived with the Session
-    # admission) and kagent-crds carries the EgressPolicy CRD the tenant
-    # admission matches: the workspace write path. From 1.17.0 it adds the
-    # installation's actor-JWT providers (kagent.controller.session
-    # .actorJWTProviders, derived for muster while muster trusts the actor
-    # JWT) to every grant-admitted Session, so its calls to muster carry the
-    # Session Actor's JWT. From 1.18.0 the A2A gateway names a turn's
-    # actor-JWT hosts to the runtime, and the claude Harness sends muster a
-    # placeholder the egress gateway replaces, holding no caller bearer for a
-    # turn whose every MCP server is on such a host, and the claude, codex and
-    # omp Harnesses commit as the person of the turn. From 1.19.0 the
-    # controller's kubernetes authorization mode authenticates a
-    # ServiceAccount token with a TokenReview and reviews every creator's
-    # Session list as cluster-wide `list` on sessions.api.kagent.dev
-    # (giantswarm/kagent-upstream#633), so workspace-manager passes the
-    # authorizer this chart turns on (kagent.controller.authorization). From
-    # 1.20.0 one ServiceAccount reads any Session by ID (klaus-gateway's, for
-    # its egress refusal notices: klausGateway.refusals turns on at this
-    # floor), an EgressPolicy takes tls://host:port destinations, the claude
-    # Harness reaches actor-JWT hosts without the forwarder, and a Session
-    # without a workspace lists the actor-JWT providers when its creator binds
-    # its actor (agent-manager's start_session, 2.7.2 and later). From 1.21.0
-    # an Agent's spec.egress takes tls://host:port destinations, and a claude
-    # workspace Session whose agent has a tool selection on muster keeps
-    # only the placeholder in Claude Code's MCP config, never the forwarder's
-    # loopback token. From 1.22.0 an actor's egress lists the actor-JWT hosts
-    # only during a turn, the egress trust bundle carries the public roots,
-    # and the omp Harness loads the skills an Agent selects from Agent Plugins.
-    # From 1.24.1 the controller in the trusted-proxy mode verifies a person's
-    # token against the issuer's keys (controller.auth.issuer, jwksURL and
-    # jwksAllowHTTP, which this chart derives: agent-platform.kagent
-    # .authentication, giantswarm/kagent-upstream#837) and refuses an agent's
-    # call in the kubernetes authorization mode. From 1.25.0 an EgressPolicy
-    # change reaches running and suspended actors, its grant columns migrated
-    # by the line's own migration; 1.25.1 publishes controller-extensions. From
-    # 1.26.0 a Session mounts the tool images it is created with, admitted from
-    # controller.sessionToolImageRepositories (derived from the
-    # toolchain-manager's sources, agent-platform.kagent.sessionToolImages) and
-    # their origins from controller.sessionToolImageEgressOrigins
-    # (giantswarm/kagent-upstream#879). From 1.27.0 the runtimes relay an MCP
-    # server's URL elicitation (muster's sign-in link) as an input-required
-    # task with the HITL extension's url_elicitation_request
-    # (giantswarm/kagent-upstream#911, #916), and the codex Harness speaks
-    # MCP 2026-07-28 (Codex's mcp_2026_07_28 feature). From 1.29.0 the omp
-    # Harness relays them too, through its MCP bridge
-    # (giantswarm/kagent-upstream#927). From 1.31.0 ListSessions filters by
-    # the Agent's namespace (giantswarm/kagent-upstream#958), which the
-    # operator's cleanup process asks for.
-    versionRange: ">=1.34.0 <1.35.0"
+    # The line's 2.0 releases: kagent v1.0.x (upstream's GA line) with the
+    # carried patches, on the Substrate 2.0 line. A patch of the line is
+    # carried patches or a rebuild on the same upstream pin; a re-pin onto
+    # another upstream release is at least a minor, so the ceiling is the next
+    # minor (tests/verify-kagent-wiring.py holds the range to one upstream
+    # version), and moving it is the re-pin. Flux resolves the range with Masterminds semver, which skips every
+    # prerelease while no bound of the range carries one, so the range carries
+    # no `-0` (the dev channel is a consumer's `-0` range plus a semverFilter,
+    # README "Dev channel"). The build's image tag and the built-in Harness
+    # image digests travel inside the chart (stamped at publish), not here.
+    # Re-pinning the line is one values change: this range and kagent-crds'
+    # range move together, and the Substrate range follows when the line's own
+    # Substrate pin moves (README "Re-pinning the kagent line"). The move from
+    # the 1.x line converts the database once (the chart's migration job,
+    # kagent.migrationJob) and the CRs (kagent-crds' conversion) and has no
+    # way back but a restore (UPGRADE.md).
+    versionRange: ">=2.0.0 <2.1.0"
     valuesFrom: kagent
     # The CRDs come first — its own (the render refuses kagent on without
     # kagent-crds — agent-platform.validateKagentCrds) and Substrate's (the
@@ -831,14 +778,28 @@ components:  # @schema additionalProperties: true
     # they are forwarded.
     omitKeys:
       - controllerRoute
+      # The ChatGPT login's EgressPolicy, the connectivity release's
+      # (agent-platform.chatgpt.personalLogin).
+      - chatgptLogin
+      # The kagent-extensions settings' inputs
+      # (agent-platform.kagent.extensions); the 2.0 chart has no such keys.
+      - controller.auth
+      - controller.authorization
+      # The extensions.yaml map, the connectivity release's ConfigMap
+      # (kagent/controller-extensions.yaml).
+      - controller.extensionsConfig
+      # The Harness inputs, written to the release's harnesses map
+      # (agent-platform.kagent.harnesses).
+      - harness
+      - harnesses
+      # Written to the release as config.telemetry and
+      # config.runtimeDefaults.telemetry (agent-platform.kagent.telemetry).
+      - otel
       # The controller's VerticalPodAutoscaler is the connectivity chart's
       # object (kagent.controller.vpa); the rest of the controller block is
       # the kagent chart's.
       - controller.vpa
       - fluxServiceAccountName
-      # The store block is this chart's and the connectivity chart's: the kagent
-      # chart gets the derived harness.snapshotLocation, never the block.
-      - harness.snapshotStore
       - oauth2ProxyIngress
       - remoteMcpServers
       - uiRoute
@@ -849,20 +810,13 @@ components:  # @schema additionalProperties: true
       # kagent release gets only the class name in the pool's template
       # (agent-platform.componentDerivedValues, #999).
       - substrateWorkerPool.priorityClass
-    # The kagent chart stamps its own image references at publish (the build's
-    # controller/UI tag, the Go ADK digest the Harness runs, the gVisor worker
-    # of the Substrate version it was built against). An installation may
-    # override harness.image, but an EMPTY value must not reach the chart — it
-    # would replace the stamp (the Harness helper falls back to the stamp only
-    # when harness.image is absent or empty). So the key travels only when
-    # set. substrateWorkerPool.workerImage is listed for the same reason
-    # (substrate-workerpool.yaml refuses an empty value), though the chart's
-    # stamp never reaches the cluster any more: the meta chart derives the
-    # worker from ITS Substrate pin over the forwarded block
+    # The kagent chart stamps its own image references at publish. An empty
+    # substrateWorkerPool.workerImage must not reach the chart
+    # (substrate-workerpool.yaml refuses an empty value), though the meta chart
+    # derives the worker from ITS Substrate pin over the forwarded block
     # (agent-platform.componentDerivedValues, giantswarm/agent-platform#466).
     omitEmptyKeys:
       - substrateWorkerPool.workerImage
-      - harness.image
     enabled: false
   kagent-crds:  # @schema additionalProperties: true
     chart: kagent-crds
@@ -879,12 +833,12 @@ components:  # @schema additionalProperties: true
     # kinds in place (UPGRADE.md "3.x → 4.0"). It follows
     # components.kagent: no `enabled` here means "on whenever kagent is on",
     # so a consumer switches kagent on and gets its CRDs; an explicit
-    # `enabled: false` with kagent on fails the render. Its kmcp-crds and
-    # substrate-crds subcharts stay off (kagent-crds: below).
+    # `enabled: false` with kagent on fails the render. Its CR conversion
+    # from the 1.x line is on (kagent-crds: below).
     repository: oci://gsoci.azurecr.io/giantswarm/kagent/helm
-    versionRange: ">=1.34.0 <1.35.0"
+    versionRange: ">=2.0.0 <2.1.0"
     valuesFrom: kagent-crds
-    # The chart takes only its two subchart switches; nothing reads `global`.
+    # The chart takes only its conversion block; nothing reads `global`.
     injectGlobal: false
     ownedCrds:
       - modelconfigs.api.kagent.dev
@@ -918,7 +872,7 @@ components:  # @schema additionalProperties: true
     # data plane: it follows the release). The worker image the kagent
     # WorkerPool runs is DERIVED from this range's floor
     # (agent-platform.substrate.workerImage: substrate.image.registry,
-    # ateom-gvisor, the floor), never taken from the kagent chart's stamp: the
+    # ateworker-gvisor, the floor), never taken from the kagent chart's stamp: the
     # worker and the atelet are one Substrate release whatever kagent build
     # components.kagent's range admits, and moving this floor rolls the pool
     # (giantswarm/agent-platform#466). So the range confines one runtime
@@ -932,33 +886,12 @@ components:  # @schema additionalProperties: true
     # kagent line's own pin moves
     # (README "Agent Substrate"). A mirror sets `repository` here and
     # substrate.image.registry below, which the derived worker image follows.
-    # The floor is 1.18.0, on the same upstream as 1.17.5, the Substrate
-    # release the kagent line's 1.24 builds are published against
-    # (tests/verify-worker-image.py, SAME_UPSTREAM). From 1.18.0 the
-    # credential provider's Secret reader is bound only where the derived
-    # namespacePolicies grant (credentialProvider.rbac.namespaces) and
-    # ate-controller reads only the egress MITM CA pool's Secret
-    # (giantswarm/agent-platform#1269); from 1.17.0 ate-api serves the actor JWT mint as
-    # Control.MintActorJwt and its egress gateway runs agentgateway 2.6.5,
-    # which mints through that name (a 1.16 ate-api with that gateway, or a
-    # 1.17 ate-api with an older one, answers every actor_jwt header source
-    # with 500); from 1.16.0 the egress gateway
-    # relays the TCP a `tcp` egress rule allows, applies a path-prefixed
-    # credential to a path with a percent-encoded `/`, and answers a denied
-    # request with a 403 naming the destination; from 1.15.0 atelet counts
-    # each actor's DNS queries (ate_actor_stats_dns_queries_total); from
-    # 1.13.0 ate-idp-server serves the actor-JWT issuer
-    # (https://idp.<namespace>.svc) muster verifies a Session's actor JWT
-    # against (muster.credentialProvider.actorBearer, on with Substrate).
+    # The floor is 2.0.0, the line's first release on kagent-dev/substrate
+    # v1.0.1, which the kagent 2.0 line runs with: the ate.dev/v1 API, the
+    # router admitting mTLS clients only, the PostgreSQL client certificate
+    # signer (substrate-podcert) and atelet as its own chart (substrate-atelet).
     repository: oci://gsoci.azurecr.io/giantswarm/substrate/helm
-    versionRange: ">=1.18.0 <1.19.0"
-    # Follows gitops.prereleases like every component: from 1.4.0 on the
-    # line's ate-controller runs every gVisor pool on the ateom-gvisor of the
-    # release Flux resolved (ateController.gvisorWorker.followRelease, which
-    # the chart sets on the substrate release and refuses false;
-    # giantswarm/substrate#114, giantswarm/agent-platform#822),
-    # so a candidate's or a patch's atelet and worker are one build whatever
-    # the derived workerImage says.
+    versionRange: ">=2.0.0 <2.1.0"
     valuesFrom: substrate-crds
     # The chart takes no values; nothing reads `global`.
     injectGlobal: false
@@ -969,52 +902,32 @@ components:  # @schema additionalProperties: true
   substrate:  # @schema additionalProperties: true
     chart: substrate
     # The Substrate control plane (ate-api-server, ate-controller, the atenet
-    # router, egress and dns, the per-node atelet DaemonSet) in ate-system and
-    # the podcertificate-controller in podcertificate-controller-system. Its
-    # values are the substrate: block below, forwarded verbatim (the chart has
-    # no schema). After its CRDs, and after the connectivity release: that
-    # release's pre-install hook mints the CA and JWT pools, the actor-identity
-    # trust anchor and ate-api-server's authentication config that these pods
-    # mount and cannot start without, and its post-install hook derives the
-    # CNPG connection Secret ate-api-server reads (postgres.databases.substrate)
-    # — so this release installs with a real readiness wait and no
-    # installDisableWait. The kagent release comes after it.
+    # router, egress and dns) in ate-system. atelet is the substrate-atelet
+    # release's (the substrate block's atelet.enabled false) and the
+    # podcertificate-controller the substrate-podcert release's. Its values are
+    # the substrate: block below, forwarded verbatim (the chart has no schema).
+    # After its CRDs, the pod certificate signer and the connectivity release:
+    # that release's pre-install hook mints the CA and JWT pools, the
+    # actor-identity trust anchor and ate-api-server's authentication config
+    # that these pods mount and cannot start without, and its post-install hook
+    # derives the CNPG connection Secret ate-api-server reads
+    # (postgres.databases.substrate) — so this release installs with a real
+    # readiness wait and no installDisableWait. The kagent release comes after
+    # it.
     repository: oci://gsoci.azurecr.io/giantswarm/substrate/helm
-    versionRange: ">=1.18.0 <1.19.0"
+    versionRange: ">=2.0.0 <2.1.0"
     valuesFrom: substrate
     injectGlobal: false
     # With agentPlatformOrganizations.enabled the render refuses any other
     # namespace (agent-platform.validateOrganizations): the connectivity
-    # chart's operator egress rule and the operator-to-ate-api ingress policy
-    # name ate-system, where the operator calls ate-api.
+    # chart's policies for Substrate and its snapshot store name ate-system.
     targetNamespace: ate-system
-    dependsOn: [substrate-crds, agent-platform-connectivity]
-    # atelet's pinned image set comes from the kagent release: its chart
-    # renders a ConfigMap `kagent-images` (fullnameOverride kagent, in this
-    # release's namespace) whose key substrate-values.yaml carries
-    # atelet.imageCache.pinnedImages = the platform Harness's Go ADK image and
-    # the claude-harness image at the digests the chart was published with. A
-    # re-pin of the kagent line moves the pinned set by itself; no copy of a
-    # digest lives in this chart (supersedes the derivation 4.7.x made from
-    # kagent.harness.image). optional: the substrate release installs before
-    # kagent renders the ConfigMap; helm-controller reads it on the next
-    # reconcile. spec.values wins over valuesFrom in Flux, so an installation's
-    # own substrate.atelet.imageCache.pinnedImages travels only when set
-    # (omitEmptyKeys) — an empty list would erase the ConfigMap's.
-    valuesFromRefs:
-      - kind: ConfigMap
-        name: kagent-images
-        valuesKey: substrate-values.yaml
-        optional: true
-    omitEmptyKeys:
-      - atelet.imageCache.pinnedImages
+    dependsOn: [substrate-crds, substrate-podcert, agent-platform-connectivity]
     # Bounds every Helm action of this release (HelmRelease spec.timeout; the
-    # rollback inherits it). An upgrade rolls the atelet DaemonSet one node at a
-    # time (maxSurge 0, maxUnavailable 1, ~17 s a node) plus ate-api-server,
-    # ate-controller, atenet and the kagent WorkerPool: on 20+ Substrate nodes
-    # that exceeds helm-controller's 5m default, the upgrade fails on "context
-    # deadline exceeded" and a rollback would roll every node again. 15m fits a
-    # cold roll of such a cluster with margin.
+    # rollback inherits it). An upgrade rolls ate-api-server, ate-controller
+    # and atenet; on the move from 1.x it also removes the atelet DaemonSet
+    # and the podcertificate-controller, which the two releases below take
+    # over. 15m keeps the margin the combined roll needed.
     timeout: 15m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
     # This release's spec.upgrade.strategy (helm-controller >= v1.4). A failed
     # upgrade is upgraded again every retryInterval instead of rolled back:
@@ -1025,6 +938,78 @@ components:  # @schema additionalProperties: true
     # (giantswarm/agent-platform#1367). A retry is what that force does, and it
     # rolls no node back. Another component can set upgradeStrategy the same
     # way; with RetryOnFailure no spec.upgrade.remediation renders.
+    upgradeStrategy:  # @schema additionalProperties: true
+      name: RetryOnFailure  # @schema enum: [RemediateOnFailure, RetryOnFailure]
+      retryInterval: 5m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+  substrate-podcert:  # @schema additionalProperties: true
+    chart: substrate-podcert
+    # The podcertificate-controller, which signs the Substrate pods'
+    # PodCertificateRequests (service DNS, pod identity and PostgreSQL client
+    # certificates) from the CA pools the connectivity release's bootstrap
+    # hook mints in podcertificate-controller-system. Follows
+    # components.kagent like the other Substrate entries and carries the same
+    # range as components.substrate. Before the substrate release, whose pods
+    # cannot start without their certificates. Drift detection re-creates its
+    # objects if the substrate release's move from 1.x removes the copies it
+    # rendered before. On a 1.x installation its first install takes over the
+    # running 1.x controller; RetryOnFailure keeps a failed install (a CA pool
+    # not minted yet) from uninstalling it, which would stop every Substrate
+    # certificate.
+    repository: oci://gsoci.azurecr.io/giantswarm/substrate/helm
+    versionRange: ">=2.0.0 <2.1.0"
+    valuesFrom: substrate-podcert
+    injectGlobal: false
+    targetNamespace: podcertificate-controller-system
+    dependsOn: [agent-platform-connectivity]
+    installStrategy:  # @schema additionalProperties: true
+      name: RetryOnFailure  # @schema enum: [RemediateOnFailure, RetryOnFailure]
+      retryInterval: 1m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+    driftDetection:  # @schema additionalProperties: true
+      mode: enabled
+  substrate-atelet:  # @schema additionalProperties: true
+    chart: substrate-atelet
+    # atelet, Substrate's per-node agent, as its own release in ate-system:
+    # the chart reads the same keys as the substrate chart (atelet,
+    # objectStorePlugin, otel, podLabels, image), so it takes the substrate:
+    # block below. Follows components.kagent and carries the same range as
+    # components.substrate. After the substrate release, whose ServiceAccount
+    # grants and API server atelet uses; drift detection re-creates its
+    # objects if the substrate release's move from 1.x removes the DaemonSet
+    # it rendered before. Its first install takes over the 1.x DaemonSet;
+    # RetryOnFailure keeps a failed install from uninstalling it.
+    repository: oci://gsoci.azurecr.io/giantswarm/substrate/helm
+    versionRange: ">=2.0.0 <2.1.0"
+    valuesFrom: substrate
+    injectGlobal: false
+    targetNamespace: ate-system
+    dependsOn: [substrate]
+    installStrategy:  # @schema additionalProperties: true
+      name: RetryOnFailure  # @schema enum: [RemediateOnFailure, RetryOnFailure]
+      retryInterval: 1m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
+    driftDetection:  # @schema additionalProperties: true
+      mode: enabled
+    # atelet's pinned image set comes from the kagent release: its chart
+    # renders a ConfigMap `kagent-images` (fullnameOverride kagent, in this
+    # release's namespace) whose key substrate-values.yaml carries
+    # atelet.imageCache.pinnedImages = the built-in Harness images at the
+    # digests the chart was published with. A re-pin of the kagent line moves
+    # the pinned set by itself; no copy of a digest lives in this chart.
+    # optional: this release installs before kagent renders the ConfigMap;
+    # helm-controller reads it on the next reconcile. spec.values wins over
+    # valuesFrom in Flux, so an installation's own
+    # substrate.atelet.imageCache.pinnedImages travels only when set
+    # (omitEmptyKeys) — an empty list would erase the ConfigMap's.
+    valuesFromRefs:
+      - kind: ConfigMap
+        name: kagent-images
+        valuesKey: substrate-values.yaml
+        optional: true
+    omitEmptyKeys:
+      - atelet.imageCache.pinnedImages
+    # The atelet DaemonSet rolls one node at a time; on 20+ nodes that exceeds
+    # helm-controller's 5m default, and a rollback would roll every node again,
+    # so the release retries instead (components.substrate's reasons).
+    timeout: 15m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
     upgradeStrategy:  # @schema additionalProperties: true
       name: RetryOnFailure  # @schema enum: [RemediateOnFailure, RetryOnFailure]
       retryInterval: 5m  # @schema pattern: ^([0-9]+(\.[0-9]+)?(ms|s|m|h))+$
@@ -1041,9 +1026,8 @@ components:  # @schema additionalProperties: true
     # trust bundle come from Substrate's signers, and its grants are derived
     # from substrate.credentialProvider.namespacePolicies
     # (agent-platform.componentDerivedValues). The Substrate chart routes the
-    # class to it through substrate.credentialProvider.additionalProviders
-    # below; a Substrate release before 1.14.0 refuses that entry, its bundled
-    # provider serving the name itself. The floor is 0.3.0, whose chart binds
+    # class to it through substrate.atenetEgress.extraCredentialProviders
+    # below. The floor is 0.3.0, whose chart binds
     # its Secret reader only where the derived namespacePolicies grant
     # (rbac.namespaces, giantswarm/agent-platform#1269); from 0.2.0 the plugin
     # reads the selector grants agentPlatformOrganizations.enabled derives (an
@@ -1102,7 +1086,10 @@ components:  # @schema additionalProperties: true
     # routing store with the Secret link store (giantswarm/klaus-gateway#651),
     # which this chart then derives as klausGateway.replicaCount: 2; an earlier
     # chart refuses more than one Slack replica.
-    versionRange: ">=4.23.0 <5.0.0"
+    # The floor is 5.0.0-rc.1: the gateway speaks kagent 2.0's kagent.api.v1
+    # (giantswarm/klaus-gateway#738); the 4.x line speaks kagent.api.v1alpha1,
+    # which kagent 2.0 does not serve.
+    versionRange: ">=5.0.0-rc.1 <6.0.0-0"
     valuesFrom: klausGateway
     # klausGateway.observability.enabled is this chart's knob (auto | true |
     # false, resolved by agent-platform.shape.apply); the klaus-gateway chart's
@@ -1150,12 +1137,11 @@ components:  # @schema additionalProperties: true
     # installation that does not want it sets enabled: false.
     repository: oci://gsoci.azurecr.io/charts/giantswarm
     # 2.0 uses helm-mcp-lib values and native network-policy rules.
-    # The ceiling is 2.2: from there list_models and delete_model act on the
-    # models agents use, while up to 2.1 they are the old names of
-    # list_downloaded_models and delete_downloaded_model, which a portal on the
-    # 2.97 line still calls. An installation whose portal is 3.x sets
-    # ">=2.2.0 <3.0.0" (a candidate floor to follow candidates).
-    versionRange: ">=2.0.0 <2.2.0"
+    # The floor is 2.2.0-rc.40: earlier releases do not know kagent 2.0's
+    # ChatGPT models. It moves together with the portal's floor: from 2.2
+    # list_models and delete_model act on the models agents use, while a portal
+    # on the 2.97 line still calls them for downloaded models.
+    versionRange: ">=2.2.0-rc.40 <3.0.0-0"
     valuesFrom: model-manager
     enabled: true
     # muster forwards the person's Dex ID token, and from 2.1.0 the
@@ -1295,14 +1281,18 @@ components:  # @schema additionalProperties: true
     # elicitations agent-manager relays; agent-manager.oauth.encryptionKey
     # names a Secret of the installation's own instead
     # (giantswarm/agent-manager#650).
-    # 4.12.0 is the floor: it takes tenants.connectors, by which it refuses
-    # its own connector writes while connector-manager runs
-    # (giantswarm/agent-manager#752). It is above 4.9.0, from which it takes
-    # credential-api's operation schema (credential-api/client v0.8.0,
-    # giantswarm/agent-manager#683): while credential-api is on, this chart
-    # derives agent-manager.credentials.apiURL only from that floor on.
-    # Stable releases only: production installations follow no candidate.
-    versionRange: ">=4.12.0 <5.0.0"
+    # The 5.x line is the floor: the session tools call kagent 2.0's
+    # kagent.api.v1 and bind every Session with a Substrate actor in muster
+    # without a provider list (giantswarm/agent-manager#710); the 4.x line
+    # calls kagent.api.v1alpha1, which kagent 2.0 does not serve. The floor
+    # names a release candidate that exists: the migrate run starts
+    # agent-manager at the floor (agentManager.migration.image.tag).
+    # 5.0.0-rc.94 is the first release of giantswarm/agent-manager#710
+    # (agent-platform.agentManager.agentChartV4Floor). It is above 5.0.0-rc.81,
+    # from which it takes tenants.connectors (giantswarm/agent-manager#751),
+    # and 5.0.0-rc.68, from which it takes muster.resourceIdentifier
+    # (agent-platform.agentManager.musterResourceIdentifierFloor).
+    versionRange: ">=5.0.0-rc.94 <6.0.0-0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1359,9 +1349,9 @@ components:  # @schema additionalProperties: true
     repository: oci://gsoci.azurecr.io/charts/giantswarm
     # The agent chart line, moved with agent-manager.agentChart.semver
     # (make verify-default-agent; another major fails the render,
-    # agent-platform.validateAgentChartLine). The floor is 2.6.0, whose empty
-    # modelConfig.name renders no model (giantswarm/agent#130).
-    versionRange: ">=2.6.0 <3.0.0"
+    # agent-platform.validateAgentChartLine): 4.x, the line that renders the
+    # Agent of kagent 2.
+    versionRange: ">=4.0.0 <5.0.0"
     valuesFile: agents/default-agent/values.yaml
     injectGlobal: false
     # Installs where the platform's agents live: the kagent component's
@@ -1523,7 +1513,11 @@ components:  # @schema additionalProperties: true
     # 0.20.0 keeps people's GitHub grants in its own storage (oauth.storage,
     # agent-platform.workspaceManager.oauthStorageFloor) and binds an MCP
     # session to the caller's authorization context.
-    versionRange: ">=0.20.0 <0.21.0"
+    # 0.21.0-rc.2 is the floor: the manager lists kagent's Sessions on
+    # kagent.api.v1, which 0.20 does not speak, and takes sessions.unknownTtl
+    # in place of sessions.cleanupAfter (giantswarm/workspace-manager#281,
+    # giantswarm/workspace-manager#321).
+    versionRange: ">=0.21.0-rc.2 <0.22.0-0"
     valuesFrom: workspace-manager
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when the component is off. With
@@ -1539,7 +1533,7 @@ components:  # @schema additionalProperties: true
     gatedValues: [workspace-manager, workspaceManager, workspaces]
     gatedRoster: true
     # An empty key takes the chart's own default instead of overriding it.
-    omitEmptyKeys: [providers, oauth.baseURL, grant.signingKey, muster.mcpServer.auth.provider, muster.mcpServer.auth.authorizationServer, sync.cycle, sessions.cleanupAfter, storage.sizing.factor, storage.sizing.headroom, storage.sizing.maxSize]
+    omitEmptyKeys: [providers, oauth.baseURL, grant.signingKey, muster.mcpServer.auth.provider, muster.mcpServer.auth.authorizationServer, sync.cycle, sessions.unknownTtl, storage.sizing.factor, storage.sizing.headroom, storage.sizing.maxSize]
   toolchain-manager:  # @schema additionalProperties: true
     chart: toolchain-manager
     # The toolchain surface of the Agent Platform (giantswarm/toolchain-manager):
@@ -1657,7 +1651,7 @@ components:  # @schema additionalProperties: true
     # organization runs 0 workers and its agents never become ready
     # (agent-platform-operator#50, giantswarm/giantswarm#39250). It watches
     # Agent metadata in every namespace, which its ClusterRole already
-    # grants, and asks for the sessions through the erasure's kagent target,
+    # grants, and asks for the sessions through its kagent.target,
     # which this chart already derives, binds (organization-erasure) and
     # opens in the network policies: no new wiring here. kagent admits that
     # call as a machine caller only with its controller-extensions controller
@@ -1692,9 +1686,14 @@ components:  # @schema additionalProperties: true
     # this chart forwards it only from that floor.
     # 0.9.0 keeps and adopts the agent chart's source kagent/agent in the
     # platform namespace (giantswarm/agent-platform-operator#96), which the
-    # operator-scope policy admits from this chart; it needs no other wiring,
-    # so the range spans 0.8 and 0.9; the next minor (0.10.0) is outside it.
-    versionRange: ">=0.8.0 <0.10.0"
+    # operator-scope policy admits from this chart; it needs no other wiring.
+    # 0.10.0 is the floor: the operator calls kagent 2.0's kagent.api.v1
+    # only, for the sessions and for Substrate's actors, takes kagent.target
+    # and kagent.audience, and its curated copies are kagent 2.0 Agents and
+    # ate.dev/v1 WorkerPools (giantswarm/agent-platform-operator#121); 0.9
+    # speaks the 1.x APIs. The
+    # next minor (0.11.0) is outside the range.
+    versionRange: ">=0.10.0-rc.1 <0.11.0-0"
     valuesFrom: agent-platform-operator
     # The connectivity release first: the admission policies that hold the
     # operator, its kagent machine-caller binding, its network policies, and
@@ -1740,7 +1739,10 @@ components:  # @schema additionalProperties: true
     # The floor is 2.68.0: the image preloads the OpenTelemetry SDK and the
     # chart takes observability.otel, the OTLP trace export
     # global.observability.traces.otlp derives (giantswarm/giantswarm#36711).
-    versionRange: ">=2.68.0 <4.0.0"
+    # The floor is 3.73.0-rc.1: the portal backend speaks kagent 2.0's
+    # kagent.api.v1 (giantswarm/backstage#3879); earlier portals speak
+    # kagent.api.v1alpha1, which kagent 2.0 does not serve.
+    versionRange: ">=3.73.0-rc.1 <4.0.0-0"
     valuesFrom: backstage
     # The backstage chart validates its values with additionalProperties: false,
     # and these keys are not its own: the connectivity chart reads them for the
@@ -2067,6 +2069,9 @@ components:  # @schema additionalProperties: true
       # release derived (networkPolicy.mcpBackends.toolchain-manager), so the
       # connectivity chart never sees the block.
       - toolchain-manager
+      # The podcertificate-controller's values (components.substrate-podcert);
+      # no wiring reads them.
+      - substrate-podcert
       # The connector-manager's values (components.connector-manager); its
       # wiring, muster's egress to its MCP port and its pods' egress, reaches
       # the connectivity release derived
@@ -2085,6 +2090,9 @@ components:  # @schema additionalProperties: true
       - defaultAgent
       - default
       - models
+      # The installation's EgressPolicies: the connectivity release gets the
+      # derived map (agent-platform.egressPolicies), never this input.
+      - egressPolicies
       # git configures the Harnesses of the kagent release only.
       - git
       # agent-platform-operator's values (components.agent-platform-operator);
@@ -3486,13 +3494,13 @@ agent-platform-mcps:  # @schema skipProperties: true; additionalProperties: true
 #
 # kagent's database: the kagent chart deploys no PostgreSQL, so kagent runs on
 # the platform's CloudNativePG Cluster (postgres.enabled), the supported shape,
-# or on an own database through kagent.database.postgres.urlFile or
-# connectionStringSecretRef; anything else fails the render
-# (agent-platform.validateKagentDatabase). On the Cluster the controller's
-# database is kagent_v2 (postgres.databases): the connectivity chart derives its
-# connection Secret `kagent-pg-kagent-v2-app` in the kagent namespace, and the
-# meta chart forwards it as connectionStringSecretRef with the role
-# postgres.applicationDatabase.owner.
+# or on an own database through
+# kagent.database.postgres.readWriteConnectionStringSecretRef; anything else
+# fails the render (agent-platform.validateKagentDatabase). On the Cluster the
+# controller's database is kagent_v2 (postgres.databases): the connectivity
+# chart derives its connection Secret `kagent-pg-kagent-v2-app` in the kagent
+# namespace, and the meta chart names it in both connection Secret references
+# with the role postgres.applicationDatabase.owner.
 # kagent is forwarded verbatim to the kagent component release (an upstream
 # chart with many more keys than mirrored here), so unknown keys must stay
 # allowed.
@@ -3509,25 +3517,76 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # kagent-images ConfigMap Substrate's image cache reads) stand as published.
   # The dev channel (README "Dev channel") needs no registry override.
   registry: gsoci.azurecr.io
-  # ONE build of the line, named by the chart: the line's tag workflow stamps
-  # `tag` (the controller and UI image tag = the chart version) and
-  # controller.agentImage.digest (the Go ADK image the platform Harness runs)
-  # into the chart it publishes, so neither is set here — a re-pin is the two
-  # versionRanges (components.kagent, kagent-crds) alone (README "Re-pinning the
-  # kagent line"). Setting `tag` here would override the stamp for every
-  # release the range admits.
-  # Each actor's sandbox limit (kagent's KAGENT_RUNTIME_MEMORY; a Harness's
-  # spec.resources.memory overrides it). Substrate books the whole limit on a
-  # worker, whose capacity is its own limits.memory less 64Mi: keep
-  # substrateWorkerPool.template.resources.limits.memory at memory × actors per
-  # worker + 64Mi, or no actor fits. 2Gi lets a coding agent build and test Go
-  # (giantswarm/giantswarm#39980).
-  config:
+  # ONE build of the line, named by the chart: the line's publish stamps `tag`
+  # (the controller image tag = the chart version) and the built-in Harness
+  # image digests (config.harnessImages, files/builtin-harness-images.json)
+  # into the chart, so neither is set here: a re-pin is the two versionRanges
+  # (components.kagent, kagent-crds) alone (README "Re-pinning the kagent
+  # line"). Setting `tag` here would override the stamp for every release the
+  # range admits.
+  # The controller's settings: the kagent chart renders them into one file,
+  # /etc/kagent/controller.yaml (the ControllerConfig protobuf in protojson
+  # names, durations as seconds such as 3600s). The chart supplies the
+  # namespace, the listeners and the Secret paths; the meta chart derives
+  # database.readWrite/owner roles, sessions.admission.jwt,
+  # sessions.toolImageRepositories, gateway.publicUrl and telemetry
+  # (agent-platform.componentDerivedValues). server.auth is not set: the
+  # kagent-extensions binary authenticates from the bearer token alone, and
+  # refuses to start with server.auth.serviceAccount set.
+  config:  # @schema additionalProperties: true
+    # Each actor's sandbox limit, which kagent compiles into every agent
+    # revision. Substrate books the whole limit on a worker, whose capacity is
+    # its own limits.memory less 64Mi: keep
+    # substrateWorkerPool.template.resources.limits.memory at memory × actors
+    # per worker + 64Mi, or no actor fits. 2Gi lets a coding agent build and
+    # test Go (giantswarm/giantswarm#39980).
     runtimeDefaults:
       memory: 2Gi
-  # controller is upstream kagent chart config forwarded verbatim (e.g. the
-  # CNPG DSN volume/volumeMounts pattern documented above), so unknown keys
-  # must stay allowed.
+    sessions:
+      # A crashed runtime is reverted to its last durable snapshot when the
+      # next message arrives, instead of failing the Session for good.
+      automaticRecovery: true
+      # How long a Session lives after its last activity, in seconds: 14 days.
+      # Running tasks and turns waiting for input do not expire; 0s never
+      # deletes one. Deleting a Session deletes its workspace directory at
+      # once, so this is the one limit on a directory's life.
+      idleTtl: 1209600s
+    # Agent Substrate: the controller calls ate-api and reaches the agents
+    # through the atenet router in ate-system. The router admits only mTLS
+    # clients (controller.substrateClientCertificate below mounts the
+    # controller's pod certificate), and actorJwtIssuer is Substrate's
+    # ateApi.actorJWTIssuer, the in-cluster IdP by default.
+    substrate:
+      apiEndpoint: dns:///api.ate-system.svc:443
+      routerUrl: https://atenet-router.ate-system.svc:443
+      actorJwtIssuer: https://idp.ate-system.svc
+    database:
+      # pgvector in the platform's CNPG database (postgres.databases.kagent-v2,
+      # with the vector extension) backs kagent's memory.
+      # pgvector needs postgres.vector.enabled on the platform's CNPG Cluster.
+      # It stays in public, where the CNPG Database creates it as the
+      # superuser: kagent's role does not own the extension and cannot move it
+      # to the chart's default `extensions`.
+      vectorEnabled: true
+      vectorSchema: public
+    # Plain-http metrics on :8080: the connectivity chart admits the cluster's
+    # Prometheus to this port only (kagent/netpol.yaml), and the
+    # ServiceMonitor scrapes it without a token.
+    metrics:
+      bindAddress: ":8080"
+      secure: false
+  # The migration job runs the database migrations as a pre-install and
+  # pre-upgrade hook, after scaling the previous controller to zero. It runs
+  # the line's own controller image: the controller-extensions binary refuses
+  # --migrate-only.
+  migrationJob:
+    enabled: true
+    image:
+      repository: giantswarm/kagent/controller
+  # controller is upstream kagent chart config forwarded verbatim, so unknown
+  # keys must stay allowed. auth and authorization are this chart's inputs to
+  # the kagent-extensions settings (agent-platform.kagent.extensions) and do
+  # not reach the kagent release (components.kagent.omitKeys).
   controller:  # @schema additionalProperties: true
     image:
       # The kagent-extensions binary (giantswarm/kagent-extensions), which the
@@ -3536,26 +3595,13 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # call with a SubjectAccessReview. The chart sets its settings in env,
       # from auth and authorization (agent-platform.kagent.extensions); it
       # needs the kubernetes authorization mode, the trusted-proxy
-      # authentication mode, the people's issuer and its key set, and
-      # components.kagent.versionRange at 1.26.2 or later.
+      # authentication mode, the people's issuer and its key set.
       # giantswarm/kagent/controller runs the line's own controller.
       repository: giantswarm/kagent/controller-extensions
-    # The Go ADK image the chart requires for the controller's ConfigMap
-    # (IMAGE_REGISTRY / IMAGE_TAG). On kagent API v2 the image an agent runs on
-    # is the platform Harness's digest (kagent.harness.image, the same image);
-    # this is a chart requirement, not what agents run on.
-    agentImage:
-      repository: giantswarm/kagent/golang-adk
-    # Agent Substrate: agents run as Substrate actors in gVisor worker pods, so
-    # the controller talks to ate-api and routes through atenet in ate-system,
-    # and every Harness names a WorkerPool of the kagent namespace — the one
-    # substrateWorkerPool below creates. Substrate itself (the feature gates,
-    # the charts, the CA/JWT bootstrap) is a cluster prerequisite of this
-    # release, installed outside this chart (README "Prerequisites").
-    substrate:
+    # The controller's Substrate client certificate (PodIdentity and
+    # ServiceDNS pod certificates), which the atenet router requires.
+    substrateClientCertificate:
       enabled: true
-      ateApiEndpoint: dns:///api.ate-system.svc:443
-      atenetRouterURL: http://atenet-router.ate-system.svc:80
     auth:
       # Default on GS clusters. trusted-proxy reads Authorization: Bearer JWT.
       # With an issuer the meta chart sets controller.auth.issuer, jwksURL and
@@ -3620,49 +3666,22 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # render.
       namespaceSelector: ""
       includeNamespaces: []
-    # kagent's jwt Session admission (controller.session.admission.jwt:
-    # jwksURL, issuer, audience; the kagent chart from 1.6.0) is not set here:
-    # with workspaces.enabled and a grant signing key (the reference the chart
-    # derives for workspace-manager.grant.signingKey) the chart derives it
-    # onto this release (agent-platform.kagent.sessionAdmission) — the
-    # workspace-manager's key set through its Service,
+    # kagent's jwt Session admission (config.sessions.admission.jwt: jwksUrl,
+    # issuer, audience, allowHttp) is not set here: with workspaces.enabled and
+    # a grant signing key the chart derives it onto this release
+    # (agent-platform.kagent.sessionAdmission): the workspace-manager's key set
+    # through its Service,
     # http://<workspace-manager.fullnameOverride>.<platform namespace>.svc:<workspace-manager.service.port>/.well-known/jwks.json,
     # the issuer the manager writes into every grant's iss (its base URL,
     # workspace-manager.oauth.baseURL or https://workspace-manager.<global.domain>)
     # and the audience it writes into aud (workspace-manager.grant.audience,
-    # kagent), with allowHTTP true for that in-cluster plain http key set (the
-    # kagent chart from 1.11.5 refuses one without it) — and a value set here
-    # for any of the three stands, the rest is derived; an own allowHTTP stands,
-    # and an own jwksURL other than the derived one carries no derived
-    # allowHTTP (README "Workspaces"). The grant names the person by email, the
-    # userIdClaim above, which the controller compares with the caller: another
-    # claim fails the render, as does a kagent range whose floor is below
-    # 1.6.0. Without workspaces nothing is forwarded, and the controller
-    # refuses every Session that names a volume source.
-    # The line's session lifecycle knobs travel as written (the block is the
-    # kagent chart's; the chart renders each as its KAGENT_* env): sessionIdleTTL
-    # (KAGENT_SESSION_IDLE_TTL, below), sessionShareMaxTTL
-    # (KAGENT_SESSION_SHARE_MAX_TTL, 0: the longest lifetime a session share may
-    # request, and the lifetime a share created without one receives; 0 leaves a
-    # share valid until revoked or the session is deleted), stalledTurnTimeout
-    # (KAGENT_STALLED_TURN_TIMEOUT, 1h: a turn whose runtime recorded no event
-    # for that long is failed so the session takes its next message) and
-    # pausedRuntimeTTL (KAGENT_PAUSED_RUNTIME_TTL, 2m: a runtime paused for input
-    # is suspended to a durable snapshot once its pause is older than this). The
-    # platform sets only sessionIdleTTL; an installation that bounds its shares
-    # sets sessionShareMaxTTL here (klaus-gateway's thread shares renew within it).
-    # sessionIdleTTL: how long a Session lives after its last activity (a Go
-    # duration; running tasks and turns waiting for input do not expire, 0 never
-    # deletes one). 336h, 14 days of inactivity, after which a Session is
-    # deleted with its workspace directory; the kagent chart's own default is
-    # 168h. An installation's own period is the platform manager's choice
-    # sessions.idleTTL, rendered here. It is the one value of a workspace
-    # Session's retention: deleting the Session deletes its
-    # directory at once, so the workspace-manager's sessions.cleanupAfter is
-    # derived from it (with kagent on and a TTL other than 0) and an own
-    # cleanupAfter longer than it fails the render — it would never apply
-    # (README "Workspaces").
-    sessionIdleTTL: 336h
+    # kagent), with allowHttp true for that in-cluster plain http key set. A
+    # value set under kagent.config.sessions.admission.jwt stands per key; an
+    # own jwksUrl other than the derived one carries no derived allowHttp. The
+    # grant names the person by email, the userIdClaim above, which the
+    # controller compares with the caller: another claim fails the render.
+    # Without workspaces nothing is forwarded, and the controller refuses every
+    # Session that names a volume source.
     # Voluntary disruption (giantswarm/agent-platform#431): the controller pod
     # holds every streaming turn (A2A SendStreamingMessage, the portal's SSE)
     # and the actor sessions behind them; an eviction mid-turn leaves the task
@@ -3722,24 +3741,19 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
         cpu: 1900m
         memory: 1280Mi
     # The controller's Prometheus /metrics (controller-runtime and the gRPC
-    # server's kagent_grpc_server_* families) on bindAddress. The connectivity
-    # chart's controller ingress policy admits that port from the cluster
-    # entity whenever enabled is true; the API port stays closed to everything
-    # but the gateway and the UI.
+    # server's kagent_grpc_server_* families) on config.metrics.bindAddress.
+    # The connectivity chart's controller ingress policy admits that port from
+    # the cluster entity whenever enabled is true; the API port stays closed to
+    # everything but the gateway.
     metrics:
       enabled: true
-      bindAddress: ":8080"
-      secureServing: false
       service:
         port: 8080
-      # The chart's own ServiceMonitor over that Service, from 1.0.2 on.
-      # `auto` follows the resolved
-      # global.observability.metrics.serviceMonitor.enabled. The endpoint
-      # follows secureServing: port name, scheme, bearer token and TLS all
-      # derive from it. With secureServing on, the scrape is authorized only
-      # once <fullname>-metrics-reader is bound to the collector's
-      # ServiceAccount (controller.metrics.serviceMonitor
-      # .prometheusServiceAccount), which is why this platform scrapes plain
+      # The chart's own ServiceMonitor over that Service. `auto` follows the
+      # resolved global.observability.metrics.serviceMonitor.enabled. The
+      # endpoint follows config.metrics.secure: with it on, the scrape is
+      # authorized only once <fullname>-metrics-reader is bound to the
+      # collector's ServiceAccount, which is why this platform scrapes plain
       # HTTP on a port that serves nothing but metrics.
       serviceMonitor:
         enabled: auto  # @schema type: [boolean, string]; enum: [auto, true, false]
@@ -3748,8 +3762,8 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
           # Mimir routes a scrape by this label; a monitor without it writes
           # to no tenant of the GS observability platform.
           observability.giantswarm.io/tenant: giantswarm
-    # The OTLP headers of kagent's exporters (the configmap template has no
-    # headers field, so they go in as env). `auto` takes
+    # The OTLP headers of kagent's exporters (config.telemetry has no headers
+    # field, so they go in as env). `auto` takes
     # global.observability.traces.otlp's headers, the tenant as X-Scope-OrgID;
     # the meta chart drops the entry when they are empty or when both OTel
     # exporters below resolve off (no collector to send them to).
@@ -3757,11 +3771,18 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       - name: OTEL_EXPORTER_OTLP_HEADERS
         value: auto
 
+  # The kagent UI is not deployed: the Developer Portal calls the controller
+  # over gRPC through agentgateway. kagent.uiRoute and kagent.oauth2-proxy
+  # need the UI and fail the render while it is off.
   ui:
-    image:
-      repository: giantswarm/kagent/ui
+    enabled: false
+  # kagent's built-in tool server: its image is on ghcr.io, which the
+  # installations do not pull from, and muster-registered MCP servers cover
+  # it. The kagent chart vendors it on by default; true fails the render.
+  kagent-tools:
+    enabled: false
 
-  # The Substrate WorkerPool (ate.dev/v1alpha1) the platform Harness runs on,
+  # The Substrate WorkerPool (ate.dev/v1) the platform Harness runs on,
   # rendered by the kagent chart in the kagent namespace: platform capacity,
   # not an agent's — a worker hosts up to ateom's --max-actors actors (default
   # 1000, set by no value here), so replicas × that bound the actors and a
@@ -3770,21 +3791,16 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # the Giant Swarm Substrate line (giantswarm/substrate, published as
   # gsoci.azurecr.io/giantswarm/substrate/*, tagged with the bare version —
   # substrate.image.registry below; its FORK.md is the ledger). The chart DERIVES it from components.substrate.versionRange's
-  # floor — <substrate.image.registry>/ateom-gvisor:<floor> — so the worker and
-  # the atelet are one Substrate release whatever kagent build the kagent range
-  # admits (giantswarm/agent-platform#466; the kagent chart's own stamp, the
-  # Substrate its build was published against, never reaches the cluster). It
-  # stays EMPTY here: the derived value lands over it. An installation that
-  # sets it names an ateom-gvisor image TAGGED WITH THAT FLOOR (a mirror by a
-  # path other than substrate.image.registry, which the derived image already
-  # follows); any other tag fails the render. The pods run the release the
-  # control plane runs: ate-controller starts every gVisor pool on its own
-  # release's ateom-gvisor (substrate.ateController.gvisorWorker.followRelease,
-  # which the chart sets), so a Substrate patch Flux resolves within the range
-  # rolls the pool with the atelet and no chart release; the pool's
-  # status.workerImage names the image its pods run, and its condition
-  # WorkerImageOverridden is True while that is a later patch than this floor
-  # (giantswarm/agent-platform#822). sandboxClass gvisor is
+  # floor — <substrate.image.registry>/ateworker-gvisor:<floor> — so the worker
+  # and the atelet are one Substrate release whatever kagent build the kagent
+  # range admits (giantswarm/agent-platform#466; the kagent chart's own stamp
+  # never reaches the cluster). It stays EMPTY here: the derived value lands
+  # over it. An installation that sets it names an ateworker-gvisor image
+  # TAGGED WITH THAT FLOOR (a mirror by a path other than
+  # substrate.image.registry, which the derived image already follows); any
+  # other tag fails the render. spec.workerImage is what the pods run: a
+  # Substrate patch Flux resolves within the range rolls the atelet, and the
+  # workers move with the next floor. sandboxClass gvisor is
   # what kagent's generated ActorTemplates select. The Harness's workerPoolRef
   # follows `name`; replicas and template (resources, node placement, the
   # CPU feature-set pin) are the capacity knobs; podDisruptionBudget (the
@@ -3797,6 +3813,11 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
     replicas: 4
     workerImage: ""
     sandboxClass: gvisor
+    # Labels on the WorkerPool. kagent.dev/worker-pool selects this pool for
+    # the ActorTemplates a 1.x database converts to, until every converted
+    # Session has moved onto its agent's current revision.
+    labels:
+      kagent.dev/worker-pool: kagent-default
     # The worker pods' template (WorkerPool.spec.template: labels, annotations,
     # nodeSelector, tolerations, priorityClassName, nodeAffinity, resources —
     # nothing else reaches the cluster, see "Spread" and "Atelet affinity"
@@ -3958,17 +3979,6 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
           cpu: "2"
           memory: 2112Mi
 
-  # The kagent line's memory API needs pgvector: on the platform's CNPG Cluster
-  # set postgres.vector.enabled as well (the database note above).
-  database:
-    postgres:
-      vectorEnabled: true
-      # pgvector stays in public, where the CNPG Database creates it as the
-      # superuser: kagent's role does not own the extension and cannot move it
-      # to the chart's default `extensions`. kagent's tables move from public to
-      # its `kagent` schema at the controller's first start on 1.11.
-      vectorSchema: public
-
   # Keep kagent core resources in a dedicated namespace separate from the
   # umbrella release namespace. NOTE: the bundled agent subcharts each need
   # their own namespaceOverride — the `kagent.namespace` helper resolves
@@ -4005,7 +4015,10 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # it, so its deadline is the turn's tail whenever the collector is slow or
   # unreachable; an in-cluster export takes tens of milliseconds
   # (giantswarm/agent-platform#456). kagent's own metrics are scraped
-  # (kagent.controller.metrics), not exported.
+  # (kagent.controller.metrics), not exported. The block is this chart's: the
+  # meta chart writes it to the kagent release as config.telemetry (the
+  # controller's) and config.runtimeDefaults.telemetry (the agents'), the
+  # timeout as seconds, and does not forward it.
   otel:
     exporter:
       otlp:
@@ -4146,8 +4159,12 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # On kagent API v2 how an agent runs is a Harness: a digest-pinned runtime
   # image plus the Substrate policy (the WorkerPool above, a snapshot
   # location). The kagent chart renders ONE platform Harness, `kagent`, in the
-  # kagent namespace from this block (harness.create) with its own Go ADK
-  # image at the digest it was published with (controller.agentImage.digest).
+  # kagent namespace from this block with its own Go ADK image at the digest
+  # it was published with (config.harnessImages). This block is this chart's:
+  # the meta chart writes it to the kagent release's harnesses map
+  # (harnesses.kagent.enabled from create, with the name kagent, compaction,
+  # env and image; harnesses.snapshotLocation) and does not forward
+  # it (agent-platform.kagent.harnesses).
   # An Agent names it by spec.harnessRef (the Generic agent chart renders
   # harnessRef.name: kagent); there is no admission label or selector. The
   # Harness carries no credential, by design: a private skill or plugin
@@ -4161,7 +4178,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
     # the Harness CRD accepts no tag). Empty (the default): the chart's own Go
     # ADK image at the stamped digest — the platform never pins a digest here.
     # Set by a dev loop that runs the platform on a locally built image; it
-    # travels only when set (components.kagent.omitEmptyKeys).
+    # travels only when set.
     image: ""
     # Context compaction for every agent the Harness admits
     # (Harness.spec.kagent.compaction, where kagent-dev/kagent#2790 put it; the
@@ -4175,8 +4192,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
     # the turn tens of seconds before its first token and loses facts across
     # turns. A model with a smaller window needs a lower value. 4 keeps the
     # last two tool exchanges raw. An empty block leaves every history
-    # uncompacted. Needs the kagent line at 1.1.0 or later; an earlier chart
-    # ignores the key.
+    # uncompacted.
     compaction:
       tokenThreshold: 600000
       eventRetentionSize: 4
@@ -4343,7 +4359,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # Expose the kagent controller API through agentgateway: an AgentgatewayBackend
   # (h2c to the controller) and a GRPCRoute in the release namespace, matched by
   # gRPC service (controllerRoute.grpc.services) —
-  # kagent.api.v1alpha1.{AgentService, AgentTemplateService, HarnessService,
+  # kagent.api.v1.{AgentService, AgentTemplateService, HarnessService,
   # ModelService, SessionService, SystemService} and lf.a2a.v1.A2AService — never by path prefix (the
   # controller has no REST). Native gRPC over HTTP/2 from the public hostname
   # and from the in-cluster agentgateway Service
@@ -4372,16 +4388,16 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # controller before 2.1.1 translated a service-only match into an exact
       # path no request has). Either shape outranks the MCP catch-all route.
       services:
-        kagent.api.v1alpha1.AgentService: []
-        kagent.api.v1alpha1.AgentTemplateService: []
-        kagent.api.v1alpha1.HarnessService: []
-        kagent.api.v1alpha1.ModelService: []
-        kagent.api.v1alpha1.SessionService: []
-        kagent.api.v1alpha1.SystemService: []
+        kagent.api.v1.AgentService: []
+        kagent.api.v1.AgentTemplateService: []
+        kagent.api.v1.HarnessService: []
+        kagent.api.v1.ModelService: []
+        kagent.api.v1.SessionService: []
+        kagent.api.v1.SystemService: []
         lf.a2a.v1.A2AService: []
-    # kagent's MCP server (the controller's /mcp: list_sessions, the
-    # ready sessions the caller may see, invoke_session, a message to
-    # one of them through the A2A gateway, and the checkpoint and fork tools)
+    # kagent's MCP server (the controller's /mcp: list_agents, the session
+    # and task tools, invoke_agent, a message to one of the caller's sessions
+    # through the A2A gateway, and the checkpoint, fork and sandbox tools)
     # registered with muster as
     # MCPServer kagent in the agent-platform tool group, so every session with
     # the agent-platform toolset preset lists and messages the person's other
@@ -4394,7 +4410,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       enabled: true
       pathPrefix: /kagent/mcp
       # Seconds muster waits for one call (MCPServer spec.timeout, 1-300).
-      # invoke_session answers when the receiving session's turn ends,
+      # invoke_agent answers when the receiving session's turn ends,
       # so the default is the CRD's maximum; a longer turn runs through the
       # MCP Tasks extension.
       timeout: 300
@@ -4410,10 +4426,21 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       approval:
         rule: Allow
         tools:
+          list_agents: Allow
           list_sessions: Allow
-          invoke_session: Allow
+          create_session: Allow
+          get_session: Allow
+          rename_session: Allow
+          # Deleting a Session deletes its history and its workspace
+          # directory: the person confirms it.
+          delete_session: Ask
+          invoke_agent: Allow
+          list_tasks: Allow
+          get_task: Allow
           create_session_checkpoint: Allow
           list_session_checkpoints: Allow
+          get_session_checkpoint: Allow
+          delete_session_checkpoint: Ask
           fork_session: Allow
           list_sandbox_templates: Allow
           create_sandbox: Allow
@@ -4528,28 +4555,28 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   #   tokenSecret: ""   # optional: pre-existing Secret with key "token"
   #   description: "external MCP server"
 
-  # === Coding agents: further Harnesses (the kagent chart's harnesses[]) ---
+  # === Coding agents: further Harnesses ---
   # A coding agent is an Agent whose spec.harnessRef names a coding Harness:
-  # Claude Code (claude), the codex CLI (codex) or oh-my-pi (omp) run headless
-  # by the kagent line's claude-harness, codex-harness or omp-harness image in
-  # a Substrate actor, calling muster as the person who sent the turn
-  # (giantswarm/giantswarm#37625, giantswarm/giantswarm#38449). This list is
-  # forwarded to the kagent chart as it is: one entry per further Harness,
-  # with the policy shape of harness.* above plus runtime: claude (the
-  # default), codex, kagent or byo. A claude or codex entry takes the chart's
-  # claude-harness or codex-harness image at its published digest. omp has no
-  # kagent runtime, so its entry is a BYO one (runtime: byo): the omp-harness
-  # image by digest (the kagent release's runtimeImages.ompHarness.digest),
-  # its command and a displayName (the ui.giantswarm.io/display-name
-  # annotation the Dev Portal titles the Harness by), all three required.
-  # An entry's snapshotLocation is its own (a snapshot is the actor's whole
-  # memory and filesystem, and each store has its own retention). An Agent
-  # declares its own egress (spec.egress, which
-  # agent-manager writes from agent-manager.harness.egress.<Harness name>); a
-  # Harness carries none. A codex agent's model is a Responses API ModelConfig
-  # (spec.openAI.apiFormat: responses). kagent refuses a share of a
-  # Session on a coding Harness. Empty (the default) renders no further
-  # Harness: an installation opts into each runtime here.
+  # Claude Code (claude) or the codex CLI (codex) run headless by the kagent
+  # line's built-in claude or codex image in a Substrate actor, calling muster
+  # with the Actor's JWT (giantswarm/giantswarm#37625,
+  # giantswarm/giantswarm#38449). One entry per further Harness, with the
+  # policy shape of harness.* above plus runtime: claude (the default), codex
+  # or kagent. The meta chart writes the first claude and the first codex
+  # entry to the kagent chart's built-in harnesses.claude and harnesses.codex
+  # under the entry's name, every other entry to harnesses.additional, and
+  # does not forward the list (agent-platform.kagent.harnesses). Every claude
+  # Harness carries CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, so Claude Code
+  # sends nothing past its model route but the model's. A runtime: byo entry
+  # (oh-my-pi) is rendered by the connectivity release instead, the kagent
+  # chart having no BYO Harness: its image by digest (giantswarm/harness-images),
+  # its command and a displayName (the ui.giantswarm.io/display-name annotation
+  # the Dev Portal titles the Harness by), all three required. An entry's
+  # snapshotLocation is its own (a snapshot is the actor's whole memory and
+  # filesystem, and each store has its own retention). A codex agent's model
+  # is a Responses API ModelConfig (spec.openAI.apiFormat: responses). kagent
+  # refuses a share of a Session on a coding Harness. Empty (the default)
+  # renders no further Harness: an installation opts into each runtime here.
   harnesses: []
   # - name: claude
   #   runtime: claude
@@ -4560,7 +4587,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # - name: omp
   #   runtime: byo
   #   displayName: oh-my-pi
-  #   image: gsoci.azurecr.io/giantswarm/kagent/omp-harness@sha256:<the release's runtimeImages.ompHarness.digest>
+  #   image: gsoci.azurecr.io/giantswarm/harness-images/omp@sha256:<digest>
   #   command: [/usr/local/bin/kagent-omp]
   #   snapshotLocation: s3://<bucket>/omp
 
@@ -4765,6 +4792,16 @@ postgres:
     # Take the first backup as soon as the ScheduledBackup exists.
     immediate: true
     suspend: false
+    # The backup taken before kagent 2.0 migrates its database in place, which
+    # has no way back without one: while the kagent controller Deployment still
+    # runs a 1.x kagent chart, a pre-upgrade hook Job of the connectivity release
+    # (which the kagent release depends on) creates an on-demand Backup of the
+    # Cluster with method, waits until its phase is completed and fails the
+    # upgrade when it fails or outlasts timeoutSeconds. Off, the backup is the
+    # operator's (UPGRADE.md).
+    kagentUpgradeGate:
+      enabled: true
+      timeoutSeconds: 3600  # @schema minimum: 60
     # The Barman server name, the folder under destinationPath. Defaults to
     # postgres.clusterName. Give a cluster restored from this store a new name
     # when it archives back into the same store, so the two histories stay apart.
@@ -5104,8 +5141,10 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
   # agent's creator (the Agent's agent-platform.giantswarm.io/created-by,
   # which agent-manager records) gets a direct message from the app, one per
   # agent and destination within `window` (24h), later refusals counted into
-  # it. Runs while Slack is on, kagent and Substrate are on and the
-  # controller is in the kubernetes authorization mode
+  # it. A host name outside the policy does not resolve in the sandbox, so
+  # it never reaches the egress and gets no notice
+  # (agent-substrate/substrate#3228). Runs while Slack is on, kagent and
+  # Substrate are on and the controller is in the kubernetes authorization mode
   # (agent-platform.klausGateway.refusalsOn). The chart derives
   # egressService (Substrate's atenet-egress), kagentTarget (the controller's
   # in-cluster gRPC API) and kagentAudience (the controller's ServiceAccount
@@ -5223,7 +5262,7 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agentgateway-upstream/controller
-      tag: "2.6.10"
+      tag: "2.7.0-rc.1"
     # Two controller pods. Leader election is on: the controller's manager sets
     # LeaderElection: !DisableLeaderElection, and that setting defaults to false
     # (agentgateway controller/api/settings/settings.go), so two replicas do NOT
@@ -5288,7 +5327,7 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agentgateway-upstream/agentgateway
-      tag: "2.6.10"
+      tag: "2.7.0-rc.1"
   podAnnotations:
     application.giantswarm.io/team: bumblebee
   podSecurityContext:
@@ -5827,21 +5866,19 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
   agentChart:
     ociUrl: oci://gsoci.azurecr.io/charts/giantswarm/agent
     # The Generic agent chart line agent-manager composes into every agent's
-    # OCIRepository: 2.x renders one api.kagent.dev/v1alpha3 Agent (the
-    # template inline, the Harness by name) for this release's kagent line;
-    # 1.x rendered the kagent.dev AgentTemplate of the 1.x kagent line, 0.x
-    # the v1alpha2 Agent of kagent 0.10. A range, so patch and minor releases
-    # of the line reach the agents on their own; the major is the API boundary
-    # and moves only with this chart. The floor moves with components.kagent
-    # and components.default-agent.versionRange. The same range drives
-    # agent-manager's migrate run and the agent-platform-operator. 3.x renders
-    # only with agent-manager and muster at their floors
+    # OCIRepository: 4.x renders one api.kagent.dev/v1alpha3 Agent of kagent 2
+    # (the template in spec.template.inline, the Harness by name, agent.egress
+    # as the EgressPolicy <agent>-egress), the only line this release's kagent
+    # takes. A range, so patch and minor releases of the line reach the agents
+    # on their own; the major is the API boundary and moves only with this
+    # chart. The same range drives agent-manager's migrate run (2.x or 3.x to
+    # 4.x) and the agent-platform-operator; components.default-agent
+    # .versionRange moves with it. 4.x renders only with agent-manager at
+    # agent-platform.agentManager.agentChartV4Floor and the 3.x approval floors
     # (agent-platform.agentManager.agentChartV3Floor,
-    # agent-platform.muster.agentApprovalFloor), agent-manager's tool approval on
-    # and the default agent's range on 3.x, moved together
-    # (make verify-agent-chart-line). Both floors are unset until those releases
-    # exist, so every 3.x range is refused for now (UPGRADE.md).
-    semver: ">=2.6.0 <3.0.0"
+    # agent-platform.muster.agentApprovalFloor), agent-manager's tool approval
+    # on (make verify-agent-chart-line).
+    semver: ">=4.0.0 <5.0.0"
   # Deprecated: set skillManager.sources. Read only while agent-manager does
   # not pin through the skill-manager (components.skill-manager off, or
   # agent-manager below agent-platform.agentManager.skillManagerFloor), as
@@ -6109,6 +6146,18 @@ skill-manager:  # @schema skipProperties: true; additionalProperties: true
 # Each entry takes model and provider settings and references existing credentials.
 # Organization models are managed separately.
 models: {}  # @schema type:object;additionalProperties:true
+
+# Platform EgressPolicies installed by Helm, keyed by EgressPolicy name: each
+# value is kagent's EgressPolicy spec, which an Agent in the kagent namespace
+# names in spec.egressPolicyRefs (agent-platform-operator copies them into the
+# platform public namespace and the organization namespaces). The chart derives
+# chatgpt while the ChatGPT login is on (agent-platform.chatgpt.personalLogin),
+# and one per workspace-manager.providers instance with sign-in, named after
+# the instance: the forge's git and API hosts with the person's login from
+# muster's credential provider (Basic <instance>/git on the git host, Bearer
+# <instance>/api on the API; agent-platform.workspaceManager.egressPolicies).
+# An entry here replaces the derived one of its name, and false removes it.
+egressPolicies: {}  # @schema type:object;additionalProperties:true
 
 # === Platform defaults ===
 default:
@@ -6520,16 +6569,13 @@ musterMcpServerViewers: null  # @schema type: [array, null]; item: object; itemR
 #   - the operator's access for cleanup of a deleted organization
 #     (giantswarm/giantswarm#38988): the kagent controller admits its
 #     ServiceAccount as a machine caller that lists and deletes every
-#     creator's Sessions; its network policies (the cluster DNS, the API
-#     server, the kagent controller's API port, ate-api-server and, with the
-#     an S3 snapshot location, S3 and STS); with the Crossplane AWS snapshot store
+#     creator's Sessions and lists every Substrate actor; its network
+#     policies (the cluster DNS, the API server, the kagent controller's API
+#     port and, with an S3 snapshot location, S3 and STS); with the Crossplane AWS snapshot store
 #     the IAM role <store role>-operator, which deletes keys under an
 #     organization's UID prefix of the bucket only, named on the operator's
 #     ServiceAccount (IRSA). RustFS and the s3proxy facade use path-style
-#     endpoints and a credential Secret in the operator namespace;
-#   - ate-api-server's serving roots, which the operator verifies it with:
-#     the ClusterTrustBundles of servicedns.podcert.ate.dev/identity
-#     labelled podcert.ate.dev/canarying: live, projected into its pod.
+#     endpoints and a credential Secret in the operator namespace.
 # The operator's own values are the agent-platform-operator block below.
 # With components.agent-manager on, agent-manager's tenants.enabled follows
 # this switch, so it serves the organization tools (the floor of
@@ -6553,13 +6599,7 @@ musterMcpServerViewers: null  # @schema type: [array, null]; item: object; itemR
 # connectivity chart renders the ClusterRole agent-platform-tenant-flux the
 # operator binds.
 # The switch is the rollout gate, off by default for now: it turns on by default
-# once the capz and s3proxy snapshot stores give the operator access and the
-# kagent line carries giantswarm/kagent-extensions#27.
-# Before you turn this on in an installation: the kagent line must carry
-# giantswarm/kagent-extensions#27 (kagent reviews a delete of another
-# creator's Session as a cluster-wide `delete`); until it does, cleanup of
-# an organization that holds a person's Session stops at the Sessions' step,
-# with the reason, and performs no further cleanup.
+# once the capz and s3proxy snapshot stores give the operator access.
 agentPlatformOrganizations:
   # -- Install agent-platform-operator and render the organizations' role,
   # admission policies and access. Needs kagent (components.kagent.enabled),
@@ -6755,11 +6795,8 @@ agentPlatformOrganizations:
 # bucket or container of the Harness snapshot location,
 # kagent.harness.snapshotLocation) and snapshots.region (the Crossplane AWS
 # store's region); erasure.fluxNamespace (agentPlatformOrganizations.fluxNamespace);
-# erasure.kagent.target and .audience (the kagent controller's API Service and
-# the controller's machine audience); erasure.substrate.target, .audience and
-# .caClusterTrustBundle (ate-api-server's Service, the audience its
-# authentication config accepts, and the signer and labels of the
-# ClusterTrustBundles with its serving roots); publicNamespace.everyone
+# kagent.target and .audience (the kagent controller's API Service and
+# the controller's machine audience); publicNamespace.everyone
 # (tenants.platform.users, every subject, a ServiceAccount without a namespace
 # in the kagent namespace, each RBAC identity once; forwarded from operator
 # 0.7.0-rc.1 and only when it names one, an own value is held to it all the
@@ -6926,7 +6963,7 @@ workspaces:
   # cluster-scoped CSIDriverConfig named after the driver. The connectivity
   # release renders that object from csiDriver while workspaces are on, its
   # name is set and Substrate's CRDs are there (components.substrate, or a
-  # cluster that serves ate.dev/v1alpha1 CSIDriverConfig), and admits
+  # cluster that serves ate.dev/v1 CSIDriverConfig), and admits
   # ate-api-server's egress to the controller endpoint's port (Cilium flavour).
   # Empty, nothing renders and a Session cannot mount a workspace.
   substrate:
@@ -7382,14 +7419,12 @@ workspace-manager:  # @schema skipProperties: true; additionalProperties: true
   # the chart's default.
   sync:
     cycle: ""
-  # How long a Session's directory outlives the Session's last turn (a Go
-  # duration): then it is deleted, at once when the Session is. Empty, the
-  # default: kagent.controller.sessionIdleTTL (336h) with kagent on and a TTL
-  # other than 0, so a directory lives exactly as long as its Session;
-  # otherwise the chart's default (720h). A shorter value of its own stands; a
-  # longer one fails the render, since kagent deletes the Session first.
+  # How long a directory whose Session kagent does not know stays, from the
+  # sync that first found it (a Go duration). Empty takes the chart's default
+  # (336h). A Session kagent lists keeps its directory until kagent deletes the
+  # Session (kagent.config.sessions.idleTtl).
   sessions:
-    cleanupAfter: ""
+    unknownTtl: ""
   # The size a workspace volume is created with where the StorageClass
   # provisions a size: the mirrors' measured size times factor, plus headroom,
   # capped at maxSize. Empty takes the chart's defaults; maxSize unset sets no
@@ -7928,16 +7963,21 @@ cloudnative-pg:  # @schema skipProperties: true; additionalProperties: true
     repository: gsoci.azurecr.io/giantswarm/cloudnative-pg
 # === kagent-crds (the kagent line's CRD chart) ===
 # Values forwarded verbatim to the kagent-crds component release (the CRDs of
-# the kagent line as their own chart, which the kagent release dependsOn). The
-# two subchart switches stay off: kmcp is not part of the platform (muster
-# fills that role), and Substrate's CRDs come with the Substrate installation,
-# a cluster prerequisite of this release (README "Prerequisites").
+# the kagent line as their own chart, which the kagent release dependsOn).
 kagent-crds:  # @schema skipProperties: true; additionalProperties: true
-  kmcp:
-    enabled: false
-  # Substrate's CRDs come with the substrate-crds component, never as a subchart.
-  substrate:
-    enabled: false
+  # The CR conversion from the 1.x line: a hook Job that stops the controller
+  # (conversion.controllerDeployment, kagent/kagent-controller), keeps every
+  # api.kagent.dev object in Secrets named kagent-cr-backup-<n> in the kagent
+  # namespace (conversion.backupNamespace, derived: muster's Secret admission
+  # policy refuses them in the release namespace) and rewrites the objects to
+  # the 2.0 shape (an Agent's
+  # spec.egress becomes the EgressPolicy <agent>-egress). The Secrets stay
+  # until deleted by hand (UPGRADE.md). The registry is written out so a mirror
+  # (gitops.mirror) moves the Job's image too.
+  conversion:
+    enabled: true
+    image:
+      registry: gsoci.azurecr.io
 
 # === Agent Substrate (substrate, substrate-crds) ===
 # Values forwarded verbatim to the substrate component release — the chart of
@@ -7955,6 +7995,15 @@ kagent-crds:  # @schema skipProperties: true; additionalProperties: true
 # that does not serve certificates.k8s.io/v1beta1 PodCertificateRequest).
 substrate:  # @schema skipProperties: true; additionalProperties: true
   # helm-controller creates the target namespace (components.substrate.targetNamespace).
+  # Preview gates of ate-api-server, ate-controller and atelet.
+  # PerTemplateSnapshotLocation: each Harness names its own snapshot location
+  # (kagent.harness.snapshotLocation, kagent.harnesses[].snapshotLocation), so
+  # ate-api-server needs no cluster-wide one. GoldenEgressPolicy: kagent 2.x
+  # sets ActorTemplate.golden_egress_policy on every template, which ate-api
+  # refuses while the gate is off. kagent requires both (its helm/README.md).
+  preview:
+    - PerTemplateSnapshotLocation
+    - GoldenEgressPolicy
   createNamespace: false
   # The line's images: published as gsoci.azurecr.io/giantswarm/substrate/<component>
   # (the chart's stamp; multi-arch, signed with the Giant Swarm CircleCI
@@ -8028,47 +8077,24 @@ substrate:  # @schema skipProperties: true; additionalProperties: true
         allowedNamespaces: [kagent]
       - atespace: ate-golden
         allowedNamespaces: [kagent]
-    # The further credential providers the egress gateway resolves
-    # ate-secret:// URIs through, by URI authority. muster.giantswarm.io is
-    # muster's FetchSecret (its Service in the platform's namespace, port
-    # 50051), which answers a workspace Session's provider hosts with the
-    # person's token: the meta chart turns it on with workspaces.enabled and
-    # Substrate (muster.credentialProvider). The gateway dials it with its pod
-    # identity. google-access-token.k8s.io is the credential provider plugin
-    # (components.google-access-token-credential-provider, its Service in
-    # ate-system as its serving certificate names it), which answers a Vertex
-    # AI ModelConfig's actor with a Google access token; the bundled provider
-    # served that name until Substrate 1.13. An installation that overrides
-    # the list keeps both entries, or a workspace Session's git and API calls
-    # get the gateway's 403 and Vertex AI ModelConfigs stop resolving.
-    additionalProviders:
-      - uriAuthority: muster.giantswarm.io
-        host: muster.agent-platform.svc:50051
-      - uriAuthority: google-access-token.k8s.io
-        host: google-access-token-credential-provider.ate-system.svc:50051
   postgres:
-    # Where the control plane keeps its state. `auto` (the default) follows
-    # the platform: with the platform's CNPG Cluster on (postgres.enabled) the
+    # Where the control plane keeps its state: the Substrate chart deploys no
+    # PostgreSQL. With the platform's CNPG Cluster on (postgres.enabled) the
     # database is the CNPG Database postgres.databases.substrate and
-    # ate-api-server reads its DSN from the derived Secret
-    # <postgres.clusterName>-substrate-app in ate-system — the meta chart
-    # derives postgres.connectionStringSecretRef from those values
+    # ate-api-server reads both logins' connection strings from the derived
+    # Secret <postgres.clusterName>-substrate-app in ate-system, key uri — the
+    # meta chart derives readWriteConnectionStringSecretRef and
+    # ownerConnectionStringSecretRef from those values
     # (agent-platform.componentDerivedValues; a disagreeing explicit value
     # fails the render), and readWriteRole and ownerRole, the role that
     # Secret logs in as (postgres.applicationDatabase.owner): ate-api-server
-    # runs SET ROLE on every connection — and the chart's bundled
-    # single-instance StatefulSet stays off; without the Cluster the bundled
-    # StatefulSet runs (a lab, a quick start), as kagent's own bundled
-    # Postgres does. `true` forces the bundled one, `false` refuses it — then
-    # the Cluster or readWriteConnectionString (an external database) must
-    # hold, or the render fails. An external database sets readWriteRole and
-    # ownerRole itself (the chart's default is `postgres`) to roles its DSN's
-    # user may assume. The chart itself takes a boolean; the meta chart
-    # resolves `auto` before forwarding.
-    enabled: auto  # auto | true | false
-    readWriteConnectionString: ""
-    # The PostgreSQL schema ate-api-server keeps its tables in.
-    schema: public
+    # runs SET ROLE on every connection. An external database names its
+    # Secrets and roles here instead.
+    # The PostgreSQL schema ate-api-server keeps its tables in. Substrate 2.x
+    # runs on schema substrate: the 1.x to 2.0 step converts schema public
+    # into it with ate-convert and leaves public untouched as the way back
+    # (UPGRADE.md), so 2.x must never start on public.
+    schema: substrate
   rustfs:
     # The bundled in-cluster S3 store with static credentials — a lab's
     # snapshot store (s3://ate-snapshots). Off (the default),
@@ -8115,72 +8141,50 @@ substrate:  # @schema skipProperties: true; additionalProperties: true
   podLabels:
     observability.giantswarm.io/tenant: auto
   # The chart's third-party images (giantswarm/agent-platform#575, #580, #654).
-  # The Substrate line stamps each default at publish — the gsoci copies of
-  # postgres, rustfs and busybox, and the agentgateway line's build its release
-  # was written for — so the release pulls them from the one registry `make
-  # verify-images` holds every default to. A key here wins over that default
-  # (this block travels verbatim into the substrate release), which makes it a
-  # hold, not a copy: `make verify-substrate-images` requires every release the
-  # range admits to name its defaults on gsoci and published, and a key here to
-  # carry the floor's digest (or tag) — a newer admitted patch naming another
-  # default is no failure, the pin holds the floor's bits until the floor moves.
-  # The atenet data plane (images.agentgateway) is never pinned here: the
-  # release's router and egress run the static config it renders, written for
-  # the build it stamps, so an installation that floats onto a Substrate patch
-  # runs that patch's data plane — the check refuses the key. An installation
-  # that mirrors the registry sets images.* itself.
-  images:
-    # The bundled control-plane database (postgres.enabled true, or auto
-    # without the platform Cluster). The chart pins Docker Hub's floating
-    # 18-alpine by digest; the mirror carries that digest as 18.4-alpine.
-    postgres: gsoci.azurecr.io/giantswarm/postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
-    # The bundled snapshot store (rustfs.enabled).
-    rustfs: gsoci.azurecr.io/giantswarm/rustfs:1.0.0-beta.3@sha256:378642b05b7dcb4849fb77ebe6aca4ced1c3f66e7e504247df95a5c9018d3358
-    # The rustfs-bucket-init Job's image. The Job is a hook, recreated on every
-    # install and upgrade (the Substrate line from 1.1.2), so the value can
-    # move; before that its immutable pod template failed every upgrade that
-    # changed it.
-    awsCli: gsoci.azurecr.io/giantswarm/aws-cli:2.17.0@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73
-    # The root container of every gVisor sandbox (spec.pauseImage of the
-    # SandboxConfig gvisor-default; a value of the Substrate line from 1.6.3):
-    # upstream's registry.k8s.io pin under its gsoci copy, the same digest,
-    # which each snapshot's manifest records. An installation whose egress
-    # admits only gsoci boots its sandboxes; registry.k8s.io redirects every
-    # pull to a Google Artifact Registry host.
-    pause: gsoci.azurecr.io/giantswarm/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
-  # The egress gateway's ephemeral storage (giantswarm/agent-platform#880).
-  # Kyverno's require-emptydir-requests-and-limits reports a container that
-  # mounts an emptyDir without a sizeLimit unless it requests and limits
-  # ephemeral-storage, and the Substrate chart rendered atenet-egress's two
-  # containers without resources and its drain-signal emptyDir unbounded. The
-  # line takes these three keys from the release
-  # agent-platform.substrate.egressStorageFloor names and renders the bound
-  # itself; an older release prunes them in silence, so while the range's
-  # floor is below it the meta chart applies the same bound as a kustomize
-  # patch on the substrate release's Deployment (a Flux postRenderer, built
-  # from these values; agent-platform.substrate.egressStoragePatch) and drops
-  # the patch the moment the floor reaches that release. Only the ephemeral
-  # storage is bounded: both containers write nothing but their logs and the
-  # drain marker; CPU and memory are the installation's to size, merged over
-  # the chart's defaults. A null key bounds nothing: the chart's own default
-  # from the floor on, no patch for it below.
+  # The Substrate line stamps each default at publish (the gsoci copies, and
+  # the agentgateway line's build its release was written for), so nothing is
+  # held here: `make verify-substrate-images` requires every release the range
+  # admits to name its defaults on gsoci and published. The atenet data plane
+  # (images.agentgateway) is never pinned here: the release's router and
+  # egress run the static config it renders, written for the build it stamps.
+  # An installation that mirrors the registry sets images.* itself. The key
+  # has no default, not even {}: Helm's server-side apply turns a map that was
+  # filled and becomes {} into null, which drops the chart's own defaults.
   atenetEgress:
-    # The agentgateway container.
-    resources:
-      requests:
-        ephemeral-storage: 16Mi
-      limits:
-        ephemeral-storage: 256Mi
-    extProc:
+    # The further credential providers the egress gateway resolves
+    # ate-secret:// URIs through: name is the URI authority, address the
+    # host:port the gateway dials over mTLS (the provider's serving
+    # certificate chains to the servicedns CA and names the address host).
+    # The meta chart adds muster.giantswarm.io, muster's FetchSecret, while
+    # muster is on: its Service in the namespace muster lands in
+    # (agent-platform.muster.namespace), port 50051. It answers a Session's
+    # provider hosts with the person's token and the ChatGPT login with the
+    # person's login (muster.credentialProvider); an own entry of that name
+    # with another address fails the render.
+    # google-access-token.k8s.io is the credential provider plugin
+    # (components.google-access-token-credential-provider, its Service in
+    # ate-system as its serving certificate names it), which answers a Vertex
+    # AI ModelConfig's actor with a Google access token. An installation that
+    # overrides the list keeps that entry, or Vertex AI ModelConfigs stop
+    # resolving.
+    extraCredentialProviders:
+      - name: google-access-token.k8s.io
+        address: google-access-token-credential-provider.ate-system.svc:50051
+    # The gateway's ephemeral storage (giantswarm/agent-platform#880):
+    # Kyverno's require-emptydir-requests-and-limits reports a container that
+    # mounts an emptyDir without ephemeral-storage requests and limits. The
+    # gateway writes nothing but its logs. CPU and memory are the
+    # installation's to size, merged over the chart's defaults.
+    agentgateway:
       resources:
         requests:
           ephemeral-storage: 16Mi
         limits:
           ephemeral-storage: 256Mi
-    # The emptyDir the ext-proc writes its drain marker to: one small file.
-    drainSignal:
-      sizeLimit: 16Mi
   atelet:
+    # atelet runs as the substrate-atelet release (components.substrate-atelet),
+    # which reads this block too; the substrate release renders none.
+    enabled: false
     # The snapshot store's API: s3 (AWS S3 and S3-compatible stores) or gcs.
     storageBackend: s3
     # Where the node agent runs. Empty: every node the DaemonSet controller
@@ -8192,18 +8196,12 @@ substrate:  # @schema skipProperties: true; additionalProperties: true
     nodeSelector: {}
     tolerations: []
     affinity: {}
-    # atelet's PriorityClass. PreemptLowerPriority (the class
-    # ate-node-critical, value 1000000000): an atelet pod on a node without
-    # room for its requests evicts lower-priority pods, the scheduler taking
-    # the lowest-priority victims first — the ordinary workloads at the
-    # default priority 0 before monitoring and the platform's own classes —
-    # and honouring PodDisruptionBudgets where it can. A node without atelet
-    # places no actor, and no autoscaler adds a node for a pending DaemonSet
-    # pod: with Never (ate-node-critical-non-preempting, giantswarm/agent-platform#731)
-    # atelet stays Pending for good on a node another pod filled first
-    # (giantswarm/agent-platform#993). Never remains an installation's choice.
-    priorityClass:
-      preemptionPolicy: PreemptLowerPriority
+    # atelet's PriorityClass: the chart's system-cluster-critical, which
+    # preempts. An atelet pod on a node without room for its requests evicts
+    # lower-priority pods, the ordinary workloads at the default priority 0
+    # first, honouring PodDisruptionBudgets where it can: a node without
+    # atelet places no actor, and no autoscaler adds a node for a pending
+    # DaemonSet pod (giantswarm/agent-platform#993).
     # atelet's container resources, merged over the Substrate chart's. The
     # request stays at what the running atelets hold (50m CPU, 128Mi): a roll
     # (maxSurge 0) frees the old pod's request before it places the new one,
@@ -8217,15 +8215,14 @@ substrate:  # @schema skipProperties: true; additionalProperties: true
       limits:
         cpu: "2"
         memory: 1Gi
-    # An S3-compatible store that is not AWS S3: its endpoint and credentials
-    # for atelet's AWS credential chain, e.g.
+    # An S3-compatible store that is not AWS S3 takes its endpoint and
+    # credentials in objectStorePlugin.extraEnv (the object store plugin moves
+    # the snapshots for atelet and ate-api-server), e.g.
     #   - {name: AWS_ENDPOINT_URL, value: https://store.example.com}
     #   - {name: AWS_S3_USE_PATH_STYLE, value: "true"}
     #   - {name: AWS_REGION, value: us-east-1}
     #   - {name: AWS_ACCESS_KEY_ID, valueFrom: {secretKeyRef: {name: substrate-store, key: accessKeyId}}}
     #   - {name: AWS_SECRET_ACCESS_KEY, valueFrom: {secretKeyRef: {name: substrate-store, key: secretAccessKey}}}
-    # (ate-api-server, which also reads and writes snapshots, has no such knob
-    # in the chart yet — an S3-compatible store outside AWS waits for it.)
     extraEnv: []
     # atelet's image cache: gcPeriod, highPercent,
     # lowPercent, minAge, maxBytes tune the GC pass — unset, the chart leaves
@@ -8241,6 +8238,20 @@ substrate:  # @schema skipProperties: true; additionalProperties: true
       pinnedImages: []
 # The substrate-crds chart takes no values.
 substrate-crds: {}  # @schema skipProperties: true; additionalProperties: true
+
+# Values forwarded verbatim to the substrate-podcert release (the
+# podcertificate-controller). Its image comes from the Substrate line's
+# registry, as the substrate block's does; a mirror moves it.
+substrate-podcert:  # @schema skipProperties: true; additionalProperties: true
+  # The chart renders podcertificate-controller-system itself, with
+  # helm.sh/resource-policy keep, so the release's own apply keeps that
+  # annotation: a Namespace helm-controller creates (install.createNamespace)
+  # carries no annotations, and its apply drops the keep the 1.x substrate
+  # release set under the same field manager.
+  createNamespace: true
+  image:
+    registry: gsoci.azurecr.io
+    repository: giantswarm/substrate
 
 # The Google access-token credential provider (components.google-access-token
 # -credential-provider), forwarded verbatim. namespacePolicies is derived from

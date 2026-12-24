@@ -521,7 +521,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.flux.enabled | bool | `true` |  |
 | components.muster.chart | string | `"muster"` |  |
 | components.muster.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.muster.versionRange | string | `">=5.80.1 <6.0.0"` |  |
+| components.muster.versionRange | string | `">=5.81.0-rc.2 <6.0.0-0"` |  |
 | components.muster.valuesFrom | string | `"muster"` |  |
 | components.muster.crds | string | `"CreateReplace"` |  |
 | components.muster.dependsOn[0] | string | `"valkey"` |  |
@@ -530,7 +530,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.muster.ownedCrds[0] | string | `"mcpservers.muster.giantswarm.io"` |  |
 | components.agentgateway.chart | string | `"agentgateway"` |  |
 | components.agentgateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agentgateway.versionRange | string | `">=2.8.25 <3.0.0"` |  |
+| components.agentgateway.versionRange | string | `">=2.9.0-rc.1 <3.0.0-0"` |  |
 | components.agentgateway.valuesFrom | string | `"agentgateway"` |  |
 | components.agentgateway.enabled | bool | `true` |  |
 | components.agentgateway.ownedCrds[0] | string | `"agentgatewaypolicies.agentgateway.dev"` |  |
@@ -551,7 +551,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-mcps.dependsOn[1] | string | `"agentgateway"` |  |
 | components.kagent.chart | string | `"kagent"` |  |
 | components.kagent.repository | string | `"oci://gsoci.azurecr.io/giantswarm/kagent/helm"` |  |
-| components.kagent.versionRange | string | `">=1.34.0 <1.35.0"` |  |
+| components.kagent.versionRange | string | `">=2.0.0 <2.1.0"` |  |
 | components.kagent.valuesFrom | string | `"kagent"` |  |
 | components.kagent.dependsOn[0] | string | `"kagent-crds"` |  |
 | components.kagent.dependsOn[1] | string | `"substrate-crds"` |  |
@@ -561,45 +561,74 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.kagent.valuesSourceObjects[0].kind | string | `"ConfigMap"` |  |
 | components.kagent.valuesSourceObjects[0].name | string | `"kagent-images"` |  |
 | components.kagent.omitKeys[0] | string | `"controllerRoute"` |  |
-| components.kagent.omitKeys[1] | string | `"controller.vpa"` |  |
-| components.kagent.omitKeys[2] | string | `"fluxServiceAccountName"` |  |
-| components.kagent.omitKeys[3] | string | `"harness.snapshotStore"` |  |
-| components.kagent.omitKeys[4] | string | `"oauth2ProxyIngress"` |  |
-| components.kagent.omitKeys[5] | string | `"remoteMcpServers"` |  |
-| components.kagent.omitKeys[6] | string | `"uiRoute"` |  |
-| components.kagent.omitKeys[7] | string | `"substrateWorkerPool.podDisruptionBudget"` |  |
-| components.kagent.omitKeys[8] | string | `"substrateWorkerPool.priorityClass"` |  |
+| components.kagent.omitKeys[1] | string | `"chatgptLogin"` |  |
+| components.kagent.omitKeys[2] | string | `"controller.auth"` |  |
+| components.kagent.omitKeys[3] | string | `"controller.authorization"` |  |
+| components.kagent.omitKeys[4] | string | `"controller.extensionsConfig"` |  |
+| components.kagent.omitKeys[5] | string | `"harness"` |  |
+| components.kagent.omitKeys[6] | string | `"harnesses"` |  |
+| components.kagent.omitKeys[7] | string | `"otel"` |  |
+| components.kagent.omitKeys[8] | string | `"controller.vpa"` |  |
+| components.kagent.omitKeys[9] | string | `"fluxServiceAccountName"` |  |
+| components.kagent.omitKeys[10] | string | `"oauth2ProxyIngress"` |  |
+| components.kagent.omitKeys[11] | string | `"remoteMcpServers"` |  |
+| components.kagent.omitKeys[12] | string | `"uiRoute"` |  |
+| components.kagent.omitKeys[13] | string | `"substrateWorkerPool.podDisruptionBudget"` |  |
+| components.kagent.omitKeys[14] | string | `"substrateWorkerPool.priorityClass"` |  |
 | components.kagent.omitEmptyKeys[0] | string | `"substrateWorkerPool.workerImage"` |  |
-| components.kagent.omitEmptyKeys[1] | string | `"harness.image"` |  |
 | components.kagent.enabled | bool | `false` |  |
 | components.kagent-crds.chart | string | `"kagent-crds"` |  |
 | components.kagent-crds.repository | string | `"oci://gsoci.azurecr.io/giantswarm/kagent/helm"` |  |
-| components.kagent-crds.versionRange | string | `">=1.34.0 <1.35.0"` |  |
+| components.kagent-crds.versionRange | string | `">=2.0.0 <2.1.0"` |  |
 | components.kagent-crds.valuesFrom | string | `"kagent-crds"` |  |
 | components.kagent-crds.injectGlobal | bool | `false` |  |
 | components.kagent-crds.ownedCrds[0] | string | `"modelconfigs.api.kagent.dev"` |  |
 | components.substrate-crds.chart | string | `"substrate-crds"` |  |
 | components.substrate-crds.repository | string | `"oci://gsoci.azurecr.io/giantswarm/substrate/helm"` |  |
-| components.substrate-crds.versionRange | string | `">=1.18.0 <1.19.0"` |  |
+| components.substrate-crds.versionRange | string | `">=2.0.0 <2.1.0"` |  |
 | components.substrate-crds.valuesFrom | string | `"substrate-crds"` |  |
 | components.substrate-crds.injectGlobal | bool | `false` |  |
 | components.substrate-crds.targetNamespace | string | `"ate-system"` |  |
 | components.substrate.chart | string | `"substrate"` |  |
 | components.substrate.repository | string | `"oci://gsoci.azurecr.io/giantswarm/substrate/helm"` |  |
-| components.substrate.versionRange | string | `">=1.18.0 <1.19.0"` |  |
+| components.substrate.versionRange | string | `">=2.0.0 <2.1.0"` |  |
 | components.substrate.valuesFrom | string | `"substrate"` |  |
 | components.substrate.injectGlobal | bool | `false` |  |
 | components.substrate.targetNamespace | string | `"ate-system"` |  |
 | components.substrate.dependsOn[0] | string | `"substrate-crds"` |  |
-| components.substrate.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
-| components.substrate.valuesFromRefs[0].kind | string | `"ConfigMap"` |  |
-| components.substrate.valuesFromRefs[0].name | string | `"kagent-images"` |  |
-| components.substrate.valuesFromRefs[0].valuesKey | string | `"substrate-values.yaml"` |  |
-| components.substrate.valuesFromRefs[0].optional | bool | `true` |  |
-| components.substrate.omitEmptyKeys[0] | string | `"atelet.imageCache.pinnedImages"` |  |
+| components.substrate.dependsOn[1] | string | `"substrate-podcert"` |  |
+| components.substrate.dependsOn[2] | string | `"agent-platform-connectivity"` |  |
 | components.substrate.timeout | string | `"15m"` |  |
 | components.substrate.upgradeStrategy.name | string | `"RetryOnFailure"` |  |
 | components.substrate.upgradeStrategy.retryInterval | string | `"5m"` |  |
+| components.substrate-podcert.chart | string | `"substrate-podcert"` |  |
+| components.substrate-podcert.repository | string | `"oci://gsoci.azurecr.io/giantswarm/substrate/helm"` |  |
+| components.substrate-podcert.versionRange | string | `">=2.0.0 <2.1.0"` |  |
+| components.substrate-podcert.valuesFrom | string | `"substrate-podcert"` |  |
+| components.substrate-podcert.injectGlobal | bool | `false` |  |
+| components.substrate-podcert.targetNamespace | string | `"podcertificate-controller-system"` |  |
+| components.substrate-podcert.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
+| components.substrate-podcert.installStrategy.name | string | `"RetryOnFailure"` |  |
+| components.substrate-podcert.installStrategy.retryInterval | string | `"1m"` |  |
+| components.substrate-podcert.driftDetection.mode | string | `"enabled"` |  |
+| components.substrate-atelet.chart | string | `"substrate-atelet"` |  |
+| components.substrate-atelet.repository | string | `"oci://gsoci.azurecr.io/giantswarm/substrate/helm"` |  |
+| components.substrate-atelet.versionRange | string | `">=2.0.0 <2.1.0"` |  |
+| components.substrate-atelet.valuesFrom | string | `"substrate"` |  |
+| components.substrate-atelet.injectGlobal | bool | `false` |  |
+| components.substrate-atelet.targetNamespace | string | `"ate-system"` |  |
+| components.substrate-atelet.dependsOn[0] | string | `"substrate"` |  |
+| components.substrate-atelet.installStrategy.name | string | `"RetryOnFailure"` |  |
+| components.substrate-atelet.installStrategy.retryInterval | string | `"1m"` |  |
+| components.substrate-atelet.driftDetection.mode | string | `"enabled"` |  |
+| components.substrate-atelet.valuesFromRefs[0].kind | string | `"ConfigMap"` |  |
+| components.substrate-atelet.valuesFromRefs[0].name | string | `"kagent-images"` |  |
+| components.substrate-atelet.valuesFromRefs[0].valuesKey | string | `"substrate-values.yaml"` |  |
+| components.substrate-atelet.valuesFromRefs[0].optional | bool | `true` |  |
+| components.substrate-atelet.omitEmptyKeys[0] | string | `"atelet.imageCache.pinnedImages"` |  |
+| components.substrate-atelet.timeout | string | `"15m"` |  |
+| components.substrate-atelet.upgradeStrategy.name | string | `"RetryOnFailure"` |  |
+| components.substrate-atelet.upgradeStrategy.retryInterval | string | `"5m"` |  |
 | components.google-access-token-credential-provider.chart | string | `"google-access-token-credential-provider"` |  |
 | components.google-access-token-credential-provider.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
 | components.google-access-token-credential-provider.versionRange | string | `">=0.3.0 <0.4.0"` |  |
@@ -609,7 +638,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.google-access-token-credential-provider.dependsOn[0] | string | `"substrate"` |  |
 | components.klaus-gateway.chart | string | `"klaus-gateway"` |  |
 | components.klaus-gateway.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.klaus-gateway.versionRange | string | `">=4.23.0 <5.0.0"` |  |
+| components.klaus-gateway.versionRange | string | `">=5.0.0-rc.1 <6.0.0-0"` |  |
 | components.klaus-gateway.valuesFrom | string | `"klausGateway"` |  |
 | components.klaus-gateway.omitKeys[0] | string | `"observability.enabled"` |  |
 | components.klaus-gateway.omitKeys[1] | string | `"refusals"` |  |
@@ -625,7 +654,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-sandbox.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
 | components.model-manager.chart | string | `"model-manager"` |  |
 | components.model-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.model-manager.versionRange | string | `">=2.0.0 <2.2.0"` |  |
+| components.model-manager.versionRange | string | `">=2.2.0-rc.40 <3.0.0-0"` |  |
 | components.model-manager.valuesFrom | string | `"model-manager"` |  |
 | components.model-manager.enabled | bool | `true` |  |
 | components.model-manager.dexIDTokenCompatibility.enabled | bool | `true` |  |
@@ -645,7 +674,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.credential-api.dependsOn[0] | string | `"valkey"` |  |
 | components.agent-manager.chart | string | `"agent-manager"` |  |
 | components.agent-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-manager.versionRange | string | `">=4.12.0 <5.0.0"` |  |
+| components.agent-manager.versionRange | string | `">=5.0.0-rc.94 <6.0.0-0"` |  |
 | components.agent-manager.valuesFrom | string | `"agent-manager"` |  |
 | components.agent-manager.omitEmptyKeys[0] | string | `"harness.egress"` |  |
 | components.agent-manager.enabled | bool | `false` |  |
@@ -659,7 +688,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.skill-manager.gatedRoster | bool | `true` |  |
 | components.default-agent.chart | string | `"agent"` |  |
 | components.default-agent.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.default-agent.versionRange | string | `">=2.6.0 <3.0.0"` |  |
+| components.default-agent.versionRange | string | `">=4.0.0 <5.0.0"` |  |
 | components.default-agent.valuesFile | string | `"agents/default-agent/values.yaml"` |  |
 | components.default-agent.injectGlobal | bool | `false` |  |
 | components.default-agent.inPlatformNamespace | bool | `true` |  |
@@ -688,7 +717,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.cluster-manager.gatedValues[1] | string | `"clusterManager"` |  |
 | components.workspace-manager.chart | string | `"workspace-manager"` |  |
 | components.workspace-manager.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.workspace-manager.versionRange | string | `">=0.20.0 <0.21.0"` |  |
+| components.workspace-manager.versionRange | string | `">=0.21.0-rc.2 <0.22.0-0"` |  |
 | components.workspace-manager.valuesFrom | string | `"workspace-manager"` |  |
 | components.workspace-manager.dependsOn[0] | string | `"muster"` |  |
 | components.workspace-manager.dependsOn[1] | string | `"agent-platform-connectivity"` |  |
@@ -702,7 +731,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.workspace-manager.omitEmptyKeys[3] | string | `"muster.mcpServer.auth.provider"` |  |
 | components.workspace-manager.omitEmptyKeys[4] | string | `"muster.mcpServer.auth.authorizationServer"` |  |
 | components.workspace-manager.omitEmptyKeys[5] | string | `"sync.cycle"` |  |
-| components.workspace-manager.omitEmptyKeys[6] | string | `"sessions.cleanupAfter"` |  |
+| components.workspace-manager.omitEmptyKeys[6] | string | `"sessions.unknownTtl"` |  |
 | components.workspace-manager.omitEmptyKeys[7] | string | `"storage.sizing.factor"` |  |
 | components.workspace-manager.omitEmptyKeys[8] | string | `"storage.sizing.headroom"` |  |
 | components.workspace-manager.omitEmptyKeys[9] | string | `"storage.sizing.maxSize"` |  |
@@ -726,13 +755,13 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.connector-manager.gatedRoster | bool | `true` |  |
 | components.agent-platform-operator.chart | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.agent-platform-operator.versionRange | string | `">=0.8.0 <0.10.0"` |  |
+| components.agent-platform-operator.versionRange | string | `">=0.10.0-rc.1 <0.11.0-0"` |  |
 | components.agent-platform-operator.valuesFrom | string | `"agent-platform-operator"` |  |
 | components.agent-platform-operator.dependsOn[0] | string | `"agent-platform-connectivity"` |  |
 | components.agent-platform-operator.gatedRoster | bool | `true` |  |
 | components.backstage.chart | string | `"backstage"` |  |
 | components.backstage.repository | string | `"oci://gsoci.azurecr.io/charts/giantswarm"` |  |
-| components.backstage.versionRange | string | `">=2.68.0 <4.0.0"` |  |
+| components.backstage.versionRange | string | `">=3.73.0-rc.1 <4.0.0-0"` |  |
 | components.backstage.valuesFrom | string | `"backstage"` |  |
 | components.backstage.omitKeys[0] | string | `"hostname"` |  |
 | components.backstage.omitKeys[1] | string | `"publicPort"` |  |
@@ -824,23 +853,25 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.agent-platform-connectivity.omitKeys[4] | string | `"scheduling"` |  |
 | components.agent-platform-connectivity.omitKeys[5] | string | `"gpu-operator"` |  |
 | components.agent-platform-connectivity.omitKeys[6] | string | `"toolchain-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[7] | string | `"connector-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[8] | string | `"kserve-runtime-configs"` |  |
-| components.agent-platform-connectivity.omitKeys[9] | string | `"skills"` |  |
-| components.agent-platform-connectivity.omitKeys[10] | string | `"skillManager"` |  |
-| components.agent-platform-connectivity.omitKeys[11] | string | `"skill-manager"` |  |
-| components.agent-platform-connectivity.omitKeys[12] | string | `"defaultAgent"` |  |
-| components.agent-platform-connectivity.omitKeys[13] | string | `"default"` |  |
-| components.agent-platform-connectivity.omitKeys[14] | string | `"models"` |  |
-| components.agent-platform-connectivity.omitKeys[15] | string | `"git"` |  |
-| components.agent-platform-connectivity.omitKeys[16] | string | `"agent-platform-operator"` |  |
-| components.agent-platform-connectivity.omitKeys[17] | string | `"platformPublicNamespace"` |  |
-| components.agent-platform-connectivity.omitKeys[18] | string | `"agentPlatformOrganizations.operator"` |  |
-| components.agent-platform-connectivity.omitKeys[19] | string | `"agentPlatformOrganizations.approvalReader"` |  |
-| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
-| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
-| components.agent-platform-connectivity.omitKeys[22] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
-| components.agent-platform-connectivity.omitKeys[23] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
+| components.agent-platform-connectivity.omitKeys[7] | string | `"substrate-podcert"` |  |
+| components.agent-platform-connectivity.omitKeys[8] | string | `"connector-manager"` |  |
+| components.agent-platform-connectivity.omitKeys[9] | string | `"kserve-runtime-configs"` |  |
+| components.agent-platform-connectivity.omitKeys[10] | string | `"skills"` |  |
+| components.agent-platform-connectivity.omitKeys[11] | string | `"skillManager"` |  |
+| components.agent-platform-connectivity.omitKeys[12] | string | `"skill-manager"` |  |
+| components.agent-platform-connectivity.omitKeys[13] | string | `"defaultAgent"` |  |
+| components.agent-platform-connectivity.omitKeys[14] | string | `"default"` |  |
+| components.agent-platform-connectivity.omitKeys[15] | string | `"models"` |  |
+| components.agent-platform-connectivity.omitKeys[16] | string | `"egressPolicies"` |  |
+| components.agent-platform-connectivity.omitKeys[17] | string | `"git"` |  |
+| components.agent-platform-connectivity.omitKeys[18] | string | `"agent-platform-operator"` |  |
+| components.agent-platform-connectivity.omitKeys[19] | string | `"platformPublicNamespace"` |  |
+| components.agent-platform-connectivity.omitKeys[20] | string | `"agentPlatformOrganizations.operator"` |  |
+| components.agent-platform-connectivity.omitKeys[21] | string | `"agentPlatformOrganizations.approvalReader"` |  |
+| components.agent-platform-connectivity.omitKeys[22] | string | `"agentPlatformOrganizations.musterSecretReader"` |  |
+| components.agent-platform-connectivity.omitKeys[23] | string | `"agentPlatformOrganizations.kustomizationReader"` |  |
+| components.agent-platform-connectivity.omitKeys[24] | string | `"agentPlatformOrganizations.platformPublicAdmins"` |  |
+| components.agent-platform-connectivity.omitKeys[25] | string | `"agentPlatformOrganizations.organizationCRD"` |  |
 | components.agent-platform-connectivity.dependsOn[0] | string | `"muster"` |  |
 | components.agent-platform-connectivity.dependsOn[1] | string | `"agentgateway"` |  |
 | components.agent-platform-connectivity.dependsOn[2] | string | `"substrate-crds"` |  |
@@ -1090,11 +1121,18 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.fullnameOverride | string | `"kagent"` |  |
 | kagent.registry | string | `"gsoci.azurecr.io"` |  |
 | kagent.config.runtimeDefaults.memory | string | `"2Gi"` |  |
+| kagent.config.sessions.automaticRecovery | bool | `true` |  |
+| kagent.config.sessions.idleTtl | string | `"1209600s"` |  |
+| kagent.config.substrate.apiEndpoint | string | `"dns:///api.ate-system.svc:443"` |  |
+| kagent.config.substrate.routerUrl | string | `"https://atenet-router.ate-system.svc:443"` |  |
+| kagent.config.substrate.actorJwtIssuer | string | `"https://idp.ate-system.svc"` |  |
+| kagent.config.database.vectorEnabled | bool | `true` |  |
+| kagent.config.database.vectorSchema | string | `"public"` |  |
+| kagent.config.metrics.bindAddress | string | `":8080"` |  |
+| kagent.config.metrics.secure | bool | `false` |  |
+| kagent.migrationJob | object | `{"enabled":true,"image":{"repository":"giantswarm/kagent/controller"}}` | migrate-only. |
 | kagent.controller.image.repository | string | `"giantswarm/kagent/controller-extensions"` |  |
-| kagent.controller.agentImage.repository | string | `"giantswarm/kagent/golang-adk"` |  |
-| kagent.controller.substrate.enabled | bool | `true` |  |
-| kagent.controller.substrate.ateApiEndpoint | string | `"dns:///api.ate-system.svc:443"` |  |
-| kagent.controller.substrate.atenetRouterURL | string | `"http://atenet-router.ate-system.svc:80"` |  |
+| kagent.controller.substrateClientCertificate.enabled | bool | `true` |  |
 | kagent.controller.auth.mode | string | `"trusted-proxy"` |  |
 | kagent.controller.auth.userIdClaim | string | `"email"` |  |
 | kagent.controller.authorization.mode | string | `"kubernetes"` |  |
@@ -1103,7 +1141,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.controller.authorization.groupsPrefix | string | `""` |  |
 | kagent.controller.authorization.namespaceSelector | string | `""` |  |
 | kagent.controller.authorization.includeNamespaces | list | `[]` |  |
-| kagent.controller.sessionIdleTTL | string | `"336h"` |  |
 | kagent.controller.podAnnotations."karpenter.sh/do-not-disrupt" | string | `"true"` |  |
 | kagent.controller.pdb.enabled | bool | `true` |  |
 | kagent.controller.pdb.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
@@ -1119,20 +1156,20 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.controller.vpa.maxAllowed.cpu | string | `"1900m"` |  |
 | kagent.controller.vpa.maxAllowed.memory | string | `"1280Mi"` |  |
 | kagent.controller.metrics.enabled | bool | `true` |  |
-| kagent.controller.metrics.bindAddress | string | `":8080"` |  |
-| kagent.controller.metrics.secureServing | bool | `false` |  |
 | kagent.controller.metrics.service.port | int | `8080` |  |
 | kagent.controller.metrics.serviceMonitor.enabled | string | `"auto"` |  |
 | kagent.controller.metrics.serviceMonitor.interval | string | `"60s"` |  |
 | kagent.controller.metrics.serviceMonitor.labels."observability.giantswarm.io/tenant" | string | `"giantswarm"` |  |
 | kagent.controller.env[0].name | string | `"OTEL_EXPORTER_OTLP_HEADERS"` |  |
 | kagent.controller.env[0].value | string | `"auto"` |  |
-| kagent.ui.image.repository | string | `"giantswarm/kagent/ui"` |  |
+| kagent.ui.enabled | bool | `false` |  |
+| kagent.kagent-tools.enabled | bool | `false` |  |
 | kagent.substrateWorkerPool.create | bool | `true` |  |
 | kagent.substrateWorkerPool.name | string | `"kagent-default"` |  |
 | kagent.substrateWorkerPool.replicas | int | `4` |  |
 | kagent.substrateWorkerPool.workerImage | string | `""` |  |
 | kagent.substrateWorkerPool.sandboxClass | string | `"gvisor"` |  |
+| kagent.substrateWorkerPool.labels."kagent.dev/worker-pool" | string | `"kagent-default"` |  |
 | kagent.substrateWorkerPool.podDisruptionBudget.enabled | bool | `true` |  |
 | kagent.substrateWorkerPool.podDisruptionBudget.minAvailable | string | `nil` |  |
 | kagent.substrateWorkerPool.podDisruptionBudget.maxUnavailable | int | `1` |  |
@@ -1145,8 +1182,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.substrateWorkerPool.template.resources.requests.memory | string | `"512Mi"` |  |
 | kagent.substrateWorkerPool.template.resources.limits.cpu | string | `"2"` |  |
 | kagent.substrateWorkerPool.template.resources.limits.memory | string | `"2112Mi"` |  |
-| kagent.database.postgres.vectorEnabled | bool | `true` |  |
-| kagent.database.postgres.vectorSchema | string | `"public"` |  |
 | kagent.namespaceOverride | string | `"kagent"` |  |
 | kagent.podSecurityContext.runAsNonRoot | bool | `true` |  |
 | kagent.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
@@ -1253,12 +1288,12 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.controllerRoute.hostname | string | `""` |  |
 | kagent.controllerRoute.parentRef.name | string | `"giantswarm-default"` |  |
 | kagent.controllerRoute.parentRef.namespace | string | `"envoy-gateway-system"` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.AgentService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.AgentTemplateService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.HarnessService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.ModelService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.SessionService" | list | `[]` |  |
-| kagent.controllerRoute.grpc.services."kagent.api.v1alpha1.SystemService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.AgentService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.AgentTemplateService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.HarnessService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.ModelService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.SessionService" | list | `[]` |  |
+| kagent.controllerRoute.grpc.services."kagent.api.v1.SystemService" | list | `[]` |  |
 | kagent.controllerRoute.grpc.services."lf.a2a.v1.A2AService" | list | `[]` |  |
 | kagent.controllerRoute.mcp.enabled | bool | `true` |  |
 | kagent.controllerRoute.mcp.pathPrefix | string | `"/kagent/mcp"` |  |
@@ -1266,10 +1301,19 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | kagent.controllerRoute.mcp.displayName | string | `"Kagent"` |  |
 | kagent.controllerRoute.mcp.description | string | `"Your agent sessions on this installation, as the signed-in person: list them, send one a message, and checkpoint or fork them"` |  |
 | kagent.controllerRoute.mcp.approval.rule | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.list_agents | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.list_sessions | string | `"Allow"` |  |
-| kagent.controllerRoute.mcp.approval.tools.invoke_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.create_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.get_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.rename_session | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.delete_session | string | `"Ask"` |  |
+| kagent.controllerRoute.mcp.approval.tools.invoke_agent | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.list_tasks | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.get_task | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.create_session_checkpoint | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.list_session_checkpoints | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.get_session_checkpoint | string | `"Allow"` |  |
+| kagent.controllerRoute.mcp.approval.tools.delete_session_checkpoint | string | `"Ask"` |  |
 | kagent.controllerRoute.mcp.approval.tools.fork_session | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.list_sandbox_templates | string | `"Allow"` |  |
 | kagent.controllerRoute.mcp.approval.tools.create_sandbox | string | `"Allow"` |  |
@@ -1353,6 +1397,8 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | postgres.backup.schedule | string | `"0 0 2 * * *"` |  |
 | postgres.backup.immediate | bool | `true` |  |
 | postgres.backup.suspend | bool | `false` |  |
+| postgres.backup.kagentUpgradeGate.enabled | bool | `true` |  |
+| postgres.backup.kagentUpgradeGate.timeoutSeconds | int | `3600` |  |
 | postgres.backup.serverName | string | `""` |  |
 | postgres.backup.objectStore.existingName | string | `""` |  |
 | postgres.backup.objectStore.destinationPath | string | `""` |  |
@@ -1470,7 +1516,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentgateway.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentgateway.controller.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentgateway.controller.image.repository | string | `"giantswarm/agentgateway-upstream/controller"` |  |
-| agentgateway.controller.image.tag | string | `"2.6.10"` |  |
+| agentgateway.controller.image.tag | string | `"2.7.0-rc.1"` |  |
 | agentgateway.controller.replicaCount | int | `2` |  |
 | agentgateway.controller.podDisruptionBudget.enabled | bool | `true` |  |
 | agentgateway.controller.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
@@ -1482,7 +1528,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agentgateway.inferenceExtension.enabled | bool | `true` |  |
 | agentgateway.proxy.image.registry | string | `"gsoci.azurecr.io"` |  |
 | agentgateway.proxy.image.repository | string | `"giantswarm/agentgateway-upstream/agentgateway"` |  |
-| agentgateway.proxy.image.tag | string | `"2.6.10"` |  |
+| agentgateway.proxy.image.tag | string | `"2.7.0-rc.1"` |  |
 | agentgateway.podAnnotations."application.giantswarm.io/team" | string | `"bumblebee"` |  |
 | agentgateway.podSecurityContext.runAsNonRoot | bool | `true` |  |
 | agentgateway.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
@@ -1587,7 +1633,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agent-manager.kagent.apiVersion | string | `"v1alpha3"` |  |
 | agent-manager.harness.egress | object | `{}` | The origins a coding agent reaches, by the name of its Harness ({claude: [https://github.com, …], codex: […], omp: […]}): the installation's forge and git hosts plus the toolchain's registries; the model host is not listed (kagent adds the ModelConfig's destination). agent-manager writes the list into the Agent's spec.egress and the Substrate egress gate refuses any other origin with a 403; agent-manager refuses an agent on a coding Harness without an entry. Empty (the default) is not forwarded and the agent-manager chart's own list applies: GitHub for claude (and codex from agent-manager 2.2.0) plus the Go and npm registries for claude-go and claude-node. Each kagent.harnesses entry an installation adds gets its entry here; an installation whose forge is not GitHub sets every Harness it serves: Helm merges the map into the chart's, so a Harness left out keeps the GitHub list. Needs agent-manager 1.11.0 or later. |
 | agent-manager.agentChart.ociUrl | string | `"oci://gsoci.azurecr.io/charts/giantswarm/agent"` |  |
-| agent-manager.agentChart.semver | string | `">=2.6.0 <3.0.0"` |  |
+| agent-manager.agentChart.semver | string | `">=4.0.0 <5.0.0"` |  |
 | agent-manager.skills.repositories | list | `[]` |  |
 | agent-manager.mcp.enabled | bool | `true` |  |
 | agent-manager.oauth.enabled | bool | `true` |  |
@@ -1642,6 +1688,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | skill-manager.oauth.enabled | bool | `true` |  |
 | skill-manager.muster.mcpServer.enabled | bool | `true` |  |
 | models | object | `{}` |  |
+| egressPolicies | object | `{}` |  |
 | default.model.name | string | `""` |  |
 | default.agent.modelName | string | `""` |  |
 | defaultAgent.displayName | string | `"General Assistant"` |  |
@@ -1799,7 +1846,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | workspace-manager.providers | list | `[]` |  |
 | workspace-manager.grant.signingKey | object | `{}` |  |
 | workspace-manager.sync.cycle | string | `""` |  |
-| workspace-manager.sessions.cleanupAfter | string | `""` |  |
+| workspace-manager.sessions.unknownTtl | string | `""` |  |
 | workspace-manager.storage.sizing.factor | string | `""` |  |
 | workspace-manager.storage.sizing.headroom | string | `""` |  |
 | workspace-manager.storage.sizing.maxSize | string | `""` |  |
@@ -1905,8 +1952,10 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | mcp-kubernetes.grafanaDashboards.giantswarm.organization | string | `"Shared Org"` |  |
 | mcp-kubernetes.kubernetesAudience | string | `"dex-k8s-authenticator"` |  |
 | cloudnative-pg.image.repository | string | `"gsoci.azurecr.io/giantswarm/cloudnative-pg"` |  |
-| kagent-crds.kmcp.enabled | bool | `false` |  |
-| kagent-crds.substrate.enabled | bool | `false` |  |
+| kagent-crds.conversion.enabled | bool | `true` |  |
+| kagent-crds.conversion.image.registry | string | `"gsoci.azurecr.io"` |  |
+| substrate.preview[0] | string | `"PerTemplateSnapshotLocation"` |  |
+| substrate.preview[1] | string | `"GoldenEgressPolicy"` |  |
 | substrate.createNamespace | bool | `false` |  |
 | substrate.image.registry | string | `"gsoci.azurecr.io"` |  |
 | substrate.image.repository | string | `"giantswarm/substrate"` |  |
@@ -1917,31 +1966,20 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | substrate.credentialProvider.namespacePolicies[0].allowedNamespaces[0] | string | `"kagent"` |  |
 | substrate.credentialProvider.namespacePolicies[1].atespace | string | `"ate-golden"` |  |
 | substrate.credentialProvider.namespacePolicies[1].allowedNamespaces[0] | string | `"kagent"` |  |
-| substrate.credentialProvider.additionalProviders[0].uriAuthority | string | `"muster.giantswarm.io"` |  |
-| substrate.credentialProvider.additionalProviders[0].host | string | `"muster.agent-platform.svc:50051"` |  |
-| substrate.credentialProvider.additionalProviders[1].uriAuthority | string | `"google-access-token.k8s.io"` |  |
-| substrate.credentialProvider.additionalProviders[1].host | string | `"google-access-token-credential-provider.ate-system.svc:50051"` |  |
-| substrate.postgres.enabled | string | `"auto"` |  |
-| substrate.postgres.readWriteConnectionString | string | `""` |  |
-| substrate.postgres.schema | string | `"public"` |  |
+| substrate.postgres.schema | string | `"substrate"` |  |
 | substrate.rustfs.enabled | bool | `false` |  |
 | substrate.otel.endpoint | string | `"auto"` |  |
 | substrate.otel.metrics.enabled | bool | `false` |  |
 | substrate.podLabels."observability.giantswarm.io/tenant" | string | `"auto"` |  |
-| substrate.images.postgres | string | `"gsoci.azurecr.io/giantswarm/postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15"` |  |
-| substrate.images.rustfs | string | `"gsoci.azurecr.io/giantswarm/rustfs:1.0.0-beta.3@sha256:378642b05b7dcb4849fb77ebe6aca4ced1c3f66e7e504247df95a5c9018d3358"` |  |
-| substrate.images.awsCli | string | `"gsoci.azurecr.io/giantswarm/aws-cli:2.17.0@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73"` |  |
-| substrate.images.pause | string | `"gsoci.azurecr.io/giantswarm/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4"` |  |
-| substrate.atenetEgress.resources.requests.ephemeral-storage | string | `"16Mi"` |  |
-| substrate.atenetEgress.resources.limits.ephemeral-storage | string | `"256Mi"` |  |
-| substrate.atenetEgress.extProc.resources.requests.ephemeral-storage | string | `"16Mi"` |  |
-| substrate.atenetEgress.extProc.resources.limits.ephemeral-storage | string | `"256Mi"` |  |
-| substrate.atenetEgress.drainSignal.sizeLimit | string | `"16Mi"` |  |
+| substrate.atenetEgress.extraCredentialProviders[0].name | string | `"google-access-token.k8s.io"` |  |
+| substrate.atenetEgress.extraCredentialProviders[0].address | string | `"google-access-token-credential-provider.ate-system.svc:50051"` |  |
+| substrate.atenetEgress.agentgateway.resources.requests.ephemeral-storage | string | `"16Mi"` |  |
+| substrate.atenetEgress.agentgateway.resources.limits.ephemeral-storage | string | `"256Mi"` |  |
+| substrate.atelet.enabled | bool | `false` |  |
 | substrate.atelet.storageBackend | string | `"s3"` |  |
 | substrate.atelet.nodeSelector | object | `{}` |  |
 | substrate.atelet.tolerations | list | `[]` |  |
 | substrate.atelet.affinity | object | `{}` |  |
-| substrate.atelet.priorityClass.preemptionPolicy | string | `"PreemptLowerPriority"` |  |
 | substrate.atelet.resources.requests.cpu | string | `"50m"` |  |
 | substrate.atelet.resources.requests.memory | string | `"128Mi"` |  |
 | substrate.atelet.resources.limits.cpu | string | `"2"` |  |
@@ -1949,6 +1987,9 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | substrate.atelet.extraEnv | list | `[]` |  |
 | substrate.atelet.imageCache.pinnedImages | list | `[]` |  |
 | substrate-crds | object | `{}` |  |
+| substrate-podcert.createNamespace | bool | `true` |  |
+| substrate-podcert.image.registry | string | `"gsoci.azurecr.io"` |  |
+| substrate-podcert.image.repository | string | `"giantswarm/substrate"` |  |
 | google-access-token-credential-provider.namespacePolicies | list | `[]` |  |
 | hooks.kubectlImage.registry | string | `"gsoci.azurecr.io"` |  |
 | hooks.kubectlImage.repository | string | `"giantswarm/alpine-k8s"` |  |

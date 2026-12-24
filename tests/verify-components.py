@@ -91,11 +91,11 @@ KAGENT_LINE = "oci://gsoci.azurecr.io/giantswarm/kagent/helm"
 # (giantswarm/substrate): two roster entries in the kagent-crds shape, one
 # range, both landing in ate-system, both following components.kagent. The
 # range's floor is the BOM pin AND the worker image's tag — the meta chart
-# derives the kagent WorkerPool's ateom-gvisor image from it, never from the
+# derives the kagent WorkerPool's ateworker-gvisor image from it, never from the
 # kagent chart's stamp (#466; tests/verify-worker-image.py holds the derivation
 # and its guards).
 SUBSTRATE_LINE = "oci://gsoci.azurecr.io/giantswarm/substrate/helm"
-WORKER_IMAGE_REPOSITORY = "gsoci.azurecr.io/giantswarm/substrate/ateom-gvisor"  # the line's releases, published there
+WORKER_IMAGE_REPOSITORY = "gsoci.azurecr.io/giantswarm/substrate/ateworker-gvisor"  # the line's releases, published there
 SUBSTRATE_NAMESPACE = "ate-system"
 LINE = {
     "kagent": (KAGENT_LINE, ["kagent-crds", "substrate-crds", "substrate", "agent-platform-connectivity"]),
@@ -414,34 +414,34 @@ def main(meta: str, connectivity: str) -> int:
     # targetNamespace, port 50051.
     plugin = yaml.safe_load(docs(render(meta, ci))[("HelmRelease", "google-access-token-credential-provider")])
     plugin_host = f"{plugin['metadata']['name']}.{plugin['spec']['targetNamespace']}.svc:50051"
-    routes = yaml.safe_load(hr_values(docs(render(meta, ci))[("HelmRelease", "substrate")])).get("credentialProvider", {}).get("additionalProviders") or []
-    if {"uriAuthority": "google-access-token.k8s.io", "host": plugin_host} not in routes:
+    routes = yaml.safe_load(hr_values(docs(render(meta, ci))[("HelmRelease", "substrate")])).get("atenetEgress", {}).get("extraCredentialProviders") or []
+    if {"name": "google-access-token.k8s.io", "address": plugin_host} not in routes:
         fail(f"the substrate release does not route google-access-token.k8s.io to {plugin_host} (got {routes!r})")
     print("ok: the google-access-token credential provider follows components.kagent, lands in ate-system, takes Substrate's grants and names its release; the Substrate release routes its class to its Service")
     print("ok: kagent-crds, substrate and substrate-crds follow components.kagent — on with it, off without it, the roster says which; the Substrate releases land in ate-system; the guards refuse kagent without its runtime or a snapshot location")
 
     # --- atelet's pinned images come from the kagent release's ConfigMap; an own list travels only when set ---
     def pinned_images(flags: list[str]) -> list[str]:
-        values = hr_values(docs(render(meta, [*ci, *flags]))[("HelmRelease", "substrate")])
+        values = hr_values(docs(render(meta, [*ci, *flags]))[("HelmRelease", "substrate-atelet")])
         m = re.search(r"^    pinnedImages:\n((?:    - .*\n)+)", values, re.M)
         return re.findall(r"^    - (\S+)$", m.group(1), re.M) if m else []
-    substrate_hr = docs(render(meta, ci))[("HelmRelease", "substrate")]
+    substrate_hr = docs(render(meta, ci))[("HelmRelease", "substrate-atelet")]
     if "\n  valuesFrom:\n    - kind: ConfigMap\n      name: kagent-images\n      optional: true\n      valuesKey: substrate-values.yaml\n" not in substrate_hr:
-        fail("the substrate release does not read atelet.imageCache.pinnedImages from the kagent release's ConfigMap kagent-images (valuesFrom, key substrate-values.yaml, optional)")
+        fail("the substrate-atelet release does not read atelet.imageCache.pinnedImages from the kagent release's ConfigMap kagent-images (valuesFrom, key substrate-values.yaml, optional)")
     if pinned_images([]):
-        fail(f"the substrate release carries pinnedImages in spec.values by default ({pinned_images([])}); Flux lets spec.values win, so they would shadow the ConfigMap's set")
+        fail(f"the substrate-atelet release carries pinnedImages in spec.values by default ({pinned_images([])}); Flux lets spec.values win, so they would shadow the ConfigMap's set")
     if "imageCache" in hr_values(substrate_hr):
-        fail("an empty atelet.imageCache is forwarded to the substrate release; omitEmptyKeys must prune the parent too")
+        fail("an empty atelet.imageCache is forwarded to the substrate-atelet release; omitEmptyKeys must prune the parent too")
     extra = "docker.io/example/tool:1"
     if pinned_images(["--set", f"substrate.atelet.imageCache.pinnedImages[0]={extra}"]) != [extra]:
         fail("an installation's own substrate.atelet.imageCache.pinnedImages is not forwarded verbatim")
-    print("ok: the substrate release pins atelet's runtime images from the kagent release's ConfigMap, an installation's own list only when set")
+    print("ok: the substrate-atelet release pins atelet's runtime images from the kagent release's ConfigMap, an installation's own list only when set")
     # --- atelet gets its node back (#993) ------------------------------------------
-    if not re.search(r"^atelet:\n(?:  .*\n)*?  priorityClass:\n    preemptionPolicy: PreemptLowerPriority$", hr_values(substrate_hr), re.M):
-        fail("the substrate release does not carry atelet.priorityClass.preemptionPolicy: PreemptLowerPriority; under Never an atelet whose node another pod filled stays Pending for good and the node places no actor (#993)")
+    if re.search(r"^atelet:\n(?:  .*\n)*?  priorityClass", hr_values(substrate_hr), re.M):
+        fail("the substrate-atelet release carries atelet.priorityClass; the chart's system-cluster-critical preempts lower-priority pods (#993)")
     if not re.search(r"^atelet:\n(?:  .*\n)*?  resources:\n(?:    .*\n)*?    requests:\n      cpu: 50m\n      memory: 128Mi$", hr_values(substrate_hr), re.M):
-        fail("the substrate release does not carry atelet.resources.requests {cpu: 50m, memory: 128Mi}; a larger request evicts a pod on every full node at the roll (#993)")
-    print("ok: the substrate release runs atelet on a PriorityClass that preempts lower-priority pods, at 50m / 128Mi")
+        fail("the substrate-atelet release does not carry atelet.resources.requests {cpu: 50m, memory: 128Mi}; a larger request evicts a pod on every full node at the roll (#993)")
+    print("ok: the substrate-atelet release runs atelet on the chart's preempting PriorityClass, at 50m / 128Mi")
 
     # --- the wiring chart is released with the meta chart: one version --------------
     # The OCIRepository carries the meta chart's own exact version, never a range
@@ -631,6 +631,11 @@ def main(meta: str, connectivity: str) -> int:
         fail("kagent.substrateWorkerPool.workerImage is set in values.yaml; the chart derives the worker from components.substrate.versionRange's floor, the key stays empty here (#466)")
     if not re.search(rf"^  workerImage: {re.escape(worker_image)}$", hr_values(on[("HelmRelease", "kagent")]), re.M):
         fail(f"the kagent release does not carry substrateWorkerPool.workerImage {worker_image!r}, the worker of the Substrate release the chart pins (the floor of components.substrate.versionRange) — the worker and the atelet are one Substrate release (#466)")
+    if not re.search(r"^  backupNamespace: kagent$", hr_values(on[("HelmRelease", "kagent-crds")]), re.M):
+        fail("the kagent-crds release does not carry conversion.backupNamespace kagent, the kagent namespace: in the release namespace muster's Secret admission policy refuses the CR backup")
+    own = docs(render(meta, [*ci, *ON, "--set", "kagent-crds.conversion.backupNamespace=elsewhere"]))
+    if not re.search(r"^  backupNamespace: elsewhere$", hr_values(own[("HelmRelease", "kagent-crds")]), re.M):
+        fail("an own kagent-crds.conversion.backupNamespace does not reach the kagent-crds release")
     if substrate_pins != {substrate_pin}:
         fail(f"the Substrate pin is not one version: the floor of components.substrate.versionRange {substrate_pin!r}, the BOM {sorted(substrate_pins)} — the two Substrate charts and the derived worker image are one release of the line")
     print(f"ok: the customer BOM pins the extras, the kagent line and the managers exactly, and not the wiring chart; the kagent release's worker image is {worker_image}, the chart's own Substrate pin")

@@ -77,7 +77,7 @@ PROVIDER_BLOCKS = {
 
 CATALOG_SHAPE = [
     "--set", "ingress.parentRefs[0].name=x",
-    "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "kagent.namespaceOverride=kagent",
     "--set-json", 'kagent.remoteMcpServers=[{"name":"external","url":"https://external.example/mcp","tokenSecret":"external-token"},{"name":"open","url":"http://open.tools.svc:8080/mcp","description":"an MCP server reached with the propagated token"}]',
 ]
@@ -113,6 +113,8 @@ def pinned_ref() -> str:
     if not m:
         fail(f"components.kagent-crds.versionRange {rng!r} has no >=X.Y.Z or >=X.Y.Z-rc.N floor to read the pinned release from")
     version = m.group(1)
+    if not os.environ.get("KAGENT_CRDS_DIR") and cc.localcharts.holds(KAGENT_CRDS_CHART, version):
+        return f"{version} (VERIFY_LOCAL_CHARTS)"
     if not os.environ.get("KAGENT_CRDS_DIR") and version == cc.UNRELEASED.get("kagent-crds"):
         version = cc.floor_chart("kagent-crds", KAGENT_CRDS_CHART, rng)
     return "v" + version
@@ -126,11 +128,26 @@ def template(chart: str, args: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(["helm", "template", "t", chart, *args], capture_output=True, text=True)
 
 
+def local_crds(d: str) -> str:
+    """The pinned kagent-crds chart the local registry serves (tests/localcharts.py),
+    rendered into d one CRD per file under CRD_FILES' names; d."""
+    version = KAGENT_LINE_REF.split(" ", 1)[0]
+    r = subprocess.run(["helm", "template", "t", KAGENT_CRDS_CHART, "--version", version], capture_output=True, text=True)
+    if r.returncode != 0:
+        fail(f"helm template kagent-crds {version} (VERIFY_LOCAL_CHARTS): {r.stderr}")
+    for doc in yaml.safe_load_all(r.stdout):
+        if doc and doc.get("kind") == "CustomResourceDefinition" and doc["spec"]["names"]["kind"] in CRD_FILES:
+            yaml.safe_dump(doc, open(os.path.join(d, CRD_FILES[doc["spec"]["names"]["kind"]]), "w"))
+    return d
+
+
 def load_crds() -> dict[str, dict]:
     """kind -> the v1alpha3 openAPIV3Schema of the pinned CRD."""
     src = os.environ.get("KAGENT_CRDS_DIR")
     out = {}
     with tempfile.TemporaryDirectory() as d:
+        if not src and KAGENT_LINE_REF.endswith("(VERIFY_LOCAL_CHARTS)"):
+            src = local_crds(d)
         for kind, file in CRD_FILES.items():
             path = os.path.join(src, file) if src else os.path.join(d, file)
             if not src:
@@ -304,7 +321,8 @@ def check_providers(chart: str, crds: dict[str, dict]) -> None:
     if have != want:
         fail(f"agent-platform.modelConfigBaseUrlKey maps {have}, but the CRD at {KAGENT_LINE_REF} gives a baseUrl to {want}; move the helper with the CRD")
     print(f"ok: agent-platform.modelConfigBaseUrlKey matches the CRD's baseUrl blocks: {', '.join(f'{p} -> {k}' for p, k in sorted(want.items()))}")
-    for provider, url in (("Anthropic", "https://api.anthropic.com/v1"), ("OpenAI", "https://api.openai.com/v1"), ("Mistral", "https://api.mistral.ai/v1")):
+    for provider, url in (("Anthropic", "https://api.anthropic.com/v1"), ("OpenAI", "https://api.openai.com/v1"), ("Mistral", "https://api.mistral.ai/v1"),
+                          ("Gemini", "https://generativelanguage.googleapis.com/v1beta")):
         models = json.dumps([{"name": provider.lower(), "provider": provider, "baseURL": url, "match": "*"}])
         r = template(chart, ["-f", f"{chart}/ci/test-llm-routing-values.yaml", "-a", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy",
                              "--set-json", f"llmRouting.models={models}"])
@@ -313,7 +331,7 @@ def check_providers(chart: str, crds: dict[str, dict]) -> None:
         key = want[provider.lower()]
         if f"Object.spec.{key}{{" not in r.stdout.replace(" ", ""):
             fail(f"the routing policy for {provider} does not write under spec.{key}, the CRD's block")
-    print("ok: the routing policies write under the CRD's block for Anthropic, OpenAI and Mistral")
+    print("ok: the routing policies write under the CRD's block for Anthropic, OpenAI, Mistral and Gemini")
 
 
 def check_artifact_credential(crds: dict[str, dict]) -> None:

@@ -10,13 +10,13 @@ kagent:
     - name: codex
       runtime: codex
       snapshotLocation: s3://ci-agent-snapshots/codex
-    # omp is a BYO Harness: the kagent line's omp-harness by digest (the
-    # floor release's runtimeImages.ompHarness.digest), its command and the
-    # display name the portal shows.
+    # omp is a BYO Harness the connectivity release renders: the omp image of
+    # giantswarm/harness-images by digest, its command and the display name
+    # the portal shows.
     - name: omp
       runtime: byo
       displayName: oh-my-pi
-      image: gsoci.azurecr.io/giantswarm/kagent/omp-harness@sha256:c12011328b5f37250481f485e75552b0638b1400b7483439a7a252fdb20ac683
+      image: gsoci.azurecr.io/giantswarm/harness-images/omp@sha256:c12011328b5f37250481f485e75552b0638b1400b7483439a7a252fdb20ac683
       command: [/usr/local/bin/kagent-omp]
       snapshotLocation: s3://ci-agent-snapshots/omp
 agent-manager:

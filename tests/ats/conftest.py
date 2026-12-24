@@ -118,9 +118,9 @@ DEFAULT_MODEL_ANNOTATION = "agent-platform.giantswarm.io/is-default-model-config
 PLACEHOLDER_PROVIDER_SECRET = {"name": "kagent-anthropic", "key": "ANTHROPIC_API_KEY"}
 # The Generic agent chart, 1.x = kagent API v2 (0.x rendered the retired Agent).
 AGENT_CHART_URL = "oci://gsoci.azurecr.io/charts/giantswarm/agent"
-# agent-manager.agentChart.semver as the connectivity chart defaults it: the
-# Generic chart 2.x renders one api.kagent.dev/v1alpha3 Agent.
-AGENT_CHART_SEMVER = ">=2.6.0 <3.0.0"
+# agent-manager.agentChart.semver as the meta chart defaults it: the Generic
+# chart 4.x renders one api.kagent.dev/v1alpha3 Agent of kagent 2.
+AGENT_CHART_SEMVER = ">=4.0.0 <5.0.0"
 # The toolset of the smoke's managed agents: a shipped muster preset, so the
 # agent chart renders the agent's own RemoteMCPServer — the toolset carrier,
 # the X-Muster-Toolset header on it; ["preset:none"] alone renders none.

@@ -401,11 +401,18 @@ for doc in yaml.safe_load_all(open(sys.argv[1], encoding="utf-8")):
         print(json.dumps((doc["spec"].get("values") or {}).get("credentials", {}).get("apiURL", ""), sort_keys=True))
 PY
 }
+# These floors sit below agent-platform.agentManager.agentChartV4Floor, which
+# refuses the render first: a copy of the chart with the line floors at 2.0.0
+# leaves the credential-api floor as the one the render reads.
+manager_chart="$test_directory/line-floors/agent-platform"
+mkdir -p "$test_directory/line-floors"
+cp -r "$chart_directory" "$manager_chart"
+sed -i -E 's/(define "agent-platform\.agentManager\.agentChartV[34]Floor" -\}\})[^{]*/\12.0.0/' "$manager_chart/templates/_helpers.tpl"
 render_manager() {
   local floor=$1
   local next_major=$(( ${floor%%.*} + 1 ))
   shift
-  "$helm_binary" template credential-test "$chart_directory" --kube-context credential-api-validation \
+  "$helm_binary" template credential-test "$manager_chart" --kube-context credential-api-validation \
     -f "$chart_directory/ci/ci-values.yaml" --set components.flux.enabled=false \
     --set components.credential-api.enabled=true --set global.domain=platform.example.test \
     --set global.identity.issuerUrl=https://dex.example.test --set credential-api.installation=example \
@@ -535,7 +542,7 @@ PY
 }
 manager_port_render() {
   meta_orgs --set components.credential-api.enabled=true --set components.connector-manager.enabled=true \
-    --set 'components.agent-manager.versionRange=>=4.9.0 <5.0.0' --set 'components.model-manager.versionRange=>=2.2.0-rc.8 <3.0.0' \
+    --set 'components.model-manager.versionRange=>=2.2.0-rc.8 <3.0.0' \
     --set networkPolicy.enabled=true --set networkPolicy.kubernetes.apiServerCIDR=10.0.0.1/32 \
     --set model-manager.kagent.namespace=platform-models --set model-manager.serviceAccount.name=model-writer "$@"
 }

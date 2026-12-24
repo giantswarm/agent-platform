@@ -38,6 +38,9 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: "Helm"
     application.giantswarm.io/team: "bumblebee"
+    # Substrate's own NetworkPolicy admits ate-api-server's clients from the
+    # namespaces with this label: the kagent controller calls it from here.
+    ate.dev/api-access: "true"
 ---
 # Source: agent-platform-connectivity/templates/kagent/workerpool-pdb.yaml
 apiVersion: policy/v1
@@ -9064,7 +9067,7 @@ data:
               "showLineNumbers": false,
               "showMiniMap": false
             },
-            "content": "The **kagent controller** is the Kubernetes control plane of the Agent Platform's agent runtime: a gRPC/A2A API server (the `kagent.api.v1alpha1.*` and `lf.a2a.v1.A2AService` services) plus two controller-runtime controllers, `mcpserver-catalog` and `remotemcpserver`, which discover `MCPServer` and `RemoteMCPServer` objects.\n\n**gRPC** is the API surface every client (the UI, klaus-gateway, agent-manager) calls through. **Controllers** and **Workqueue** are the two registered controllers' reconcile loops. **Process & Go runtime** is the controller binary itself: CPU, memory, goroutines, GC, open file descriptors.\n\nEvery panel reads the `kagent-controller-metrics` scrape job. The rows stay hidden on an installation without kagent, or before its first scrape.",
+            "content": "The **kagent controller** is the Kubernetes control plane of the Agent Platform's agent runtime: a gRPC/A2A API server (the `kagent.api.v1.*` and `lf.a2a.v1.A2AService` services) plus two controller-runtime controllers, `mcpserver-catalog` and `remotemcpserver`, which discover `MCPServer` and `RemoteMCPServer` objects.\n\n**gRPC** is the API surface every client (the UI, klaus-gateway, agent-manager) calls through. **Controllers** and **Workqueue** are the two registered controllers' reconcile loops. **Process & Go runtime** is the controller binary itself: CPU, memory, goroutines, GC, open file descriptors.\n\nEvery panel reads the `kagent-controller-metrics` scrape job. The rows stay hidden on an installation without kagent, or before its first scrape.",
             "mode": "markdown"
           },
           "pluginVersion": "12.1.0",
@@ -13058,6 +13061,27 @@ rules:
   - patch
   - update
 ---
+# Source: agent-platform-connectivity/templates/kagent/controller-authorization.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agent-platform-connectivity-kagent-controller-reviews
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+  - apiGroups: [authorization.k8s.io]
+    resources: [subjectaccessreviews]
+    verbs: [create]
+---
 # Source: agent-platform-connectivity/templates/organizations/tenant-flux-clusterrole.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -13079,7 +13103,7 @@ rules:
     resources: ["secrets"]
     verbs: ["get", "list", "create", "update", "delete"]
   - apiGroups: ["api.kagent.dev"]
-    resources: ["agents", "remotemcpservers"]
+    resources: ["agents", "remotemcpservers", "egresspolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 # Source: agent-platform-connectivity/templates/tenants/clusterroles.yaml
@@ -13272,6 +13296,28 @@ subjects:
   name: agentgateway-controller
   namespace: default
 ---
+# Source: agent-platform-connectivity/templates/kagent/controller-authorization.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: agent-platform-connectivity-kagent-controller-reviews
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: agent-platform-connectivity-kagent-controller-reviews
+subjects:
+  - kind: ServiceAccount
+    name: kagent-controller
+    namespace: kagent
+---
 # Source: agent-platform-connectivity/templates/kagent/flux-service-account.yaml
 # helm-controller impersonates this identity for every agent HelmRelease of the
 # kagent namespace, and the HelmRelease's writer picks the chart. So it holds
@@ -13297,7 +13343,7 @@ rules:
     resources: ["secrets"]
     verbs: ["get", "list", "create", "update", "delete"]
   - apiGroups: ["api.kagent.dev"]
-    resources: ["agents", "remotemcpservers"]
+    resources: ["agents", "remotemcpservers", "egresspolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 ---
 # Source: agent-platform-connectivity/templates/tenants/muster-mcpservers.yaml
@@ -13434,7 +13480,7 @@ spec:
   image:
     registry: gsoci.azurecr.io
     repository: giantswarm/agentgateway-upstream/agentgateway
-    tag: 2.6.10
+    tag: 2.7.0-rc.1
   service:
     spec:
       type: ClusterIP
@@ -13992,7 +14038,7 @@ spec:
             io.kubernetes.pod.namespace: ate-system
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "8443"
               protocol: TCP
 ---
 # Source: agent-platform-connectivity/templates/model-manager/netpol.yaml
@@ -14283,9 +14329,10 @@ spec:
         - ports:
             - port: "8443"
               protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app: postgres
+    # An external database: wherever substrate.postgres.readWriteConnectionStringSecretRef points.
+    - toEntities:
+        - cluster
+        - world
       toPorts:
         - ports:
             - port: "5432"
@@ -14432,7 +14479,7 @@ spec:
 ---
 # Source: agent-platform-connectivity/templates/substrate/netpol.yaml
 # atenet-router: a turn's ingress. The kagent controller sends it the request
-# (atenetRouterURL, Service port 80 → 8080); it asks ate-api which worker hosts
+# over mTLS (config.substrate.routerUrl, Service port 443 → 8443); it asks ate-api which worker hosts
 # the actor and reaches the actor through that worker: the A2A request is
 # tunnelled through the worker's mTLS CONNECT listener on 8443 (ateom
 # `--atunnel-connect-listen-address :8443`, the router's `connectTargetPort`),
@@ -14464,7 +14511,7 @@ spec:
             io.kubernetes.pod.namespace: kagent
       toPorts:
         - ports:
-            - port: "8080"
+            - port: "8443"
               protocol: TCP
     - fromEntities:
         - cluster
@@ -14934,57 +14981,6 @@ spec:
         - kube-apiserver
 ---
 # Source: agent-platform-connectivity/templates/substrate/netpol.yaml
-# The bundled Postgres StatefulSet: ate-api-server is its only client (mTLS on
-# 5432); its probes and the TLS reloader use the local socket. It dials out to
-# nothing.
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: substrate-postgres
-  namespace: ate-system
-  labels:
-    app: "agent-platform-connectivity"
-    app.kubernetes.io/name: "agent-platform-connectivity"
-    app.kubernetes.io/instance: "t"
-    app.kubernetes.io/managed-by: "Helm"
-    app.kubernetes.io/version: "0.1.0"
-    application.giantswarm.io/team: "bumblebee"
-    helm.sh/chart: "agent-platform-connectivity-1.1.35"
-spec:
-  endpointSelector:
-    matchLabels:
-      app: postgres
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app: ate-api-server
-      toPorts:
-        - ports:
-            - port: "5432"
-              protocol: TCP
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            io.kubernetes.pod.namespace: kube-system
-            k8s-app: kube-dns
-        - matchLabels:
-            io.kubernetes.pod.namespace: kube-system
-            k8s-app: coredns
-        - matchLabels:
-            io.kubernetes.pod.namespace: kube-system
-            k8s-app: k8s-dns-node-cache
-      toPorts:
-        - ports:
-            - port: "1053"
-              protocol: UDP
-            - port: "1053"
-              protocol: TCP
-            - port: "53"
-              protocol: UDP
-            - port: "53"
-              protocol: TCP
----
-# Source: agent-platform-connectivity/templates/substrate/netpol.yaml
 # The worker pods of every WorkerPool in the kagent namespace: a turn comes in
 # from atenet-router on the tunnel (443) and the mTLS CONNECT listener (8443);
 # the actors' outbound traffic leaves
@@ -15234,10 +15230,6 @@ spec:
     kind: ValidatingPolicy
   - name: disallow-host-path
     kind: ValidatingPolicy
-  - name: disallow-host-ports
-    kind: ValidatingPolicy
-  - name: disallow-privilege-escalation
-    kind: ValidatingPolicy
   - name: require-run-as-non-root-user
     kind: ValidatingPolicy
   - name: require-run-as-nonroot
@@ -15323,7 +15315,7 @@ spec:
   - name: restrict-seccomp-strict
     kind: ValidatingPolicy
   # Matched by resource name (policy-exceptions.yaml says why). Each name
-  # prefix (ate-api-server*, ...) matches the workload's own name and the
+  # prefix (atenet-router*, ...) matches the workload's own name and the
   # names of its ReplicaSets and Pods (<name>-...), not a look-alike name.
   matchConditions:
   - name: substrate-control-plane
@@ -15331,7 +15323,35 @@ spec:
       request.kind.kind in ['Pod', 'Deployment', 'ReplicaSet'] &&
       request.namespace == 'ate-system' &&
       object != null && has(object.metadata.name) &&
-      (object.metadata.name == 'ate-api-server' || object.metadata.name.startsWith('ate-api-server-') || object.metadata.name == 'ate-controller' || object.metadata.name.startsWith('ate-controller-') || object.metadata.name == 'atenet-router' || object.metadata.name.startsWith('atenet-router-') || object.metadata.name == 'atenet-egress' || object.metadata.name.startsWith('atenet-egress-') || object.metadata.name == 'dns' || object.metadata.name.startsWith('dns-'))
+      (object.metadata.name == 'atenet-router' || object.metadata.name.startsWith('atenet-router-') || object.metadata.name == 'atenet-egress' || object.metadata.name.startsWith('atenet-egress-'))
+---
+# Source: agent-platform-connectivity/templates/substrate/policy-exceptions-cel.yaml
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: substrate-api
+  namespace: kube-system
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+    agent-platform.giantswarm.io/substrate-workload: api
+spec:
+  policyRefs:
+  - name: restrict-seccomp-strict
+    kind: ValidatingPolicy
+  # Matched by resource name, as substrate-control-plane is.
+  matchConditions:
+  - name: substrate-api
+    expression: >-
+      request.kind.kind in ['Pod', 'Deployment', 'ReplicaSet'] &&
+      request.namespace == 'ate-system' &&
+      object != null && has(object.metadata.name) &&
+      (object.metadata.name == 'ate-api-server' || object.metadata.name.startsWith('ate-api-server-') || object.metadata.name == 'ate-controller' || object.metadata.name.startsWith('ate-controller-') || object.metadata.name == 'ate-idp-server' || object.metadata.name.startsWith('ate-idp-server-'))
 ---
 # Source: agent-platform-connectivity/templates/substrate/policy-exceptions-cel.yaml
 apiVersion: policies.kyverno.io/v1
@@ -15350,8 +15370,6 @@ metadata:
     agent-platform.giantswarm.io/substrate-workload: podcertificate-controller
 spec:
   policyRefs:
-  - name: require-run-as-nonroot
-    kind: ValidatingPolicy
   - name: restrict-seccomp-strict
     kind: ValidatingPolicy
   matchConditions:
@@ -15413,14 +15431,6 @@ spec:
     ruleNames:
       - host-path
       - autogen-host-path
-  - policyName: disallow-host-ports
-    ruleNames:
-      - host-ports-none
-      - autogen-host-ports-none
-  - policyName: disallow-privilege-escalation
-    ruleNames:
-      - privilege-escalation
-      - autogen-privilege-escalation
   - policyName: require-run-as-non-root-user
     ruleNames:
       - run-as-non-root-user
@@ -15571,11 +15581,45 @@ spec:
         namespaces:
         - ate-system
         names:
-        - ate-api-server*
-        - ate-controller*
         - atenet-router*
         - atenet-egress*
-        - dns*
+---
+# Source: agent-platform-connectivity/templates/substrate/policy-exceptions.yaml
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: substrate-api
+  namespace: kube-system
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+    agent-platform.giantswarm.io/substrate-workload: api
+    policy.giantswarm.io/migrated-to-cel: "true"
+spec:
+  exceptions:
+  - policyName: restrict-seccomp-strict
+    ruleNames:
+      - check-seccomp-strict
+      - autogen-check-seccomp-strict
+  # Matched by resource name, as substrate-control-plane is.
+  match:
+    any:
+    - resources:
+        kinds:
+        - Pod
+        - Deployment
+        - ReplicaSet
+        namespaces:
+        - ate-system
+        names:
+        - ate-api-server*
+        - ate-controller*
+        - ate-idp-server*
 ---
 # Source: agent-platform-connectivity/templates/substrate/policy-exceptions.yaml
 apiVersion: kyverno.io/v2
@@ -15595,10 +15639,6 @@ metadata:
     policy.giantswarm.io/migrated-to-cel: "true"
 spec:
   exceptions:
-  - policyName: require-run-as-nonroot
-    ruleNames:
-      - run-as-non-root
-      - autogen-run-as-non-root
   - policyName: restrict-seccomp-strict
     ruleNames:
       - check-seccomp-strict
@@ -15697,6 +15737,14 @@ spec:
           dyn(variables.spec.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
             'name' in d.authentication.secretKeyRef)
           .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.spec &&
+          dyn(variables.spec.destinations).exists(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef))) ?
+          dyn(variables.spec.destinations).filter(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef)))
+          .map(d, d.overrides.filter(o, has(o.authentication) && has(o.authentication.secretKeyRef))
+            .map(o, has(o.authentication.secretKeyRef.name) ? string(o.authentication.secretKeyRef.name) : '').join(','))
+          .join(',').split(',') : dyn([])) +
         (request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in variables.spec ?
           dyn(variables.spec.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
             ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))
@@ -15715,6 +15763,14 @@ spec:
           dyn(variables.oldSpec.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
             'name' in d.authentication.secretKeyRef)
           .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.oldSpec &&
+          dyn(variables.oldSpec.destinations).exists(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef))) ?
+          dyn(variables.oldSpec.destinations).filter(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef)))
+          .map(d, d.overrides.filter(o, has(o.authentication) && has(o.authentication.secretKeyRef))
+            .map(o, has(o.authentication.secretKeyRef.name) ? string(o.authentication.secretKeyRef.name) : '').join(','))
+          .join(',').split(',') : dyn([])) +
         (request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in variables.oldSpec ?
           dyn(variables.oldSpec.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
             ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))
@@ -15784,6 +15840,14 @@ spec:
           dyn(variables.spec.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
             'name' in d.authentication.secretKeyRef)
           .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.spec &&
+          dyn(variables.spec.destinations).exists(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef))) ?
+          dyn(variables.spec.destinations).filter(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef)))
+          .map(d, d.overrides.filter(o, has(o.authentication) && has(o.authentication.secretKeyRef))
+            .map(o, has(o.authentication.secretKeyRef.name) ? string(o.authentication.secretKeyRef.name) : '').join(','))
+          .join(',').split(',') : dyn([])) +
         (request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in variables.spec ?
           dyn(variables.spec.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
             ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))
@@ -15802,6 +15866,14 @@ spec:
           dyn(variables.oldSpec.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
             'name' in d.authentication.secretKeyRef)
           .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.oldSpec &&
+          dyn(variables.oldSpec.destinations).exists(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef))) ?
+          dyn(variables.oldSpec.destinations).filter(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef)))
+          .map(d, d.overrides.filter(o, has(o.authentication) && has(o.authentication.secretKeyRef))
+            .map(o, has(o.authentication.secretKeyRef.name) ? string(o.authentication.secretKeyRef.name) : '').join(','))
+          .join(',').split(',') : dyn([])) +
         (request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in variables.oldSpec ?
           dyn(variables.oldSpec.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
             ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))
@@ -15853,22 +15925,53 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["egresspolicies"]
   variables:
-    # The Secret references of the policy's destinations (read untyped: the
-    # policy admits every served version).
+    # Read untyped: the policy admits every served version.
+    - name: destinations
+      expression: "has(object.spec) && has(object.spec.destinations) ? dyn(object.spec.destinations) : dyn([])"
+    # The Secret references of the policy's destinations.
     - name: refs
       expression: >-
-        has(object.spec) && has(object.spec.destinations) ?
-        dyn(object.spec.destinations).filter(d, has(d.authentication) && has(d.authentication.secretKeyRef))
-        .map(d, d.authentication.secretKeyRef) : []
+        variables.destinations.filter(d, has(d.authentication) && has(d.authentication.secretKeyRef))
+        .map(d, d.authentication.secretKeyRef)
     - name: platform
       expression: >-
         variables.refs.filter(r, !has(r.name) || !r.name.startsWith('tenant-credential-'))
+    # The origins whose overrides name a Secret that is no tenant credential.
+    - name: platformOverrides
+      expression: >-
+        variables.destinations.filter(d, has(d.overrides) && d.overrides.exists(o,
+        has(o.authentication) && has(o.authentication.secretKeyRef) &&
+        (!has(o.authentication.secretKeyRef.name) || !o.authentication.secretKeyRef.name.startsWith('tenant-credential-'))))
+        .map(d, string(d.origin))
+    # The origins that receive a credential of the Session: a
+    # credentialProvider's, or the Actor's JWT.
+    - name: sessionCredentials
+      expression: >-
+        variables.destinations.filter(d, (has(d.authentication) &&
+        (has(d.authentication.credentialProvider) || has(d.authentication.actorJwt))) ||
+        (has(d.overrides) && d.overrides.exists(o, has(o.authentication) &&
+        (has(o.authentication.credentialProvider) || has(o.authentication.actorJwt)))))
+        .map(d, string(d.origin))
+    - name: specKept
+      expression: >-
+        request.operation == 'UPDATE' &&
+        (has(object.spec) ? dyn(object.spec) : dyn({})) == (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
   validations:
     - expression: size(variables.platform) == 0
       reason: Forbidden
       messageExpression: >-
         'an EgressPolicy in an Organization namespace names only tenant credentials, Secrets named tenant-credential-*, never a platform Secret: ' +
         variables.platform.map(r, has(r.name) ? r.name : '<no name>').join(', ')
+    - expression: size(variables.platformOverrides) == 0
+      reason: Forbidden
+      messageExpression: >-
+        'an override of an EgressPolicy in an Organization namespace names only tenant credentials, Secrets named tenant-credential-*, never a platform Secret; refused for: ' +
+        variables.platformOverrides.join(', ')
+    - expression: "size(variables.sessionCredentials) == 0 || variables.specKept"
+      reason: Forbidden
+      messageExpression: >-
+        'an EgressPolicy in an Organization namespace sends no credential of the Session, from a credentialProvider (a person\'s own grant) or as an actorJwt: only the platform\'s curated policies do. Reference a curated policy (egressPolicyRefs) instead. Refused for ' +
+        request.userInfo.username + ': ' + variables.sessionCredentials.join(', ')
 ---
 # Source: agent-platform-connectivity/templates/tenants/egress-policy-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1
@@ -15982,11 +16085,14 @@ spec:
   variables:
     - name: spec
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
-    # An Agent carries its template inline under spec.template.
+    # An Agent carries its template inline under spec.template.inline (or
+    # names an AgentTemplate in spec.template.ref, which this policy holds on
+    # its own write).
     - name: template
       expression: >-
         request.resource.resource == 'agents' ?
-        ('template' in variables.spec ? dyn(variables.spec.template) : dyn({})) : variables.spec
+        ('template' in variables.spec && 'inline' in dyn(variables.spec.template) ?
+        dyn(variables.spec.template.inline) : dyn({})) : variables.spec
     - name: sources
       expression: >-
         ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +
@@ -16152,21 +16258,38 @@ spec:
       expression: >-
         request.operation == 'CREATE' ||
         (has(object.spec) ? dyn(object.spec) : dyn({})) != (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
+    # An Agent's egressPolicyRefs name no Secret: an update that changes them
+    # alone is admitted.
+    - name: not-egress-policy-refs-alone
+      expression: >-
+        request.operation == 'CREATE' || request.resource.resource != 'agents' ||
+        !has(object.spec) || !has(oldObject.spec) ||
+        dyn(object.spec).exists(k, k != 'egressPolicyRefs' &&
+        (!(k in dyn(oldObject.spec)) || dyn(object.spec)[k] != dyn(oldObject.spec)[k])) ||
+        dyn(oldObject.spec).exists(k, k != 'egressPolicyRefs' && !(k in dyn(object.spec)))
   # The objects read untyped: the policy matches its kinds of every served
   # version.
   variables:
     - name: spec
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
-    # An Agent carries its template inline under spec.template.
+    # An Agent carries its template inline under spec.template.inline (or
+    # names an AgentTemplate in spec.template.ref, which this policy holds on
+    # its own write).
     - name: template
       expression: >-
         request.resource.resource == 'agents' ?
-        ('template' in variables.spec ? dyn(variables.spec.template) : dyn({})) : variables.spec
+        ('template' in variables.spec && 'inline' in dyn(variables.spec.template) ?
+        dyn(variables.spec.template.inline) : dyn({})) : variables.spec
     - name: sources
       expression: >-
         request.resource.resource in ['agents', 'agenttemplates'] ?
         ('skills' in variables.template ? dyn(variables.template.skills) : dyn([])) +
         ('plugins' in variables.template ? dyn(variables.template.plugins) : dyn([])) : dyn([])
+    - name: modelProviderRefs
+      expression: >-
+        request.resource.resource == 'modelproviderconfigs' ?
+        [string(variables.spec.?discoveryAuth.?secretRef.?name.orValue('')),
+         string(variables.spec.?modelConfigTemplate.?auth.?secretRef.?name.orValue(''))].filter(n, n != '') : dyn([])
     - name: musterRefs
       expression: >-
         request.resource.resource != 'mcpservers' ? dyn([]) :
@@ -16191,10 +16314,17 @@ spec:
         (request.resource.resource == 'egresspolicies' && 'destinations' in variables.spec ?
         dyn(variables.spec.destinations).filter(d, has(d.authentication) && has(d.authentication.secretKeyRef))
         .map(d, has(d.authentication.secretKeyRef.name) ? string(d.authentication.secretKeyRef.name) : '') : dyn([])) +
+        (request.resource.resource == 'egresspolicies' && 'destinations' in variables.spec &&
+          dyn(variables.spec.destinations).exists(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef))) ?
+          dyn(variables.spec.destinations).filter(d, has(d.overrides) && d.overrides.exists(o,
+            has(o.authentication) && has(o.authentication.secretKeyRef)))
+          .map(d, d.overrides.filter(o, has(o.authentication) && has(o.authentication.secretKeyRef))
+            .map(o, has(o.authentication.secretKeyRef.name) ? string(o.authentication.secretKeyRef.name) : '').join(','))
+          .join(',').split(',') : dyn([])) +
         (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.spec ?
         [string(variables.spec.apiKeySecret)] : dyn([])) +
-        (request.resource.resource == 'modelproviderconfigs' && 'secretRef' in variables.spec ?
-        [has(variables.spec.secretRef.name) ? string(variables.spec.secretRef.name) : ''] : dyn([])) +
+        variables.modelProviderRefs +
         (request.resource.resource == 'mcpservers' ? variables.musterRefs : dyn([]))).distinct()
     # The names the authorizer is asked about.
     - name: checked
@@ -16219,6 +16349,55 @@ spec:
         as a git credentialRef, a headersFrom Secret, a secretKeyRef, an apiKeySecret, a secretRef or a clientCredentialsSecretRef. Refused for ' +
         request.userInfo.username + ', who may not get at least one of: ' +
         variables.checked.map(n, n == '' ? '<no name>' : n).join(', ')
+---
+# Source: agent-platform-connectivity/templates/tenants/platform-tenant-session-credentials.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: agent-platform-platform-tenant-session-credentials
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: "kagent"
+    resourceRules:
+      - apiGroups: ["api.kagent.dev"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["egresspolicies"]
+  matchConditions:
+    - name: spec-written
+      expression: >-
+        request.operation == 'CREATE' ||
+        (has(object.spec) ? dyn(object.spec) : dyn({})) != (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
+  variables:
+    - name: destinations
+      expression: "has(object.spec) && has(object.spec.destinations) ? dyn(object.spec.destinations) : dyn([])"
+    - name: sessionCredentials
+      expression: >-
+        variables.destinations.filter(d, (has(d.authentication) &&
+        (has(d.authentication.credentialProvider) || has(d.authentication.actorJwt))) ||
+        (has(d.overrides) && d.overrides.exists(o, has(o.authentication) &&
+        (has(o.authentication.credentialProvider) || has(o.authentication.actorJwt)))))
+        .map(d, string(d.origin))
+  validations:
+    - expression: >-
+        size(variables.sessionCredentials) == 0 ||
+        authorizer.group('admissionregistration.k8s.io').resource('validatingadmissionpolicies').check('update').allowed()
+      reason: Forbidden
+      messageExpression: >-
+        'in the kagent namespace, only the platform writes an EgressPolicy that sends a credential of the Session, from a credentialProvider
+        (a person\'s own grant) or as an actorJwt. Reference a curated policy (egressPolicyRefs) instead. Refused for ' +
+        request.userInfo.username + ': ' + variables.sessionCredentials.join(', ')
 ---
 # Source: agent-platform-connectivity/templates/tenants/secret-deletes-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1
@@ -16414,6 +16593,23 @@ spec:
   policyName: agent-platform-platform-tenant-credential-refs
   validationActions: [Deny]
 ---
+# Source: agent-platform-connectivity/templates/tenants/platform-tenant-session-credentials.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: agent-platform-platform-tenant-session-credentials
+  labels:
+    app: "agent-platform-connectivity"
+    app.kubernetes.io/name: "agent-platform-connectivity"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-connectivity-1.1.35"
+spec:
+  policyName: agent-platform-platform-tenant-session-credentials
+  validationActions: [Deny]
+---
 # Source: agent-platform-connectivity/templates/tenants/secret-deletes-admission.yaml
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
@@ -16535,7 +16731,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: ["service-dns-ca-pool","pod-identity-ca-pool"]
+    resourceNames: ["service-dns-ca-pool","pod-identity-ca-pool","postgres-ca-pool"]
     verbs: ["get"]
   - apiGroups: [""]
     resources: ["secrets"]
@@ -16575,7 +16771,7 @@ rules:
   - apiGroups: [""]
     resources: ["configmaps"]
     resourceNames: ["ate-api-authentication"]
-    verbs: ["get"]
+    verbs: ["get","patch"]
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["create"]
@@ -16742,7 +16938,7 @@ metadata:
     helm.sh/hook: pre-install,pre-upgrade
     helm.sh/hook-weight: "0"
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
-    agent-platform.giantswarm.io/about: "mint the Agent Substrate CA/JWT pools and ate-api-server's authentication config in ate-system and podcertificate-controller-system when they are missing, keep them when they exist; publish the trust anchors derived from the pools (actor-id-ca-certs, the podcert signers' ClusterTrustBundles)"
+    agent-platform.giantswarm.io/about: "mint the Agent Substrate CA/JWT pools in ate-system and podcertificate-controller-system when they are missing and keep them when they exist, write ate-api-server's authentication config when it differs; publish the trust anchors derived from the pools (actor-id-ca-certs, the podcert signers' ClusterTrustBundles)"
 spec:
   backoffLimit: 2
   activeDeadlineSeconds: 600
@@ -16802,10 +16998,11 @@ spec:
               }
               ca_pool service-dns-ca-pool
               ca_pool pod-identity-ca-pool
+              ca_pool postgres-ca-pool
               ca_pool actor-id-ca-pool
               ca_pool egress-mitm-ca-pool ec
               jwt_pool actor-id-jwt-pool
-              echo "candidates minted for 4 CA pools and 1 JWT authority pool"
+              echo "candidates minted for 5 CA pools and 1 JWT authority pool"
           env:
             - name: HOME
               value: /tmp
@@ -16896,6 +17093,7 @@ spec:
               }
               ca_pool "$pc_ns" service-dns-ca-pool
               ca_pool "$pc_ns" pod-identity-ca-pool
+              ca_pool "$pc_ns" postgres-ca-pool
               trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity
               trust_bundle "$pc_ns" pod-identity-ca-pool podidentity.podcert.ate.dev/identity
               jwt_pool "$ns" actor-id-jwt-pool
@@ -16915,22 +17113,23 @@ spec:
               issuer=$(kubectl get --raw /.well-known/openid-configuration | jq -r '.issuer // empty')
               [ -n "$issuer" ] || { echo "the apiserver's OpenID discovery document names no issuer"; exit 1; }
               {
-                printf 'actorIdentityJWTProvider: kubernetes\njwtProviders:\n- name: kubernetes\n  issuer: %s\n  audiences: [%s]\n' "$issuer" "$audience"
+                printf 'jwtProviders:\n- name: kubernetes\n  issuer: %s\n  audiences: [%s]\n' "$issuer" "$audience"
                 case "$issuer" in
                   https://kubernetes.default.svc|https://kubernetes.default.svc.cluster.local)
                     printf '  certificateAuthorityFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt\n  discoveryTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token\n' ;;
                 esac
               } > /tmp/authentication.yaml
-              if kubectl -n "$ns" get configmap ate-api-authentication >/dev/null 2>&1; then
-                have=$(kubectl -n "$ns" get configmap ate-api-authentication -o jsonpath='{.data.authentication\.yaml}' | sed -n 's/^  issuer: //p' | head -1)
-                if [ "$have" = "$issuer" ]; then
-                  echo "authentication config $ns/ate-api-authentication: present (issuer $issuer)"
-                else
-                  echo "authentication config $ns/ate-api-authentication: present, kept — its issuer '$have' is not the apiserver's '$issuer'; ate-api-server reads it at start, rewrite it by hand if the apiserver's issuer changed"
-                fi
+              # Substrate 2.x parses this file strictly, so a 1.x copy (which carried
+              # actorIdentityJWTProvider) is rewritten, and so is one whose issuer the
+              # apiserver no longer names.
+              have=$(kubectl -n "$ns" get configmap ate-api-authentication -o jsonpath='{.data.authentication\.yaml}' 2>/dev/null || true)
+              if [ "$have" = "$(cat /tmp/authentication.yaml)" ]; then
+                echo "authentication config $ns/ate-api-authentication: present (issuer $issuer)"
               else
-                kubectl -n "$ns" create configmap ate-api-authentication --from-file=authentication.yaml=/tmp/authentication.yaml >/dev/null
-                echo "authentication config $ns/ate-api-authentication: created (issuer $issuer, audience $audience)"
+                if [ -n "$have" ]; then state=rewritten; else state=created; fi
+                kubectl -n "$ns" create configmap ate-api-authentication --from-file=authentication.yaml=/tmp/authentication.yaml --dry-run=client -o yaml \
+                  | kubectl apply --server-side --force-conflicts --field-manager=agent-platform-connectivity -f - >/dev/null
+                echo "authentication config $ns/ate-api-authentication: $state (issuer $issuer, audience $audience)"
               fi
               echo "Agent Substrate bootstrap complete"
           env:

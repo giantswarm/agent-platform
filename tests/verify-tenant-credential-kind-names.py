@@ -146,6 +146,13 @@ def egress(name, secret):
                                        "authentication": {"header": "Authorization", "secretKeyRef": {"name": secret, "key": "token"}}}]}}
 
 
+def egress_override(name, secret):
+    obj = egress(name, "tenant-credential-egresspolicy-a-x1")
+    obj["spec"]["destinations"][0]["overrides"] = [
+        {"match": {"path": {"prefix": "/api/"}}, "authentication": {"header": "Authorization", "secretKeyRef": {"name": secret, "key": "token"}}}]
+    return obj
+
+
 def remote(name, value_from):
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "RemoteMCPServer", "metadata": {"name": name, "namespace": ORG},
             "spec": {"description": "d", "url": "https://mcp.example.com/mcp",
@@ -185,6 +192,9 @@ def prove():
     case("a ModelConfig naming a key without its kind is refused", create(model("a", OLD)), refused=True)
     case("an EgressPolicy naming an egresspolicy key is admitted", create(egress("a", "tenant-credential-egresspolicy-a-x1")))
     case("an EgressPolicy naming a key without its kind is refused", create(egress("a", OLD)), refused=True)
+    case("an EgressPolicy whose override names an egresspolicy key is admitted",
+         create(egress_override("a", "tenant-credential-egresspolicy-b-x1")))
+    case("an EgressPolicy whose override names a key without its kind is refused", create(egress_override("a", OLD)), refused=True)
     case("a RemoteMCPServer header from a key without its kind is refused",
          create(remote("a", {"type": "Secret", "name": OLD, "key": "k"})), refused=True)
     case("a RemoteMCPServer header from a ConfigMap is not a key",

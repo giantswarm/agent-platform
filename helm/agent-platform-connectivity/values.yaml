@@ -1060,6 +1060,13 @@ hooks:
 #         valkey-password: REPLACE_ME
 extraObjects: []
 
+# The platform's EgressPolicies, keyed by EgressPolicy name, each value kagent's
+# EgressPolicy spec, rendered in the kagent namespace while kagent is on
+# (kagent/egresspolicies.yaml). The meta chart derives this map
+# (agent-platform.egressPolicies) from its own egressPolicies and the policies it
+# derives, chatgpt among them.
+egressPolicies: {}  # @schema type:object;additionalProperties:true
+
 # === The platform's own Grafana boards ===
 # One ConfigMap per JSON under the chart's dashboards/ directory
 # (templates/dashboards/configmap.yaml), discovered by observability-operator
@@ -1321,26 +1328,12 @@ agent-platform-mcps:  # @schema skipProperties: true; additionalProperties: true
 # The kagent.dev + kmcp CRDs ship with the kagent app chart itself (app-owned
 # CRDs), so enabling kagent installs them too.
 #
-# When postgres.enabled is true, configure the CNPG DSN wiring below so kagent
-# uses the platform Postgres instead of its bundled instance. The controller's
-# database is kagent_v2 (postgres.databases); this chart derives its
-# connection Secret `kagent-pg-kagent-v2-app` in the kagent namespace from the
-# Cluster's bootstrap Secret. Mount its `uri` key:
-#
-#   kagent:
-#     database:
-#       postgres:
-#         urlFile: /etc/cnpg/uri       # POSTGRES_DATABASE_URL_FILE
-#         vectorEnabled: true          # mirror of postgres.vector.enabled
-#         bundled: { enabled: false }  # disable bundled postgres:18.3-alpine
-#     controller:
-#       volumes:
-#         - name: cnpg-dsn
-#           secret:
-#             secretName: kagent-pg-kagent-v2-app
-#             items: [{ key: uri, path: uri }]
-#       volumeMounts:
-#         - { name: cnpg-dsn, mountPath: /etc/cnpg, readOnly: true }
+# With postgres.enabled the controller's database is kagent_v2
+# (postgres.databases): this chart derives its connection Secret
+# `kagent-pg-kagent-v2-app` in the kagent namespace from the Cluster's bootstrap
+# Secret, and the meta chart names its `uri` key in
+# kagent.database.postgres.readWriteConnectionStringSecretRef and
+# ownerConnectionStringSecretRef.
 # kagent is forwarded verbatim to the kagent component release (an upstream
 # chart with many more keys than mirrored here), so unknown keys must stay
 # allowed.
@@ -1829,7 +1822,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # Expose the kagent controller API through agentgateway: an AgentgatewayBackend
   # (h2c to the controller) and a GRPCRoute in the release namespace, matched by
   # gRPC service (controllerRoute.grpc.services) —
-  # kagent.api.v1alpha1.{AgentService, AgentTemplateService, HarnessService,
+  # kagent.api.v1.{AgentService, AgentTemplateService, HarnessService,
   # ModelService, SessionService, SystemService} and lf.a2a.v1.A2AService — never by path prefix (the
   # controller has no REST). Native gRPC over HTTP/2 from the public hostname
   # and from the in-cluster agentgateway Service
@@ -1858,16 +1851,16 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       # controller before 2.1.1 translated a service-only match into an exact
       # path no request has). Either shape outranks the MCP catch-all route.
       services:
-        kagent.api.v1alpha1.AgentService: []
-        kagent.api.v1alpha1.AgentTemplateService: []
-        kagent.api.v1alpha1.HarnessService: []
-        kagent.api.v1alpha1.ModelService: []
-        kagent.api.v1alpha1.SessionService: []
-        kagent.api.v1alpha1.SystemService: []
+        kagent.api.v1.AgentService: []
+        kagent.api.v1.AgentTemplateService: []
+        kagent.api.v1.HarnessService: []
+        kagent.api.v1.ModelService: []
+        kagent.api.v1.SessionService: []
+        kagent.api.v1.SystemService: []
         lf.a2a.v1.A2AService: []
-    # kagent's MCP server (the controller's /mcp: list_sessions, the
-    # ready sessions the caller may see, invoke_session, a message to
-    # one of them through the A2A gateway, and the checkpoint and fork tools)
+    # kagent's MCP server (the controller's /mcp: list_agents, the session
+    # and task tools, invoke_agent, a message to one of the caller's sessions
+    # through the A2A gateway, and the checkpoint, fork and sandbox tools)
     # registered with muster as
     # MCPServer kagent in the agent-platform tool group, so every session with
     # the agent-platform toolset preset lists and messages the person's other
@@ -1880,7 +1873,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       enabled: true
       pathPrefix: /kagent/mcp
       # Seconds muster waits for one call (MCPServer spec.timeout, 1-300).
-      # invoke_session answers when the receiving session's turn ends,
+      # invoke_agent answers when the receiving session's turn ends,
       # so the default is the CRD's maximum; a longer turn runs through the
       # MCP Tasks extension.
       timeout: 300
@@ -1904,10 +1897,21 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       approval:
         rule: Allow
         tools:
+          list_agents: Allow
           list_sessions: Allow
-          invoke_session: Allow
+          create_session: Allow
+          get_session: Allow
+          rename_session: Allow
+          # Deleting a Session deletes its history and its workspace
+          # directory: the person confirms it.
+          delete_session: Ask
+          invoke_agent: Allow
+          list_tasks: Allow
+          get_task: Allow
           create_session_checkpoint: Allow
           list_session_checkpoints: Allow
+          get_session_checkpoint: Allow
+          delete_session_checkpoint: Ask
           fork_session: Allow
           list_sandbox_templates: Allow
           create_sandbox: Allow
@@ -2187,9 +2191,9 @@ postgres:
     # (giantswarm/agent-platform#346): the new controller refuses the 0.10
     # schema (goose against the 0.10 schema_migrations table) and no
     # conversation history is migrated, so it starts on a fresh database on
-    # the same Cluster — the kagent controller mounts
-    # <clusterName>-kagent-v2-app's `uri` as database.postgres.urlFile (the
-    # fleet template's secretName). The 0.10 database `kagent` stays untouched
+    # the same Cluster — the kagent controller reads
+    # <clusterName>-kagent-v2-app's `uri` through its connection Secret
+    # references. The 0.10 database `kagent` stays untouched
     # for 30 days, then is dropped (UPGRADE.md).
     kagent-v2:
       enabled: true
@@ -2218,6 +2222,16 @@ postgres:
     # Take the first backup as soon as the ScheduledBackup exists.
     immediate: true
     suspend: false
+    # The backup taken before kagent 2.0 migrates its database in place, which
+    # has no way back without one: while the kagent controller Deployment still
+    # runs a 1.x kagent chart, a pre-upgrade hook Job of the connectivity release
+    # (which the kagent release depends on) creates an on-demand Backup of the
+    # Cluster with method, waits until its phase is completed and fails the
+    # upgrade when it fails or outlasts timeoutSeconds. Off, the backup is the
+    # operator's (UPGRADE.md).
+    kagentUpgradeGate:
+      enabled: true
+      timeoutSeconds: 3600  # @schema minimum: 60
     # The Barman server name, the folder under destinationPath. Defaults to
     # postgres.clusterName. Give a cluster restored from this store a new name
     # when it archives back into the same store, so the two histories stay apart.
@@ -2557,12 +2571,12 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agentgateway-upstream/controller
-      tag: "2.6.10"
+      tag: "2.7.0-rc.1"
   proxy:
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agentgateway-upstream/agentgateway
-      tag: "2.6.10"
+      tag: "2.7.0-rc.1"
   podAnnotations:
     application.giantswarm.io/team: bumblebee
   podSecurityContext:
@@ -3118,7 +3132,7 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/agent-manager
-      tag: 4.12.0
+      tag: 5.0.0-rc.94
     # --dry-run: the report and the diffs, nothing written — a rehearsal of
     # one installation's cut-over before the real run.
     dryRun: false
@@ -3408,27 +3422,18 @@ musterMcpServerViewers: null  # @schema type: [array, null]; item: object; itemR
 #   - the operator's access for the erasure of a deleted organization
 #     (giantswarm/giantswarm#38988): the kagent controller admits its
 #     ServiceAccount as a machine caller that lists and deletes every
-#     creator's Sessions; its network policies (the cluster DNS, the API
-#     server, the kagent controller's API port, ate-api-server and, with the
-#     an S3 snapshot location, S3 and STS); with the Crossplane AWS snapshot store
+#     creator's Sessions and lists every Substrate actor; its network
+#     policies (the cluster DNS, the API server, the kagent controller's API
+#     port and, with an S3 snapshot location, S3 and STS); with the Crossplane AWS snapshot store
 #     the IAM role <store role>-operator, which deletes keys under an
 #     organization's UID prefix of the bucket only, named on the operator's
 #     ServiceAccount (IRSA). The capz and s3proxy stores give the operator no
-#     snapshot access yet: there the erasure stops at the snapshots' step;
-#   - ate-api-server's serving roots, which the operator verifies it with:
-#     the ClusterTrustBundles of servicedns.podcert.ate.dev/identity
-#     labelled podcert.ate.dev/canarying: live, projected into its pod.
+#     snapshot access yet: there the erasure stops at the snapshots' step.
 # The operator's own values are the agent-platform-operator block below.
 # This chart renders the ClusterRole agent-platform-tenant-flux the operator
 # binds; agent-manager's chart (2.20.0 and later) leaves it to this one.
 # The switch is the rollout gate, off by default for now: it turns on by default
-# once the capz and s3proxy snapshot stores give the operator access and the
-# kagent line carries giantswarm/kagent-extensions#27.
-# Before you turn this on in an installation: the kagent line must carry
-# giantswarm/kagent-extensions#27 (kagent reviews a delete of another
-# creator's Session as a cluster-wide `delete`); until it does, the erasure of
-# an organization that holds a person's Session stops at the Sessions' step,
-# with the reason, and erases nothing after it.
+# once the capz and s3proxy snapshot stores give the operator access.
 agentPlatformOrganizations:
   # -- Install agent-platform-operator and render the organizations' role,
   # admission policies and access. Needs kagent (components.kagent.enabled),
@@ -4044,18 +4049,25 @@ mcp-kubernetes:  # @schema skipProperties: true; additionalProperties: true
     # What the Dev Portal shows under the name (the MCPServer's
     # spec.description), at most 500 characters. Empty renders none.
     description: "Resources, events and pod logs of this installation's cluster, and the health of its workload clusters"
+    # The URL muster calls the server on (spec.url), rendered as written.
+    # Empty: the in-cluster Service URL. With the server's OAuth on, set it to
+    # the server's public endpoint, mcp-kubernetes' mcpKubernetes.oauth.baseURL
+    # followed by /mcp: muster then discovers the resource and the
+    # authorization server from the server's own RFC 9728 metadata on that
+    # origin, sends that resource (RFC 8707, an https URL) in the sign-in, and
+    # gives a subject-scoped grant to every session of the person. On the
+    # in-cluster URL the sign-in carries an http resource the server refuses,
+    # and the grant serves only the session that signed in. muster reaches the
+    # public endpoint through the edge.
+    url: ""
     # The MCPServer's OAuth settings beside its sign-in at the server's own
     # authorization server (spec.auth, with the server's OAuth on), named as an
     # agent-platform-mcps entry names them. grantScope subject files a person's
     # sign-in under the person, so every session of theirs uses it, their
     # agents' Sessions included, which reach muster on a session of their own
     # with the Actor's JWT (giantswarm/giantswarm#39102). authorizationServer
-    # pins the issuer the grant is filed under (issuer: the server's public
-    # URL, mcp-kubernetes' mcpKubernetes.oauth.baseURL; grantScope: subject),
-    # rendered as written: muster reaches the server on its in-cluster Service
-    # URL, and gives a discovered subject-scoped grant to another session only
-    # when its resource is on that URL's origin. Unset, nothing is pinned and
-    # the grant serves the session that signed in.
+    # is rendered as written, for an authorization server muster cannot
+    # discover; with url on the public endpoint mcp-kubernetes needs none.
     auth:
       grantScope: subject
       authorizationServer: {}

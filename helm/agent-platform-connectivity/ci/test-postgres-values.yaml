@@ -4,30 +4,19 @@ components:
 
 kagent:
   namespaceOverride: kagent
-  # CNPG DSN wiring — connects kagent to the platform Postgres instead of its
-  # bundled postgres:18.3-alpine. The controller's database is kagent_v2
-  # (postgres.databases[] below); this chart's hook derives its connection
-  # Secret `kagent-pg-kagent-v2-app` (clusterName kagent-pg) in the kagent
-  # namespace from the Cluster's bootstrap Secret; its `uri` key holds the full
-  # connection string including the generated password.
+  # The controller's database is kagent_v2 (postgres.databases below): this
+  # chart's hook derives its connection Secret `kagent-pg-kagent-v2-app`
+  # (clusterName kagent-pg) in the kagent namespace from the Cluster's bootstrap
+  # Secret; its `uri` key holds the full connection string including the
+  # generated password.
   database:
     postgres:
-      urlFile: /etc/cnpg/uri
-      vectorEnabled: true
-      bundled:
-        enabled: false
-  controller:
-    volumes:
-      - name: cnpg-dsn
-        secret:
-          secretName: kagent-pg-kagent-v2-app
-          items:
-            - key: uri
-              path: uri
-    volumeMounts:
-      - name: cnpg-dsn
-        mountPath: /etc/cnpg
-        readOnly: true
+      readWriteConnectionStringSecretRef:
+        name: kagent-pg-kagent-v2-app
+        key: uri
+      ownerConnectionStringSecretRef:
+        name: kagent-pg-kagent-v2-app
+        key: uri
 
 postgres:
   enabled: true

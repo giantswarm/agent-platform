@@ -52,14 +52,14 @@ def meta(chart, *extra):
     return run([HELM, "template", "t", chart, "--namespace", "agent-platform",
                 "-f", os.path.join(chart, "ci", "ci-values.yaml"),
                 "--set", "components.kagent.enabled=true", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+                "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
                 "--set", "global.identity.issuerUrl=https://dex.example.com", *extra])
 
 
 def connectivity(chart, *extra):
     return run([HELM, "template", "t", chart, "--namespace", "agent-platform",
                 "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "kagent.namespaceOverride=kagent",
+                "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "kagent.namespaceOverride=kagent",
                 "--set", "components.kagent.enabled=true", *extra])
 
 
