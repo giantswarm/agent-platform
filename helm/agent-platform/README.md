@@ -750,7 +750,6 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | components.connector-manager.versionRange | string | `">=0.6.1 <0.7.0"` |  |
 | components.connector-manager.valuesFrom | string | `"connector-manager"` |  |
 | components.connector-manager.omitEmptyKeys[0] | string | `"namespaces.flux"` |  |
-| components.connector-manager.enabled | bool | `false` |  |
 | components.connector-manager.dependsOn[0] | string | `"muster"` |  |
 | components.connector-manager.gatedRoster | bool | `true` |  |
 | components.agent-platform-operator.chart | string | `"agent-platform-operator"` |  |

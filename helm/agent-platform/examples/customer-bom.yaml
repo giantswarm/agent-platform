@@ -65,7 +65,8 @@ components:
   workspace-manager:             { versionRange: "0.21.0-rc.2" }
   # The toolchain surface (components.toolchain-manager, off by default).
   toolchain-manager:             { versionRange: "0.8.0" }
-  # The connector surface (components.connector-manager, off by default).
+  # The connector surface (components.connector-manager, follows
+  # muster where a login is known).
   connector-manager:             { versionRange: "0.6.1" }
   # The skill sources (components.skill-manager, follows agent-manager).
   skill-manager:                 { versionRange: "0.8.0" }

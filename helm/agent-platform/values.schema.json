@@ -740,9 +740,6 @@
                                 "type": "string"
                             }
                         },
-                        "enabled": {
-                            "type": "boolean"
-                        },
                         "gatedRoster": {
                             "type": "boolean"
                         },

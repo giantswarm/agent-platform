@@ -3,11 +3,13 @@
 
 connector-manager creates, changes, suspends, restarts and removes the connectors muster
 serves (giantswarm/connector-manager), MCP only through muster. The meta chart carries it as
-an opt-in component release and derives what the platform already knows
+a component release that is on with muster where a login is known, and derives what the platform already knows
 (agent-platform.connectorManager.derived, agent-platform.connectorManager.mcpBackend). Each
 case below pins one property of that:
 
-- off by default: no release, and nothing of the render names connector-manager (neither
+- without a switch it is on with muster and a login (global.identity.issuerUrl or muster's
+  own), and off without either;
+- off: no release, and nothing of the render names connector-manager (neither
   its roster entry, gatedRoster, nor its block, omitKeys, reaches connectivity);
 - on with chart defaults: the catalog's connector-manager source has the 0.6 range,
   the customer BOM pins it to 0.6.1, and the release has no namespaces.flux;
@@ -86,6 +88,7 @@ NAME = "connector-manager"
 NS = "agent-platform"
 REPOSITORY = "oci://gsoci.azurecr.io/charts/giantswarm"
 ON = ["--set", f"components.{NAME}.enabled=true"]
+OFF = ["--set", f"components.{NAME}.enabled=false"]
 IDENTITY = [
     "--set", "global.domain=ci.example.com",
     "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
@@ -404,10 +407,24 @@ def test_flux_namespace(meta: str) -> None:
     ok(f"the {NAME} chart {rng!r} renders a Role in {flux} that lists Kustomizations and its RoleBinding to {NS}/{sa[0]}")
 
 
+def test_default_follows_muster_and_login(meta: str) -> None:
+    dex = "https://dex.ci.example.com"
+    cases = [
+        ("a platform login", ["--set", f"global.identity.issuerUrl={dex}"], True),
+        ("muster's own login", ["--set", f"muster.muster.oauth.server.dex.issuerUrl={dex}"], True),
+        ("no login", [], False),
+        ("muster off", ["--set", f"global.identity.issuerUrl={dex}", "--set", "components.muster.enabled=false"], False),
+    ]
+    for case, flags, want in cases:
+        d = documents(helm(meta, ["--set", "components.flux.enabled=false", *flags], ci_values=False))
+        expect(("HelmRelease", NAME) in d, want, f"{NAME} without a switch: {case}")
+    ok(f"without a switch {NAME} is on with muster and a login, and off without either")
+
+
 def test_trusted_issuer_when_disabled(meta: str) -> None:
-    off = helm(meta, IDENTITY)
+    off = helm(meta, [*IDENTITY, *OFF])
     if NAME in off:
-        fail(f"the default render names {NAME}: nothing of it may reach an installation that leaves it off")
+        fail(f"the render names {NAME} with its switch off")
     vals = values(meta, [*IDENTITY, "--set", f"{NAME}.oauth.enabled=false"])
     if "trustedIssuers" in vals.get("oauth", {}).get("resourceServer", {}):
         fail("with connector-manager OAuth off, a trusted issuer was written")
@@ -680,8 +697,8 @@ def test_other_connector_writers_refuse(meta: str) -> None:
     for tool in ("create_connector", "update_connector", "delete_connector"):
         expect(f"x_connector-manager_{tool}" in muster["message"], True, f"the message names {tool}")
 
-    d = documents(helm(meta, flags))
-    expect(("HelmRelease", NAME) in d, False, "connector-manager is off by default")
+    d = documents(helm(meta, [*flags, *OFF]))
+    expect(("HelmRelease", NAME) in d, False, "connector-manager is off with its switch")
     spec = {name: doc["spec"] for (kind, name), doc in d.items() if kind == "HelmRelease"}
     expect("mcpserver" in spec["muster"]["values"]["muster"].get("coreTools", {}), False,
            "muster writes connectors while connector-manager is off")
@@ -693,6 +710,7 @@ def test_other_connector_writers_refuse(meta: str) -> None:
 def main(meta: str) -> int:
     test_other_connector_writers_refuse(meta)
     test_approval_skill_uses_etag()
+    test_default_follows_muster_and_login(meta)
     test_connector_manager_default_and_bom(meta)
     test_derived_trusted_issuer(meta)
     test_explicit_trusted_issuers(meta)

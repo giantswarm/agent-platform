@@ -131,6 +131,11 @@ Usage: include "agent-platform.componentEnabled" (dict "root" $root "name" "agen
 {{- /* The skill-manager serves agent-manager's skills: on with it, unless
        its own switch says otherwise. */ -}}
 {{- $on = eq (include "agent-platform.componentEnabled" (dict "root" $root "name" "agent-manager")) "true" }}
+{{- else if eq .name "connector-manager" }}
+{{- /* The connector-manager writes muster's connectors as the signed-in
+       person: on with muster where a login is known, unless its own switch
+       says otherwise. */ -}}
+{{- $on = and (eq (include "agent-platform.componentEnabled" (dict "root" $root "name" "muster")) "true") (ne (include "agent-platform.connectorManager.issuer" $root) "") }}
 {{- else if eq .name "workspace-manager" }}
 {{- /* The workspace-manager follows the one switch workspaces.enabled
        (agent-platform.validateWorkspaces refuses an explicit value that

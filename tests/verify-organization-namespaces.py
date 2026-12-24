@@ -253,10 +253,10 @@ def check_meta(chart):
                 "ClusterRole", "agent-platform-tenant-flux") is not None,
            "on with agent-manager on, the connectivity chart still renders agent-platform-tenant-flux: no other release takes it over")
     am = release(on, "agent-manager")["values"]
-    expect(am.get("tenants") == {"enabled": True, "fluxNamespace": "flux-giantswarm"},
+    expect({k: v for k, v in am["tenants"].items() if k != "connectors"} == {"enabled": True, "fluxNamespace": "flux-giantswarm"},
            "on, agent-manager serves the organization tools (tenants.enabled true) and, from its tenants.fluxNamespace floor, takes agentPlatformOrganizations.fluxNamespace")
     expect("devPortal" not in am, "no Dev Portal setting is derived")
-    expect(release(off, "agent-manager")["values"].get("tenants") == {"enabled": False},
+    expect({k: v for k, v in release(off, "agent-manager")["values"]["tenants"].items() if k != "connectors"} == {"enabled": False},
            "off, agent-manager's tenants.enabled is false")
     for extra in ([], ["--set", "components.backstage.enabled=true"],
                   ["--set", "components.backstage.enabled=true", "--set", "backstage.hostname=portal.example.com"]):
@@ -350,7 +350,7 @@ def check_meta(chart):
     expect(next_values.get("github", {}).get("tokenExchange") == exchange
            and next_values["github"].get("enabled") is True and "githubTokenExchange" not in next_values,
            "the 3.x manager receives the on-demand grant configuration without the removed top-level key")
-    expect(am.get("tenants") == {"enabled": True, "commit": manager_commit},
+    expect({k: v for k, v in am["tenants"].items() if k != "connectors"} == {"enabled": True, "commit": manager_commit},
            "organization GitOps configuration reaches the manager beside the derived organization switch")
     expect(v["commitMode"] == {"sourceRef": {"kind": "GitRepository", "name": "giantswarm-config"},
                                "path": "./agent-platform/organizations/{name}", "decryptionSecret": "sops-keys"},
