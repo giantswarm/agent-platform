@@ -79,7 +79,7 @@ REFUSALS = ["--set", "components.klaus-gateway.enabled=true", "--set", "klausGat
 # Configuration), as their protobuf JSON names.
 FIELDS = {
     "oidcIssuers", "oidcUsernameClaim", "oidcGroupsClaim", "oidcUsernamePrefix", "oidcGroupsPrefix",
-    "machineAudience", "machineCallers", "sessionReader", "tokenReviewCacheTtl", "authorizationMode",
+    "serviceAccountAudience", "allowedServiceAccounts", "sessionReader", "tokenReviewCacheTtl", "authorizationMode",
     "namespaceSelector", "includeNamespaces", "authorizationDecisionTtl", "egressCredentials", "config",
     "checkConfig", "logLevel", "chartRelease", "allowVersionSkew"}
 VOLUME = {"name": "kagent-extensions", "configMap": {"name": "kagent-controller-extensions"}}
@@ -122,8 +122,8 @@ def main() -> None:
         "authorizationMode": "kubernetes",
         "namespaceSelector": "agent-platform.giantswarm.io/organization",
         "includeNamespaces": ["kagent"],
-        "machineAudience": "kagent",
-        "machineCallers": [f"{ka.NAMESPACE}/workspace-manager"],
+        "serviceAccountAudience": "kagent",
+        "allowedServiceAccounts": [f"{ka.NAMESPACE}/workspace-manager"],
         "sessionReader": "",
         "chartRelease": KAGENT_FLOOR,
     }
@@ -137,24 +137,24 @@ def main() -> None:
            "the extensions binary receives the native controller's explicit trust set")
     own_issuers = [{"issuer": "https://own.example.com", "audiences": ["own-client"], "jwks_url": "https://own.example.com/keys"}]
     own = config(["--set-json", "kagent.controller.extensionsConfig=" + json.dumps({"oidcIssuers": own_issuers, "logLevel": "debug"})])
-    expect((own["oidcIssuers"], own["logLevel"], own["machineAudience"]), (own_issuers, "debug", "kagent"),
+    expect((own["oidcIssuers"], own["logLevel"], own["serviceAccountAudience"]), (own_issuers, "debug", "kagent"),
            "an own key of kagent.controller.extensionsConfig wins, the derived ones stay")
 
     got = config([*ON, *WORKSPACES, "--set", "workspace-manager.serviceAccount.name=wm",
                   "--set", "components.workspace-manager.targetNamespace=workspaces"])
-    expect(got["machineCallers"], ["workspaces/wm"],
+    expect(got["allowedServiceAccounts"], ["workspaces/wm"],
            "the machine caller follows workspace-manager's ServiceAccount and release namespace")
-    expect(config(ON)["machineCallers"], [], "without workspaces no machine caller")
+    expect(config(ON)["allowedServiceAccounts"], [], "without workspaces no machine caller")
     ok("the machine caller is workspace-manager's ServiceAccount while workspaces are on")
 
     erasure = ["--set", "agentPlatformOrganizations.enabled=true", "--set", "kagent.fluxServiceAccountName=kagent-flux",
                "--set", "llmRouting.enabled=true", "--set", "global.domain=ci.example.com"]
-    expect(config([*ON, *erasure])["machineCallers"], [f"{ka.NAMESPACE}/agent-platform-operator"],
+    expect(config([*ON, *erasure])["allowedServiceAccounts"], [f"{ka.NAMESPACE}/agent-platform-operator"],
            "with agentPlatformOrganizations the machine caller is agent-platform-operator's ServiceAccount")
-    expect(config([*ON, *WORKSPACES, *erasure])["machineCallers"],
+    expect(config([*ON, *WORKSPACES, *erasure])["allowedServiceAccounts"],
            [f"{ka.NAMESPACE}/workspace-manager", f"{ka.NAMESPACE}/agent-platform-operator"],
            "with workspaces and agentPlatformOrganizations both are machine callers")
-    expect(config([*ON, *erasure, "--set", "components.agent-platform-connectivity.targetNamespace=apo"])["machineCallers"],
+    expect(config([*ON, *erasure, "--set", "components.agent-platform-connectivity.targetNamespace=apo"])["allowedServiceAccounts"],
            ["apo/agent-platform-operator"], "the operator's machine caller is in the connectivity release's namespace, where the operator installs")
     ok("agent-platform-operator's ServiceAccount is a machine caller while agentPlatformOrganizations is on")
 

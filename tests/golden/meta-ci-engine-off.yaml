@@ -684,12 +684,11 @@ spec:
           usernamePrefix: ""
         env: []
         extensionsConfig:
+          allowedServiceAccounts: []
           authorizationMode: kubernetes
           chartRelease: 2.0.0
           includeNamespaces:
           - kagent
-          machineAudience: kagent
-          machineCallers: []
           namespaceSelector: agent-platform.giantswarm.io/organization
           oidcGroupsClaim: groups
           oidcGroupsPrefix: ""
@@ -700,6 +699,7 @@ spec:
             jwks_url: http://dex.giantswarm.svc.cluster.local:5556/keys
           oidcUsernameClaim: email
           oidcUsernamePrefix: ""
+          serviceAccountAudience: kagent
           sessionReader: ""
         image:
           repository: giantswarm/kagent/controller-extensions
