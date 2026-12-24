@@ -154,10 +154,10 @@ never assume an argument. The agent tools drop an unknown key without an error: 
 
 1. `x_agent-manager_get_info` and the owner, before any other setup question: where may the person
    create an agent? `x_agent-manager_list_organizations` answers each organization's `permissions`,
-   asked as the person: `createAgents: true` is one they may create agents in, `manage` adds its
-   public namespace; a missing `createAgents` is not known, so offer that one last and say the
-   save may be refused. The Platform's editors are the platform team: offer it only to a person who
-   says they are one. Offer only these owners, each in plain words: who can start the agent and who
+   asked as the person: `createAgents: true` is one they may create agents in, `updateOrganization`
+   adds its public namespace; a missing `createAgents` is not known, so offer that one last and say
+   the save may be refused. The Platform's editors are the platform team: offer it only to a person
+   who says they are one. Offer only these owners, each in plain words: who can start the agent and who
    can change it (an organization's members, and its editors change it; everyone signed in, and the
    organization's admins change it; everyone, and the platform team changes it). There is no
    personal owner: never accept one the platform does not have ("my own space", "just me"); offer
