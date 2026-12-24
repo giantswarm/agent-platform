@@ -51,7 +51,11 @@ namespace is `server:<namespace>/<name>`; a bare name selects only a server of m
 namespace; an organization's own connector is no Muster server and no selector reaches it), sent as the `X-Muster-Toolset` header or bound to the session when it starts. `filter_tools`, `describe_tool`, `list_tools` and
 `call_tool` all answer within it; a call outside it is refused with an error naming the toolset. An
 unknown preset is an error on every meta-tool call, never a fall-back to everything. A request without
-any toolset sees the person's whole catalogue — an agent without a toolset has implicit full access.
+any toolset sees the person's whole catalogue. An agent on chart 4.x always sends one: without a list of
+its own it gets `preset:default`, and `preset:full` gives it everything the person can use. An agent on an
+older chart without a toolset has implicit full access. `preset:default` and `preset:agent-platform`
+select no `core_*` tool: where this skill names one, an agent on them has it only with `tool:<name>` in
+its list.
 
 Inline toolsets allow at most 128 selectors and 8192 UTF-8 bytes when joined with commas, from Muster
 5.63.7 (32 selectors before; the `toolset.maxItems` of `x_agent-manager_create_agent` gives the current
@@ -105,10 +109,10 @@ namespace takes it by name with
 connector with the connector's credential, not through Muster.
 
 The Dev Portal calls MCP servers **connectors** (Customize → Connectors). Each is an `MCPServer`
-resource (`muster.giantswarm.io`); `core_mcpserver_list` shows them with their state. A
+resource (`muster.giantswarm.io`); `core_mcpserver_list` shows them with their state, where your toolset has it (`preset:agent-platform` does not). A
 platform-shipped one carries the label `agent-platform.giantswarm.io/tool-group` (`agent-platform`:
-the managers and Muster's `core_*` tools; `infrastructure`: the clusters underneath), and the presets
-of those names select by it; no label means an installation or a person registered it. States:
+the managers and kagent's session tools; `infrastructure`: the clusters underneath), and the presets
+of those names select by it (`default`, what an agent without a list gets, includes `agent-platform`); no label means an installation or a person registered it. States:
 
 - **`Auth Required`** is healthy: reachable, waiting for a person's sign-in.
 - **`Awaiting Session`**: healthy, used with each caller's own identity; no sign-in to run. It turns
@@ -190,7 +194,7 @@ credential-api URL elicitation change, a client without URL support gets a tool 
 link. Report that error to the person. The separate 4.x agent-manager form can still return a
 form link in `credentials[].next`. After the person saves, follow the tool's continuation and
 check with `x_agent-manager_list_organization_connectors`
-(non-empty `credentials`); `core_mcpserver_detect` probes the URL.
+(non-empty `credentials`, `accepted: true`); where your toolset has it, `core_mcpserver_detect` probes the URL.
 
 Whether an organization's connector is usable, from agent-manager 3.3.0: in
 `x_agent-manager_list_organization_connectors`, each credential's `state` is `present` or
@@ -298,8 +302,8 @@ model-manager manages the models an installation hosts. Find its tools with
 `list_downloaded_models` for the weights inventory and `list_served_models` for
 running models. `wire_model` registers a served model as an Agent Platform model. The server
 is on by default, and serving backends are registered at runtime.
-If `filter_tools` reports Model Manager under `servers_requiring_auth`, use
-`core_auth_login` for `model-manager` and retry after the caller signs in.
+If `filter_tools` reports Model Manager under `servers_requiring_auth`, have the caller sign in
+to `model-manager` as [below](#when-a-tool-is-missing-or-refused), then retry.
 With commit mode and the direct GitHub App enabled, `wire_model` and
 `unwire_model` can open a pull request as the caller. If the tool returns a
 GitHub URL elicitation, let the caller open it with their MCP client. Retry
@@ -359,9 +363,16 @@ clients. Procedure and version prerequisites:
   [Encryption upgrades](https://github.com/giantswarm/muster/blob/main/docs/operations/installation.md#more-than-one-replica).
 - `filter_tools` with a `pattern` names, under `servers_requiring_auth`, each connector whose tools
   a sign-in would unlock, with its `auth_tool`: call `core_auth_login` with that `server` from this
-  conversation and give the person the sign-in link it returns. An entry with an `error` and no
-  `auth_tool` cannot be signed in to from this session: tell the person its `error` as is and do
-  not call `core_auth_login`, which refuses it the same way.
+  conversation and give the person the sign-in link it returns. An agent whose tool list leaves
+  `core_auth_login` out (`preset:default`, `preset:agent-platform`) names that one connector in a
+  search instead (`filter_tools {"pattern": "x_model-manager_*"}`, no wildcard in front): a client
+  that takes MCP URL elicitations then shows the person the sign-in. A client that takes none gets the
+  link in the result of a call to one of the connector's tools; to sign in without knowing one, the agent
+  needs `tool:core_auth_login` in its list (`["preset:default", "tool:core_auth_login"]` for an agent
+  without one, as a written list replaces the default). Either way the connector itself has to be in the list: a connector of your own is not in
+  `preset:default`, add its `server:<name>` (`server:<namespace>/<name>` for one outside muster's
+  namespace). An entry with an `error` and no `auth_tool` cannot be signed
+  in to from this session: tell the person its `error` as is and do not call `core_auth_login`, which refuses it the same way.
 - A connector pinning `spec.auth.authorizationServer` reads `Auth Required` until the person signs
   in, even when its backend lists tools without a token and refuses only the calls (Google's remote
   MCP servers). Before giantswarm/muster#1984 such a connector read `Connected`, listed its tools,

@@ -1574,7 +1574,7 @@ verify-mcp-kubernetes-registration: ## Assert the bundled mcp-kubernetes registr
 	@echo "mcp-kubernetes registration shapes verified."
 
 .PHONY: verify-agent-chart-line
-verify-agent-chart-line: ## Assert that agent-manager.agentChart.semver is the 4.x line (the Agent of kagent 2; 2.x and 3.x are refused on this kagent 2 chart) and renders only together with agent-manager at agent-platform.agentManager.agentChartV4Floor (unset: the line is refused), muster at agent-platform.muster.agentApprovalFloor (enforces default: Ask), agent-manager's tool approval on and the default agent's range on the same major; a range is read as agent-manager's migrate reads it (spanning majors or only pre-releases fails, ~4.2 and bounded forms count as 4.x); the placeholder floors are unset or above the last release without the feature, and the gated paths run on a chart copy with test floors; the 4.x line reaches agent-manager, the migrate run's connectivity release and the default agent's source; the migrate run may list namespaces and, with organizations on, read releases, sources and Agents cluster-wide (never a Secret), and only on the 3.x or 4.x line itself (not a preflight) update HelmReleases and write its report ConfigMap, held by agent-platform-organization-migrate-scope; every alternative of a || range and every version a range names count (4.0.1 || 3.6.0 spans two majors). Stdlib only. HELM selects the binary.
+verify-agent-chart-line: ## Assert that agent-manager.agentChart.semver is the 4.x line (the Agent of kagent 2; 2.x and 3.x are refused on this kagent 2 chart) and renders only together with agent-manager at agent-platform.agentManager.agentChartV4Floor (unset: the line is refused), muster at agent-platform.muster.agentApprovalFloor (enforces toolApproval: Ask), agent-manager's tool approval on and the default agent's range on the same major; a range is read as agent-manager's migrate reads it (spanning majors or only pre-releases fails, ~4.2 and bounded forms count as 4.x); the placeholder floors are unset or above the last release without the feature, and the gated paths run on a chart copy with test floors; the 4.x line reaches agent-manager, the migrate run's connectivity release and the default agent's source; the migrate run may list namespaces and, with organizations on, read releases, sources and Agents cluster-wide (never a Secret), and only on the 3.x or 4.x line itself (not a preflight) update HelmReleases and write its report ConfigMap, held by agent-platform-organization-migrate-scope; every alternative of a || range and every version a range names count (4.0.1 || 3.6.0 spans two majors). Stdlib only. HELM selects the binary.
 	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
 	@HELM="$(HELM)" HELM_LEGACY="$(if $(filter-out $(HELM_PINNED_VERSION)+%,$(HELM_VERSION)),$(wildcard $(HELM_PINNED)))" python3 tests/verify-agent-chart-line.py $(CHART_DIR) $(CONNECTIVITY_DIR)
 
@@ -3177,18 +3177,15 @@ verify-kyverno: ## Assert the Kyverno PolicyExceptions of Agent Substrate: every
 # meta chart forwards, so the check reads the real schema and template of that
 # version, not a copy. Recursive (=), so it is read only when a recipe uses it.
 PRESETS_MUSTER_MIN := 5.12.0
-# agent-platform.muster.presetIconsFloor, and a release below it.
-PRESETS_ICONS_MUSTER_MIN := 5.61.0
-PRESETS_ICONS_MUSTER_BELOW := 5.60.1
 PRESETS_MUSTER_VERSION = $(shell $(FLOORS) pin muster)
 # The muster chart's own render guards want the OAuth inputs an installation
 # supplies; these are placeholders for the render, not part of the assertion.
 PRESETS_MUSTER_SETS := --set muster.oauth.server.baseUrl=https://muster.ci.example.com --set muster.oauth.server.dex.issuerUrl=https://dex.ci.example.com --set muster.oauth.server.dex.clientId=platform --set muster.oauth.server.existingSecret=muster-oauth
 
 .PHONY: verify-presets
-verify-presets: ## Assert the infrastructure / agent-platform toolset presets reach muster: forwarded on its HelmRelease, accepted by the muster chart's own schema, rendered into its ConfigMap.
+verify-presets: ## Assert the infrastructure / agent-platform / default toolset presets reach muster: forwarded on its HelmRelease, accepted by the muster chart's own schema, rendered into its ConfigMap.
 	@echo "====> $@ ($(CHART_DIR))"
-	@echo "--> the muster HelmRelease values carry both presets, selecting by the tool-group label"
+	@echo "--> the muster HelmRelease values carry the presets, selecting by the tool-group label, and default including agent-platform"
 	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml >$(VERIFY_TMP)/vp-flux.out 2>&1 || { cat $(VERIFY_TMP)/vp-flux.out; exit 1; }
 	@python3 tests/verify-toolset-presets.py release-values $(VERIFY_TMP)/vp-flux.out >$(VERIFY_TMP)/vp-muster-values.yaml
 	@echo "--> components.muster.versionRange floors at a muster that has the label rule ($(PRESETS_MUSTER_MIN))"
@@ -3206,11 +3203,31 @@ verify-presets: ## Assert the infrastructure / agent-platform toolset presets re
 	elif ! grep -q "built into muster" $(VERIFY_TMP)/vp-builtin.out; then \
 		echo "FAIL: the built-in guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-builtin.out; exit 1; \
 	else echo "ok: built-in names refused"; fi
-	@echo "--> preset icons only from a muster floor of $(PRESETS_ICONS_MUSTER_MIN), which takes toolsetPresets.<name>.icon"
-	@for gate in "off:$(PRESETS_ICONS_MUSTER_BELOW)" "on:$(PRESETS_ICONS_MUSTER_MIN)-0"; do \
-		$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set "components.muster.versionRange=>=$${gate#*:} <6.0.0" >$(VERIFY_TMP)/vp-icons.out 2>&1 || { cat $(VERIFY_TMP)/vp-icons.out; exit 1; }; \
-		python3 tests/verify-toolset-presets.py icons $(VERIFY_TMP)/vp-icons.out $${gate%%:*} || exit 1; \
+	@echo "--> a preset that includes one nobody defines is refused by the meta chart before it reaches muster"
+	@if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.agent-platform=null' >$(VERIFY_TMP)/vp-dangling.out 2>&1; then \
+		echo "FAIL: default passed the render without the preset it includes"; exit 1; \
+	elif ! grep -q 'default includes the preset "agent-platform"' $(VERIFY_TMP)/vp-dangling.out; then \
+		echo "FAIL: the include guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-dangling.out; exit 1; \
+	else echo "ok: a dangling include refused"; fi
+	@echo "--> presets that include each other in a circle are refused by the meta chart before they reach muster"
+	@if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.default.include=[{"preset":"mine"}]' --set-json 'muster.muster.toolsetPresets.mine={"include":[{"preset":"default"}]}' >$(VERIFY_TMP)/vp-cycle.out 2>&1; then \
+		echo "FAIL: a circle of includes passed the render"; exit 1; \
+	elif ! grep -q 'default -> mine -> default' $(VERIFY_TMP)/vp-cycle.out; then \
+		echo "FAIL: the circle guard failed for the wrong reason"; cat $(VERIFY_TMP)/vp-cycle.out; exit 1; \
+	else echo "ok: a circle of includes refused"; fi
+	@echo "--> the preset default cannot be removed, alone or with the whole map; an empty preset is one"
+	@for gone in 'muster.muster.toolsetPresets.default=null' 'muster.muster.toolsetPresets=null'; do \
+		if $(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json "$$gone" >$(VERIFY_TMP)/vp-nodefault.out 2>&1; then \
+			echo "FAIL: $$gone passed the render"; exit 1; \
+		elif ! grep -q 'has no preset default' $(VERIFY_TMP)/vp-nodefault.out; then \
+			echo "FAIL: $$gone failed for the wrong reason"; cat $(VERIFY_TMP)/vp-nodefault.out; exit 1; fi; \
 	done
+	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.empty={}' --set-json 'muster.muster.toolsetPresets.mine={"include":[{"preset":"empty"}]}' >$(VERIFY_TMP)/vp-empty.out 2>&1 || { cat $(VERIFY_TMP)/vp-empty.out; exit 1; }
+	@echo "ok: default stays, an include of an empty preset renders"
+	@$(HELM) template t $(CHART_DIR) -f $(CHART_DIR)/ci/ci-values.yaml --set-json 'muster.muster.toolsetPresets.default.include=[]' >$(VERIFY_TMP)/vp-nothing.out 2>&1 || { cat $(VERIFY_TMP)/vp-nothing.out; exit 1; }
+	@python3 tests/verify-toolset-presets.py empty-default $(VERIFY_TMP)/vp-nothing.out
+	@echo "ok: an installation can empty default"
+	@python3 tests/verify-toolset-presets.py icons $(VERIFY_TMP)/vp-flux.out
 	@echo "ok: presets reach muster's config"
 
 .PHONY: verify-mirror

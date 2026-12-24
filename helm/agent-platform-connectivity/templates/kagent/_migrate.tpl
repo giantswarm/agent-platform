@@ -218,10 +218,9 @@ echo "{{ .job }} started; its outcome: kubectl -n {{ .namespace }} get job {{ .j
 {{- end -}}
 
 {{/*
-Truthy when a range (the argument) admits a release of an agent chart line on
-the 3.x values contract (tool approval through default, tools and toolset,
-no muster.requireApproval): 3.x, or 4.x, the Agent of kagent 2 on the same
-values. Probed as agent-manager's migrate probes it
+Truthy when a range (the argument) admits a release of an agent chart line
+without muster.requireApproval: 3.x (tool approval through default), or 4.x,
+the Agent of kagent 2 (tools and toolApproval). Probed as agent-manager's migrate probes it
 (agent-platform.agentChart.majors in the meta chart): every version the range
 names with its next patch and minor, so each alternative of a `||` range
 counts, and per major its .0.0, a late release and the first and a late patch

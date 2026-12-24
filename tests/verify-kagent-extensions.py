@@ -37,7 +37,8 @@ Each case pins one property:
 - the kagent chart of the floor release, rendered with the release's values,
   runs controller-extensions at the chart's own release with the
   extensions.yaml volume mounted and the checksum on its pods, and the
-  controller ConfigMap's controller.yaml names the namespace it runs in.
+  controller ConfigMap's controller.yaml names the namespace it runs in; its
+  RemoteMCPServer kagent-api has tool discovery turned off.
 
 Usage: verify-kagent-extensions.py <meta chart dir> <connectivity chart dir>
 Network: gsoci.azurecr.io. Needs PyYAML. HELM selects the binary.
@@ -237,6 +238,13 @@ def main() -> None:
     settings = yaml.safe_load(settings["data"].get("controller.yaml") or "{}")
     expect((settings.get("kubernetes") or {}).get("namespace"), "kagent", "the controller's controller.yaml names the namespace it runs in")
     ok(f"the kagent chart {chart} runs controller-extensions {chart} with extensions.yaml mounted")
+
+    server = find(docs, "RemoteMCPServer", "kagent-api")
+    if server is None:
+        fail(f"the kagent chart {chart} renders no RemoteMCPServer kagent-api")
+    expect((server["metadata"].get("labels") or {}).get("kagent.dev/discovery"), "disabled",
+           f"the kagent chart {chart} turns off tool discovery for kagent-api, which answers no call without a token")
+    ok(f"the kagent chart {chart} turns off tool discovery for kagent-api")
 
 
 if __name__ == "__main__":

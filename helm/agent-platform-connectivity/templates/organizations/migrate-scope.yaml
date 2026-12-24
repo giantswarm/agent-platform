@@ -10,7 +10,7 @@ RBAC cannot select namespaces by label, so this policy holds them to
     (agent-platform.platformNamespaces), where its Role writes anyway;
   * in an organization namespace, a HelmRelease update that changes
     spec.values only (migrate rewrites muster.requireApproval to
-    default: Ask and spells out modelConfig.name; it never changes the chart,
+    toolApproval: Ask and spells out modelConfig.name; it never changes the chart,
     the identity a release runs as or anything else of it), its labels,
     annotations, ownerReferences and finalizers as they were (no owner the
     garbage collector would delete it for, no GitOps label that changes who

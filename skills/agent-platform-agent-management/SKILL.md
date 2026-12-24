@@ -281,16 +281,16 @@ stored credentials; do not replace it to repair a retry. See
   **Only once agent-manager ships per-agent tool lists** (`create_agent`'s schema has `tools`;
   `update_agent_access` and `set_agent_approval` exist; `describe_tool` them first): the toolset
   becomes the agent's **tool list**, the same selectors each optionally `Allow`, `Ask` or `Block`,
-  plus a `default`; at most 32 entries, an unlisted tool invisible.
+  plus `toolApproval` for the entries without one; at most `tools.maxItems` entries, an unlisted tool invisible.
   - An agent's settings only tighten its connectors' (the strictest wins). `Allow` over a
     connector's `Ask` is an **exception** only a connector admin of that connector grants, through
     `set_agent_approval` (it asks the person whenever an agent calls it); a save drops the
     exceptions the saver may not grant, so say so before saving. This grant applies to the
     agent's tool calls. The connector's OAuth credentials are managed separately. `create_agent` and
-    `update_agent_access` refuse such an `Allow` and any `default: Allow`.
+    `update_agent_access` refuse such an `Allow` and any `toolApproval: Allow`.
   - Check whether `validate_agent` declares the `approval` argument. For a create, send
     the create arguments. For an edit, send `update: true` and the fields to change.
-    If a separate approval write is needed, include its `settings` or `default` under
+    If a separate approval write is needed, include its `settings` or `toolApproval` under
     `approval`. Proceed only with `valid: true` and, for that approval write, an explicit
     `approvalChecked: true` confirming that the proposed approval passed the caller's checks.
     An installation without approval preview cannot confirm it. Resolve any `errors`, including
@@ -299,18 +299,19 @@ stored credentials; do not replace it to repair a retry. See
     and reason before saving.
     Each write checks permissions again and can fail after an earlier write succeeds.
   - `set_agent_approval` takes `settings` (`{"<entry>": "Allow"|"Ask"|"Block"|""}` for entries
-    already in `tools`) and `default`. `get_agent`/`list_agents` return the list as `toolSettings`
-    (`tools` stays the kagent MCP bindings), plus `defaultApproval`, `grants` (`grantedBy`) and
+    already in `tools`) and `toolApproval`. `get_agent`/`list_agents` return the list as `toolSettings`
+    (`tools` stays the kagent MCP bindings), plus `toolApproval`, `grants` (`grantedBy`) and
     `approvalSettings` (false: this installation refuses settings). `list_approval_grants` lists a
     namespace's grants; `filter_tools` with `agentTools` shows how a list resolves before you save.
   - `sessionsUpdated: false` or `warnings` on a save mean running sessions still carry a dropped
     exception until agent-manager tells muster again: say so. A governed platform's asks cannot be
-    lifted per agent; to make an agent ask before every call, set `default: Ask`.
+    lifted per agent; to make an agent ask before every call, set `toolApproval: Ask`.
   - Agent chart 3.0 removes `muster.requireApproval`: agent-manager's migrate rewrites `true` to
-    `default: Ask` in the releases it owns and reports the others (GitOps, `valuesFrom`); check its
+    `default: Ask` (`toolApproval: Ask` on chart 4.x, which also renames `toolset` to `tools`) in the releases it owns and reports the others (GitOps, `valuesFrom`); check its
     report. An organization stays on chart 2.x (`Ready=False`, `ChartSourceHeld`) until every
-    release there is on 3.x values and migrate ran again. The fix is replacing the key with
-    `default: Ask`, never deleting it; never write the key.
+    release there is on the new values and migrate ran again. The fix is replacing the key with
+    `toolApproval: Ask` (`default: Ask` on chart 3.x), never deleting it; an agent on
+    `preset:none` takes no approval setting, drop the key there. Never write the key.
 - **An organization's connectors**: write connectors through connector-manager with
   `organization` and, for the organization's public namespace, `public: true`. They appear
   in Muster and are available through the agent's tool list (`agent-platform-tools`).

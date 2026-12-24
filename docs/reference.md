@@ -836,7 +836,7 @@ agent-platform-mcps:
 
 ### Toolset presets
 
-The chart ships two presets, `infrastructure` and `agent-platform`, under `muster.muster.toolsetPresets`. muster adds `read-only`, `none` and `full` itself. See [toolset-presets.md](toolset-presets.md). `make verify-presets` asserts them.
+The chart ships three presets, `infrastructure`, `agent-platform` and `default` (what an agent on chart 4.x gets without a list of its own), under `muster.muster.toolsetPresets`. muster adds `read-only`, `none` and `full` itself. See [toolset-presets.md](toolset-presets.md). `make verify-presets` asserts them.
 
 ### Postgres backups
 

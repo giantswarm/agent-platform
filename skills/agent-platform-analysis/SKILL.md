@@ -95,8 +95,8 @@ Report each finding with its number, volume, window, query and caveat, then the 
 owns it:
 
 - The metrics say which connector and tool fail, not why. Before naming a cause, check the
-  connector's state and sign-in (`core_mcpserver_get`, `core_auth_status`; the
-  `agent-platform-tools` skill) and, where a read-only tool fails, call it once to read the error.
+  connector's state and sign-in (`core_mcpserver_get`, `core_auth_status` where your toolset
+  has them, which `preset:agent-platform` does not; the `agent-platform-tools` skill) and, where a read-only tool fails, call it once to read the error.
 - `error_result`: the backend answered with an error (rights, input, its own fault). `error` or
   repeated `Failed` transitions: the connection or the server; its owner fixes it.
 - An unused connector: a candidate for removal from toolsets, never removed unasked.
