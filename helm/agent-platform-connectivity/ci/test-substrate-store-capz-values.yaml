@@ -40,10 +40,12 @@ kagent:
                 name: provider-kubernetes-ci
   database:
     postgres:
-      urlFile: /etc/cnpg/uri
-      vectorEnabled: true
-      bundled:
-        enabled: false
+      readWriteConnectionStringSecretRef:
+        name: kagent-pg-kagent-v2-app
+        key: uri
+      ownerConnectionStringSecretRef:
+        name: kagent-pg-kagent-v2-app
+        key: uri
 
 postgres:
   enabled: true

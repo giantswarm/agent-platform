@@ -218,28 +218,34 @@ echo "{{ .job }} started; its outcome: kubectl -n {{ .namespace }} get job {{ .j
 {{- end -}}
 
 {{/*
-Truthy when a range (the argument) admits a 3.x release, probed as
-agent-manager's migrate probes it (agent-platform.agentChart.majors in the
-meta chart): every version the range names with its next patch and minor, so
-each alternative of a `||` range counts, and 3.0.0, a late 3.x and the first
-and a late patch of every minor below 200.
+Truthy when a range (the argument) admits a release of an agent chart line on
+the 3.x values contract (tool approval through default, tools and toolset,
+no muster.requireApproval): 3.x, or 4.x, the Agent of kagent 2 on the same
+values. Probed as agent-manager's migrate probes it
+(agent-platform.agentChart.majors in the meta chart): every version the range
+names with its next patch and minor, so each alternative of a `||` range
+counts, and per major its .0.0, a late release and the first and a late patch
+of every minor below 200.
 */}}
-{{- define "agent-platform.kagent.migration.isV3" -}}
+{{- define "agent-platform.kagent.migration.v3Values" -}}
 {{- $range := toString . -}}
 {{- if and (regexMatch "[0-9]" $range) (not (regexMatch "(^|[\\s|,<>=~^])[A-Za-uwyzA-WYZ]" $range)) -}}
-{{- $hit := or (semverCompare $range "3.0.0") (semverCompare $range "3.999999.999999") -}}
+{{- $hit := false -}}
+{{- range $major := list "3" "4" -}}
+{{- if and (not $hit) (or (semverCompare $range (printf "%s.0.0" $major)) (semverCompare $range (printf "%s.999999.999999" $major))) -}}{{- $hit = true -}}{{- end -}}
 {{- range $lit := regexFindAll "[0-9]+(\\.[0-9]+)?(\\.[0-9]+)?" $range -1 -}}
 {{- $p := splitList "." $lit -}}
-{{- if eq (index $p 0) "3" -}}
+{{- if eq (index $p 0) $major -}}
 {{- $min := 0 -}}{{- if gt (len $p) 1 -}}{{- $min = atoi (index $p 1) -}}{{- end -}}
 {{- $pat := 0 -}}{{- if gt (len $p) 2 -}}{{- $pat = atoi (index $p 2) -}}{{- end -}}
-{{- range $v := list (printf "3.%d.%d" $min $pat) (printf "3.%d.%d" $min (add1 $pat)) (printf "3.%d.0" (add1 $min)) -}}
+{{- range $v := list (printf "%s.%d.%d" $major $min $pat) (printf "%s.%d.%d" $major $min (add1 $pat)) (printf "%s.%d.0" $major (add1 $min)) -}}
 {{- if and (not $hit) (semverCompare $range $v) -}}{{- $hit = true -}}{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 {{- range $n := until 200 -}}
-{{- if and (not $hit) (or (semverCompare $range (printf "3.%d.0" $n)) (semverCompare $range (printf "3.%d.999999" $n))) -}}{{- $hit = true -}}{{- end -}}
+{{- if and (not $hit) (or (semverCompare $range (printf "%s.%d.0" $major $n)) (semverCompare $range (printf "%s.%d.999999" $major $n))) -}}{{- $hit = true -}}{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- if $hit -}}true{{- end -}}
 {{- end -}}
@@ -253,7 +259,7 @@ is, for the dry run before the line moves.
 */}}
 {{- define "agent-platform.kagent.migration.v3Line" -}}
 {{- $am := include "agent-platform.agentManager.chartValues" . | fromJson -}}
-{{- if or (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am)) (include "agent-platform.kagent.migration.isV3" (dig "migration" "preflightSemver" "" (.Values.agentManager | default dict))) -}}true{{- end -}}
+{{- if or (include "agent-platform.kagent.migration.v3Values" (dig "agentChart" "semver" "2.x" $am)) (include "agent-platform.kagent.migration.v3Values" (dig "migration" "preflightSemver" "" (.Values.agentManager | default dict))) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -270,7 +276,7 @@ afterwards, the identity keeps its reads on the 3.x line and no write there.
 {{- if not (or (kindIs "bool" $cutover) (kindIs "invalid" $cutover)) -}}
 {{- fail (printf "agentManager.migration.cutover must be the boolean true or false, got the %s %q: only a boolean true grants the migration its organization writes" (kindOf $cutover) (toString $cutover)) -}}
 {{- end -}}
-{{- if and (eq (toString $cutover) "true") (include "agent-platform.organizations.enabled" .) (include "agent-platform.kagent.migration" .) (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am)) -}}true{{- end -}}
+{{- if and (eq (toString $cutover) "true") (include "agent-platform.organizations.enabled" .) (include "agent-platform.kagent.migration" .) (include "agent-platform.kagent.migration.v3Values" (dig "agentChart" "semver" "2.x" $am)) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -326,7 +332,7 @@ fail there before any write.
 {{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces names %s, but agentPlatformOrganizations is off: there are no organization namespaces; leave the list empty" (join ", " $out.organizationNamespaces)) -}}
 {{- end -}}
 {{- $line := dig "agentChart" "semver" "2.x" (include "agent-platform.agentManager.chartValues" . | fromJson) | toString -}}
-{{- if and $out.organizationNamespaces (not (include "agent-platform.kagent.migration.isV3" $line)) -}}
+{{- if and $out.organizationNamespaces (not (include "agent-platform.kagent.migration.v3Values" $line)) -}}
 {{- fail (printf "agentManager.migration.connectorMove.organizationNamespaces names %s, but the agent chart line (agent-manager.agentChart.semver %q) is not 3.x: there migrate's 1.x -> 2.x hop lists the AgentTemplates of each organization namespace, which the move's rights do not give, so the runs would fail before they write anything; leave the list empty and rename the organizations' server: entries by hand (the dry run reports none of their releases), or move the line to 3.x first" (join ", " $out.organizationNamespaces) $line) -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -436,7 +442,7 @@ unwritten (giantswarm/agent-manager#546). Empty while the migration is off.
 {{- $out = .Values.agentManager.migration.gitopsNamespaces | default list -}}
 {{- $fluxNs := dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict) -}}
 {{- $am := include "agent-platform.agentManager.chartValues" . | fromJson -}}
-{{- $preflight := and (include "agent-platform.kagent.migration.v3Line" .) (not (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am))) -}}
+{{- $preflight := and (include "agent-platform.kagent.migration.v3Line" .) (not (include "agent-platform.kagent.migration.v3Values" (dig "agentChart" "semver" "2.x" $am))) -}}
 {{- $readsOrganizations := or (include "agent-platform.kagent.migration.v3Writes" .) (and (include "agent-platform.organizations.enabled" .) $preflight) (include "agent-platform.kagent.migration.connectorMoveWrites" .) -}}
 {{- if and $fluxNs $readsOrganizations (include "agent-platform.organizations.kustomizationReader" . | fromJson).serviceAccount -}}
 {{- $out = append $out $fluxNs -}}

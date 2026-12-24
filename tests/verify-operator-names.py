@@ -52,10 +52,8 @@ must agree on:
   credential providers' Secret readers and, with tool approval on in the CI
   shape, agent-manager's release reader) are the pairs the admission policy
   admits;
-- the ClusterTrustBundles it trusts (erasure.substrate.caClusterTrustBundle)
-  are the signer and label the connectivity chart's bootstrap publishes;
-- the kagent controller's API port and ate-api-server's port it calls
-  (erasure.*.target) are the ports its egress policy opens;
+- the kagent controller's API port it calls (kagent.target) is the
+  port its egress policy opens;
 - the agent chart's OCIRepository name (the last segment of agentChart.ociUrl)
   is the one the admission policy admits; commit mode's source, path prefix
   and SOPS key Secret are the ones it holds the Kustomizations to; the Helm
@@ -86,7 +84,7 @@ must agree on:
   three flags of the forwarded values.
 Each check reads the one object that must match (the named policy, rule or
 CEL variable), never a string anywhere in the render. Teeth: on a copy of the
-kubernetes shape's connectivity render, a changed ate-api-server egress port,
+kubernetes shape's connectivity render, a changed kagent controller egress port,
 ingress namespace, swapped Secret-reader roles, a renamed workers' policy,
 other operator pod labels, another commit-mode source and another everyone
 each fail it.
@@ -112,6 +110,7 @@ Usage: verify-operator-names.py META_CHART CONNECTIVITY_CHART
 """
 
 import copy
+import importlib.util
 import json
 import os
 import re
@@ -124,6 +123,10 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import floors  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("components_charts", os.path.join(HERE, "verify-components-charts.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
 
 HELM = os.environ.get("HELM", "helm")
 FIXTURE = os.path.join(HERE, "fixtures", "organizations-operator-values.yaml")
@@ -232,12 +235,16 @@ def connectivity_of(conn, objs, what):
         os.unlink(f.name)
 
 
+def operator_artifact(meta_chart):
+    component = cc.roster(meta_chart)["agent-platform-operator"]
+    url = f"{component['repository']}/{component['chart']}"
+    return url, cc.floor_chart("agent-platform-operator", url, component["versionRange"])
+
+
 def operator_chart(meta_chart):
-    """The operator chart at the floor of its range: its ServiceAccount's name and its pods' selector labels."""
-    values = yaml.safe_load(open(os.path.join(meta_chart, "values.yaml")))
-    c = values["components"]["agent-platform-operator"]
-    floor = floors.floor("agent-platform-operator", meta_chart)
-    objs = docs(run([HELM, "template", "operator", f"{c['repository']}/{c['chart']}", "--version", floor, "-n", RELEASE_NS]),
+    """The operator chart's ServiceAccount name and pod selector labels."""
+    url, floor = operator_artifact(meta_chart)
+    objs = docs(run([HELM, "template", "operator", url, "--version", floor, "-n", RELEASE_NS]),
                 f"the operator chart {floor}")
     dep = next(d for d in objs if d.get("kind") == "Deployment")
     sa = next(d for d in objs if d.get("kind") == "ServiceAccount")
@@ -245,13 +252,12 @@ def operator_chart(meta_chart):
 
 
 def operator_args(meta_chart, values):
-    """The operator chart at the floor of its range, rendered with the values the meta render forwards: its container's args."""
-    c = yaml.safe_load(open(os.path.join(meta_chart, "values.yaml")))["components"]["agent-platform-operator"]
-    floor = floors.floor("agent-platform-operator", meta_chart)
+    """The operator container's args with the values forwarded by the meta chart."""
+    url, floor = operator_artifact(meta_chart)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         yaml.safe_dump(values, f)
     try:
-        objs = docs(run([HELM, "template", "operator", f"{c['repository']}/{c['chart']}", "--version", floor, "-n", RELEASE_NS, "-f", f.name]),
+        objs = docs(run([HELM, "template", "operator", url, "--version", floor, "-n", RELEASE_NS, "-f", f.name]),
                     f"the operator chart {floor} with the forwarded values")
     finally:
         os.unlink(f.name)
@@ -397,8 +403,8 @@ def agreement(m, c):
         out.append((name in vaps and f"'{user}'" in flat(vaps[name]), f"{name} names the operator as {user}"))
 
     peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}}, "podSelector": {"matchLabels": names["podLabels"]}}
-    out.append((peer in release(m, "kagent")["values"]["controller"]["networkPolicy"]["from"],
-                "the kagent release admits the operator's pods by podLabels in its namespace"))
+    out.append((peer in release(m, "agent-platform-connectivity")["values"]["kagent"]["controller"]["networkPolicy"]["from"],
+                "the connectivity release admits the operator's pods to kagent by podLabels in its namespace"))
     flavor = ov["networkPolicy"]["flavor"] or "kubernetes"
     kind = "CiliumNetworkPolicy" if flavor == "cilium" else "NetworkPolicy"
     egress = find(c, kind, "agent-platform-connectivity-operator-egress")
@@ -406,8 +412,7 @@ def agreement(m, c):
     out.append((bool(egress) and egress["metadata"]["namespace"] == ns and selector == names["podLabels"],
                 "the connectivity chart's operator egress policy selects podLabels in its namespace"))
     operator = (ns, frozenset(names["podLabels"].items()))
-    for call, policy, whom in ((ov["erasure"]["kagent"]["target"], "operator-to-kagent-controller", "the kagent controller"),
-                               (ov["erasure"]["substrate"]["target"], "operator-to-ate-api", "ate-api-server")):
+    for call, policy, whom in ((ov["kagent"]["target"], "operator-to-kagent-controller", "the kagent controller"),):
         callee_ns, port = target(call)
         ingress = find(c, kind, f"agent-platform-connectivity-{policy}")
         callee = None
@@ -432,13 +437,6 @@ def agreement(m, c):
     for b in grants(ov.get("additionalRoleBindings") or []):
         pair = f"{b['serviceAccount']['namespace']}/{b['serviceAccount']['name']}"
         out.append((b["clusterRole"] in admitted.get(pair, []), f"the admission policy admits the operator's binding {pair} -> {b['clusterRole']}"))
-
-    ctb = ov["erasure"]["substrate"]["caClusterTrustBundle"]
-    script = "\n".join(a for d in c if d["kind"] == "Job" and "substrate-bootstrap" in d["metadata"]["name"]
-                       for ct in d["spec"]["template"]["spec"]["containers"] for a in ct.get("command", []) + ct.get("args", []))
-    labels = "".join(f'"{k}": "{v}"' for k, v in ctb["matchLabels"].items())
-    out.append((f" {ctb['signerName']}\n" in script + "\n" and f"labels: {{{labels}}}" in script,
-                f"the bootstrap publishes ClusterTrustBundles of {ctb['signerName']} labelled {ctb['matchLabels']}, the ones the operator trusts"))
 
     helmreleases = flat(vaps.get("agent-platform-organization-helmreleases", {}))
     source = ov["agentChart"]["ociUrl"].rsplit("/", 1)[1]
@@ -466,7 +464,7 @@ def agreement(m, c):
     out.append((all(bool(s.get("namespace")) == (s["kind"] == "ServiceAccount") for s in forwarded),
                 f"every ServiceAccount of the operator's everyone names its namespace, no User or Group one ({forwarded})"))
 
-    label = release(m, "kagent")["values"]["controller"]["authorization"]["namespaceSelector"]
+    label = (((release(m, "agent-platform-connectivity")["values"].get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {})["namespaceSelector"]
     # The platform public namespace the operator keeps: the connectivity
     # chart's Namespace, unlabelled, named by the policies that admit the
     # operator and hold the workers there.
@@ -509,13 +507,13 @@ def check_teeth(m, c):
         edit(objs)
         return [msg for good, msg in agreement(m, objs) if not good]
 
-    def ate_egress_port(objs):
+    def kagent_egress_port(objs):
         for r in find(objs, "NetworkPolicy", "agent-platform-connectivity-operator-egress")["spec"]["egress"]:
-            if any(p.get("podSelector", {}).get("matchLabels") == {"app": "ate-api-server"} for p in r.get("to", [])):
+            if any(p.get("podSelector", {}).get("matchLabels", {}).get("app.kubernetes.io/name") == "kagent" for p in r.get("to", [])):
                 r["ports"] = [{"port": 8443, "protocol": "TCP"}]
 
-    def ate_ingress_namespace(objs):
-        find(objs, "NetworkPolicy", "agent-platform-connectivity-operator-to-ate-api")["metadata"]["namespace"] = "ate-x"
+    def kagent_ingress_namespace(objs):
+        find(objs, "NetworkPolicy", "agent-platform-connectivity-operator-to-kagent-controller")["metadata"]["namespace"] = "kagent-x"
 
     def swapped_bindings(objs):
         for v in find(objs, "ValidatingAdmissionPolicy", "agent-platform-organization-operator-objects")["spec"]["variables"]:
@@ -543,7 +541,7 @@ def check_teeth(m, c):
             if v["name"] == "everyone":
                 v["expression"] = json.dumps(json.loads(v["expression"]) + ["Group/customer:other"])
 
-    for what, edit in (("ate-api-server's egress port", ate_egress_port), ("ate-api-server's ingress namespace", ate_ingress_namespace),
+    for what, edit in (("the kagent controller's egress port", kagent_egress_port), ("the kagent controller's ingress namespace", kagent_ingress_namespace),
                        ("the bindings' ClusterRoles swapped", swapped_bindings), ("a worker policy renamed", renamed_worker_policy),
                        ("the operator egress policy's pod labels", other_pod_labels), ("commit mode's source", other_source),
                        ("the everyone admission admits", other_everyone),

@@ -36,7 +36,7 @@ spec:
   values:
     agentChart:
       ociUrl: oci://gsoci.azurecr.io/charts/giantswarm/agent
-      semver: '>=2.6.0 <3.0.0'
+      semver: '>=4.0.0 <5.0.0'
     defaultAgentModel:
       agent: default-agent
     flux:
@@ -160,7 +160,7 @@ spec:
     agent-manager:
       agentChart:
         ociUrl: oci://gsoci.azurecr.io/charts/giantswarm/agent
-        semver: '>=2.6.0 <3.0.0'
+        semver: '>=4.0.0 <5.0.0'
       fullnameOverride: agent-manager
       harness:
         egress: {}
@@ -210,7 +210,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agent-manager
-          tag: 4.12.0
+          tag: 5.0.0-rc.94
       networkPolicy:
         egress:
           cidrs: []
@@ -274,7 +274,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agentgateway-upstream/controller
-          tag: 2.6.10
+          tag: 2.7.0-rc.1
         podDisruptionBudget:
           maxUnavailable: 1
           unhealthyPodEvictionPolicy: AlwaysAllow
@@ -308,7 +308,7 @@ spec:
         image:
           registry: gsoci.azurecr.io
           repository: giantswarm/agentgateway-upstream/agentgateway
-          tag: 2.6.10
+          tag: 2.7.0-rc.1
       resources:
         limits:
           cpu: 500m
@@ -414,6 +414,9 @@ spec:
           enabled: false
       signInHandoff: true
       skillsRepositories:
+      - path: skills
+        readOnly: true
+        url: https://github.com/giantswarm/agent-platform
       - https://github.com/giantswarm/agent-skills
       startUrlSearchParams: {}
     cloudnative-pg:
@@ -472,7 +475,11 @@ spec:
         enabled: true
       substrate:
         enabled: true
+      substrate-atelet:
+        enabled: true
       substrate-crds:
+        enabled: true
+      substrate-podcert:
         enabled: true
       valkey:
         enabled: true
@@ -647,11 +654,22 @@ spec:
       parentRefs: []
     kagent:
       config:
+        database:
+          vectorEnabled: true
+          vectorSchema: public
+        metrics:
+          bindAddress: :8080
+          secure: false
         runtimeDefaults:
           memory: 2Gi
+        sessions:
+          automaticRecovery: true
+          idleTtl: 1209600s
+        substrate:
+          actorJwtIssuer: https://idp.ate-system.svc
+          apiEndpoint: dns:///api.ate-system.svc:443
+          routerUrl: https://atenet-router.ate-system.svc:443
       controller:
-        agentImage:
-          repository: giantswarm/kagent/golang-adk
         auth:
           audiences:
           - agent-platform
@@ -664,35 +682,29 @@ spec:
           mode: kubernetes
           namespaceSelector: ""
           usernamePrefix: ""
-        env:
-        - name: KAGENT_EXTENSIONS_OIDC_ISSUERS
-          value: '[{"audiences":["agent-platform"],"issuer":"https://dex.ci.example.com","jwksURL":"http://dex.giantswarm.svc.cluster.local:5556/keys"}]'
-        - name: KAGENT_EXTENSIONS_OIDC_USERNAME_CLAIM
-          value: email
-        - name: KAGENT_EXTENSIONS_OIDC_GROUPS_CLAIM
-          value: groups
-        - name: KAGENT_EXTENSIONS_OIDC_USERNAME_PREFIX
-          value: ""
-        - name: KAGENT_EXTENSIONS_OIDC_GROUPS_PREFIX
-          value: ""
-        - name: KAGENT_EXTENSIONS_AUTHORIZATION_MODE
-          value: kubernetes
-        - name: KAGENT_EXTENSIONS_NAMESPACE_SELECTOR
-          value: agent-platform.giantswarm.io/organization
-        - name: KAGENT_EXTENSIONS_INCLUDE_NAMESPACE
-          value: kagent
-        - name: KAGENT_EXTENSIONS_MACHINE_AUDIENCE
-          value: kagent
-        - name: KAGENT_EXTENSIONS_MACHINE_CALLER
-          value: ""
-        - name: KAGENT_EXTENSIONS_SESSION_READER
-          value: ""
+        env: []
+        extensionsConfig:
+          allowedServiceAccounts: []
+          authorizationMode: kubernetes
+          chartRelease: 2.0.0
+          includeNamespaces:
+          - kagent
+          namespaceSelector: agent-platform.giantswarm.io/organization
+          oidcGroupsClaim: groups
+          oidcGroupsPrefix: ""
+          oidcIssuers:
+          - audiences:
+            - agent-platform
+            issuer: https://dex.ci.example.com
+            jwks_url: http://dex.giantswarm.svc.cluster.local:5556/keys
+          oidcUsernameClaim: email
+          oidcUsernamePrefix: ""
+          serviceAccountAudience: kagent
+          sessionReader: ""
         image:
           repository: giantswarm/kagent/controller-extensions
         metrics:
-          bindAddress: :8080
           enabled: true
-          secureServing: false
           service:
             port: 8080
           serviceMonitor:
@@ -700,10 +712,25 @@ spec:
             interval: 60s
             labels:
               observability.giantswarm.io/tenant: giantswarm
+        networkPolicy:
+          from:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: default
+            podSelector:
+              matchLabels:
+                gateway.networking.k8s.io/gateway-name: agentgateway
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: ate-system
+            podSelector:
+              matchLabels:
+                app: atenet-egress
         pdb:
           enabled: true
           unhealthyPodEvictionPolicy: AlwaysAllow
         podAnnotations:
+          checksum/kagent-extensions: 769dc68646799de3cdffe18b1a883b995af882f8a4cfd2bc8b5fa0e59b7034ac
           karpenter.sh/do-not-disrupt: "true"
         resources:
           limits:
@@ -712,11 +739,16 @@ spec:
           requests:
             cpu: 100m
             memory: 128Mi
-        sessionIdleTTL: 336h
-        substrate:
-          ateApiEndpoint: dns:///api.ate-system.svc:443
-          atenetRouterURL: http://atenet-router.ate-system.svc:80
+        substrateClientCertificate:
           enabled: true
+        volumeMounts:
+        - mountPath: /etc/kagent-extensions
+          name: kagent-extensions
+          readOnly: true
+        volumes:
+        - configMap:
+            name: kagent-controller-extensions
+          name: kagent-extensions
         vpa:
           controlledValues: RequestsOnly
           enabled: false
@@ -731,12 +763,12 @@ spec:
         enabled: false
         grpc:
           services:
-            kagent.api.v1alpha1.AgentService: []
-            kagent.api.v1alpha1.AgentTemplateService: []
-            kagent.api.v1alpha1.HarnessService: []
-            kagent.api.v1alpha1.ModelService: []
-            kagent.api.v1alpha1.SessionService: []
-            kagent.api.v1alpha1.SystemService: []
+            kagent.api.v1.AgentService: []
+            kagent.api.v1.AgentTemplateService: []
+            kagent.api.v1.HarnessService: []
+            kagent.api.v1.ModelService: []
+            kagent.api.v1.SessionService: []
+            kagent.api.v1.SystemService: []
             lf.a2a.v1.A2AService: []
         hostname: ""
         jwtAuthentication:
@@ -756,19 +788,28 @@ spec:
             rule: Allow
             tools:
               create_sandbox: Allow
+              create_session: Allow
               create_session_checkpoint: Allow
               delete_sandbox: Allow
+              delete_session: Ask
+              delete_session_checkpoint: Ask
               fork_session: Allow
               get_sandbox: Allow
               get_sandbox_process: Allow
-              invoke_session: Allow
+              get_session: Allow
+              get_session_checkpoint: Allow
+              get_task: Allow
+              invoke_agent: Allow
               kill_sandbox_process: Allow
+              list_agents: Allow
               list_sandbox_templates: Allow
               list_sandboxes: Allow
               list_session_checkpoints: Allow
               list_sessions: Allow
+              list_tasks: Allow
               read_sandbox_file: Allow
               read_sandbox_outputs: Allow
+              rename_session: Allow
               resume_sandbox: Allow
               start_sandbox_process: Allow
               suspend_sandbox: Allow
@@ -784,9 +825,8 @@ spec:
           namespace: envoy-gateway-system
       database:
         postgres:
-          urlFile: /etc/kagent-db/uri
-          vectorEnabled: true
-          vectorSchema: public
+          readWriteConnectionStringSecretRef:
+            name: kagent-db
       fluxServiceAccountName: kagent-flux
       fullnameOverride: kagent
       grafana-mcp:
@@ -850,6 +890,12 @@ spec:
                 ephemeral-storage: 256Mi
                 memory: 1Gi
       harnesses: []
+      kagent-tools:
+        enabled: false
+      migrationJob:
+        enabled: true
+        image:
+          repository: giantswarm/kagent/controller
       namespaceOverride: kagent
       oauth2-proxy:
         config:
@@ -936,6 +982,8 @@ spec:
           type: RuntimeDefault
       substrateWorkerPool:
         create: true
+        labels:
+          kagent.dev/worker-pool: kagent-default
         name: kagent-default
         podDisruptionBudget:
           enabled: true
@@ -960,8 +1008,7 @@ spec:
               memory: 512Mi
         workerImage: ""
       ui:
-        image:
-          repository: giantswarm/kagent/ui
+        enabled: false
       uiRoute:
         backendTrafficPolicy:
           annotations: {}
@@ -974,10 +1021,10 @@ spec:
           name: giantswarm-default
           namespace: envoy-gateway-system
     kagent-crds:
-      kmcp:
-        enabled: false
-      substrate:
-        enabled: false
+      conversion:
+        enabled: true
+        image:
+          registry: gsoci.azurecr.io
     klausGateway:
       a2a:
         defaultAgent: ""
@@ -1395,6 +1442,9 @@ spec:
           tags: {}
         enabled: false
         immediate: true
+        kagentUpgradeGate:
+          enabled: true
+          timeoutSeconds: 3600
         method: plugin
         networkPolicy:
           cidrs: []
@@ -1505,12 +1555,11 @@ spec:
             karpenter.sh/do-not-disrupt: "true"
       atelet:
         affinity: {}
+        enabled: false
         extraEnv: []
         imageCache:
           pinnedImages: []
         nodeSelector: {}
-        priorityClass:
-          preemptionPolicy: PreemptLowerPriority
         resources:
           limits:
             cpu: "2"
@@ -1521,26 +1570,17 @@ spec:
         storageBackend: s3
         tolerations: []
       atenetEgress:
-        drainSignal:
-          sizeLimit: 16Mi
-        extProc:
+        agentgateway:
           resources:
             limits:
               ephemeral-storage: 256Mi
             requests:
               ephemeral-storage: 16Mi
-        resources:
-          limits:
-            ephemeral-storage: 256Mi
-          requests:
-            ephemeral-storage: 16Mi
+        extraCredentialProviders:
+        - address: google-access-token-credential-provider.ate-system.svc:50051
+          name: google-access-token.k8s.io
       createNamespace: false
       credentialProvider:
-        additionalProviders:
-        - host: muster.agent-platform.svc:50051
-          uriAuthority: muster.giantswarm.io
-        - host: google-access-token-credential-provider.ate-system.svc:50051
-          uriAuthority: google-access-token.k8s.io
         namespacePolicies:
         - allowedNamespaces:
           - kagent
@@ -1551,11 +1591,6 @@ spec:
       image:
         registry: gsoci.azurecr.io
         repository: giantswarm/substrate
-      images:
-        awsCli: gsoci.azurecr.io/giantswarm/aws-cli:2.17.0@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73
-        pause: gsoci.azurecr.io/giantswarm/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
-        postgres: gsoci.azurecr.io/giantswarm/postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
-        rustfs: gsoci.azurecr.io/giantswarm/rustfs:1.0.0-beta.3@sha256:378642b05b7dcb4849fb77ebe6aca4ced1c3f66e7e504247df95a5c9018d3358
       metrics:
         podMonitor:
           enabled: false
@@ -1568,9 +1603,12 @@ spec:
       podLabels:
         observability.giantswarm.io/tenant: giantswarm
       postgres:
-        enabled: true
-        readWriteConnectionString: ""
-        schema: public
+        readWriteConnectionStringSecretRef:
+          name: substrate-db
+        schema: substrate
+      preview:
+      - PerTemplateSnapshotLocation
+      - GoldenEgressPolicy
       rustfs:
         enabled: false
     substrate-crds: {}
@@ -1826,7 +1864,7 @@ spec:
       image:
         registry: gsoci.azurecr.io
         repository: giantswarm/agentgateway-upstream/controller
-        tag: 2.6.10
+        tag: 2.7.0-rc.1
       podDisruptionBudget:
         maxUnavailable: 1
         unhealthyPodEvictionPolicy: AlwaysAllow
@@ -1886,7 +1924,7 @@ spec:
       image:
         registry: gsoci.azurecr.io
         repository: giantswarm/agentgateway-upstream/agentgateway
-        tag: 2.6.10
+        tag: 2.7.0-rc.1
     resources:
       limits:
         cpu: 500m
@@ -2181,56 +2219,27 @@ spec:
     - name: agent-platform-connectivity
   values:
     config:
+      database:
+        vectorEnabled: true
+        vectorSchema: public
+      metrics:
+        bindAddress: :8080
+        secure: false
       runtimeDefaults:
         memory: 2Gi
+      sessions:
+        automaticRecovery: true
+        idleTtl: 1209600s
+      substrate:
+        actorJwtIssuer: https://idp.ate-system.svc
+        apiEndpoint: dns:///api.ate-system.svc:443
+        routerUrl: https://atenet-router.ate-system.svc:443
     controller:
-      agentImage:
-        repository: giantswarm/kagent/golang-adk
-      auth:
-        audiences:
-        - agent-platform
-        issuer: https://dex.ci.example.com
-        jwksAllowHTTP: true
-        jwksURL: http://dex.giantswarm.svc.cluster.local:5556/keys
-        mode: trusted-proxy
-        userIdClaim: email
-      authorization:
-        groupsClaim: groups
-        groupsPrefix: ""
-        includeNamespaces:
-        - kagent
-        mode: kubernetes
-        namespaceSelector: agent-platform.giantswarm.io/organization
-        usernamePrefix: ""
-      env:
-      - name: KAGENT_EXTENSIONS_OIDC_ISSUERS
-        value: '[{"audiences":["agent-platform"],"issuer":"https://dex.ci.example.com","jwksURL":"http://dex.giantswarm.svc.cluster.local:5556/keys"}]'
-      - name: KAGENT_EXTENSIONS_OIDC_USERNAME_CLAIM
-        value: email
-      - name: KAGENT_EXTENSIONS_OIDC_GROUPS_CLAIM
-        value: groups
-      - name: KAGENT_EXTENSIONS_OIDC_USERNAME_PREFIX
-        value: ""
-      - name: KAGENT_EXTENSIONS_OIDC_GROUPS_PREFIX
-        value: ""
-      - name: KAGENT_EXTENSIONS_AUTHORIZATION_MODE
-        value: kubernetes
-      - name: KAGENT_EXTENSIONS_NAMESPACE_SELECTOR
-        value: agent-platform.giantswarm.io/organization
-      - name: KAGENT_EXTENSIONS_INCLUDE_NAMESPACE
-        value: kagent
-      - name: KAGENT_EXTENSIONS_MACHINE_AUDIENCE
-        value: kagent
-      - name: KAGENT_EXTENSIONS_MACHINE_CALLER
-        value: ""
-      - name: KAGENT_EXTENSIONS_SESSION_READER
-        value: ""
+      env: []
       image:
         repository: giantswarm/kagent/controller-extensions
       metrics:
-        bindAddress: :8080
         enabled: true
-        secureServing: false
         service:
           port: 8080
         serviceMonitor:
@@ -2238,25 +2247,11 @@ spec:
           interval: 60s
           labels:
             observability.giantswarm.io/tenant: giantswarm
-      networkPolicy:
-        enabled: true
-        from:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: default
-          podSelector:
-            matchLabels:
-              gateway.networking.k8s.io/gateway-name: agentgateway
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ate-system
-          podSelector:
-            matchLabels:
-              app: atenet-egress
       pdb:
         enabled: true
         unhealthyPodEvictionPolicy: AlwaysAllow
       podAnnotations:
+        checksum/kagent-extensions: 769dc68646799de3cdffe18b1a883b995af882f8a4cfd2bc8b5fa0e59b7034ac
         karpenter.sh/do-not-disrupt: "true"
       resources:
         limits:
@@ -2265,16 +2260,20 @@ spec:
         requests:
           cpu: 100m
           memory: 128Mi
-      sessionIdleTTL: 336h
-      substrate:
-        ateApiEndpoint: dns:///api.ate-system.svc:443
-        atenetRouterURL: http://atenet-router.ate-system.svc:80
+      substrateClientCertificate:
         enabled: true
+      volumeMounts:
+      - mountPath: /etc/kagent-extensions
+        name: kagent-extensions
+        readOnly: true
+      volumes:
+      - configMap:
+          name: kagent-controller-extensions
+        name: kagent-extensions
     database:
       postgres:
-        urlFile: /etc/kagent-db/uri
-        vectorEnabled: true
-        vectorSchema: public
+        readWriteConnectionStringSecretRef:
+          name: kagent-db
     fullnameOverride: kagent
     global:
       domain: ""
@@ -2304,14 +2303,49 @@ spec:
       registry: gsoci.azurecr.io
     grafana-mcp:
       enabled: false
-    harness:
-      compaction:
-        eventRetentionSize: 4
-        tokenThreshold: 600000
-      create: true
-      env: []
+    harnesses:
+      additional: []
+      claude:
+        enabled: false
+      codex:
+        enabled: false
+      enabled: true
+      kagent:
+        compaction:
+          eventRetentionSize: 4
+          tokenThreshold: 600000
+        enabled: true
+        env:
+        - name: GIT_CONFIG_COUNT
+          value: "4"
+        - name: GIT_CONFIG_KEY_0
+          value: credential.helper
+        - name: GIT_CONFIG_VALUE_0
+          value: '!f() { test "$1" = get && printf ''username=x-access-token\npassword=kagent-credential-injected\n'';
+            }; f'
+        - name: GIT_CONFIG_KEY_1
+          value: safe.directory
+        - name: GIT_CONFIG_VALUE_1
+          value: /mirrors/*
+        - name: GIT_CONFIG_KEY_2
+          value: hook.agent-trailers.event
+        - name: GIT_CONFIG_VALUE_2
+          value: commit-msg
+        - name: GIT_CONFIG_KEY_3
+          value: hook.agent-trailers.command
+        - name: GIT_CONFIG_VALUE_3
+          value: 'f() { s=$(cat /run/kagent/identity/name 2>/dev/null) || return 0; s=${s#session-};
+            [ -n "$s" ] || return 0; set -- "$1"; m=$1; shift; git interpret-trailers
+            --in-place "$@" --if-exists replace --trailer "Agent-Session: $s" "$m"; };
+            f'
+        name: kagent
       snapshotLocation: s3://ci-agent-snapshots/agents
-    harnesses: []
+    kagent-tools:
+      enabled: false
+    migrationJob:
+      enabled: true
+      image:
+        repository: giantswarm/kagent/controller
     namespaceOverride: kagent
     oauth2-proxy:
       config:
@@ -2373,16 +2407,6 @@ spec:
         type: ClusterIP
       sessionStorage:
         type: cookie
-    otel:
-      exporter:
-        otlp:
-          endpoint: http://otlp-gateway.kube-system.svc:4317
-          protocol: grpc
-          timeout: "500"
-      logs:
-        enabled: false
-      traces:
-        enabled: false
     podSecurityContext:
       runAsNonRoot: true
       seccompProfile:
@@ -2398,6 +2422,8 @@ spec:
         type: RuntimeDefault
     substrateWorkerPool:
       create: true
+      labels:
+        kagent.dev/worker-pool: kagent-default
       name: kagent-default
       replicas: 4
       sandboxClass: gvisor
@@ -2422,10 +2448,9 @@ spec:
           requests:
             cpu: 250m
             memory: 512Mi
-      workerImage: gsoci.azurecr.io/giantswarm/substrate/ateom-gvisor:1.18.0
+      workerImage: gsoci.azurecr.io/giantswarm/substrate/ateworker-gvisor:2.0.0
     ui:
-      image:
-        repository: giantswarm/kagent/ui
+      enabled: false
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -2459,10 +2484,11 @@ spec:
     remediation:
       retries: 5
   values:
-    kmcp:
-      enabled: false
-    substrate:
-      enabled: false
+    conversion:
+      backupNamespace: kagent
+      enabled: true
+      image:
+        registry: gsoci.azurecr.io
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -3122,25 +3148,24 @@ spec:
       retryInterval: 5m
   dependsOn:
     - name: substrate-crds
+    - name: substrate-podcert
     - name: agent-platform-connectivity
-  valuesFrom:
-    - kind: ConfigMap
-      name: kagent-images
-      optional: true
-      valuesKey: substrate-values.yaml
   values:
+    ateApi:
+      authorization:
+        bootstrapOwners:
+        - spiffe://cluster.local/ns/kagent/sa/kagent-controller
     ateController:
       busyWorker:
         annotations:
           karpenter.sh/do-not-disrupt: "true"
-      gvisorWorker:
-        followRelease: true
     atelet:
       affinity: {}
+      enabled: false
       extraEnv: []
+      imageCache:
+        pinnedImages: []
       nodeSelector: {}
-      priorityClass:
-        preemptionPolicy: PreemptLowerPriority
       resources:
         limits:
           cpu: "2"
@@ -3151,26 +3176,23 @@ spec:
       storageBackend: s3
       tolerations: []
     atenetEgress:
-      drainSignal:
-        sizeLimit: 16Mi
-      extProc:
+      agentgateway:
         resources:
           limits:
             ephemeral-storage: 256Mi
           requests:
             ephemeral-storage: 16Mi
-      resources:
-        limits:
-          ephemeral-storage: 256Mi
-        requests:
-          ephemeral-storage: 16Mi
+      extraCredentialProviders:
+      - address: muster.default.svc:50051
+        cacheTtl: 0s
+        name: muster.giantswarm.io
+      - address: google-access-token-credential-provider.ate-system.svc:50051
+        name: google-access-token.k8s.io
+    atenetRouter:
+      ingressAllowedSPIFFEIDs:
+      - spiffe://cluster.local/ns/kagent/sa/kagent-controller
     createNamespace: false
     credentialProvider:
-      additionalProviders:
-      - host: muster.agent-platform.svc:50051
-        uriAuthority: muster.giantswarm.io
-      - host: google-access-token-credential-provider.ate-system.svc:50051
-        uriAuthority: google-access-token.k8s.io
       namespacePolicies:
       - allowedNamespaces:
         - kagent
@@ -3184,11 +3206,6 @@ spec:
     image:
       registry: gsoci.azurecr.io
       repository: giantswarm/substrate
-    images:
-      awsCli: gsoci.azurecr.io/giantswarm/aws-cli:2.17.0@sha256:643507c10ada7964ca6157b3d799f030b90577643da9955d319a77399ed80d73
-      pause: gsoci.azurecr.io/giantswarm/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
-      postgres: gsoci.azurecr.io/giantswarm/postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
-      rustfs: gsoci.azurecr.io/giantswarm/rustfs:1.0.0-beta.3@sha256:378642b05b7dcb4849fb77ebe6aca4ced1c3f66e7e504247df95a5c9018d3358
     metrics:
       podMonitor:
         enabled: false
@@ -3201,11 +3218,124 @@ spec:
     podLabels:
       observability.giantswarm.io/tenant: giantswarm
     postgres:
-      enabled: true
-      readWriteConnectionString: ""
-      schema: public
+      readWriteConnectionStringSecretRef:
+        name: substrate-db
+      schema: substrate
+    preview:
+    - PerTemplateSnapshotLocation
+    - GoldenEgressPolicy
     rustfs:
       enabled: false
+---
+# Source: agent-platform/templates/components.yaml
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: substrate-atelet
+  namespace: default
+  labels:
+    app: "agent-platform"
+    app.kubernetes.io/name: "agent-platform"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-1.1.35"
+  annotations:
+    application.giantswarm.io/team: "bumblebee"
+spec:
+  interval: 10m
+  timeout: 15m
+  releaseName: substrate-atelet
+  targetNamespace: ate-system
+  storageNamespace: ate-system
+  chartRef:
+    kind: OCIRepository
+    name: substrate-atelet
+    namespace: default
+  install:
+    createNamespace: true
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 5m
+  driftDetection:
+    mode: enabled
+  dependsOn:
+    - name: substrate
+  valuesFrom:
+    - kind: ConfigMap
+      name: kagent-images
+      optional: true
+      valuesKey: substrate-values.yaml
+  values:
+    ateController:
+      busyWorker:
+        annotations:
+          karpenter.sh/do-not-disrupt: "true"
+    atelet:
+      affinity: {}
+      enabled: false
+      extraEnv: []
+      nodeSelector: {}
+      resources:
+        limits:
+          cpu: "2"
+          memory: 1Gi
+        requests:
+          cpu: 50m
+          memory: 128Mi
+      storageBackend: s3
+      tolerations: []
+    atenetEgress:
+      agentgateway:
+        resources:
+          limits:
+            ephemeral-storage: 256Mi
+          requests:
+            ephemeral-storage: 16Mi
+      extraCredentialProviders:
+      - address: muster.default.svc:50051
+        cacheTtl: 0s
+        name: muster.giantswarm.io
+      - address: google-access-token-credential-provider.ate-system.svc:50051
+        name: google-access-token.k8s.io
+    createNamespace: false
+    credentialProvider:
+      namespacePolicies:
+      - allowedNamespaces:
+        - kagent
+        atespace: kagent
+      - allowedNamespaces:
+        - kagent
+        atespace: ate-golden
+    image:
+      registry: gsoci.azurecr.io
+      repository: giantswarm/substrate
+    metrics:
+      podMonitor:
+        enabled: false
+        labels:
+          observability.giantswarm.io/tenant: giantswarm
+    otel:
+      endpoint: http://otlp-gateway.kube-system.svc:4317
+      metrics:
+        enabled: false
+    podLabels:
+      observability.giantswarm.io/tenant: giantswarm
+    postgres:
+      readWriteConnectionStringSecretRef:
+        name: substrate-db
+      schema: substrate
+    preview:
+    - PerTemplateSnapshotLocation
+    - GoldenEgressPolicy
+    rustfs:
+      enabled: false
+    substrateReleaseName: substrate
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -3241,6 +3371,49 @@ spec:
       retries: 5
   values:
     {}
+---
+# Source: agent-platform/templates/components.yaml
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: substrate-podcert
+  namespace: default
+  labels:
+    app: "agent-platform"
+    app.kubernetes.io/name: "agent-platform"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-1.1.35"
+  annotations:
+    application.giantswarm.io/team: "bumblebee"
+spec:
+  interval: 10m
+  releaseName: substrate-podcert
+  targetNamespace: podcertificate-controller-system
+  storageNamespace: podcertificate-controller-system
+  chartRef:
+    kind: OCIRepository
+    name: substrate-podcert
+    namespace: default
+  install:
+    createNamespace: true
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    remediation:
+      retries: 5
+  driftDetection:
+    mode: enabled
+  dependsOn:
+    - name: agent-platform-connectivity
+  values:
+    createNamespace: true
+    image:
+      registry: gsoci.azurecr.io
+      repository: giantswarm/substrate
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -3543,7 +3716,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=4.12.0 <5.0.0"
+    semver: ">=5.0.0-rc.94 <6.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3643,7 +3817,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=2.8.25 <3.0.0"
+    semver: ">=2.9.0-rc.1 <3.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3668,7 +3843,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=2.6.0 <3.0.0"
+    semver: ">=4.0.0 <5.0.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3743,7 +3918,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.34.0 <1.35.0"
+    semver: ">=2.0.0 <2.1.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3768,7 +3943,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.34.0 <1.35.0"
+    semver: ">=2.0.0 <2.1.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3793,7 +3968,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=4.23.0 <5.0.0"
+    semver: ">=5.0.0-rc.1 <6.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3818,7 +3994,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=2.0.0 <2.2.0"
+    semver: ">=2.2.0-rc.40 <3.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3843,7 +4020,8 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=5.80.1 <6.0.0"
+    semver: ">=5.81.0-rc.2 <6.0.0-0"
+    semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3893,7 +4071,32 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.18.0 <1.19.0"
+    semver: ">=2.0.0 <2.1.0"
+---
+# Source: agent-platform/templates/components.yaml
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: substrate-atelet
+  namespace: default
+  labels:
+    app: "agent-platform"
+    app.kubernetes.io/name: "agent-platform"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-1.1.35"
+  annotations:
+    application.giantswarm.io/team: "bumblebee"
+spec:
+  interval: 1m
+  url: oci://gsoci.azurecr.io/giantswarm/substrate/helm/substrate-atelet
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    semver: ">=2.0.0 <2.1.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1
@@ -3918,7 +4121,32 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    semver: ">=1.18.0 <1.19.0"
+    semver: ">=2.0.0 <2.1.0"
+---
+# Source: agent-platform/templates/components.yaml
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: substrate-podcert
+  namespace: default
+  labels:
+    app: "agent-platform"
+    app.kubernetes.io/name: "agent-platform"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-1.1.35"
+  annotations:
+    application.giantswarm.io/team: "bumblebee"
+spec:
+  interval: 1m
+  url: oci://gsoci.azurecr.io/giantswarm/substrate/helm/substrate-podcert
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    semver: ">=2.0.0 <2.1.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1

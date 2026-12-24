@@ -53,7 +53,7 @@ FLEET_APIS = [
 ]
 # Makefile.custom.mk's VM, in the release namespace agent-platform.
 VM = ["--namespace", "agent-platform", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-      "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", *FLEET_APIS]
+      "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", *FLEET_APIS]
 IDENTITY = [
     "--set", "global.domain=ci.example.com", "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
     "--set", "global.identity.clientId=agent-platform", "--set", "global.identity.existingSecret=agent-platform-idp",

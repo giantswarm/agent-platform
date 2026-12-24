@@ -120,7 +120,7 @@ migrate-rbac.yaml grant exactly that read there). */ -}}
 unset), the identity may no longer write the report in an organization
 namespace (migrate-rbac.yaml), so the run leaves the organizations alone instead
 of failing on that write; while the cut-over runs it migrates them. */ -}}
-{{- if and (include "agent-platform.kagent.migration.isV3" (dig "agentChart" "semver" "2.x" $am)) (not (include "agent-platform.kagent.migration.v3Writes" .)) }}
+{{- if and (include "agent-platform.kagent.migration.v3Values" (dig "agentChart" "semver" "2.x" $am)) (not (include "agent-platform.kagent.migration.v3Writes" .)) }}
 {{- $env = append $env (dict "name" "AGENT_MANAGER_MIGRATE_ORGANIZATION_NAMESPACES" "value" "none") }}
 {{- end }}
 {{- /* The installation's skills credential and its earlier names, as
@@ -132,6 +132,14 @@ to the current one. */ -}}
 {{- end }}
 {{- with $skillsAuth.previous }}
 {{- $env = append $env (dict "name" "AGENT_MANAGER_SKILLS_GIT_AUTH_PREVIOUS_SECRET_NAMES" "value" (join "," .)) }}
+{{- end }}
+{{- /* muster's resource identifier, the audience of the Actor's JWT, which
+agent-manager composes into new agents (agent-manager.muster.resourceIdentifier, derived by the meta
+chart): the run writes it into every existing release as
+muster.actorJwt.audiences, so agents composed before it carry the Actor's JWT
+to muster too. An agent-manager without it ignores the variable. */ -}}
+{{- with dig "muster" "resourceIdentifier" "" $am }}
+{{- $env = append $env (dict "name" "AGENT_MANAGER_MUSTER_RESOURCE_IDENTIFIER" "value" .) }}
 {{- end }}
 {{- /* The platform Harness every migrated Agent names. agent-manager's own
 default and the Harness the kagent chart renders are both `kagent`, so it is

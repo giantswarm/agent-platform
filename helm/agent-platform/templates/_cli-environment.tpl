@@ -2,8 +2,11 @@
 CLI values are inert configuration. Session grants and destination-scoped
 gateway bindings own access. Explicit Harness entries, including empty values,
 override these defaults by name. Git's indexed configuration is one unit: any
-explicit GIT_CONFIG_* entry replaces all git defaults. The commit-msg hook is
-defined in git configuration (git 2.54), on unless git.trailers.enabled is
+explicit GIT_CONFIG_* entry replaces all git defaults. Every Harness of the
+kagent release's harnesses map gets them (kagent, claude and codex while on,
+and additional[]), with or without workspaces; safe.directory admits the
+repository mirrors under /mirrors, which another user owns. The commit-msg hook
+is defined in git configuration (git 2.54), on unless git.trailers.enabled is
 false, and writes its trailers only in a Session, whose actor name kagent
 projects at /run/kagent/identity/name. Its Co-authored-by names the Harness
 the hook is rendered for; the Session identifies the agent.
@@ -36,6 +39,8 @@ the hook is rendered for; the Session identifies the agent.
 {{- $credentialHelper := list
   (dict "name" "GIT_CONFIG_KEY_0" "value" "credential.helper")
   (dict "name" "GIT_CONFIG_VALUE_0" "value" "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=kagent-credential-injected\\n'; }; f")
+  (dict "name" "GIT_CONFIG_KEY_1" "value" "safe.directory")
+  (dict "name" "GIT_CONFIG_VALUE_1" "value" "/mirrors/*")
 -}}
 {{- $defaults := list -}}
 {{- if hasKey $kinds "github" -}}
@@ -53,14 +58,23 @@ the hook is rendered for; the Session identifies the agent.
 {{- $defaults = append $defaults (dict "name" "GLAB_API_PROTOCOL" "value" "http") -}}
 {{- end -}}
 {{- end -}}
-{{- range concat (list .values.harness) (.values.harnesses | default list) -}}
+{{- $harnesses := .values.harnesses | default dict -}}
+{{- $entries := list -}}
+{{- range $runtime := list "kagent" "claude" "codex" -}}
+{{- with index $harnesses $runtime -}}{{- if ne (toString .enabled) "false" -}}{{- $entries = append $entries (dict "harness" . "name" (.name | default (printf "%s-default" $runtime))) -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- range ($harnesses.additional | default list) -}}
+{{- $entries = append $entries (dict "harness" . "name" .name) -}}
+{{- end -}}
+{{- range $entry := $entries -}}
+{{- with $entry.harness -}}
 {{- $configured := .env | default list -}}
 {{- $names := dict -}}
 {{- range $configured -}}
 {{- $_ := set $names .name true -}}
 {{- end -}}
 {{- if and (gt (len $hosts) 1) (not (hasKey $names "GITLAB_HOST")) -}}
-{{- fail "multiple GitLab hosts require an explicit GITLAB_HOST in kagent.harness.env and each kagent.harnesses[].env" -}}
+{{- fail "multiple GitLab hosts require an explicit GITLAB_HOST in kagent.harness.env and in every kagent.harnesses[].env" -}}
 {{- end -}}
 {{- $environment := list -}}
 {{- $gitConfigured := false -}}
@@ -70,14 +84,14 @@ the hook is rendered for; the Session identifies the agent.
 {{- end -}}
 {{- end -}}
 {{- if not $gitConfigured -}}
-{{- $environment = append $environment (dict "name" "GIT_CONFIG_COUNT" "value" (ternary "3" "1" $hookOn)) -}}
+{{- $environment = append $environment (dict "name" "GIT_CONFIG_COUNT" "value" (ternary "4" "2" $hookOn)) -}}
 {{- $environment = concat $environment (deepCopy $credentialHelper) -}}
 {{- if $hookOn -}}
 {{- $environment = concat $environment (list
-  (dict "name" "GIT_CONFIG_KEY_1" "value" "hook.agent-trailers.event")
-  (dict "name" "GIT_CONFIG_VALUE_1" "value" "commit-msg")
-  (dict "name" "GIT_CONFIG_KEY_2" "value" "hook.agent-trailers.command")
-  (dict "name" "GIT_CONFIG_VALUE_2" "value" (include "agent-platform.kagent.gitTrailersHook" (dict "harness" (.name | default "kagent") "email" $coAuthorEmail)))
+  (dict "name" "GIT_CONFIG_KEY_2" "value" "hook.agent-trailers.event")
+  (dict "name" "GIT_CONFIG_VALUE_2" "value" "commit-msg")
+  (dict "name" "GIT_CONFIG_KEY_3" "value" "hook.agent-trailers.command")
+  (dict "name" "GIT_CONFIG_VALUE_3" "value" (include "agent-platform.kagent.gitTrailersHook" (dict "harness" $entry.name "email" $coAuthorEmail)))
 ) -}}
 {{- end -}}
 {{- end -}}
@@ -87,6 +101,7 @@ the hook is rendered for; the Session identifies the agent.
 {{- end -}}
 {{- end -}}
 {{- $_ := set . "env" (concat $environment $configured) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

@@ -10,9 +10,9 @@ sign-in side by side (giantswarm/giantswarm#38672, agent-platform.workspaceManag
   default scopes and gitUser oauth2 — the workspace-manager release's registration names
   both (muster.mcpServer.auth.providerApps) and pins none (no auth.provider); with
   Substrate on muster's credentialProvider releases both under their issuers, gitlab with
-  git user oauth2; the component charts at the BOM's pins take the forwarded values (the
-  workspace-manager's MCPServer receives both Apps' grants, muster's configuration keeps
-  both Apps and releases them);
+  git user oauth2; the workspace-manager chart at the BOM pin and the Muster chart
+  at its published floor or branch fallback take the forwarded values.
+  The MCPServer receives both Apps' grants, and Muster keeps and releases both Apps;
 - a single instance with sign-in (tests/fixtures/workspaces-values.yaml) has one
   workspace provider App and a registration naming that instance;
 - derivation: without an own issuer the github App's is <url>/apps/<app.id> on the
@@ -27,14 +27,19 @@ sign-in side by side (giantswarm/giantswarm#38672, agent-platform.workspaceManag
   agent-platform.muster.providerAppsFloor (5.48.0), and muster's OAuth client role
   (muster.muster.oauth.mcpClient.enabled) off.
 
-Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
+Needs PyYAML for the component chart resolver. HELM selects the binary.
 """
 
+import importlib.util
 import os
 import re
 import subprocess
 import sys
 import tempfile
+
+_spec = importlib.util.spec_from_file_location("components_charts", os.path.join(os.path.dirname(__file__), "verify-components-charts.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
 
 HELM = os.environ.get("HELM", "helm")
 NAME = "workspace-manager"
@@ -175,17 +180,18 @@ def main(meta: str) -> int:
         fail(f"the registration is still pinned beside the provider Apps:\n{auth}")
     ok("github and gitlab with sign-in: two muster Apps, one registration naming both and no pin, both releasable, gitlab with git user oauth2")
 
-    wm_pin, muster_pin = bom_pin(NAME), bom_pin("muster")
+    wm_pin = bom_pin(NAME)
+    muster_version = cc.floor_chart("muster", f"{REPOSITORY}/muster", cc.floors.range_of("muster", meta))
     server = component_render(release(both, NAME), NAME, wm_pin)
     must_have(server, ("kind: MCPServer", "    forwardToken: true\n",
                        "    requiredAudiences:\n      - dex-k8s-authenticator\n", "    providerApps:\n      - github\n      - gitlab\n"),
               f"the {NAME} chart {wm_pin}'s MCPServer")
     if "authorizationServer:" in server:
         fail(f"the {NAME} chart {wm_pin} renders a pinned MCPServer beside the provider Apps:\n{server}")
-    config = component_render(release(both, "muster"), "muster", muster_pin)
+    config = component_render(release(both, "muster"), "muster", muster_version)
     must_have(config, ("providerApps:", "name: gitlab", "revocationEndpoint: https://gitlab.example.com:8443/oauth/revoke",
-                       "gitUser: oauth2", "issuer: https://github.com/apps/ci-agents"), f"the muster chart {muster_pin}'s configuration")
-    ok(f"the {NAME} chart {wm_pin} registers both Apps' grants unpinned; the muster chart {muster_pin} keeps both Apps")
+                       "gitUser: oauth2", "issuer: https://github.com/apps/ci-agents"), f"the muster chart {muster_version}'s configuration")
+    ok(f"the {NAME} chart {wm_pin} registers both Apps' grants unpinned; the muster chart {muster_version} keeps both Apps")
 
     # --- one instance with sign-in: its provider App, no pin --------------------------------
     single = helm(meta, [*SINGLE, *SUBSTRATE])

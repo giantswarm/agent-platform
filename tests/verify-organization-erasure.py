@@ -6,7 +6,8 @@ connectivity chart.
 Each case pins one property:
 - off by default: no ClusterRole agent-platform:organization-erasure, no
   binding, no IAM role <store role>-operator;
-- on, with kagent on: the ClusterRole holds exactly list and delete on
+- on, with kagent on: the ClusterRole holds exactly list on
+  substrateactors.api.kagent.dev, and list and delete on
   sessions.api.kagent.dev (kagent reviews ListSessions with all_creators as a
   cluster-wide list, and a delete of another creator's session as a delete),
   bound to the operator's ServiceAccount in the release namespace (the meta
@@ -25,6 +26,12 @@ Each case pins one property:
   admits the operator's pods (its chart's app.kubernetes.io/name) in the
   operator's namespace,
   in both flavors; none with network policies off;
+- on, whatever networkPolicy.enabled says: the bundled RustFS admits the
+  operator's pods, as the substrate chart isolates it with a policy of its
+  own; the s3proxy store, which it does not isolate, gets no policy with
+  network policies off;
+- on: no policy opens ate-api-server to the operator, which reaches Substrate
+  through kagent only;
 - on, with the store off: no IAM role; with kagent off the render fails.
 
 The operator's names (its ServiceAccount, pod labels, the RustFS Secret and
@@ -120,7 +127,8 @@ def main():
     role = find(on, "ClusterRole", ROLE)
     if not role:
         fail(f"on: no ClusterRole {ROLE}")
-    want = [{"apiGroups": ["api.kagent.dev"], "resources": ["sessions"], "verbs": ["list", "delete"]}]
+    want = [{"apiGroups": ["api.kagent.dev"], "resources": ["sessions"], "verbs": ["list", "delete"]},
+            {"apiGroups": ["api.kagent.dev"], "resources": ["substrateactors"], "verbs": ["list"]}]
     if role["rules"] != want:
         fail(f"on: {ROLE} rules are {role['rules']}, want {want}")
     binding = find(on, "ClusterRoleBinding", ROLE)
@@ -129,7 +137,7 @@ def main():
     sa = [{"kind": "ServiceAccount", "name": "agent-platform-operator", "namespace": NAMESPACE}]
     if binding["subjects"] != sa:
         fail(f"on: {ROLE} binds {binding['subjects']}, want {sa}")
-    ok("on: list and delete on sessions.api.kagent.dev, bound to the operator's ServiceAccount in the release namespace")
+    ok("on: list and delete on sessions.api.kagent.dev and list on substrateactors.api.kagent.dev, bound to the operator's ServiceAccount in the release namespace")
 
 
     iam = find(on, "Role", IAM_ROLE)
@@ -234,9 +242,21 @@ def main():
                 fail(f"{store}: no credential Secret in the operator namespace")
             if store == "rustfs" and secret.get("stringData") != {"accessKeyId": "proof-access", "secretAccessKey": "proof-secret"}:
                 fail("RustFS credential Secret differs from configured store")
-            disabled = render(*options, *ON, "--set", "networkPolicy.enabled=false")
-            if find(disabled, kind, "agent-platform-connectivity-operator-to-snapshot-store"):
-                fail(f"{store}: store ingress renders with policies disabled")
+            disabled = render(*options, *ON, "--set", f"networkPolicy.flavor={flavor}", "--set", "networkPolicy.enabled=false")
+            if "ate-api-server" in json.dumps(egress) or find(documents, kind, "agent-platform-connectivity-operator-to-ate-api"):
+                fail(f"{store} {flavor}: the operator's policies open ate-api-server")
+            want_off = {}
+            if store == "rustfs":
+                want_off[("agent-platform-connectivity-operator-to-snapshot-store", "ate-system")] = (selectors, port)
+            got_off = {(d["metadata"]["name"], d["metadata"]["namespace"]): d for d in disabled
+                       if d and d.get("kind") in ("NetworkPolicy", "CiliumNetworkPolicy") and "-operator-" in d["metadata"]["name"]}
+            if got_off.keys() != want_off.keys():
+                fail(f"{store} {flavor}: with policies disabled the operator's policies are {sorted(got_off)}, want {sorted(want_off)}")
+            for key, (labels, target) in want_off.items():
+                if got_off[key]["kind"] != "NetworkPolicy" or got_off[key]["spec"] != {
+                        "podSelector": {"matchLabels": labels}, "policyTypes": ["Ingress"],
+                        "ingress": [{"from": want_peer, "ports": [{"port": target, "protocol": "TCP"}]}]}:
+                    fail(f"{store} {flavor}: with policies disabled {key[0]} is {got_off[key]['kind']} {got_off[key]['spec']}")
             ok(f"{store} {flavor}: operator and store admit only the selected API port; credentials in operator namespace")
 
     nostore = render("-f", f"{CHART}/ci/test-substrate-values.yaml", *ON)

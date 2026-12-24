@@ -70,6 +70,14 @@
   from the meta chart's values), null renders none, a value outside the CRD's
   enums or an unknown key fails naming the key.
 
+The chart runs the agent chart 4.x line, which renders only from
+agent-platform.agentManager.agentChartV4Floor and, with muster on, only with
+muster at agent-platform.muster.agentApprovalFloor: every render here runs on
+a copy of the chart with agentChartV4Floor at 4.0.0 (LINE_FLOOR), so
+agent-manager's own feature floors below the real one are still exercised,
+and a muster below the agent approval floor is asserted refused rather than
+rendered with the binding off.
+
 Stdlib only (the CI image has no PyYAML): documents are matched by text.
 
 Usage: verify-tool-approval.py <meta chart dir> <connectivity chart dir>
@@ -95,7 +103,7 @@ CONN = [
     "--namespace", "agent-platform",
     "--set", "ingress.parentRefs[0].name=x",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "global.domain=ci.example.com",
     "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
     "--set", "global.identity.clientId=platform",
@@ -215,7 +223,7 @@ FULL = [
     "--set", "global.gatewayApi.parentRefs[0].name=example-gateway",
     "--set", "model-manager.ollama.endpoint=http://ollama.example.com:11434",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "postgres.enabled=true",
     "--set", "components.kagent.enabled=true",
     "--set", "components.agent-manager.enabled=true",
@@ -475,10 +483,12 @@ def check_coverage() -> None:
             shipped[{"kagent": "kagent", "mcp-kubernetes": "mcp-kubernetes"}.get(m.group(1), m.group(1))] = "connectivity chart MCPServer"
     for g in ("kubernetes", "prometheus", "capi"):
         shipped[{"kubernetes": "mcp-kubernetes"}.get(g, g)] = "agent-platform-mcps family"
-    # 2. The component charts beside this repository.
+    # 2. Configured component charts beside this repository.
     siblings = os.environ.get("COMPONENT_CHECKOUTS") or os.path.dirname(os.path.abspath(os.path.join(META_DIR, "..", "..")))
+    vtext = open(os.path.join(META_DIR, "values.yaml")).read()
+    charts = set(re.findall(r"^    chart: [\"']?([a-z0-9-]+)", "\n".join(values_block(vtext, "components")), re.M))
     seen_siblings = []
-    for repo in sorted(os.listdir(siblings)) if os.path.isdir(siblings) else []:
+    for repo in sorted(charts):
         tdir = os.path.join(siblings, repo, "helm", repo, "templates")
         if repo == "agent-platform" or not os.path.isdir(tdir):
             continue
@@ -517,7 +527,6 @@ def check_coverage() -> None:
                 fail(f"agent-platform-mcps' kubernetes family map differs from the connectivity chart's mcp-kubernetes map: {sorted(set(fam.items()) ^ set(maps['mcp-kubernetes'].items()))}")
         else:
             maps[repo] = tools_map(text, re.compile(r"^  mcpServer:\s*$"))
-    vtext = open(os.path.join(META_DIR, "values.yaml")).read()
     for src, why in write_like_safe(vtext).items():
         fail(f"governedServers.{src}.safe: {why}")
     for src, role in governed.items():
@@ -665,17 +674,20 @@ def check_agent_manager_tool_approval() -> None:
         return block(hr, "      toolApproval:")
 
     am = "components.agent-manager.versionRange=>=4.89.0 <5.0.0-0"
-    if release(["--set", am]).split() != ["toolApproval:", "enabled:", "false"]:
-        fail(f"below muster's agent approval floor agent-manager must bind no settings (toolApproval.enabled false):\n{release(['--set', am])}")
+    below = f"components.muster.versionRange=>=5.66.0 <{TEST_FLOORS['muster.agentApprovalFloor']}"
+    err = render_meta_fail(["--set", "components.agent-manager.enabled=true", "--set", am, "--set", below])
+    if f"admits a release below {TEST_FLOORS['muster.agentApprovalFloor']}" not in err:
+        fail(f"below muster's agent approval floor the 4.x line must be refused:\n{err}")
     on = release(["--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0"])
     if on.split() != ["toolApproval:", "enabled:", "true", "releaseNamespaces:", "-", "default"]:
         fail(f"from both floors agent-manager must bind approval settings, the platform's GitOps namespace trusted:\n{on}")
-    if release([]):
+    if release(["--set", BELOW_MANAGER_APPROVAL]):
         fail("below agent-manager's tool approval floor its chart takes no muster.toolApproval")
-    own = release(["--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0", "--set", "agent-manager.muster.toolApproval.enabled=false"])
-    if "true" in own:
-        fail(f"an own agent-manager.muster.toolApproval.enabled must stand:\n{own}")
-    print("ok: agent-manager's muster.toolApproval.enabled is on from its floor and muster's, off below muster's, absent below its own, an own value stands")
+    err = render_meta_fail(["--set", "components.agent-manager.enabled=true", "--set", am, "--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0",
+                            "--set", "agent-manager.muster.toolApproval.enabled=false"])
+    if "agent-manager.muster.toolApproval.enabled is false" not in err:
+        fail(f"an own agent-manager.muster.toolApproval.enabled false must be refused on the 4.x line with muster on:\n{err}")
+    print("ok: agent-manager's muster.toolApproval.enabled is on from its floor and muster's, the 4.x line refused below muster's and with an own false, absent below its own")
 
 
 def check_session_bindings() -> None:
@@ -685,7 +697,7 @@ def check_session_bindings() -> None:
         "--set", "components.kagent.enabled=true",
         "--set", "components.agent-manager.enabled=true",
         "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-        "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+        "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
         "--set", "muster.muster.oauth.server.baseUrl=https://muster.ci.example.com",
     ]
     floor = ["--set", "components.muster.versionRange=>=5.91.0 <6.0.0-0"]
@@ -761,19 +773,22 @@ def check_approval() -> None:
     if mcpk.count(": Block") != 3:
         fail(f"mcp-kubernetes: the default blocks only exec, kubernetes_exec and port_forward:\n{mcpk}")
     kagent = approval_of(render(CONN_DIR, CONN + KAGENT_MCP), "kagent")
-    if "    rule: Allow" not in kagent or "Ask" in kagent or "Block" in kagent:
-        fail(f"kagent: want the Allow all preset:\n{kagent}")
-    for tool in ("list_sessions", "invoke_session", "fork_session", "write_sandbox_file"):
+    if "    rule: Allow" not in kagent or "Block" in kagent or kagent.count(": Ask") != 2:
+        fail(f"kagent: want Allow with Ask on the two deletes only:\n{kagent}")
+    for tool in ("list_agents", "list_sessions", "invoke_agent", "fork_session", "write_sandbox_file"):
         if f"      {tool}: Allow" not in kagent:
             fail(f"kagent: {tool} must be listed Allow:\n{kagent}")
+    for tool in ("delete_session", "delete_session_checkpoint"):
+        if f"      {tool}: Ask" not in kagent:
+            fail(f"kagent: {tool} must be listed Ask:\n{kagent}")
     tightened = approval_of(render(CONN_DIR, CONN + MCPK + ["--set", "mcp-kubernetes.mcpServer.approval.tools.delete=Block", "--set", "mcp-kubernetes.mcpServer.managementCluster=lab"]), "lab-mcp-kubernetes")
     if "      delete: Block" not in tightened:
         fail(f"a per-tool override must reach spec.approval of the family member:\n{tightened}")
     blocked = approval_of(render(CONN_DIR, CONN + MCPK + ["--set", "mcp-kubernetes.mcpServer.approval.rule=Block"]), "mcp-kubernetes")
     if "    rule: Block" not in blocked:
         fail(f"a rule Block must render:\n{blocked}")
-    forwarded = doc(render_meta(["--set", "mcp-kubernetes.mcpServer.approval.tools.delete=Block", "--set", "kagent.controllerRoute.mcp.approval.tools.invoke_session=Ask"]), "HelmRelease", "agent-platform-connectivity")
-    if forwarded is None or "delete: Block" not in forwarded or "invoke_session: Ask" not in forwarded:
+    forwarded = doc(render_meta(["--set", "mcp-kubernetes.mcpServer.approval.tools.delete=Block", "--set", "kagent.controllerRoute.mcp.approval.tools.invoke_agent=Ask"]), "HelmRelease", "agent-platform-connectivity")
+    if forwarded is None or "delete: Block" not in forwarded or "invoke_agent: Ask" not in forwarded:
         fail("per-connector overrides in the meta chart's values must reach the connectivity release")
     cleared = render(CONN_DIR, CONN + MCPK + ["--set-json", "mcp-kubernetes.mcpServer.approval=null"])
     if approval_of(cleared, "mcp-kubernetes"):
@@ -786,24 +801,40 @@ def check_approval() -> None:
         err = render(CONN_DIR, CONN + MCPK + args, expect_fail=True)
         if want not in err:
             fail(f"{args}: want {want!r}, got:\n{err}")
-    err = render(CONN_DIR, CONN + KAGENT_MCP + ["--set", "kagent.controllerRoute.mcp.approval.tools.invoke_session=never"], expect_fail=True)
-    if "kagent.controllerRoute.mcp.approval.tools.invoke_session" not in err:
+    err = render(CONN_DIR, CONN + KAGENT_MCP + ["--set", "kagent.controllerRoute.mcp.approval.tools.invoke_agent=never"], expect_fail=True)
+    if "kagent.controllerRoute.mcp.approval.tools.invoke_agent" not in err:
         fail(f"kagent: an invalid value must fail naming the key:\n{err}")
-    print("ok: mcp-kubernetes carries the Recommended settings, kagent the Allow all settings, a Block rule renders, overrides reach spec.approval (also from the meta chart), null renders none, invalid values fail naming the key")
+    print("ok: mcp-kubernetes carries the Recommended settings, kagent Allow with Ask on the two deletes, a Block rule renders, overrides reach spec.approval (also from the meta chart), null renders none, invalid values fail naming the key")
 
 
 # Test values for the floors this file's checks need, set in a copy of the
 # chart in place of the chart's own. They sit above the floors of
 # components.muster.versionRange and components.agent-manager.versionRange,
-# so the default render is below every one of them.
-TEST_FLOORS = {"muster.governanceFloor": "5.90.0", "muster.agentApprovalFloor": "5.91.0",
+# so the default render is below every one of them, except the agent approval
+# floor: the 4.x line refuses a muster below it, so it sits below the default.
+TEST_FLOORS = {"muster.governanceFloor": "5.90.0", "muster.agentApprovalFloor": "5.80.0",
                "agentManager.toolApprovalFloor": "4.89.0", "muster.sessionBindingsPortFloor": "5.91.0",
                "muster.trustedClientsFloor": "5.94.0"}
+# agent-platform.agentManager.agentChartV4Floor on every copy of the chart.
+LINE_FLOOR = "4.0.0"
+BELOW_MANAGER_APPROVAL = f"components.agent-manager.versionRange=>=4.6.0 <{TEST_FLOORS['agentManager.toolApprovalFloor']}"
 
 # A muster below the trusted-clients floor and above the others: one that
 # issued handoff tickets without the workload review and the sign-in
 # confirmation.
 BELOW_TRUSTED = f"components.muster.versionRange=>=5.93.0 <{TEST_FLOORS['muster.trustedClientsFloor']}"
+
+
+def with_line_floor(meta_dir: str, dst: str) -> str:
+    """A copy of the meta chart with agentChartV4Floor at LINE_FLOOR."""
+    chart = os.path.join(dst, "agent-platform")
+    shutil.copytree(meta_dir, chart)
+    path = os.path.join(chart, "templates", "_helpers.tpl")
+    text, n = re.subn(r'(\{\{- define "agent-platform\.agentManager\.agentChartV4Floor" -\}\})[^{]*(\{\{- end -\}\})', r"\g<1>" + LINE_FLOOR + r"\g<2>", open(path).read())
+    if n != 1:
+        fail("agent-platform.agentManager.agentChartV4Floor: no one-line define")
+    open(path, "w").write(text)
+    return chart
 
 
 def with_test_floors(meta_dir: str, dst: str) -> str:
@@ -914,7 +945,7 @@ DEFAULT_AGENT_ON = [
     "--set", "global.gatewayApi.parentRefs[0].name=example-gateway",
     "--set", "model-manager.ollama.endpoint=http://ollama.example.com:11434",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     "--set", "postgres.enabled=true",
     "--set", "components.kagent.enabled=true",
     "--set", "components.agent-manager.enabled=true",
@@ -950,7 +981,7 @@ def check_default_agent_release_readable() -> None:
         fail(f"the default agent's release lives in gitops.namespace:\n{got}")
     if releases(["--set", am, "--set", musters, "--set", "components.default-agent.enabled=false"]):
         fail("no default agent, no platform release to read")
-    if releases([]):
+    if releases(["--set", BELOW_MANAGER_APPROVAL, "--set", musters]):
         fail("below agent-manager's tool approval floor its chart takes no muster.toolApproval")
     print("ok: agent-manager may get the default agent's release (muster.toolApproval.platformReleases: <Flux namespace>/default-agent, with the Agent kagent/default-agent it renders) from its tool approval floor, none without the default agent or below the floor")
 
@@ -984,8 +1015,8 @@ def check_release_namespaces() -> None:
         fail(f"trusted without the default agent too: {got}")
     if (got := namespaces(["--set", musters, "--set", below])):
         fail(f"below agent-manager 4.1.0-rc.7 its chart takes no releaseNamespaces: {got}")
-    if (got := namespaces(["--set", am])):
-        fail(f"tool approval off (below muster's floor): no releaseNamespaces: {got}")
+    if (got := namespaces(["--set", am, "--set", "components.muster.enabled=false"])):
+        fail(f"tool approval off (muster off): no releaseNamespaces: {got}")
     print("ok: agent-manager trusts the platform's GitOps namespace with the approval settings of the agents rendered there (muster.toolApproval.releaseNamespaces) from 4.1.0-rc.7, an own list kept and added to, none below the floor or with tool approval off")
 
 
@@ -1233,12 +1264,13 @@ def render_meta_fail(args: list[str]) -> str:
 
 if __name__ == "__main__":
     META_DIR, CONN_DIR = sys.argv[1], sys.argv[2]
+    _tmp = tempfile.mkdtemp(prefix="verify-tool-approval-")
+    atexit.register(shutil.rmtree, _tmp, True)
+    META_DIR = with_line_floor(META_DIR, os.path.join(_tmp, "line"))
     governance_floor(META_DIR)
     check_unset_floors_keep_everything_off()
     check_floor_dependencies()
-    _tmp = tempfile.mkdtemp(prefix="verify-tool-approval-")
-    atexit.register(shutil.rmtree, _tmp, True)
-    META_DIR = with_test_floors(META_DIR, _tmp)
+    META_DIR = with_test_floors(META_DIR, os.path.join(_tmp, "floors"))
     FLOOR_RANGE = f"components.muster.versionRange=>={governance_floor(META_DIR)} <6.0.0-0"
     check_governance()
     check_write_like()

@@ -109,7 +109,7 @@ AGENTS = "tests/fixtures/workspaces-agents-values.yaml"
 ORGS = "tests/fixtures/workspaces-organizations-values.yaml"
 CI = ["--set", "components.flux.enabled=false"]
 ON = ["-f", FIXTURE, "-f", AGENTS]
-KAGENT = ["--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "kagent.harness.snapshotLocation=s3://ci/agents", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri"]
+KAGENT = ["--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "kagent.harness.snapshotLocation=s3://ci/agents", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db"]
 IDENTITY = [
     "--set", "global.domain=ci.example.com",
     "--set", "global.identity.issuerUrl=https://dex.ci.example.com",
@@ -263,7 +263,8 @@ def test_workspace_source_versions(meta: str, oci: str) -> str:
     must_have(oci, (f"url: {REPOSITORY}/{NAME}",), "the OCIRepository")
     floor = fluxsemver.Version(floors.floor(NAME, meta))
     major, minor, _ = floor.core
-    default = f">={floor.text} <{major}.{minor + 1}.0"
+    ceiling = f"{major}.{minor + 1}.0" + ("-0" if floor.prerelease else "")
+    default = f">={floor.text} <{ceiling}"
     must_have(oci, (f'semver: "{default}"',), "the workspace-manager OCIRepository")
     if floor < fluxsemver.Version(GRANT_FLOOR):
         fail(f"the default workspace-manager range {default!r} floors below {GRANT_FLOOR}, the first release whose person's token is muster's grant")
@@ -329,12 +330,9 @@ def main(meta: str, connectivity: str) -> int:
         "        url: https://gitlab.example.com:8443\n",
         "    grant:\n      signingKey:\n        key: grant\n        name: workspace-manager-keys\n",
         "    storage:\n      storageClassName: workspaces-rwx\n",
-        # The one key that is not empty: cleanupAfter, derived from kagent's
-        # session idle TTL (tests/verify-session-retention.py).
-        "    sessions:\n      cleanupAfter: 336h\n",
         "\n    global:\n",
     ), "the HelmRelease")
-    for absent in ("\n    signin:", "tokenExchange", "\n    sync:", "sizing:", "signInStore", "\n    networkPolicy:", "\n          authorizationServer:"):
+    for absent in ("\n    signin:", "tokenExchange", "\n    sync:", "\n    sessions:", "sizing:", "signInStore", "\n    networkPolicy:", "\n          authorizationServer:"):
         if absent in hr:
             fail(f"the HelmRelease carries {absent.strip()!r}")
     refs = 0
@@ -368,40 +366,32 @@ def main(meta: str, connectivity: str) -> int:
             continue
         on = on_docs.get(key)
         if key == ("HelmRelease", "kagent"):
-            environment = block(block(on or "", "harness", 4), "env", 6)
+            # The provider CLIs' settings on the platform Harness's environment;
+            # the git settings are there with workspaces off too.
+            environment = block(block(block(on or "", "harnesses", 4), "kagent", 6), "env", 8)
             configured = environment
-            for name in ("GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GITLAB_HOST", "GLAB_CHECK_UPDATE", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2"):
-                entry = re.search(rf"^      - name: {name}\n(?:        .*\n)+", configured, re.M)
+            for name in ("GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GITLAB_HOST", "GLAB_CHECK_UPDATE"):
+                entry = re.search(rf"^        - name: {name}\n(?:          .*\n)+", configured, re.M)
                 if not entry:
                     fail(f"workspace Harness lacks declared CLI setting {name}")
                 configured = configured.replace(entry.group(0), "", 1)
-            if configured == "      env:\n":
-                configured = "      env: []\n"
             on = on.replace(environment, configured, 1)
             # Session admission follows the manager's workspace grants.
-            session = block(block(on or "", "controller", 4), "session", 6)
-            if not re.search(r"^        admission:\n          jwt:\n", session, re.M):
-                fail(f"switching workspaces on did not derive kagent's Session admission onto {key}:\n{session}")
-            on = on.replace(session, "", 1)
-            # muster's actor-JWT provider follows Substrate, not the switch: the
-            # baseline lists it too when it derives one (tests/verify-actor-bearer.py).
-            doc = doc.replace(block(block(doc, "controller", 4), "session", 6), "", 1)
-            # And, in the kubernetes authorization mode, the manager's token audience
-            # and its pods admitted to the controller's API port
-            # (tests/verify-kagent-authorization.py pins both).
-            audience = "        serviceAccountTokenAudience: kagent\n"
-            peer = re.compile(r"^        - namespaceSelector:\n            matchLabels:\n              kubernetes\.io/metadata\.name: \S+\n"
-                              r"          podSelector:\n            matchLabels:\n              app\.kubernetes\.io/name: workspace-manager\n", re.M)
-            if audience not in on or not peer.search(on):
-                fail(f"switching workspaces on did not derive the manager's token audience and its NetworkPolicy peer onto {key}")
-            on = peer.sub("", on.replace(audience, "", 1), count=1)
+            admission = block(block(block(on or "", "config", 4), "sessions", 6), "admission", 8)
+            if not re.search(r"^        admission:\n          jwt:\n", admission, re.M):
+                fail(f"switching workspaces on did not derive kagent's Session admission onto {key}:\n{admission}")
+            on = on.replace(admission, "", 1)
             # And the manager's ServiceAccount as the kagent-extensions binary's
-            # machine caller (tests/verify-kagent-extensions.py pins it).
-            caller = re.compile(r"^(\s+- name: KAGENT_EXTENSIONS_MACHINE_CALLER\n\s+value: )(\S+)$", re.M)
-            match = caller.search(on)
-            if not match or not match.group(2).endswith("/workspace-manager"):
-                fail(f"switching workspaces on did not make workspace-manager the binary's machine caller on {key}")
-            on = caller.sub(lambda m: m.group(1) + '""', on, count=1)
+            # machine caller (tests/verify-kagent-extensions.py pins it): the
+            # connectivity release's extensions.yaml, whose checksum restarts
+            # the controller.
+            callers = block(block(block(block(conn_on, "kagent", 4), "controller", 6), "extensionsConfig", 8), "allowedServiceAccounts", 10)
+            if not re.search(r"^\s+- \S+/workspace-manager$", callers, re.M):
+                fail(f"switching workspaces on did not make workspace-manager the binary's machine caller:\n{callers}")
+            checksum = re.compile(r"^(\s+checksum/kagent-extensions: )(\S+)$", re.M)
+            if not checksum.search(on) or checksum.search(on).group(2) == checksum.search(doc).group(2):
+                fail(f"switching workspaces on did not change the controller's checksum/kagent-extensions on {key}")
+            on = checksum.sub(lambda m: m.group(1) + checksum.search(doc).group(2), on, count=1)
         if key == ("HelmRelease", "klaus-gateway"):
             # And the gateway's workspace tools prefix, derived from the
             # klaus-gateway floor 4.3.0 on (tests/verify-klausgateway-workspaces.py).
@@ -440,7 +430,10 @@ def main(meta: str, connectivity: str) -> int:
             for want in (" name: github\n", "issuer: https://github.com/apps/ci-agents\n", "name: workspace-github\n"):
                 if want not in apps:
                     fail(f"switching workspaces on did not derive muster's github provider App ({want.strip()!r}) onto {key}:\n{apps}")
+            if "issuer: https://github.com/apps/ci-agents\n" in block(block(doc, "muster", 4), "providerApps", 6):
+                fail(f"the github provider App is on {key} with workspaces off")
             on = on.replace(apps, "", 1)
+            doc = doc.replace(block(block(doc, "muster", 4), "providerApps", 6), "", 1)
             # And muster governs the component's server (muster.governance
             # .governedServers, tests/verify-tool-approval.py): one entry.
             governed = re.compile(r"^        - role: workspaceManager\n(?:          .*\n)*", re.M)
@@ -452,7 +445,7 @@ def main(meta: str, connectivity: str) -> int:
     if any(kind == "MCPServer" for kind, _ in on_docs):
         fail("the meta chart renders an MCPServer: the registration is the component chart's own")
     ok(f"on: one OCIRepository + one HelmRelease dependsOn muster and connectivity with the block forwarded "
-       "(Service name, OAuth, the muster registration receiving the github instance's provider App, two provider instances, the grant's key, the class, cleanupAfter from kagent's TTL), "
+       "(Service name, OAuth, the muster registration receiving the github instance's provider App, two provider instances, the grant's key, the class), "
        f"{refs} credentials all Secret references, the namespace kagent's, empty keys not forwarded; nothing else moved, muster.* included; no MCPServer")
 
     # --- the storage slices' keys beside the switch ----------------------------------------
@@ -636,7 +629,7 @@ def main(meta: str, connectivity: str) -> int:
     conn_on_flags = ["--set", "ingress.parentRefs[0].name=x", "--set", f"components.{NAME}.enabled=true", "-f", FIXTURE, *IDENTITY]
     prefix = "agent-platform-connectivity"
     for flavor, kind in (("cilium", "CiliumNetworkPolicy"), ("kubernetes", "NetworkPolicy")):
-        flags = [*conn_on_flags, "--set", f"networkPolicy.flavor={flavor}", "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri"]
+        flags = [*conn_on_flags, "--set", f"networkPolicy.flavor={flavor}", "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db"]
         docs = documents(helm(connectivity, flags, ci_values=False))
         names = {n for k, n in docs if k == kind and NAME in n}
         want = {f"{prefix}-{NAME}-ingress", f"{prefix}-{NAME}-egress", f"{prefix}-muster-to-{NAME}", f"{prefix}-kagent-controller-to-{NAME}",

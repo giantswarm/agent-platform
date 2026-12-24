@@ -3,10 +3,10 @@ The identity of the cut-over (migrate-cronjob.yaml): the ServiceAccount of the
 migration's name in the kagent namespace, which the run and its start hook run
 as, and nothing else does. Its Role there holds what the run and the hook call:
 read and update the Generic-chart HelmReleases and their OCIRepositories, read
-the api.kagent.dev Agents, list the AgentTemplates of both kagent groups and
-delete the leftover kagent.dev AgentTemplates, list Events for an Agent's
-status, write the report ConfigMap agent-manager-migrate-report, read the
-installation's skills credential by name, and create the run's Job from the
+the api.kagent.dev Agents, list the EgressPolicies, the ModelConfigs and the
+AgentTemplates of both kagent groups and delete the leftover kagent.dev
+AgentTemplates, list Events for an Agent's status, write the report ConfigMap
+agent-manager-migrate-report, read the installation's skills credential by name, and create the run's Job from the
 CronJob. Plain objects of the release, rendered while the migration is on and
 retired with it in a later 4.x release. On this line the Job moves Generic
 chart 1.x releases to 2.x, or 2.x releases to 3.x; the meta chart refuses any
@@ -36,7 +36,8 @@ Only while agent-manager.agentChart.semver is a 3.x line (the 2.x -> 3.x path)
 the same ClusterRole also lets the run
 list namespaces (it finds the organization namespaces by label and fails when
 it may not) and, with agentPlatformOrganizations.enabled, list and get the
-HelmReleases and OCIRepositories and list the Agents it reads there
+HelmReleases and OCIRepositories and list the Agents, EgressPolicies and
+ModelConfigs it reads there
 (agent-platform.kagent.migration.v3Line; a 3.x preflight range on the 2.x
 line too, for its dry run). Only while the line itself is 3.x and
 agentManager.migration.cutover is set (agent-platform.kagent.migration.v3Writes;
@@ -130,6 +131,16 @@ rules:
   - apiGroups: ["api.kagent.dev"]
     resources: ["agents"]
     verbs: ["get", "list"]
+  # The 2.x -> 3.x path moves an agent.egress origin a curated EgressPolicy
+  # of the namespace carries onto that policy (egressPolicyRefs).
+  - apiGroups: ["api.kagent.dev"]
+    resources: ["egresspolicies"]
+    verbs: ["list"]
+  # The path to 4.x adds the curated EgressPolicy of an agent's model where
+  # the ModelConfig carries no credential of its own.
+  - apiGroups: ["api.kagent.dev"]
+    resources: ["modelconfigs"]
+    verbs: ["list"]
   # The 1.x -> 2.x path lists the namespace's AgentTemplates: the
   # api.kagent.dev ones, to check that the templateRef of each sub-agent
   # resolves, and the kagent.dev leftovers of the 1.x line, which its
@@ -207,7 +218,7 @@ rules:
     resources: ["ocirepositories"]
     verbs: ["get", "list"]
   - apiGroups: ["api.kagent.dev"]
-    resources: ["agents"]
+    resources: ["agents", "egresspolicies", "modelconfigs"]
     verbs: ["list"]
   {{- end }}
   {{- if include "agent-platform.kagent.migration.organizationWrites" . }}

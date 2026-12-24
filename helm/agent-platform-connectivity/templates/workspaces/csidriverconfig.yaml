@@ -22,7 +22,7 @@ empty offline), the class rendered from a preset by the shared guard.
 {{- fail (printf "workspaces.substrate.csiDriver.name (%s) differs from the provisioner of the StorageClass %q (workspaces.storage.storageClassName), %s: Substrate mounts a workspace's volume through the driver that provisioned it" $csi.name $class $live.provisioner) }}
 {{- end }}
 {{- $tls := $csi.tls | default dict }}
-apiVersion: ate.dev/v1alpha1
+apiVersion: ate.dev/v1
 kind: CSIDriverConfig
 metadata:
   name: {{ $csi.name }}

@@ -76,6 +76,21 @@ layerSelector:
 {{- end -}}
 
 {{/*
+The Helm timeout of the connectivity release while its pre-upgrade hook backs
+up the kagent database (postgres.backup.kagentUpgradeGate in the connectivity
+chart): the hook waits up to timeoutSeconds, and Helm waits for hooks within
+the release timeout. Empty while the hook does not render.
+*/}}
+{{- define "agent-platform.kagentUpgradeGateTimeout" -}}
+{{- $pg := .Values.postgres | default dict -}}
+{{- $b := $pg.backup | default dict -}}
+{{- $kagentDb := get ($pg.databases | default dict) "kagent-v2" | default dict -}}
+{{- if and $pg.enabled $b.enabled (dig "kagentUpgradeGate" "enabled" false $b) (ne (dig "enabled" true $kagentDb) false) (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) -}}
+{{- printf "%ds" (add (int (dig "kagentUpgradeGate" "timeoutSeconds" 3600 $b)) 300) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Whether a component is enabled — reads `components.<name>.enabled`, the single
 on/off switch. `name` is the components.<key> name, which equals the component's
 chart name and is therefore what a dependsOn entry references. A component with
@@ -100,7 +115,7 @@ Usage: include "agent-platform.componentEnabled" (dict "root" $root "name" "agen
 {{- /* An `enabled: null` is no switch: Helm keeps a null only for a key the
        chart's values do not default, the entries below that follow another. */ -}}
 {{- if and (hasKey $c "enabled") (not (kindIs "invalid" $c.enabled)) }}{{- $on = $c.enabled }}
-{{- else if has .name (list "kagent-crds" "substrate" "substrate-crds" "google-access-token-credential-provider") }}
+{{- else if has .name (list "kagent-crds" "substrate" "substrate-crds" "substrate-podcert" "substrate-atelet" "google-access-token-credential-provider") }}
 {{- /* The kagent line ships its CRDs as their own chart and has no runtime
        without Agent Substrate; without an explicit switch these follow
        components.kagent, so a consumer turns on kagent and gets its CRDs, its
@@ -227,7 +242,7 @@ agent-platform.operator.additionalRoleBindingsFloor or later; else empty.
 */}}
 {{- define "agent-platform.operator.keepsBindings" -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
-{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.additionalRoleBindingsFloor" .)) $floor) -}}true{{- end -}}
+{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s-0" (include "agent-platform.operator.additionalRoleBindingsFloor" .)) (regexReplaceAll "-0$" $floor "")) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -335,7 +350,7 @@ Usage: include "agent-platform.operator.everyone" . | fromJson
 */}}
 {{- define "agent-platform.operator.everyone" -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
-{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.everyoneFloor" .)) $floor) -}}
+{{- if and (include "agent-platform.organizations.on" .) $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.everyoneFloor" .)) (regexReplaceAll "-0$" $floor "")) -}}
 {{- $kagentNs := include "agent-platform.kagent.namespace" . -}}
 {{- $keys := list -}}
 {{- $out := list -}}
@@ -389,7 +404,7 @@ Usage: include "agent-platform.operator.platformPublicNamespace" . | fromJson
 {{- define "agent-platform.operator.platformPublicNamespace" -}}
 {{- $floor := include "agent-platform.semverRangeFloor" (dig "agent-platform-operator" "versionRange" "" .Values.components) -}}
 {{- $name := include "agent-platform.platformPublicNamespace" . -}}
-{{- if and $name $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.platformPublicNamespaceFloor" .)) $floor) -}}
+{{- if and $name $floor (semverCompare (printf ">=%s" (include "agent-platform.operator.platformPublicNamespaceFloor" .)) (regexReplaceAll "-0$" $floor "")) -}}
 {{- $kagent := .Values.kagent | default dict -}}
 {{- $harnesses := list -}}
 {{- if ne (toString (dig "harness" "create" true $kagent)) "false" -}}
@@ -919,31 +934,31 @@ overwrite would hide a values file that still spells the old key.
     muster's storage Secret, else global.identity.existingSecret; the key
     valkey-password), so the platform Secret alone authenticates both. Defaults
     as for klaus-gateway: the valkey block's own values win.
-  kagent: harness.snapshotLocation from kagent.harness.snapshotStore while the
-    store block renders the bucket (agent-platform.kagent.snapshotLocation);
+  kagent: harnesses.snapshotLocation from kagent.harness.snapshotStore while
+    the store block renders the bucket (agent-platform.kagent.snapshotLocation);
     substrateWorkerPool.workerImage from the Substrate release THIS chart pins
     (agent-platform.substrate.workerImage: the substrate block's image.registry
-    and image.repository, ateom-gvisor, the floor of components.substrate.versionRange) — never the
+    and image.repository, ateworker-gvisor, the floor of components.substrate.versionRange) — never the
     worker the kagent build was published against, so the worker and the
     atelet are one Substrate release whatever kagent build the range admits
-    (giantswarm/agent-platform#466); the workers run the release the control
-    plane runs, which the substrate release's followRelease sets
-    (giantswarm/agent-platform#822). An installation's own workerImage stands
+    (giantswarm/agent-platform#466). An installation's own workerImage stands
     only while its tag is that release (a mirror by another path). And
     substrateWorkerPool.template.podAffinity, the worker pods' preferred
     affinity to the atelet on their node, from the Substrate release that
     carries the field on (agent-platform.substrate.workerPoolAteletAffinity,
     giantswarm/agent-platform#756); an installation's own podAffinity stands
-    instead. And controller.session.admission.jwt, the jwt Session admission a
+    instead. And config.sessions.admission.jwt, the jwt Session admission a
     Session with a workspace passes, while workspaces are on and the
     workspace-manager signs grants (agent-platform.kagent.sessionAdmission):
-    jwksURL the manager's key set through its Service, issuer its base URL,
+    jwksUrl the manager's key set through its Service, issuer its base URL,
     audience its grant.audience — defaults as for klaus-gateway, the kagent
-    block's own value stands per key; the kagent floor that takes the block,
-    an issuer and the email claim are guarded (agent-platform.validateSessionAdmission).
-    And controller.a2aGatewayUrl, the public address the agent cards
-    advertise, while the controller route renders
-    (agent-platform.kagent.a2aGatewayUrl); an own value stands.
+    block's own value stands per key; an issuer and the email claim are
+    guarded (agent-platform.validateSessionAdmission). And
+    config.gateway.publicUrl, the public address the agent cards advertise,
+    while the controller route renders (agent-platform.kagent.a2aGatewayUrl);
+    an own value stands. And database.postgres's two Secret references and
+    config.database's two roles, from the platform's CNPG database; and
+    config.sessions.toolImageRepositories (agent-platform.kagent.sessionToolImages).
   skill-manager: sources, the platform's skill source and skillManager.sources
     (agent-platform.skills.repositories; an own list fails); agent-manager
     skillManager.url (agent-platform.skillManager.url) in place of
@@ -964,9 +979,9 @@ overwrite would hide a values file that still spells the old key.
     on the other side of a toolchain: agent-manager toolchains.repository (the
     first source's registry, an own value stands) and
     toolchains.registryConfig.secretName (an own value must agree), and
-    substrate atelet.imagePullSecrets (after the installation's own entries),
-    each from the floor of that component's line that takes the key; kagent's
-    controller.sessionToolImageRepositories comes from
+    substrate-atelet atelet.registryCredentialSecrets (after the
+    installation's own entries), each from the floor of that component's line
+    that takes the key; kagent's config.sessions.toolImageRepositories comes from
     agent-platform.kagent.sessionToolImages.
   connector-manager: the login (oauth.resourceServer.authorizationServers,
     oauth.resourceServer.trustedIssuers, and oauth.authorizationServer.openIDProvider where global.identity
@@ -993,19 +1008,18 @@ overwrite would hide a values file that still spells the old key.
     trustedAudiences, baseURL) is not derived here but on the shaped values
     (agent-platform.identity.apply), so the connectivity release guards and
     wires the same block.
-  substrate: atelet.serviceAccount.annotations and
-    ateApiServer.serviceAccount.annotations gain eks.amazonaws.com/role-arn,
+  substrate, substrate-atelet: atelet.serviceAccount.annotations and
+    ateApi.serviceAccount.annotations gain eks.amazonaws.com/role-arn,
     the IRSA role the store block renders, while it does (a differing explicit
-    role fails the render); atelet.extraEnv and ateApiServer.extraEnv gain the
+    role fails the render); objectStorePlugin.extraEnv gains the
     S3 environment of the s3proxy façade (capz, or the façade alone) next to
-    an installation's own entries (one of the derived names fails the render);
-    postgres.connectionStringSecretRef, on the platform Cluster —
-    the derived CNPG connection Secret <postgres.clusterName>-<key>-app
-    (key uri) the connectivity release's hook writes into ate-system for the
+    an installation's own entries (one of the derived names fails the render).
+  substrate: postgres.readWriteConnectionStringSecretRef and
+    ownerConnectionStringSecretRef, on the platform Cluster — the derived CNPG
+    connection Secret <postgres.clusterName>-<key>-app (key uri) the
+    connectivity release's hook writes into ate-system for the
     postgres.databases entry postgres.substrateDatabase names
-    (agent-platform.substrate.postgresMode; the
-    `auto` of substrate.postgres.enabled itself is resolved by
-    agent-platform.shape.apply, with the other cluster-shape knobs), and
+    (agent-platform.substrate.postgresMode), and
     postgres.readWriteRole and postgres.ownerRole, both the role that Secret
     logs in as (postgres.applicationDatabase.owner): ate-api-server runs
     SET ROLE on every connection, and the chart's default `postgres` is a
@@ -1016,13 +1030,15 @@ overwrite would hide a values file that still spells the old key.
     agent-platform.giantswarm.io/organization (an entry added when none names ate-golden; a
     different selector there fails the render), and an ownNamespaceSelector
     entry on the same label, each derived entry once; a Substrate floor below
-    1.12.0 fails the render. Always ateController.gvisorWorker.followRelease:
-    true, so ate-controller runs every gVisor pool on its own release's
-    ateom-gvisor and the workers follow the release Flux resolves, patches
-    included (giantswarm/agent-platform#822; an own false fails the render). Its
-    atelet.imageCache.pinnedImages is NOT derived here: the kagent release's
+    1.12.0 fails the render. atenetRouter.ingressAllowedSPIFFEIDs, while
+    kagent is on: the kagent controller's ServiceAccount, the router's one
+    mTLS client (an own list stands).
+  substrate-atelet: substrateReleaseName, the substrate release's name, and
+    atelet.registryCredentialSecrets with toolchain-manager.registryPullSecret
+    after the installation's own entries, while the toolchain-manager is on.
+    Its atelet.imageCache.pinnedImages is NOT derived here: the kagent release's
     ConfigMap kagent-images feeds it through the HelmRelease's valuesFrom
-    (components.substrate.valuesFromRefs), so no copy of a digest lives here.
+    (components.substrate-atelet.valuesFromRefs), so no copy of a digest lives here.
 Usage: include "agent-platform.componentDerivedValues" (dict "root" $root "name" $key "values" $vals) | fromJson
 */}}
 {{- /* What muster and agent-manager take while connector-manager runs beside
@@ -1199,6 +1215,9 @@ each session at its start (agent-manager 2.9.0, giantswarm/agent-manager#228). *
 {{- if $bearer.enabled -}}
 {{- include "agent-platform.validateToolsetBinding" .root -}}
 {{- $_ := set $musterValues "actorBearer" true -}}
+{{- with include "agent-platform.agentManager.musterResourceIdentifier" .root -}}
+{{- $_ := set $musterValues "resourceIdentifier" . -}}
+{{- end -}}
 {{- end -}}
 {{- /* The toolchain-manager's tools by the name muster gives them, while the
 component is on: x_<its MCPServer name>_, whose list_toolchains start_session
@@ -1364,6 +1383,20 @@ agent-manager sets it, from the same release. */ -}}
 {{- with (include "agent-platform.kagent.authentication" .root | fromJson).auth -}}
 {{- $_ := set $derived "kagent" (dict "controller" (dict "auth" (dict "audiences" .audiences))) -}}
 {{- end -}}
+{{- /* The platform's EgressPolicies, derived ones included
+(agent-platform.egressPolicies). */ -}}
+{{- with (include "agent-platform.egressPolicies" .root | fromJson) -}}
+{{- $_ := set $derived "egressPolicies" . -}}
+{{- end -}}
+{{- /* The controller's ingress peers, which the connectivity release's
+NetworkPolicy admits to the API port (kagent/controller-authorization.yaml). */ -}}
+{{- with (include "agent-platform.kagent.authorization" .root | fromJson).networkPolicy -}}
+{{- $kagent := get $derived "kagent" | default dict -}}
+{{- $controller := get $kagent "controller" | default dict -}}
+{{- $_ := set $controller "networkPolicy" (dict "from" .from) -}}
+{{- $_ := set $kagent "controller" $controller -}}
+{{- $_ := set $derived "kagent" $kagent -}}
+{{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "credential-api") -}}
 {{- /* And the managers the operator binds to credential-api:manager in
 every organization namespace (agent-platform.operator.credentialApiManagers):
@@ -1377,6 +1410,12 @@ the connectivity chart's admission policies admit that binding from this list. *
 {{- end -}}
 {{- $writer := include "agent-platform.credentialApi.serviceAccount" .root | fromJson -}}
 {{- $_ := set $derived "credentialApi" (dict "namespace" $writer.namespace "serviceAccount" (dict "name" $writer.name) "managers" $managers "managerPort" (include "agent-platform.credentialApi.managerPort" .root | int)) -}}
+{{- end -}}
+{{- /* The audience agent-manager's own release gets
+(agent-platform.agentManager.musterResourceIdentifier), so the migrate run writes
+it into the agents composed before it (kagent/migrate-cronjob.yaml). */ -}}
+{{- with include "agent-platform.agentManager.musterResourceIdentifier" .root -}}
+{{- $_ := set $derived "agent-manager" (dict "muster" (dict "resourceIdentifier" .)) -}}
 {{- end -}}
 {{- /* Helm coalescing removes a defaulted key overridden with null. Forward
 PostgreSQL's explicit unlimited sentinel so connectivity's own 4GB default
@@ -1707,25 +1746,19 @@ PersistentVolumeClaim names. */ -}}
 {{- end -}}
 {{- $_ := set $derived "storage" (dict "storageClassName" .) -}}
 {{- end -}}
-{{- /* A Session's directory lives as long as the Session: kagent deletes an
-idle Session after kagent.controller.sessionIdleTTL and its directory goes at
-once, so that TTL is sessions.cleanupAfter unless the block sets a shorter one
-(a longer one would never apply). 0 never deletes a Session and derives
-nothing: the manager refuses a cleanupAfter of 0. */ -}}
+{{- /* A Session's directory lives until kagent deletes the Session, so
+kagent.config.sessions.idleTtl is the one limit on it. */ -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent") -}}
-{{- $ttl := toString (dig "controller" "sessionIdleTTL" "" (.root.Values.kagent | default dict)) -}}
-{{- $ttlSeconds := include "agent-platform.durationSeconds" $ttl -}}
-{{- if and $ttl (not $ttlSeconds) -}}
-{{- fail (printf "kagent.controller.sessionIdleTTL (%s) is not a Go duration such as 720h" $ttl) -}}
+{{- if dig "controller" "sessionIdleTTL" "" (.root.Values.kagent | default dict) -}}
+{{- fail "kagent.controller.sessionIdleTTL is gone from the kagent chart: set kagent.config.sessions.idleTtl, in seconds (1209600s for 336h)" -}}
 {{- end -}}
-{{- if and $ttlSeconds (gt (float64 $ttlSeconds) 0.0) -}}
-{{- $own := toString (dig "sessions" "cleanupAfter" "" (index .root.Values "workspace-manager" | default dict)) -}}
-{{- if not $own -}}
-{{- $_ := set $derived "sessions" (dict "cleanupAfter" $ttl) -}}
-{{- else if gt (float64 (include "agent-platform.durationSeconds" $own | default "0")) (float64 $ttlSeconds) -}}
-{{- fail (printf "workspace-manager.sessions.cleanupAfter (%s) is longer than kagent.controller.sessionIdleTTL (%s): kagent deletes the idle Session first and its directory with it, so the cleanup never applies — leave workspace-manager.sessions.cleanupAfter unset (it follows the TTL) or raise the TTL" $own $ttl) -}}
+{{- $ttl := toString (dig "config" "sessions" "idleTtl" "" (.root.Values.kagent | default dict)) -}}
+{{- if and $ttl (not (regexMatch "^[0-9]+(\\.[0-9]+)?s$" $ttl)) -}}
+{{- fail (printf "kagent.config.sessions.idleTtl (%s) is not a duration in seconds such as 1209600s" $ttl) -}}
 {{- end -}}
 {{- end -}}
+{{- if hasKey (dig "sessions" dict (index .root.Values "workspace-manager" | default dict)) "cleanupAfter" -}}
+{{- fail "workspace-manager.sessions.cleanupAfter is gone from the workspace-manager chart: a Session's directory lives until kagent deletes the Session (kagent.config.sessions.idleTtl); set workspace-manager.sessions.unknownTtl for a directory whose Session kagent does not know" -}}
 {{- end -}}
 {{- /* The Organizations whose members manage workspaces, from
 workspaces.organizations: the manager checks a caller's groups against them. */ -}}
@@ -1953,41 +1986,51 @@ user without permissions. */ -}}
 {{- end -}}
 {{- end -}}
 {{- if and (eq .name "kagent") (include "agent-platform.substrateStore.mode" .root) -}}
-{{- $_ := set $derived "harness" (dict "snapshotLocation" (include "agent-platform.kagent.snapshotLocation" .root)) -}}
+{{- $_ := set $derived "harnesses" (dict "snapshotLocation" (include "agent-platform.kagent.snapshotLocation" .root)) -}}
 {{- end -}}
 {{- if and (eq .name "kagent") .root.Values.postgres.enabled (ne (dig "databases" "kagent-v2" "enabled" true .root.Values.postgres) false) -}}
-{{- /* The kagent line's v1.11 chart reads the controller's connection string
-only from the Secret database.postgres.connectionStringSecretRef names and runs
-SET ROLE database.postgres.role; the 1.10 line reads urlFile. Both shapes are
-derived beside the installation's own urlFile, so either line installs
-(giantswarm/agent-platform#977). The Secret is the one the connectivity release
-derives for postgres.databases.kagent-v2 in the kagent namespace; the role is
-the one CNPG creates, postgres.applicationDatabase.owner. An own value stands. */ -}}
-{{- $pg := dig "database" "postgres" dict (.root.Values.kagent | default dict) -}}
-{{- $out := dict -}}
-{{- if not (dig "connectionStringSecretRef" "name" "" $pg) -}}
-{{- $_ := set $out "connectionStringSecretRef" (dict "name" (printf "%s-kagent-v2-app" .root.Values.postgres.clusterName) "key" "uri") -}}
+{{- /* The controller reads its read/write and owner logins' connection
+strings from Secrets and runs SET ROLE with each login's role. The CNPG
+Cluster has one application user, which owns the tables: both logins are the
+Secret the connectivity release derives for postgres.databases.kagent-v2 in
+the kagent namespace, key uri, and both roles are that user,
+postgres.applicationDatabase.owner. An own value stands. */ -}}
+{{- $kagent := .root.Values.kagent | default dict -}}
+{{- $pg := dig "database" "postgres" dict $kagent | default dict -}}
+{{- $ref := dict "name" (printf "%s-kagent-v2-app" .root.Values.postgres.clusterName) "key" "uri" -}}
+{{- $refs := dict -}}
+{{- range $k := list "readWriteConnectionStringSecretRef" "ownerConnectionStringSecretRef" -}}
+{{- if not (dig "name" "" (get $pg $k | default dict)) -}}{{- $_ := set $refs $k $ref -}}{{- end -}}
 {{- end -}}
-{{- if not $pg.role -}}
-{{- $_ := set $out "role" (.root.Values.postgres.applicationDatabase.owner | default "kagent") -}}
+{{- with $refs -}}{{- $_ := set $derived "database" (dict "postgres" .) -}}{{- end -}}
+{{- $role := .root.Values.postgres.applicationDatabase.owner | default "kagent" -}}
+{{- $db := dict -}}
+{{- range $k := list "readWrite" "owner" -}}
+{{- if not (dig "role" "" (dig "config" "database" $k dict $kagent | default dict)) -}}{{- $_ := set $db $k (dict "role" $role) -}}{{- end -}}
 {{- end -}}
-{{- if $out -}}
-{{- $_ := set $derived "database" (dict "postgres" $out) -}}
+{{- with $db -}}{{- $_ := set $derived "config" (dict "database" .) -}}{{- end -}}
+{{- end -}}
+{{- if eq .name "kagent-crds" -}}
+{{- /* The CR backup Secrets go to the kagent namespace: in the release
+namespace muster's Secret admission policy refuses a writer that may not get
+Secrets. An own value stands. */ -}}
+{{- if not (dig "conversion" "backupNamespace" "" (index .root.Values "kagent-crds" | default dict)) -}}
+{{- $_ := set $derived "conversion" (dict "backupNamespace" (include "agent-platform.kagent.namespace" .root)) -}}
 {{- end -}}
 {{- end -}}
 {{- if eq .name "kagent" -}}
 {{- /* The worker image follows the chart's Substrate pin, not the kagent build's
-stamp (giantswarm/agent-platform#466): a 0.0.30 worker under a 0.0.27 atelet
-booted no golden actor (bundles/pause became bundles/_pause) and nothing named
-the skew. The derived value lands over the forwarded block's copy; an own
-value stands only while its tag is the pinned release. */ -}}
+stamp (giantswarm/agent-platform#466): a worker of another Substrate release
+than the atelet boots no golden actor and nothing names the skew. The derived
+value lands over the forwarded block's copy; an own value stands only while its
+tag is the pinned release. */ -}}
 {{- $pin := include "agent-platform.substrate.pinnedVersion" .root -}}
 {{- $image := include "agent-platform.substrate.workerImage" .root -}}
 {{- $own := dig "substrateWorkerPool" "workerImage" "" (.root.Values.kagent | default dict) -}}
 {{- if $own -}}
 {{- $ownTag := regexFind ":[^:/@]+(@sha256:[0-9a-f]+)?$" $own | trimPrefix ":" | splitList "@" | first -}}
 {{- if ne $ownTag $pin -}}
-{{- fail (printf "kagent.substrateWorkerPool.workerImage (%s) does not carry the Substrate release this chart pins (%s, the floor of components.substrate.versionRange): the worker and the atelet are one Substrate release — leave it unset (the chart derives %s; a mirror sets substrate.image.registry) or name an ateom-gvisor image tagged %s" $own $pin $image $pin) -}}
+{{- fail (printf "kagent.substrateWorkerPool.workerImage (%s) does not carry the Substrate release this chart pins (%s, the floor of components.substrate.versionRange): the worker and the atelet are one Substrate release — leave it unset (the chart derives %s; a mirror sets substrate.image.registry) or name an ateworker-gvisor image tagged %s" $own $pin $image $pin) -}}
 {{- end -}}
 {{- else -}}
 {{- $_ := set $derived "substrateWorkerPool" (dict "workerImage" $image) -}}
@@ -2016,58 +2059,25 @@ instead. */ -}}
 {{- /* The jwt Session admission a Session with a workspace passes: the
 workspace-manager's key set, issuer and audience, while workspaces are on and
 the manager signs grants (agent-platform.kagent.sessionAdmission); the block's
-own value stands per key. Guarded first: the kagent floor that takes the
-block, an issuer, the email claim, an own block set in part. */ -}}
+own value stands per key. Guarded first: an issuer, the email claim, an own
+block set in part. */ -}}
 {{- include "agent-platform.validateSessionAdmission" .root -}}
-{{- $session := dict -}}
+{{- $sessions := dict -}}
 {{- with (include "agent-platform.kagent.sessionAdmission" .root | fromJson) -}}
-{{- $_ := set $session "admission" (dict "jwt" .) -}}
-{{- end -}}
-{{- /* The actor-JWT providers follow muster and the ChatGPT login alone, not the
-admission: a Session without a workspace whose creator binds its actor
-(agent-manager's start_session) lists them too. */ -}}
-{{- $providers := dict -}}
-{{- with (include "agent-platform.kagent.musterActorJWTProvider" $.root | fromJson) -}}
-{{- $_ := set $providers "muster" . -}}
-{{- end -}}
-{{- /* A person's own ChatGPT login: the credential-URI provider chatgpt
-(agent-platform.chatgpt.personalLogin). */ -}}
-{{- with (include "agent-platform.chatgpt.personalLogin" $.root | fromJson).provider -}}
-{{- $_ := set $providers "chatgpt" . -}}
-{{- end -}}
-{{- with $providers -}}
-{{- $_ := set $session "actorJWTProviders" . -}}
-{{- end -}}
-{{- with $session -}}
-{{- /* The credential provider a Session's provider hosts resolve through:
-muster's authority, which muster answers with the person's token
-(muster.credentialProvider); an own value stands. */ -}}
-{{- $_ := set $session "credentialAuthority" (dig "controller" "session" "credentialAuthority" (dig "muster" "credentialProvider" "authority" "muster.giantswarm.io" ($.root.Values.muster | default dict)) ($.root.Values.kagent | default dict)) -}}
-{{- $controller := get $derived "controller" | default dict -}}
-{{- $_ := set $controller "session" $session -}}
-{{- $_ := set $derived "controller" $controller -}}
-{{- end -}}
-{{- /* The authorizer's derived keys and the controller's NetworkPolicy, in
-the kubernetes authorization mode (agent-platform.kagent.authorization). */ -}}
-{{- with (include "agent-platform.kagent.authorization" .root | fromJson) -}}
-{{- $_ := set $derived "controller" (mergeOverwrite (get $derived "controller" | default dict) .) -}}
-{{- end -}}
-{{- /* The controller's verification of people's tokens in the trusted-proxy
-mode (agent-platform.kagent.authentication), guarded first: the kagent floor
-that takes the keys. */ -}}
-{{- include "agent-platform.validateKagentAuthentication" .root -}}
-{{- with (include "agent-platform.kagent.authentication" .root | fromJson) -}}
-{{- $_ := set $derived "controller" (mergeOverwrite (get $derived "controller" | default dict) .) -}}
+{{- $_ := set $sessions "admission" (dict "jwt" .) -}}
 {{- end -}}
 {{- /* The repositories a Session's tool images may come from: the toolchain
 sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
-{{- with (include "agent-platform.kagent.sessionToolImages" .root | fromJson) -}}
-{{- $_ := set $derived "controller" (mergeOverwrite (get $derived "controller" | default dict) .controller) -}}
+{{- with (include "agent-platform.kagent.sessionToolImages" .root | fromJson).repositories -}}
+{{- $_ := set $sessions "toolImageRepositories" . -}}
 {{- end -}}
+{{- $config := get $derived "config" | default dict -}}
+{{- with $sessions -}}{{- $_ := set $config "sessions" . -}}{{- end -}}
 {{- /* The address the agent cards advertise (agent-platform.kagent.a2aGatewayUrl). */ -}}
 {{- with (include "agent-platform.kagent.a2aGatewayUrl" .root) -}}
-{{- $_ := set $derived "controller" (mergeOverwrite (get $derived "controller" | default dict) (dict "a2aGatewayUrl" .)) -}}
+{{- $_ := set $config "gateway" (dict "publicUrl" .) -}}
 {{- end -}}
+{{- with $config -}}{{- $_ := set $derived "config" . -}}{{- end -}}
 {{- end -}}
 {{- if eq .name "muster" -}}
 {{- with include "agent-platform.connectorManager.readOnlyWriters" .root -}}
@@ -2241,9 +2251,14 @@ where the installation's models are. */ -}}
 {{- $_ := set $derived "jobs" (dict "shared" true) -}}
 {{- end -}}
 {{- end -}}
-{{- if and (eq .name "substrate") (eq (include "agent-platform.substrateStore.crossplane" .root) "aws") -}}
+{{- /* The substrate and substrate-atelet releases read the one substrate
+block (components.substrate-atelet), so the store's identity, its S3
+environment and atelet's registry credentials reach both: atelet's keys take
+effect in the atelet release, ate-api-server's in the substrate release. */ -}}
+{{- $substrateRelease := has .name (list "substrate" "substrate-atelet") -}}
+{{- if and $substrateRelease (eq (include "agent-platform.substrateStore.crossplane" .root) "aws") -}}
 {{- $arn := include "agent-platform.substrateStore.awsRoleArn" .root -}}
-{{- range $key := list "atelet" "ateApiServer" -}}
+{{- range $key := list "atelet" "ateApi" -}}
 {{- $own := dig $key "serviceAccount" "annotations" "eks.amazonaws.com/role-arn" "" ($.root.Values.substrate | default dict) -}}
 {{- if and $own (ne $own $arn) -}}
 {{- fail (printf "substrate.%s.serviceAccount.annotations[eks.amazonaws.com/role-arn] (%s) differs from the IRSA role kagent.harness.snapshotStore renders (%s): the store block names the role (crossplane.aws.roleName, else the bucket name) — leave the annotation unset" $key $own $arn) -}}
@@ -2251,55 +2266,113 @@ where the installation's models are. */ -}}
 {{- $_ := set $derived $key (dict "serviceAccount" (dict "annotations" (dict "eks.amazonaws.com/role-arn" $arn))) -}}
 {{- end -}}
 {{- end -}}
-{{- if and (eq .name "substrate") (include "agent-platform.substrateStore.s3proxy" .root) -}}
+{{- if and $substrateRelease (include "agent-platform.substrateStore.s3proxy" .root) -}}
+{{- /* The object store plugin moves the snapshots for atelet and
+ate-api-server and reads the S3 environment; atelet's and ate-api-server's
+own environment no longer reaches it. */ -}}
 {{- $env := include "agent-platform.substrateStore.s3proxyEnv" .root | fromJsonArray -}}
 {{- $names := list -}}{{- range $env -}}{{- $names = append $names .name -}}{{- end -}}
-{{- range $key := list "atelet" "ateApiServer" -}}
-{{- $own := dig $key "extraEnv" list ($.root.Values.substrate | default dict) -}}
+{{- $own := dig "objectStorePlugin" "extraEnv" list ($.root.Values.substrate | default dict) -}}
 {{- range $own -}}
 {{- if has .name $names -}}
-{{- fail (printf "substrate.%s.extraEnv names %s, which kagent.harness.snapshotStore derives for the s3proxy façade (AWS_ENDPOINT_URL, AWS_REGION, AWS_S3_USE_PATH_STYLE and the key pair from the Secret substrate-s3proxy) — leave the S3 variables to the store block" $key .name) -}}
+{{- fail (printf "substrate.objectStorePlugin.extraEnv names %s, which kagent.harness.snapshotStore derives for the s3proxy façade (AWS_ENDPOINT_URL, AWS_REGION, AWS_S3_USE_PATH_STYLE and the key pair from the Secret substrate-s3proxy) — leave the S3 variables to the store block" .name) -}}
 {{- end -}}
 {{- end -}}
-{{- $_ := set $derived $key (dict "extraEnv" (concat $own $env)) -}}
-{{- end -}}
+{{- $_ := set $derived "objectStorePlugin" (dict "extraEnv" (concat $own $env)) -}}
 {{- end -}}
 {{- if and (eq .name "substrate") (eq (include "agent-platform.substrate.postgresMode" .root) "cnpg") -}}
+{{- /* Both logins read the Secret the connectivity release derives for the
+Substrate database, key uri, and both roles are its user: the CNPG Cluster has
+one application user, which owns the tables. An own Secret reference stands. */ -}}
 {{- $ref := dict "name" (include "agent-platform.substrate.databaseSecretName" .root) "key" "uri" -}}
-{{- $own := dig "postgres" "connectionStringSecretRef" dict (.root.Values.substrate | default dict) -}}
-{{- $ownName := dig "name" "" $own -}}
-{{- $ownKey := dig "key" "" $own -}}
-{{- if or (and $ownName (ne $ownName $ref.name)) (and $ownKey (ne $ownKey $ref.key)) -}}
-{{- fail (printf "substrate.postgres.connectionStringSecretRef (%s/%s) differs from the Secret the connectivity release derives for postgres.databases.%s (%s/%s): leave it unset — it follows postgres.clusterName and postgres.substrateDatabase — or name an external database in substrate.postgres.readWriteConnectionString" $ownName $ownKey (include "agent-platform.substrate.databaseKey" .root) $ref.name $ref.key) -}}
+{{- $out := dict -}}
+{{- range $k := list "readWriteConnectionStringSecretRef" "ownerConnectionStringSecretRef" -}}
+{{- if not (dig "name" "" (dig "postgres" $k dict ($.root.Values.substrate | default dict) | default dict)) -}}
+{{- $_ := set $out $k $ref -}}
+{{- end -}}
 {{- end -}}
 {{- $role := .root.Values.postgres.applicationDatabase.owner | default "kagent" -}}
 {{- range $key := list "readWriteRole" "ownerRole" -}}
 {{- $ownRole := dig "postgres" $key "" ($.root.Values.substrate | default dict) -}}
 {{- if and $ownRole (ne $ownRole $role) -}}
-{{- fail (printf "substrate.postgres.%s (%s) differs from the role the derived DSN logs in as, postgres.applicationDatabase.owner (%s): ate-api-server runs SET ROLE on every connection and the Cluster's application role is not a member of another — leave it unset" $key $ownRole $role) -}}
+{{- fail (printf "substrate.postgres.%s (%s) differs from the role the derived connection string logs in as, postgres.applicationDatabase.owner (%s): ate-api-server runs SET ROLE on every connection and the Cluster's application role is not a member of another — leave it unset" $key $ownRole $role) -}}
 {{- end -}}
+{{- $_ := set $out $key $role -}}
 {{- end -}}
-{{- $_ := set $derived "postgres" (dict "connectionStringSecretRef" $ref "readWriteRole" $role "ownerRole" $role) -}}
+{{- $_ := set $derived "postgres" $out -}}
 {{- end -}}
 {{- if eq .name "substrate" -}}
-{{- /* The workers run the release the control plane runs
-(giantswarm/agent-platform#822): ate-controller starts every gVisor pool on
-its own release's ateom-gvisor, so a Substrate patch Flux resolves within the
-range rolls the pool with the atelet, no chart release. Set here rather than
-left to the Substrate chart's default; an own false fails the render. */ -}}
-{{- if eq (toString (dig "ateController" "gvisorWorker" "followRelease" true (.root.Values.substrate | default dict))) "false" -}}
-{{- fail "substrate.ateController.gvisorWorker.followRelease is false: the workers would run the WorkerPool's spec.workerImage (the floor of components.substrate.versionRange) while the atelet runs the release Flux resolves, so a Substrate patch would run a newer atelet beside an older worker — leave it unset; the chart sets it (giantswarm/agent-platform#822)" -}}
+{{- if dig "ateController" "gvisorWorker" "followRelease" nil (.root.Values.substrate | default dict) | kindIs "invalid" | not -}}
+{{- fail "substrate.ateController.gvisorWorker.followRelease is gone from the Substrate chart: the WorkerPool's spec.workerImage, which this chart derives from the floor of components.substrate.versionRange, is what the workers run — remove the key" -}}
 {{- end -}}
-{{- $_ := set $derived "ateController" (dict "gvisorWorker" (dict "followRelease" true)) -}}
+{{- /* The atenet router admits only the mTLS clients it names: the kagent
+controller's ServiceAccount, by its pod identity's SPIFFE ID. An own list
+stands. */ -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent")) (not (dig "atenetRouter" "ingressAllowedSPIFFEIDs" list (.root.Values.substrate | default dict))) -}}
+{{- $kagent := .root.Values.kagent | default dict -}}
+{{- $sa := dig "controller" "serviceAccount" "name" "" $kagent | default (printf "%s-controller" ($kagent.fullnameOverride | default "kagent")) -}}
+{{- $_ := set $derived "atenetRouter" (dict "ingressAllowedSPIFFEIDs" (list (printf "spiffe://cluster.local/ns/%s/sa/%s" (include "agent-platform.kagent.namespace" .root) $sa))) -}}
+{{- end -}}
+{{- /* Substrate 2.x authorizes every ate-api call: the kagent controller,
+which creates the atespaces, is a bootstrap owner by its pod identity, as
+`kagent install` makes it (kagent helm/README.md, "Alpha3 enables API
+authorization"). The chart's default, the shared ate-client, is left out. An
+own list stands. */ -}}
+{{- if and (include "agent-platform.componentEnabled" (dict "root" .root "name" "kagent")) (not (dig "ateApi" "authorization" "bootstrapOwners" list (.root.Values.substrate | default dict))) -}}
+{{- $kagent := .root.Values.kagent | default dict -}}
+{{- $sa := dig "controller" "serviceAccount" "name" "" $kagent | default (printf "%s-controller" ($kagent.fullnameOverride | default "kagent")) -}}
+{{- $_ := set $derived "ateApi" (mergeOverwrite (get $derived "ateApi" | default dict) (dict "authorization" (dict "bootstrapOwners" (list (printf "spiffe://cluster.local/ns/%s/sa/%s" (include "agent-platform.kagent.namespace" .root) $sa))))) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $substrateRelease (include "agent-platform.componentEnabled" (dict "root" .root "name" "muster")) -}}
+{{- /* The egress gateway resolves ate-secret://muster.giantswarm.io/ URIs
+through muster's FetchSecret, in the namespace muster lands in. cacheTtl 0s
+asks muster on every request: a cached credential outlives the person's
+reconnect. An own entry's cacheTtl stands. */ -}}
+{{- $cacheTtl := "0s" -}}
+{{- $address := printf "%s.%s.svc:50051" (include "agent-platform.musterFullname" .root) (include "agent-platform.muster.namespace" .root) -}}
+{{- $providers := list -}}
+{{- range (dig "atenetEgress" "extraCredentialProviders" list (.root.Values.substrate | default dict)) -}}
+{{- if eq (toString .name) "muster.giantswarm.io" -}}
+{{- if ne (toString .address) $address -}}
+{{- fail (printf "substrate.atenetEgress.extraCredentialProviders names muster.giantswarm.io at %s, but muster's FetchSecret is %s (agent-platform.muster.namespace): leave the entry out, the chart adds it" .address $address) -}}
+{{- end -}}
+{{- $cacheTtl = .cacheTtl | default $cacheTtl -}}
+{{- else -}}
+{{- $providers = append $providers . -}}
+{{- end -}}
+{{- end -}}
+{{- $egress := get $derived "atenetEgress" | default dict -}}
+{{- $_ := set $egress "extraCredentialProviders" (prepend $providers (dict "name" "muster.giantswarm.io" "address" $address "cacheTtl" $cacheTtl)) -}}
+{{- $_ := set $derived "atenetEgress" $egress -}}
+{{- end -}}
+{{- if eq .name "substrate-atelet" -}}
+{{- /* atelet's objects keep the names the substrate release grants by. */ -}}
+{{- $_ := set $derived "substrateReleaseName" (include "agent-platform.childName" (dict "root" .root "name" "substrate")) -}}
+{{- /* The substrate chart wires its bundled RustFS into ate-api-server's
+object store plugin itself; the substrate-atelet chart reads no rustfs block,
+so atelet's plugin gets the same environment here. */ -}}
+{{- $substrate := .root.Values.substrate | default dict -}}
+{{- if dig "rustfs" "enabled" false $substrate -}}
+{{- $rustfs := $substrate.rustfs -}}
+{{- $env := list
+      (dict "name" "AWS_REGION" "value" "us-east-1")
+      (dict "name" "AWS_ENDPOINT_URL" "value" (printf "http://rustfs.%s.svc:9000" (dig "substrate" "targetNamespace" "ate-system" (.root.Values.components | default dict))))
+      (dict "name" "AWS_S3_USE_PATH_STYLE" "value" "true")
+      (dict "name" "AWS_ACCESS_KEY_ID" "value" (toString (required "substrate.rustfs.accessKey is required with substrate.rustfs.enabled" $rustfs.accessKey)))
+      (dict "name" "AWS_SECRET_ACCESS_KEY" "value" (toString (required "substrate.rustfs.secretKey is required with substrate.rustfs.enabled" $rustfs.secretKey))) -}}
+{{- $plugin := get $derived "objectStorePlugin" | default dict -}}
+{{- $_ := set $plugin "extraEnv" (concat (get $plugin "extraEnv" | default (dig "objectStorePlugin" "extraEnv" list $substrate)) $env) -}}
+{{- $_ := set $derived "objectStorePlugin" $plugin -}}
+{{- end -}}
 {{- /* atelet pulls a Session's tool images with
 toolchain-manager.registryPullSecret, after the installation's own entries,
-while the toolchain-manager is on, from the Substrate floor that takes the key
-(agent-platform.substrate.ateletPullSecretsFloor). */ -}}
+while the toolchain-manager is on. */ -}}
 {{- $pullSecret := (include "agent-platform.toolchains.registries" .root | fromJson).pullSecret -}}
-{{- if and $pullSecret (include "agent-platform.componentFloorAtLeast" (dict "root" .root "name" "substrate" "version" (include "agent-platform.substrate.ateletPullSecretsFloor" .root))) -}}
+{{- if $pullSecret -}}
 {{- $atelet := get $derived "atelet" | default dict -}}
-{{- $own := dig "atelet" "imagePullSecrets" list (.root.Values.substrate | default dict) -}}
-{{- $_ := set $atelet "imagePullSecrets" (uniq (concat $own (list (dict "name" $pullSecret)))) -}}
+{{- $own := dig "atelet" "registryCredentialSecrets" list (.root.Values.substrate | default dict) -}}
+{{- $_ := set $atelet "registryCredentialSecrets" (uniq (concat $own (list (dict "name" $pullSecret)))) -}}
 {{- $_ := set $derived "atelet" $atelet -}}
 {{- end -}}
 {{- end -}}
@@ -2550,57 +2623,6 @@ Usage: include "agent-platform.kagent.authentication" . | fromJson
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
-{{- end -}}
-
-{{/*
-The first release of the kagent line whose controller verifies a person's
-token against the issuer's keys (controller.auth.issuer, jwksURL and
-jwksAllowHTTP; giantswarm/kagent-upstream#837). An earlier chart ignores the
-keys and its controller reads the claims of a token it never verified, so with
-them set the render fails under that floor
-(agent-platform.validateKagentAuthentication). One line, no comment inside the
-define.
-*/}}
-{{- define "agent-platform.kagent.authenticationFloor" -}}1.24.1{{- end -}}
-
-{{/*
-Minimum kagent release whose native controller validates auth.audiences.
-The extensions controller validates audiences through its issuer configuration.
-*/}}
-{{- define "agent-platform.kagent.nativeAudienceFloor" -}}1.34.0-rc.3{{- end -}}
-
-{{/*
-The guards of the kagent controller's verification of people's tokens, run
-while the kagent component renders (agent-platform.componentDerivedValues):
-- with an issuer on the release (own or agent-platform.kagent.authentication)
-  in the trusted-proxy mode, the floor of components.kagent.versionRange is at
-  least agent-platform.kagent.authenticationFloor; a release candidate of it
-  passes.
-- the native controller requires agent-platform.kagent.nativeAudienceFloor,
-  including its prerelease, to validate controller.auth.audiences.
-Emits nothing; fails naming the key and the fix.
-*/}}
-{{- define "agent-platform.validateKagentAuthentication" -}}
-{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "kagent") -}}
-{{- $own := dig "controller" "auth" dict (.Values.kagent | default dict) | default dict -}}
-{{- $mode := toString (dig "mode" "" $own) -}}
-{{- $derived := (include "agent-platform.kagent.authentication" . | fromJson).auth | default dict -}}
-{{- if and (eq $mode "trusted-proxy") (or $own.issuer $derived.issuer) -}}
-{{- $floor := include "agent-platform.kagent.authenticationFloor" . -}}
-{{- $range := dig "kagent" "versionRange" "" .Values.components -}}
-{{- $have := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" $range | default "0.0.0") "" -}}
-{{- if lt ((semver $have).Compare (semver $floor)) 0 -}}
-{{- fail (printf "components.kagent.versionRange %q admits a kagent release below %s, the first whose controller verifies people's tokens against the issuer's keys: in the trusted-proxy mode this chart sets kagent.controller.auth.issuer and jwksURL on the kagent release, which an earlier chart ignores; move the floor to %s or later" $range $floor $floor) -}}
-{{- end -}}
-{{- if ne (dig "controller" "image" "repository" "" .Values.kagent) "giantswarm/kagent/controller-extensions" -}}
-{{- $audienceFloor := include "agent-platform.kagent.nativeAudienceFloor" . -}}
-{{- $have := include "agent-platform.semverRangeFloor" $range | default "0.0.0" -}}
-{{- if lt ((semver $have).Compare (semver $audienceFloor)) 0 -}}
-{{- fail (printf "components.kagent.versionRange %q admits a native controller below %s, which ignores controller.auth.audiences: move the floor to %s or later" $range $audienceFloor $audienceFloor) -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
 {{- end -}}
 
 {{/*
@@ -2886,14 +2908,18 @@ Usage: include "agent-platform.agentManager.installationModelsFloor" $root
 {{- end -}}
 
 {{/*
-Whether the floor of components.<name>.versionRange is at least version, a
-release candidate of it included: "true", else empty (a range without a floor
-too, and an empty version: a floor whose release does not exist yet admits
-nothing, so what it gates stays off).
+Whether the floor of components.<name>.versionRange is at least version:
+"true", else empty (a range without a floor too, and an empty version: a floor
+whose release does not exist yet admits nothing, so what it gates stays off).
+A version X.Y.Z admits its release candidates; a version that names a release
+candidate refuses the ones before it. A branch build (X.Y.Z-r<hash>t<time>h<sha>,
+or a range narrowed by the component's semverFilter) has no order among release
+candidates, so it is held to X.Y.Z alone.
 Usage: include "agent-platform.componentFloorAtLeast" (dict "root" $root "name" "<component>" "version" "X.Y.Z")
 */}}
 {{- define "agent-platform.componentFloorAtLeast" -}}
-{{- $floor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig .name "versionRange" "" .root.Values.components)) "" -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig .name "versionRange" "" .root.Values.components) -}}
+{{- if or (not (contains "-" (.version | default ""))) (dig .name "semverFilter" "" .root.Values.components) (regexMatch "-r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" $floor) -}}{{- $floor = regexReplaceAll "-.*$" $floor "" -}}{{- end -}}
 {{- if and $floor .version (ge ((semver $floor).Compare (semver .version)) 0) -}}true{{- end -}}
 {{- end -}}
 
@@ -3529,108 +3555,195 @@ Usage: include "agent-platform.muster.credentialProvider" . | fromJson
 {{- $provider | toJson -}}
 {{- end -}}
 
-{{/*
-kagent's reserved actor-JWT provider `muster` (kagent.controller.session
-.actorJWTProviders.muster, the kagent line from 1.17.0): while muster trusts the
-actor JWT (agent-platform.muster.credentialProvider's actorBearer on), kagent
-adds `muster` to every Session admitted with a workspace grant, and to every
-Session a binding caller (agent-manager's start_session) creates without one,
-and compiles it
-into an actor_jwt rule on muster's host, so Substrate's egress gateway hands
-muster the Session Actor's JWT and muster serves the Session's person.
-hostname is the host of the in-cluster MCP URL every agent's RemoteMCPServer
-targets (agent-platform.musterMcpUrl); audience is the one muster verifies, its
-own actorBearer.audience, else its oauth.server.baseUrl. An own key of the
-kagent block's muster entry stands. Emits JSON, {} with the actor bearer or
-muster off, or without an audience (kagent's controller refuses an entry
-without one, and muster verifies none then).
-Usage: include "agent-platform.kagent.musterActorJWTProvider" . | fromJson
-*/}}
-{{- define "agent-platform.kagent.musterActorJWTProvider" -}}
-{{- $entry := dict -}}
-{{- $bearer := (include "agent-platform.muster.credentialProvider" . | fromJson).actorBearer | default dict -}}
-{{- $url := include "agent-platform.musterMcpUrl" . -}}
-{{- if and $bearer.enabled $url -}}
-{{- $muster := dig "muster" dict (.Values.muster | default dict) | default dict -}}
-{{- $audience := $bearer.audience | default (dig "oauth" "server" "baseUrl" "" $muster) -}}
-{{- $own := dig "controller" "session" "actorJWTProviders" "muster" dict (.Values.kagent | default dict) | default dict -}}
-{{- $entry = mergeOverwrite (dict "hostname" (urlParse $url).hostname "audience" $audience) $own -}}
-{{- end -}}
-{{- if $entry.audience -}}
-{{- $entry | toJson -}}
-{{- else -}}
-{}
-{{- end -}}
-{{- end -}}
-
 
 {{/*
-A person's own ChatGPT login (giantswarm/giantswarm#38687): a ModelConfig with
-credentialType chatgptOAuth and no apiKeySecret, declared with the agents, is
-the model "ChatGPT (your subscription)", whose codex turns run on the ChatGPT
-subscription the Session's person connected in muster. The ModelConfig is the
-only switch: wherever the platform carries the login, this chart derives:
+A person's own ChatGPT login (giantswarm/giantswarm#38687): codex turns of a
+keyless OpenAI ModelConfig whose baseUrl is the ChatGPT Codex backend,
+https://chatgpt.com/backend-api/codex, run on the ChatGPT subscription the
+Session's person connected in muster. Wherever the platform carries the login,
+this chart derives:
 - muster's provider App `chatgpt` (muster.providerApps, flow
   chatgptDeviceCode: OpenAI's device-code sign-in, the Codex CLI's public
   client), which keeps each person's login as their grant, refreshes it as its
-  only refresher and releases its access token to the egress gateway as
-  ate-secret://<authority>/chatgpt/api for a Session bound to that person;
-- kagent's installation provider `chatgpt` (controller.session
-  .actorJWTProviders.chatgpt: host chatgpt.com, path prefix /backend-api/codex/,
-  scheme Bearer), which every bound Session is admitted with and the egress
-  gateway resolves by credential URI at muster's authority.
-An own key of the kagent block's chatgpt entry stands; an own muster App named
-chatgpt stands in place of the derived one.
+  only refresher and releases its access token to the egress gateway for a
+  Session bound to that person;
+- the EgressPolicy `chatgpt` in the kagent namespace (agent-platform.egressPolicies,
+  rendered by the connectivity release's kagent/egresspolicies.yaml): https://chatgpt.com
+  with the Authorization header served by muster's credential provider
+  (credentialProvider muster's authority, path chatgpt/api) under
+  /backend-api/codex/ only, which an Agent on the model names in its
+  egressPolicyRefs.
+An own muster App named chatgpt stands in place of the derived one.
 The platform carries the login when all of these hold, and the chart derives
-nothing otherwise (a chatgptOAuth ModelConfig there finds no login at run time):
+nothing otherwise:
 - kagent and muster are on;
-- muster's credential provider is on (workspaces.enabled with Substrate on,
-  agent-platform.muster.credentialProvider) and kagent's Session admission is
-  derived (a grant signing key, agent-platform.kagent.sessionAdmission), which
-  carries the credential authority the provider resolves at;
+- muster's credential provider is on (agent-platform.muster.credentialProvider),
+  which the egress gateway resolves the login through;
 - muster keeps tokens encrypted (muster.muster.oauth.server.encryptionKey): a
   person's ChatGPT login is never stored unencrypted;
 - muster's OAuth client role is on (muster.muster.oauth.mcpClient.enabled),
   which the muster chart needs for any provider App;
-- components.kagent.versionRange and components.kagent-crds.versionRange admit
-  no release before agent-platform.kagent.chatgptPersonalLoginFloor (a
-  ModelConfig without apiKeySecret, the credential-URI Session provider), and
-  components.muster.versionRange none before agent-platform.muster.chatgptAppFloor
-  (the device-code App).
-Emits JSON {app, provider}, or {}.
+- components.muster.versionRange admits no release before
+  agent-platform.muster.chatgptAppFloor (the device-code App).
+Emits JSON {app, egress: {authority, origin, pathPrefix, path}}, or {}.
 Usage: include "agent-platform.chatgpt.personalLogin" . | fromJson
 */}}
 {{- define "agent-platform.chatgpt.personalLogin" -}}
 {{- $on := and (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- if $on -}}
-{{- $on = and ((.Values.workspaces | default dict).enabled) ((include "agent-platform.muster.credentialProvider" . | fromJson).enabled) (include "agent-platform.kagent.sessionAdmission" . | fromJson) -}}
+{{- $on = (include "agent-platform.muster.credentialProvider" . | fromJson).enabled -}}
 {{- end -}}
 {{- $muster := dig "muster" dict (.Values.muster | default dict) | default dict -}}
 {{- $on = and $on (dig "oauth" "server" "encryptionKey" false $muster) (dig "oauth" "mcpClient" "enabled" false $muster) -}}
 {{- if $on -}}
-{{- range $c, $floor := dict "kagent" (include "agent-platform.kagent.chatgptPersonalLoginFloor" $) "kagent-crds" (include "agent-platform.kagent.chatgptPersonalLoginFloor" $) "muster" (include "agent-platform.muster.chatgptAppFloor" $) -}}
-{{- $have := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig $c "versionRange" "" $.Values.components) | default "0.0.0") "" -}}
-{{- if lt ((semver $have).Compare (semver $floor)) 0 -}}{{- $on = false -}}{{- end -}}
-{{- end -}}
+{{- $have := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "muster" "versionRange" "" $.Values.components) | default "0.0.0") "" -}}
+{{- if lt ((semver $have).Compare (semver (include "agent-platform.muster.chatgptAppFloor" $))) 0 -}}{{- $on = false -}}{{- end -}}
 {{- end -}}
 {{- if $on -}}
-{{- $own := dig "controller" "session" "actorJWTProviders" "chatgpt" dict (.Values.kagent | default dict) | default dict -}}
-{{- $provider := mergeOverwrite (dict "hostname" "chatgpt.com" "pathPrefix" "/backend-api/codex/" "scheme" "Bearer") $own -}}
-{{- dict "app" (dict "name" "chatgpt" "flow" "chatgptDeviceCode") "provider" $provider | toJson -}}
+{{- $authority := dig "muster" "credentialProvider" "authority" "muster.giantswarm.io" (.Values.muster | default dict) -}}
+{{- $egress := dict "authority" $authority "origin" "https://chatgpt.com" "pathPrefix" "/backend-api/codex/" "path" "chatgpt/api" -}}
+{{- dict "app" (dict "name" "chatgpt" "flow" "chatgptDeviceCode") "egress" $egress | toJson -}}
 {{- else -}}
 {}
 {{- end -}}
 {{- end -}}
 
 {{/*
-The first kagent release (and its kagent-crds) that admits a ChatGPT login
-without apiKeySecret and admits every bound Session with a credential-URI
-provider (giantswarm/kagent-upstream#823), and the first muster release with the
-ChatGPT provider App that files the person's grant (giantswarm/muster#1639,
-giantswarm/muster#1653). One line each, no comment inside
-the define.
+Fails the render unless a map of kagent objects keyed by object name (models,
+egressPolicies) has a valid object name for every key and an object of literal
+values for every value.
+Usage: include "agent-platform.validateObjectMap" (dict "key" "models" "kind" "ModelConfig" "map" .Values.models)
 */}}
-{{- define "agent-platform.kagent.chatgptPersonalLoginFloor" -}}1.24.0{{- end -}}
+{{- define "agent-platform.validateObjectMap" -}}
+{{- range $name, $spec := .map -}}
+{{- if or (gt (len $name) 253) (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $name)) -}}
+{{- fail (printf "%s key %q must be a valid %s name" $.key $name $.kind) -}}
+{{- end -}}
+{{- if not (kindIs "map" $spec) -}}
+{{- fail (printf "%s.%s must be an object" $.key $name) -}}
+{{- end -}}
+{{- if contains "{{" (toJson $spec) -}}
+{{- fail (printf "%s.%s must contain literal values" $.key $name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+One EgressPolicy per workspace provider instance whose grants muster's
+credential provider releases (agent-platform.muster.credentialProvider
+releasable: the pinned instance and every provider App), named after the
+instance, while kagent is on. Its destinations are the hosts
+workspace-manager's Hosts() lists for the instance's kind, each origin
+<scheme>://<host> of the instance's url and apiURL with workspace-manager's
+defaults, and the Authorization header served by muster's credential provider
+(credentialProvider muster's authority) as the person:
+- the git host: Basic, path <instance>/git (muster answers the base64 of
+  <git user>:<token>);
+- an API host of its own: Bearer, path <instance>/api;
+- an API under the git host's path: an override of the git host's
+  destination under the API's directory (/api/ of /api/v4), Bearer,
+  <instance>/api.
+Kind github: url default https://github.com; apiURL default
+https://api.github.com on github.com, else <url>/api/v3. github.com adds
+https://uploads.github.com (Bearer). A GitHub Enterprise Server whose API lies
+under the git host takes the git host's Basic credential for both, so its
+policy has one destination. Kind gitlab: url default https://gitlab.com, apiURL
+default <url>/api/v4; GitLab takes its token on the API as Bearer only.
+tests/fixtures/workspace-manager-hosts.yaml pins this to workspace-manager's
+internal/provider/github/github.go and internal/provider/gitlab/gitlab.go.
+An instance of another kind, or one that is no provider instance, has none.
+Emits JSON {<instance>: <spec>}.
+Usage: include "agent-platform.workspaceManager.egressPolicies" . | fromJson
+*/}}
+{{- define "agent-platform.workspaceManager.egressPolicies" -}}
+{{- $out := dict -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" . "name" "kagent") -}}
+{{- $releasable := (include "agent-platform.muster.credentialProvider" . | fromJson).releasable | default dict -}}
+{{- $authority := dig "muster" "credentialProvider" "authority" "muster.giantswarm.io" (.Values.muster | default dict) -}}
+{{- $wm := index .Values "workspace-manager" | default dict -}}
+{{- range $instance := ($wm.providers | default list) -}}
+{{- $name := toString $instance.name -}}
+{{- $kind := toString $instance.kind -}}
+{{- if and (hasKey $releasable $name) (has $kind (list "github" "gitlab")) -}}
+{{- $v := $instance.values | default dict -}}
+{{- $auth := dict -}}
+{{- range $use, $scheme := dict "git" "Basic " "api" "Bearer " -}}
+{{- $_ := set $auth $use (dict "header" "Authorization" "prefix" $scheme "credentialProvider" (dict "name" $authority "path" (printf "%s/%s" $name $use))) -}}
+{{- end -}}
+{{- $webURL := trimSuffix "/" (toString ($v.url | default (printf "https://%s.com" $kind))) -}}
+{{- $web := urlParse $webURL -}}
+{{- $apiURL := trimSuffix "/" (toString ($v.apiURL | default "")) -}}
+{{- if not $apiURL -}}
+{{- if eq $kind "gitlab" -}}{{- $apiURL = printf "%s/api/v4" $webURL -}}
+{{- else if eq $web.host "github.com" -}}{{- $apiURL = "https://api.github.com" -}}
+{{- else -}}{{- $apiURL = printf "%s/api/v3" $webURL -}}{{- end -}}
+{{- end -}}
+{{- $api := urlParse $apiURL -}}
+{{- $git := dict "origin" (lower (printf "%s://%s" $web.scheme $web.host)) "authentication" $auth.git -}}
+{{- $destinations := list $git -}}
+{{- if ne $api.host $web.host -}}
+{{- $destinations = append $destinations (dict "origin" (lower (printf "%s://%s" $api.scheme $api.host)) "authentication" $auth.api) -}}
+{{- else if eq $kind "gitlab" -}}
+{{- $prefix := printf "%s/" (trimSuffix "/" (dir (clean (printf "/%s" $api.path)))) -}}
+{{- $_ := set $git "overrides" (list (dict "match" (dict "path" (dict "prefix" $prefix)) "authentication" $auth.api)) -}}
+{{- end -}}
+{{- if and (eq $kind "github") (eq $web.scheme "https") (eq $web.host "github.com") (eq $api.scheme "https") (eq $api.host "api.github.com") -}}
+{{- $destinations = append $destinations (dict "origin" "https://uploads.github.com" "authentication" $auth.api) -}}
+{{- end -}}
+{{- $_ := set $out $name (dict "destinations" $destinations) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
+{{/*
+The platform's EgressPolicies, keyed by name, each value kagent's EgressPolicy
+spec: the derived ones under the installation's egressPolicies, where an entry
+replaces the derived one of its name and false removes it. Derived: chatgpt,
+https://chatgpt.com with the Authorization header served by muster's credential
+provider under the Codex backend's path (agent-platform.chatgpt.personalLogin),
+and one per workspace provider instance with sign-in, named after it, the
+forge's hosts as the person (agent-platform.workspaceManager.egressPolicies);
+an instance named chatgpt beside the ChatGPT login fails the render.
+Emits JSON {<name>: <spec>}.
+Usage: include "agent-platform.egressPolicies" . | fromJson
+*/}}
+{{- define "agent-platform.egressPolicies" -}}
+{{- $policies := dict -}}
+{{- with (include "agent-platform.chatgpt.personalLogin" . | fromJson).egress -}}
+{{- $codex := dict "match" (dict "path" (dict "prefix" .pathPrefix)) "authentication" (dict "header" "Authorization" "prefix" "Bearer " "credentialProvider" (dict "name" .authority "path" .path)) -}}
+{{- $_ := set $policies "chatgpt" (dict "destinations" (list (dict "origin" .origin "overrides" (list $codex)))) -}}
+{{- end -}}
+{{- range $name, $spec := (include "agent-platform.workspaceManager.egressPolicies" . | fromJson) -}}
+{{- if hasKey $policies $name -}}
+{{- fail (printf "workspace-manager.providers instance %s has the name of the derived EgressPolicy %s: rename the instance" $name $name) -}}
+{{- end -}}
+{{- $_ := set $policies $name $spec -}}
+{{- end -}}
+{{- $own := dict -}}
+{{- range $name, $spec := (.Values.egressPolicies | default dict) -}}
+{{- if kindIs "bool" $spec -}}
+{{- if $spec -}}
+{{- fail (printf "egressPolicies.%s is true, which is no EgressPolicy spec: set its spec, or false to remove the derived policy" $name) -}}
+{{- end -}}
+{{- $_ := unset $policies $name -}}
+{{- else -}}
+{{- $_ := set $own $name $spec -}}
+{{- end -}}
+{{- end -}}
+{{- include "agent-platform.validateObjectMap" (dict "key" "egressPolicies" "kind" "EgressPolicy" "map" $own) -}}
+{{- range $name, $spec := $own -}}
+{{- $_ := set $policies $name $spec -}}
+{{- end -}}
+{{- toJson $policies -}}
+{{- end -}}
+
+{{/*
+The first muster release with the ChatGPT provider App that files the
+person's grant (giantswarm/muster#1639, giantswarm/muster#1653). One line, no
+comment inside the define.
+*/}}
 {{- define "agent-platform.muster.chatgptAppFloor" -}}5.52.5{{- end -}}
 {{/*
 The guards of the workspace-manager's provider authorization, while workspaces
@@ -3833,6 +3946,14 @@ line refused. One line, no comment inside the define.
 {{- define "agent-platform.agentManager.agentChartV3Floor" -}}4.1.0-rc.1{{- end -}}
 
 {{/*
+The first agent-manager whose migrate has the Generic chart 2.x or 3.x -> 4.x
+hop (giantswarm/agent-manager#710): it calls kagent.api.v1 and composes every
+agent for chart 4.x, the Agent of kagent 2. Unset, the 4.x line, the only one
+this chart renders, is refused. One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.agentManager.agentChartV4Floor" -}}5.0.0-rc.94{{- end -}}
+
+{{/*
 The tag of agent-manager's image the connectivity chart's migrate run starts
 (agentManager.migration.image.tag): an own tag stands, else the floor of
 components.agent-manager.versionRange, the agent-manager release this chart
@@ -3852,9 +3973,10 @@ on) starts an agent-manager release: a tag
 (agent-platform.agentManager.migrationImageTag) must exist, and while
 agent-manager.agentChart.semver or agentManager.migration.preflightSemver
 selects agent chart 3.x it is a release version at or above
-agent-platform.agentManager.agentChartV3Floor, a release candidate of it
-included (as agent-platform.componentFloorAtLeast reads it): an older migrate has no
-2.x -> 3.x hop and would read the 3.x range as a path it does not know.
+agent-platform.agentManager.agentChartV3Floor, and 4.x at or above
+agent-platform.agentManager.agentChartV4Floor (as
+agent-platform.componentFloorAtLeast reads release candidates and branch builds): an older migrate has no
+hop to that line and would read its range as a path it does not know.
 Emits nothing; fails naming the key and the fix.
 */}}
 {{- define "agent-platform.validateMigrationImage" -}}
@@ -3866,15 +3988,20 @@ Emits nothing; fails naming the key and the fix.
 {{- end -}}
 {{- $line := dig "agentChart" "semver" "2.x" (index .Values "agent-manager" | default dict) | toString -}}
 {{- $pre := dig "preflightSemver" "" $m | toString -}}
-{{- $v3 := has "3" (include "agent-platform.agentChart.majors" $line | fromJsonArray) -}}
-{{- if and $pre (has "3" (include "agent-platform.agentChart.majors" $pre | fromJsonArray)) -}}{{- $v3 = true -}}{{- end -}}
+{{- $majors := include "agent-platform.agentChart.majors" $line | fromJsonArray -}}
+{{- if $pre -}}{{- $majors = concat $majors (include "agent-platform.agentChart.majors" $pre | fromJsonArray) -}}{{- end -}}
+{{- $v3 := or (has "3" $majors) (has "4" $majors) -}}
 {{- $floor := include "agent-platform.agentManager.agentChartV3Floor" . -}}
+{{- if has "4" $majors -}}{{- $floor = include "agent-platform.agentManager.agentChartV4Floor" . | default $floor -}}{{- end -}}
 {{- if and $v3 $floor -}}
 {{- if not (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$" $tag) -}}
-{{- fail (printf "agentManager.migration.image.tag %q is not a release version, and agent chart 3.x (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q) needs a migrate run at %s or later: leave the tag empty (the floor of components.agent-manager.versionRange) or name a release" $tag $line $pre $floor) -}}
+{{- fail (printf "agentManager.migration.image.tag %q is not a release version, and agent chart 3.x or later (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q) needs a migrate run at %s or later: leave the tag empty (the floor of components.agent-manager.versionRange) or name a release" $tag $line $pre $floor) -}}
 {{- end -}}
-{{- if lt ((semver (regexReplaceAll "-.*$" $tag "")).Compare (semver $floor)) 0 -}}
-{{- fail (printf "agentManager.migration.image.tag %q is below agent-platform.agentManager.agentChartV3Floor %s while agent chart 3.x is selected (agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q): that release's migrate has no 2.x -> 3.x hop; leave the tag empty (the floor of components.agent-manager.versionRange) or name %s or later" $tag $floor $line $pre $floor) -}}
+{{- $have := $tag -}}
+{{- $channel := and (not (dig "image" "tag" "" $m)) (dig "agent-manager" "semverFilter" "" .Values.components) -}}
+{{- if or (not (contains "-" $floor)) $channel (regexMatch "-r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" $tag) -}}{{- $have = regexReplaceAll "-.*$" $tag "" -}}{{- end -}}
+{{- if lt ((semver $have).Compare (semver $floor)) 0 -}}
+{{- fail (printf "agentManager.migration.image.tag %q is below the floor %s of the selected agent chart line (agent-platform.agentManager.agentChartV3Floor for 3.x, agentChartV4Floor for 4.x; agent-manager.agentChart.semver %q, agentManager.migration.preflightSemver %q): that release's migrate has no hop to that line; leave the tag empty (the floor of components.agent-manager.versionRange) or name %s or later" $tag $floor $line $pre $floor) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -4073,61 +4200,71 @@ read as the lower major. Takes a dict: range, major (the one major found).
 {{- end -}}
 
 {{/*
-The agent chart line (agent-manager.agentChart.semver) moves to 3.x only
-together with what makes that safe: agent chart 3.0 removes
-muster.requireApproval, which agent-manager's migrate rewrites to
-`default: Ask` from agent-platform.agentManager.agentChartV3Floor, and muster
-enforces `default: Ask` from agent-platform.muster.agentApprovalFloor with
-agent-manager binding it (agent-manager.muster.toolApproval, derived on from
-those floors). The same range reaches the agent-platform-operator, which moves
-every organization's chart source at once, and the migrate run; the default
-agent's range (components.default-agent.versionRange) moves with it. A range
-spanning majors, or admitting no release version, is refused, decided as
-migrate decides it (agent-platform.agentChart.majors); while the two floors
-are unset every 3.x line is refused. Checked whether or not agent-manager
-is on: the range reaches the operator either way. Emits nothing; fails naming
-the key and the fix.
+The agent chart line (agent-manager.agentChart.semver) is 4.x, the line that
+renders the Agent of kagent 2, from an agent-manager at
+agent-platform.agentManager.agentChartV4Floor. 4.x is on the 3.x values
+contract: muster.requireApproval is gone, agent-manager's migrate rewrites it
+to `default: Ask` (agent-platform.agentManager.agentChartV3Floor), and while
+muster is a component it enforces `default: Ask` from
+agent-platform.muster.agentApprovalFloor with agent-manager binding it
+(agent-manager.muster.toolApproval, derived on from those floors). Without
+muster an agent has no muster binding, so nothing asks there; kagent's own
+requireApproval on a direct server binding (extraTools) still pauses. The same
+range reaches the agent-platform-operator, which moves every organization's
+chart source at once, and the migrate run; the default agent's range
+(components.default-agent.versionRange) moves with it. A range spanning
+majors, or admitting no release version, is refused, decided as migrate
+decides it (agent-platform.agentChart.majors); while a floor is unset the line
+is refused. Checked whether or not agent-manager is on: the range reaches the
+operator either way. Emits nothing; fails naming the key and the fix.
 */}}
 {{- define "agent-platform.validateAgentChartLine" -}}
 {{- $am := index .Values "agent-manager" | default dict -}}
 {{- $range := dig "agentChart" "semver" "2.x" $am | toString -}}
 {{- if not (and (regexMatch "^[\\s0-9A-Za-z.<>=!~^*|,+-]+$" $range) (regexMatch "[0-9]" $range) (not (regexMatch "(^|[\\s|,<>=~^])[A-Za-uwyzA-WYZ]" $range))) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q is not a semver range: name the line as a range of one major (\">=2.6.0 <3.0.0\")" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q is not a semver range: name the line as a range of one major (\">=4.0.0 <5.0.0\")" $range) -}}
 {{- end -}}
 {{- $majors := include "agent-platform.agentChart.majors" $range | fromJsonArray -}}
 {{- if and (le (len $majors) 1) (include "agent-platform.agentChart.beyondProbes" $range) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q admits an agent chart major of 100 or more, which this chart, agent-manager's migrate and the agent-platform-operator do not read: name the line as a range of one major below 100 (\">=3.0.0 <4.0.0\")" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q admits an agent chart major of 100 or more, which this chart, agent-manager's migrate and the agent-platform-operator do not read: name the line as a range of one major below 100 (\">=4.0.0 <5.0.0\")" $range) -}}
 {{- end -}}
 {{- if not $majors -}}
-{{- fail (printf "agent-manager.agentChart.semver %q admits no release version of the agent chart: name the line as a range of one major (\">=2.6.0 <3.0.0\"; \">=3.0.0 <4.0.0\" once it may move), never a pre-release alone" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q admits no release version of the agent chart: name the line as a range of one major (\">=4.0.0 <5.0.0\"), never a pre-release alone" $range) -}}
 {{- end -}}
 {{- if gt (len $majors) 1 -}}
 {{- $shown := join ", " $majors -}}
 {{- if gt (len $majors) 5 -}}{{- $shown = printf "%s, …" (join ", " (slice $majors 0 5)) -}}{{- end -}}
-{{- fail (printf "agent-manager.agentChart.semver %q admits agent chart majors %s: agent-manager's migrate moves an installation's agents to exactly one major; bound the range below the next major (\">=3.0.0 <4.0.0\", or a 2.x range)" $range $shown) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q admits agent chart majors %s: agent-manager's migrate moves an installation's agents to exactly one major; bound the range below the next major (\">=4.0.0 <5.0.0\")" $range $shown) -}}
 {{- end -}}
 {{- $major := first $majors -}}
 {{- with include "agent-platform.agentChart.nextMajorPreRelease" (dict "range" $range "major" $major) -}}
 {{- fail (printf "agent-manager.agentChart.semver %q admits %s, a pre-release of the next agent chart major: Flux would serve it under a range read as %s.x; bound it below %d.0.0-0" $range . $major (add1 (atoi $major))) -}}
 {{- end -}}
-{{- if not (has $major (list "2" "3")) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q selects agent chart %s.x: this chart renders agents of the 2.x and 3.x lines only" $range $major) -}}
+{{- if ne $major "4" -}}
+{{- fail (printf "agent-manager.agentChart.semver %q selects agent chart %s.x: this chart runs kagent 2, whose Agent only the 4.x line renders (spec.template.inline); name a 4.x range (\">=4.0.0 <5.0.0\")" $range $major) -}}
 {{- end -}}
-{{- if eq $major "3" -}}
+{{- $k2Floor := include "agent-platform.agentManager.agentChartV4Floor" . -}}
+{{- if not $k2Floor -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, the Agent of kagent 2: the agent-manager that composes it (agent-platform.agentManager.agentChartV4Floor, giantswarm/agent-manager#710) is not released yet" $range) -}}
+{{- end -}}
+{{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $k2Floor)) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 4.x, but components.agent-manager.versionRange %q admits a release below %s: an earlier agent-manager calls no kagent.api.v1, writes 2.x values and its migrate has no hop to 4.x; move components.agent-manager.versionRange to %s or later" $range (dig "agent-manager" "versionRange" "" .Values.components) $k2Floor $k2Floor) -}}
+{{- end -}}
+{{- if and (has $major (list "3" "4")) (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) -}}
 {{- $amFloor := include "agent-platform.agentManager.agentChartV3Floor" . -}}
 {{- $musterFloor := include "agent-platform.muster.agentApprovalFloor" . -}}
 {{- if not (and $amFloor $musterFloor) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, which removes muster.requireApproval: this chart does not know yet which releases make that safe — the agent-manager whose migrate rewrites requireApproval to default: Ask (agent-platform.agentManager.agentChartV3Floor) and the muster that enforces default: Ask (agent-platform.muster.agentApprovalFloor) are unset; keep the 2.x line until a platform release sets them" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, which removes muster.requireApproval: this chart does not know yet which releases make that safe — the agent-manager whose migrate rewrites requireApproval to default: Ask (agent-platform.agentManager.agentChartV3Floor) and the muster that enforces default: Ask (agent-platform.muster.agentApprovalFloor) are unset; a platform release sets them" $range) -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" $amFloor)) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, but components.agent-manager.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, and only agent-manager %s's migrate rewrites it to default: Ask before it moves a namespace's chart source; move components.agent-manager.versionRange to %s or later in the same change" $range (dig "agent-manager" "versionRange" "" .Values.components) $amFloor $amFloor $amFloor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.agent-manager.versionRange %q admits a release below %s: agent chart 3.0 removes muster.requireApproval, and only agent-manager %s's migrate rewrites it to default: Ask before it moves a namespace's chart source; move components.agent-manager.versionRange to %s or later in the same change" $range (dig "agent-manager" "versionRange" "" .Values.components) $amFloor $amFloor $amFloor) -}}
 {{- end -}}
 {{- if not (and (include "agent-platform.componentEnabled" (dict "root" . "name" "muster")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "muster" "version" $musterFloor))) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, but muster is off or components.muster.versionRange %q admits a release below %s: chart 3.0 replaces muster.requireApproval with default: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but components.muster.versionRange %q admits a release below %s: chart 3.0 replaces muster.requireApproval with default: Ask, which only muster %s enforces; move components.muster.versionRange to %s or later in the same change" $range (dig "muster" "versionRange" "" .Values.components) $musterFloor $musterFloor $musterFloor) -}}
 {{- end -}}
 {{- $ownTa := dig "muster" "toolApproval" "enabled" nil $am -}}
 {{- if and (not (kindIs "invalid" $ownTa)) (not $ownTa) -}}
-{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x, but agent-manager.muster.toolApproval.enabled is false: an agent migrated from muster.requireApproval to default: Ask would start no Session (agent-manager refuses settings it does not bind); leave the key unset" $range) -}}
+{{- fail (printf "agent-manager.agentChart.semver %q moves the agents to agent chart 3.x or later, but agent-manager.muster.toolApproval.enabled is false: an agent migrated from muster.requireApproval to default: Ask would start no Session (agent-manager refuses settings it does not bind); leave the key unset" $range) -}}
 {{- end -}}
 {{- end -}}
 {{- if include "agent-platform.componentEnabled" (dict "root" . "name" "default-agent") -}}
@@ -4135,7 +4272,7 @@ the key and the fix.
 {{- if $da -}}
 {{- $daMajors := include "agent-platform.agentChart.majors" $da | fromJsonArray -}}
 {{- if ne (toJson $daMajors) (toJson $majors) -}}
-{{- fail (printf "components.default-agent.versionRange %q and agent-manager.agentChart.semver %q select different agent chart majors (%s and %s): the default agent is a release of the same chart and moves with the line (\">=3.0.0 <4.0.0\" for both, or a 2.x range for both)" $da $range (join ", " $daMajors) $major) -}}
+{{- fail (printf "components.default-agent.versionRange %q and agent-manager.agentChart.semver %q select different agent chart majors (%s and %s): the default agent is a release of the same chart and moves with the line (\">=4.0.0 <5.0.0\" for both)" $da $range (join ", " $daMajors) $major) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -4157,17 +4294,6 @@ must admit only releases that do. Emits nothing; fails naming the key and the fi
 {{- end -}}
 {{- end -}}
 {{- end -}}
-
-{{/*
-The first release of the kagent line (giantswarm/kagent-upstream) whose chart
-takes controller.session.admission.jwt: the jwt Session admission a create
-that names a volume source passes with the workspace-manager's grant. An
-earlier chart ignores the block, so with the admission derived (below) every
-Session naming a workspace volume would be refused: the render fails under
-that floor (agent-platform.validateSessionAdmission). One line, no comment
-inside the define.
-*/}}
-{{- define "agent-platform.kagent.sessionAdmissionFloor" -}}1.6.0{{- end -}}
 
 {{/*
 The workspace-manager's key set as kagent's controller reads it in-cluster:
@@ -4218,13 +4344,13 @@ Usage: include "agent-platform.kagent.sessionAdmission" . | fromJson
 {{- $key := include "agent-platform.workspaceManager.grantSigningKey" . | fromJson -}}
 {{- if $key.name -}}
 {{- $wm := index .Values "workspace-manager" | default dict -}}
-{{- $own := dig "controller" "session" "admission" "jwt" dict (.Values.kagent | default dict) | default dict -}}
-{{- $derived := dict "jwksURL" (include "agent-platform.workspaceManager.jwksURL" .) "issuer" (include "agent-platform.workspaceManager.baseURL" .) "audience" (toString (dig "grant" "audience" "kagent" $wm)) -}}
+{{- $own := dig "config" "sessions" "admission" "jwt" dict (.Values.kagent | default dict) | default dict -}}
+{{- $derived := dict "jwksUrl" (include "agent-platform.workspaceManager.jwksURL" .) "issuer" (include "agent-platform.workspaceManager.baseURL" .) "audience" (toString (dig "grant" "audience" "kagent" $wm)) -}}
 {{- range $k, $v := $derived -}}
 {{- $_ := set $out $k (toString (dig $k "" $own) | default $v) -}}
 {{- end -}}
-{{- if eq $out.jwksURL $derived.jwksURL -}}
-{{- $_ := set $out "allowHTTP" (dig "allowHTTP" true $own) -}}
+{{- if eq $out.jwksUrl $derived.jwksUrl -}}
+{{- $_ := set $out "allowHttp" (dig "allowHttp" true $own) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -4234,16 +4360,13 @@ Usage: include "agent-platform.kagent.sessionAdmission" . | fromJson
 {{/*
 The guards of kagent's jwt Session admission, run while the kagent component
 renders (agent-platform.componentDerivedValues):
-- with the admission derived, the kagent range's floor is at least
-  agent-platform.kagent.sessionAdmissionFloor, the first chart that takes the
-  block (an earlier one ignores it and refuses every Session naming a volume);
 - with the admission derived, the grants have an issuer: workspace-manager
   .oauth.baseURL or global.domain (the manager refuses to start without one);
 - with the admission derived, kagent.controller.auth.userIdClaim is email, the
   claim the workspace-manager names the person by in every grant's sub, which
   the controller compares with the caller that claim derives: another claim
   admits nobody;
-- without it, an own kagent.controller.session.admission.jwt names all three
+- without it, an own kagent.config.sessions.admission.jwt names all three
   of jwksURL, issuer and audience or none: the kagent chart refuses a part.
 Emits nothing; fails naming the key and the fix.
 */}}
@@ -4251,12 +4374,6 @@ Emits nothing; fails naming the key and the fix.
 {{- $adm := include "agent-platform.kagent.sessionAdmission" . | fromJson -}}
 {{- $kagent := .Values.kagent | default dict -}}
 {{- if $adm -}}
-{{- $floor := include "agent-platform.kagent.sessionAdmissionFloor" . -}}
-{{- $range := dig "kagent" "versionRange" "" .Values.components -}}
-{{- $have := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" $range | default "0.0.0") "" -}}
-{{- if lt ((semver $have).Compare (semver $floor)) 0 -}}
-{{- fail (printf "components.kagent.versionRange %q admits a kagent release below %s, the first whose chart takes controller.session.admission.jwt: with workspaces.enabled and a grant signing key this chart derives kagent's jwt Session admission (the workspace-manager's key set, issuer and audience) onto the kagent release, which an earlier chart ignores, so every Session naming a workspace volume would be refused — move the floor to %s or later" $range $floor $floor) -}}
-{{- end -}}
 {{- if not $adm.issuer -}}
 {{- fail "kagent's Session admission has no issuer: the workspace-manager names its base URL as every grant's iss and refuses to start without one — set global.domain (the base URL is then https://<workspace-manager.fullnameOverride>.<global.domain>) or workspace-manager.oauth.baseURL" -}}
 {{- end -}}
@@ -4265,11 +4382,11 @@ Emits nothing; fails naming the key and the fix.
 {{- fail (printf "kagent.controller.auth.userIdClaim is %q but the workspace-manager's grant names the person by email (its sub), which kagent's Session admission compares with the caller that claim derives, so a Session with a workspace would admit nobody: with workspaces.enabled and a grant signing key keep the chart's email" $claim) -}}
 {{- end -}}
 {{- else -}}
-{{- $own := dig "controller" "session" "admission" "jwt" dict $kagent | default dict -}}
+{{- $own := dig "config" "sessions" "admission" "jwt" dict $kagent | default dict -}}
 {{- $set := list -}}
-{{- range $k := list "jwksURL" "issuer" "audience" -}}{{- if toString (dig $k "" $own) -}}{{- $set = append $set $k -}}{{- end -}}{{- end -}}
+{{- range $k := list "jwksUrl" "issuer" "audience" -}}{{- if toString (dig $k "" $own) -}}{{- $set = append $set $k -}}{{- end -}}{{- end -}}
 {{- if and $set (ne (len $set) 3) -}}
-{{- fail (printf "kagent.controller.session.admission.jwt sets %s but the kagent chart needs jwksURL, issuer and audience together; this chart derives the three from the workspace-manager with workspaces.enabled and a grant signing key, and fills what the block leaves unset only then — set all three, or none" (join ", " $set)) -}}
+{{- fail (printf "kagent.config.sessions.admission.jwt sets %s but the kagent controller needs jwksUrl, issuer and audience together; this chart derives the three from the workspace-manager with workspaces.enabled and a grant signing key, and fills what the block leaves unset only then — set all three, or none" (join ", " $set)) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -4324,35 +4441,29 @@ Usage: include "agent-platform.omitPath" (dict "vals" $vals "path" "a.b")
 {{- end -}}
 
 {{/*
-Where Agent Substrate's control-plane database lives: "bundled" (the substrate
-chart's single-instance StatefulSet — substrate.postgres.enabled true, or `auto`
-while neither of the other two applies), "external" (an explicit
-substrate.postgres.readWriteConnectionString, or substrate.postgres.connectionStringSecretRef
-naming a Secret that holds one), "cnpg" (the platform's CNPG Cluster,
-postgres.enabled, through the postgres.databases entry postgres.substrateDatabase
-names and its derived Secret),
-or "" when none of the three holds (substrate.postgres.enabled false without a
-Cluster or a connection string) — which validateSubstrate refuses. The
-connectivity chart carries the same helper and resolves `auto` the same way.
+Where Agent Substrate's control-plane database lives: "cnpg" (the platform's
+CNPG Cluster, postgres.enabled, through the postgres.databases entry
+postgres.substrateDatabase names and its derived Secret), "external"
+(substrate.postgres.readWriteConnectionStringSecretRef names a Secret), or ""
+when neither holds, which validateSubstrate refuses: the Substrate chart deploys
+no PostgreSQL. The keys of the earlier chart's bundled and DSN shapes fail the
+render. The connectivity chart carries the same helper.
 Usage: include "agent-platform.substrate.postgresMode" .
 */}}
 {{- define "agent-platform.substrate.postgresMode" -}}
 {{- $sub := .Values.substrate | default dict -}}
-{{- $bundled := dig "postgres" "enabled" "auto" $sub | toString -}}
-{{- if dig "postgres" "connectionString" "" $sub -}}
-{{- fail "substrate.postgres.connectionString is gone from the Substrate chart since 1.6.0, which reads substrate.postgres.readWriteConnectionString (and ownerConnectionString, defaulting to it): rename the key" -}}
+{{- $pg := dig "postgres" dict $sub | default dict -}}
+{{- if eq (toString (dig "enabled" "" $pg)) "true" -}}
+{{- fail "substrate.postgres.enabled is true, but the Substrate chart deploys no PostgreSQL: run Substrate on the platform's CloudNativePG database (postgres.enabled with the postgres.databases entry postgres.substrateDatabase names), or name an external database in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef" -}}
 {{- end -}}
-{{- $conn := dig "postgres" "readWriteConnectionString" "" $sub -}}
-{{- $ref := dig "postgres" "connectionStringSecretRef" dict $sub -}}
-{{- $refOn := or (dig "enabled" false $ref) (dig "name" "" $ref) -}}
+{{- range $k := list "connectionString" "readWriteConnectionString" "connectionStringSecretRef" -}}
+{{- if dig $k "" $pg -}}
+{{- fail (printf "substrate.postgres.%s is gone from the Substrate chart, which reads each login's connection string from a Secret: name them in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef ({name, key})" $k) -}}
+{{- end -}}
+{{- end -}}
 {{- $cnpg := and .Values.postgres.enabled (ne (dig "databases" (include "agent-platform.substrate.databaseKey" .) "enabled" true .Values.postgres) false) -}}
-{{- if not (has $bundled (list "auto" "true" "false")) -}}
-{{- fail (printf "substrate.postgres.enabled must be one of auto, true, false (got %s)" $bundled) -}}
-{{- end -}}
-{{- if or (eq $bundled "true") (and (eq $bundled "auto") (not $conn) (not $cnpg) (not $refOn)) -}}bundled
-{{- else if $conn -}}external
-{{- else if $cnpg -}}cnpg
-{{- else if $refOn -}}external
+{{- if $cnpg -}}cnpg
+{{- else if dig "name" "" (get $pg "readWriteConnectionStringSecretRef" | default dict) -}}external
 {{- end -}}
 {{- end -}}
 
@@ -4511,7 +4622,7 @@ snapshotLocation agreeing with the derived one.
 {{- $mode := include "agent-platform.substrateStore.mode" . -}}
 {{- if $xp.enabled -}}
 {{- if not (has $xp.provider (list "aws" "capz")) -}}
-{{- fail (printf "kagent.harness.snapshotStore.crossplane.provider=%s is not supported; the chart provisions the snapshot store on aws (S3 + IRSA) and capz (Azure Blob behind the s3proxy façade, Workload Identity) — elsewhere name the store in kagent.harness.snapshotLocation and its access in substrate.atelet.extraEnv / substrate.ateApiServer.extraEnv, or front an Azure Blob account provisioned by hand with kagent.harness.snapshotStore.s3proxy" $xp.provider) -}}
+{{- fail (printf "kagent.harness.snapshotStore.crossplane.provider=%s is not supported; the chart provisions the snapshot store on aws (S3 + IRSA) and capz (Azure Blob behind the s3proxy façade, Workload Identity) — elsewhere name the store in kagent.harness.snapshotLocation and its access in substrate.objectStorePlugin.extraEnv, or front an Azure Blob account provisioned by hand with kagent.harness.snapshotStore.s3proxy" $xp.provider) -}}
 {{- end -}}
 {{- range $k := list "providerConfigRef" "region" -}}
 {{- if not (index $xp $k) -}}
@@ -4633,11 +4744,12 @@ run it.
     nor kagent.harness.snapshotStore.crossplane: the platform Harness's
     snapshotPolicy.location is the installation's snapshot store — an S3 bucket
     on CAPA with IRSA (the store block provisions it), an S3-compatible store
-    with its endpoint in substrate.atelet.extraEnv, a lab's in-cluster store —
-    and has no default.
-  * Substrate on with no control-plane database: neither the bundled
-    StatefulSet, nor an explicit readWriteConnectionString, nor the platform's CNPG
-    Cluster with the postgres.databases entry postgres.substrateDatabase names.
+    with its endpoint in substrate.objectStorePlugin.extraEnv, a lab's
+    in-cluster store — and has no default.
+  * Substrate on with no control-plane database: neither an external
+    database's Secret (substrate.postgres.readWriteConnectionStringSecretRef)
+    nor the platform's CNPG Cluster with the postgres.databases entry
+    postgres.substrateDatabase names.
   * Substrate on the platform's CNPG Cluster with postgres.substrateDatabase
     naming no postgres.databases entry.
   * Substrate on under a LIVE render (the Helm CLI, --dry-run=server,
@@ -4663,13 +4775,13 @@ run it.
 {{- fail "components.substrate.enabled is true but components.substrate-crds.enabled is not: the substrate chart's WorkerPool, SandboxConfig and CSIDriverConfig objects need the ate.dev CRDs the substrate-crds chart renders; turn both on" -}}
 {{- end -}}
 {{- if and $kagent (not (include "agent-platform.kagent.snapshotLocation" .)) -}}
-{{- fail "kagent.harness.snapshotLocation is required when components.kagent is on: the Substrate snapshot location the platform Harness writes the actors' snapshots to (snapshotPolicy.location), an object-store URL such as s3://<bucket>/<prefix> — the installation's S3 bucket (IRSA on CAPA; kagent.harness.snapshotStore.crossplane provisions it and derives the location), an S3-compatible store with its endpoint and credentials in substrate.atelet.extraEnv, or a lab's in-cluster store (substrate.rustfs.enabled: true, s3://ate-snapshots/<prefix>)" -}}
+{{- fail "kagent.harness.snapshotLocation is required when components.kagent is on: the Substrate snapshot location the platform Harness writes the actors' snapshots to (snapshotPolicy.location), an object-store URL such as s3://<bucket>/<prefix> — the installation's S3 bucket (IRSA on CAPA; kagent.harness.snapshotStore.crossplane provisions it and derives the location), an S3-compatible store with its endpoint and credentials in substrate.objectStorePlugin.extraEnv, or a lab's in-cluster store (substrate.rustfs.enabled: true, s3://ate-snapshots/<prefix>)" -}}
 {{- end -}}
 {{- if $substrate -}}
 {{- include "agent-platform.substrate.validateRange" . -}}
 {{- end -}}
 {{- if and $substrate (not (include "agent-platform.substrate.postgresMode" .)) -}}
-{{- fail "components.substrate is on but Agent Substrate's control plane has no database: turn postgres.enabled on (the platform's CNPG Cluster; the postgres.databases entry postgres.substrateDatabase names renders the Database and the connectivity release derives the connection Secret), or substrate.postgres.enabled (the chart's bundled single-instance StatefulSet, a lab's shape), or name an external database in substrate.postgres.connectionStringSecretRef (a Secret in ate-system holding the connection string) or substrate.postgres.readWriteConnectionString" -}}
+{{- fail "components.substrate is on but Agent Substrate's control plane has no database, and the Substrate chart deploys none: turn postgres.enabled on (the platform's CNPG Cluster; the postgres.databases entry postgres.substrateDatabase names renders the Database and the connectivity release derives the connection Secret), or name an external database in substrate.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef (Secrets in ate-system holding the connection strings)" -}}
 {{- end -}}
 {{- if and $substrate (eq (include "agent-platform.substrate.postgresMode" .) "cnpg") -}}
 {{- include "agent-platform.substrate.validateDatabaseKey" . -}}
@@ -4725,17 +4837,17 @@ Usage: include "agent-platform.substrate.pinnedVersion" $root
 {{- $range := dig "substrate" "versionRange" "" .Values.components -}}
 {{- $floor := include "agent-platform.semverRangeFloor" $range -}}
 {{- if not $floor -}}
-{{- fail (printf "components.substrate.versionRange %q has no floor: the Substrate worker image the kagent WorkerPool runs (ateom-gvisor) is derived from the range's floor, so the range is one exact version or `>=X.Y.Z <X.(Y+1).0` (giantswarm/agent-platform#466)" $range) -}}
+{{- fail (printf "components.substrate.versionRange %q has no floor: the Substrate worker image the kagent WorkerPool runs (ateworker-gvisor) is derived from the range's floor, so the range is one exact version or `>=X.Y.Z <X.(Y+1).0` (giantswarm/agent-platform#466)" $range) -}}
 {{- end -}}
 {{- $floor -}}
 {{- end -}}
 
 {{/*
 The gVisor worker image of the Substrate release this chart pins:
-<substrate.image.registry>/<substrate.image.repository>/ateom-gvisor:<agent-platform.substrate.pinnedVersion>
+<substrate.image.registry>/<substrate.image.repository>/ateworker-gvisor:<agent-platform.substrate.pinnedVersion>
 — the registry and repository the substrate block names for the control
 plane's images (a mirror sets them there, once, for both), the tag the
-atelet's. Every release of the line publishes atelet and ateom-gvisor under
+atelet's. Every release of the line publishes atelet and ateworker-gvisor under
 the same tag.
 Usage: include "agent-platform.substrate.workerImage" $root
 */}}
@@ -4743,7 +4855,7 @@ Usage: include "agent-platform.substrate.workerImage" $root
 {{- $image := dig "image" (dict) (.Values.substrate | default dict) -}}
 {{- $registry := dig "registry" "gsoci.azurecr.io" $image -}}
 {{- $repository := dig "repository" "giantswarm/substrate" $image -}}
-{{- printf "%s/%s/ateom-gvisor:%s" (trimSuffix "/" $registry) (trimAll "/" $repository) (include "agent-platform.substrate.pinnedVersion" .) -}}
+{{- printf "%s/%s/ateworker-gvisor:%s" (trimSuffix "/" $registry) (trimAll "/" $repository) (include "agent-platform.substrate.pinnedVersion" .) -}}
 {{- end -}}
 
 {{/*
@@ -4781,7 +4893,7 @@ agent-platform.validateSubstrate while components.substrate is on.
 {{- end -}}
 {{- end -}}
 {{- if not $ok -}}
-{{- fail (printf "components.substrate.versionRange %q does not confine one Substrate release and its patches: the kagent WorkerPool's worker image (ateom-gvisor) follows the range's floor, the atelet follows the release Flux resolves, and only a minor of the line changes the runtime contract the two share — so the range is one exact version (1.0.0) or a floor with the ceiling of its own minor and no -0 bound (>=1.0.0 <1.1.0 — a -0 anywhere makes Flux evaluate the line's dev builds against the range); a worker and an atelet of different contracts boot no golden actor (giantswarm/agent-platform#466)" $range) -}}
+{{- fail (printf "components.substrate.versionRange %q does not confine one Substrate release and its patches: the kagent WorkerPool's worker image (ateworker-gvisor) follows the range's floor, the atelet follows the release Flux resolves, and only a minor of the line changes the runtime contract the two share — so the range is one exact version (1.0.0) or a floor with the ceiling of its own minor and no -0 bound (>=1.0.0 <1.1.0 — a -0 anywhere makes Flux evaluate the line's dev builds against the range); a worker and an atelet of different contracts boot no golden actor (giantswarm/agent-platform#466)" $range) -}}
 {{- end -}}
 {{- end -}}
 
@@ -4902,41 +5014,28 @@ inside the define.
 {{- define "agent-platform.kagent.extensionsFloor" -}}1.26.2{{- end -}}
 
 {{/*
-The first release of the kagent line whose controller mounts the tool images a
-Session is created with (controller.sessionToolImageRepositories and
-sessionToolImageEgressOrigins; giantswarm/kagent-upstream#879). One line, no
-comment inside the define.
-*/}}
-{{- define "agent-platform.kagent.sessionToolImagesFloor" -}}1.26.0{{- end -}}
-
-{{/*
 The repositories the kagent controller admits a Session's tool images from,
-while the toolchain-manager component is on and components.kagent.versionRange
-is at least agent-platform.kagent.sessionToolImagesFloor (a release candidate of
-it included): the registry of every toolchain source the installation offers
-(toolchain-manager.sources and additionalSources), as the release's controller
-values ({controller: {sessionToolImageRepositories}}, or {} otherwise). An own
-kagent.controller.sessionToolImageRepositories stands. The egress origins the
+while the toolchain-manager component is on: the registry of every toolchain source the installation offers
+(toolchain-manager.sources and additionalSources), as {repositories: [...]}, or
+{} otherwise; the kagent release takes it as
+config.sessions.toolImageRepositories. An own
+kagent.config.sessions.toolImageRepositories stands. The egress origins the
 toolchains need are the installation's own
-(kagent.controller.sessionToolImageEgressOrigins): without them a toolchain that
+(kagent.config.sessions.toolImageEgressOrigins): without them a toolchain that
 names an origin is refused at the Session's start.
 Usage: include "agent-platform.kagent.sessionToolImages" $root | fromJson
 */}}
 {{- define "agent-platform.kagent.sessionToolImages" -}}
 {{- $out := dict -}}
-{{- $own := dig "controller" "sessionToolImageRepositories" list (.Values.kagent | default dict) -}}
+{{- $own := dig "config" "sessions" "toolImageRepositories" list (.Values.kagent | default dict) -}}
 {{- if and (not $own) (include "agent-platform.componentEnabled" (dict "root" . "name" "toolchain-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) -}}
-{{- $range := dig "kagent" "versionRange" "" .Values.components -}}
-{{- $have := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" $range | default "0.0.0") "" -}}
-{{- if ge ((semver $have).Compare (semver (include "agent-platform.kagent.sessionToolImagesFloor" .))) 0 -}}
 {{- $tm := index .Values "toolchain-manager" | default dict -}}
 {{- $repositories := list -}}
 {{- range concat ($tm.sources | default list) ($tm.additionalSources | default list) -}}
 {{- with .registry -}}{{- $repositories = append $repositories (toString .) -}}{{- end -}}
 {{- end -}}
 {{- with ($repositories | uniq) -}}
-{{- $_ := set $out "controller" (dict "sessionToolImageRepositories" .) -}}
-{{- end -}}
+{{- $_ := set $out "repositories" . -}}
 {{- end -}}
 {{- end -}}
 {{- $out | toJson -}}
@@ -4946,26 +5045,31 @@ Usage: include "agent-platform.kagent.sessionToolImages" $root | fromJson
 The settings of the kagent-extensions binary, while the kagent release's
 controller runs it (kagent.controller.image.repository
 giantswarm/kagent/controller-extensions, which the kagent line publishes with
-each release), as JSON ({env: [the binary's variables]}, or {} otherwise):
-agent-platform.shape.apply adds them to kagent.controller.env after the
-cluster shape has resolved its own entries.
+each release), as its extensions.yaml map (protobuf JSON names, lowerCamelCase,
+giantswarm/kagent-extensions README), or {} otherwise.
+agent-platform.shape.apply writes the map to kagent.controller.extensionsConfig
+and mounts it into the controller; the connectivity release renders it as the
+ConfigMap <kagent fullname>-controller-extensions
+(kagent/controller-extensions.yaml).
 
 The binary identifies callers from their bearer token alone and authorizes them
-with SubjectAccessReviews (giantswarm/kagent-extensions). Its settings are the
-controller's own, as the release receives them (an own value, else the derived
-one), set as its KAGENT_EXTENSIONS_* variables:
-- the people's issuer: controller.auth.issuer and jwksURL
+with SubjectAccessReviews. Its settings are the controller's own, as the
+release receives them (an own value, else the derived one):
+- oidcIssuers: the people's issuer, controller.auth.issuer and jwksURL
   (agent-platform.kagent.authentication), with its trusted client audiences, as
   the controller route's JWT policy accepts;
-- the user ID claim controller.auth.userIdClaim (sub when empty), and
+- oidcUsernameClaim: controller.auth.userIdClaim (sub when empty), and
   controller.authorization's groupsClaim, usernamePrefix and groupsPrefix;
-- the namespaces a collection read ranges over: namespaceSelector and
-  includeNamespaces;
-- the machine callers: workspace-manager's ServiceAccount while workspaces are
-  on, with the audience of its token (serviceAccountTokenAudience), and the
-  session reader, klaus-gateway's ServiceAccount while refusal notices are on.
-The release keeps the kubernetes authorization mode, so the kagent chart still
-grants the controller its reviews and renders its NetworkPolicy.
+- namespaceSelector and includeNamespaces: the namespaces a collection read
+  ranges over;
+- allowedServiceAccounts: workspace-manager's ServiceAccount while workspaces are on,
+  agent-platform-operator's while organizations are on, with the audience of
+  their token (serviceAccountAudience, serviceAccountTokenAudience); sessionReader:
+  klaus-gateway's ServiceAccount while refusal notices are on;
+- chartRelease: the floor of components.kagent.versionRange.
+The connectivity release grants the controller its TokenReviews and
+SubjectAccessReviews and renders its NetworkPolicy
+(kagent/controller-authorization.yaml).
 
 Fails the render, naming the key: another authorization mode than kubernetes,
 another authentication mode than trusted-proxy, no issuer or key set, a
@@ -4990,7 +5094,7 @@ differ from an own value (public-agents added to an own list). */ -}}
 {{- $authz := mergeOverwrite (deepCopy (dig "controller" "authorization" dict $kagent | default dict)) ((include "agent-platform.kagent.authorization" . | fromJson).authorization | default dict) -}}
 {{- $auth := merge (deepCopy (dig "controller" "auth" dict $kagent | default dict)) ((include "agent-platform.kagent.authentication" . | fromJson).auth | default dict) -}}
 {{- if ne (toString (dig "mode" "" $authz)) "kubernetes" -}}
-{{- fail (printf "kagent.controller.image.repository %s needs kagent.controller.authorization.mode kubernetes (it is %q): the kagent chart grants the controller its TokenReviews and SubjectAccessReviews and renders its NetworkPolicy only in that mode: or run the line's own controller, kagent.controller.image.repository giantswarm/kagent/controller" $repository (toString (dig "mode" "" $authz))) -}}
+{{- fail (printf "kagent.controller.image.repository %s needs kagent.controller.authorization.mode kubernetes (it is %q): the binary authorizes every call with a SubjectAccessReview: or run the line's own controller, kagent.controller.image.repository giantswarm/kagent/controller" $repository (toString (dig "mode" "" $authz))) -}}
 {{- end -}}
 {{- if ne (toString (dig "mode" "" $auth)) "trusted-proxy" -}}
 {{- fail (printf "kagent.controller.image.repository %s needs kagent.controller.auth.mode trusted-proxy (it is %q): the chart takes the binary's issuer and key set from that mode's controller.auth.issuer and jwksURL: or run the line's own controller, kagent.controller.image.repository giantswarm/kagent/controller" $repository (toString (dig "mode" "" $auth))) -}}
@@ -5007,27 +5111,129 @@ differ from an own value (public-agents added to an own list). */ -}}
 {{- $callers = append $callers (printf "%s/%s" $wmNs $saName) -}}
 {{- end -}}
 {{- /* agent-platform-operator, while agentPlatformOrganizations.enabled is on:
-it lists and deletes a deleted organization's Sessions as its own
-ServiceAccount (connectivity organization-erasure/kagent-sessions-rbac.yaml),
+it lists and deletes a deleted organization's Sessions and lists its Substrate
+actors as its own ServiceAccount (connectivity
+organization-erasure/kagent-sessions-rbac.yaml),
 and from 0.4.0 lists whether a live organization with a ModelConfig and no
 Agent has a session (its worker replica rule, agent-platform-operator#50). */ -}}
 {{- if include "agent-platform.organizations.on" . -}}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}
 {{- $callers = append $callers (printf "%s/%s" $op.namespace $op.name) -}}
 {{- end -}}
-{{- $settings := list
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_ISSUERS" "value" (list (dict "issuer" $auth.issuer "jwksURL" $auth.jwksURL "audiences" $auth.audiences) | toJson))
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_USERNAME_CLAIM" "value" (toString ($auth.userIdClaim | default "sub")))
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_GROUPS_CLAIM" "value" (toString (dig "groupsClaim" "" $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_USERNAME_PREFIX" "value" (toString (dig "usernamePrefix" "" $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_OIDC_GROUPS_PREFIX" "value" (toString (dig "groupsPrefix" "" $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_AUTHORIZATION_MODE" "value" "kubernetes")
-  (dict "name" "KAGENT_EXTENSIONS_NAMESPACE_SELECTOR" "value" (toString (dig "namespaceSelector" "" $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_INCLUDE_NAMESPACE" "value" (join "," (dig "includeNamespaces" list $authz)))
-  (dict "name" "KAGENT_EXTENSIONS_MACHINE_AUDIENCE" "value" (include "agent-platform.kagent.tokenAudience" .))
-  (dict "name" "KAGENT_EXTENSIONS_MACHINE_CALLER" "value" (join "," $callers))
-  (dict "name" "KAGENT_EXTENSIONS_SESSION_READER" "value" (toString (dig "sessionReaderServiceAccount" "" $authz))) -}}
-{{- dict "env" $settings | toJson -}}
+{{- /* jwks_url is the field's proto name: its JSON name differs between the
+binary's releases, and each accepts the proto name. */ -}}
+{{- $issuer := dict "issuer" $auth.issuer "jwks_url" $auth.jwksURL -}}
+{{- with $auth.audiences }}{{- $_ := set $issuer "audiences" . -}}{{- end -}}
+{{- dict
+  "oidcIssuers" (list $issuer)
+  "oidcUsernameClaim" (toString ($auth.userIdClaim | default "sub"))
+  "oidcGroupsClaim" (toString (dig "groupsClaim" "" $authz))
+  "oidcUsernamePrefix" (toString (dig "usernamePrefix" "" $authz))
+  "oidcGroupsPrefix" (toString (dig "groupsPrefix" "" $authz))
+  "authorizationMode" "kubernetes"
+  "namespaceSelector" (toString (dig "namespaceSelector" "" $authz))
+  "includeNamespaces" (dig "includeNamespaces" list $authz)
+  "serviceAccountAudience" (include "agent-platform.kagent.tokenAudience" .)
+  "allowedServiceAccounts" $callers
+  "sessionReader" (toString (dig "sessionReaderServiceAccount" "" $authz))
+  "chartRelease" (include "agent-platform.semverRangeFloor" $range) | toJson -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The kagent release's harnesses map, from this chart's kagent.harness (the
+platform Harness) and kagent.harnesses (further Harnesses):
+- enabled: whether any Harness renders (harness.create, or a kagent.harnesses
+  entry the kagent chart renders);
+- snapshotLocation: the derived store location (agent-platform.kagent
+  .snapshotLocation, in "derived"), else harness.snapshotLocation;
+- kagent: the platform Harness, named kagent (every Agent's harnessRef), on
+  with harness.create, with harness.compaction, harness.env and harness.image
+  when set;
+- claude, codex: the first kagent.harnesses entry of that runtime, under the
+  entry's name, off without one; every other entry goes to additional;
+- every claude Harness carries CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+  unless its env names it.
+A runtime: byo entry (omp) is left out: the kagent chart renders no BYO
+Harness, the connectivity release does (kagent/byo-harnesses.yaml). Any other
+runtime fails the render.
+Usage: include "agent-platform.kagent.harnesses" (dict "kagent" $kagentBlock "derived" $derivedHarnesses) | fromJson
+*/}}
+{{- define "agent-platform.kagent.harnesses" -}}
+{{- $h := dig "harness" dict .kagent | default dict -}}
+{{- $create := ne (toString (dig "create" true $h)) "false" -}}
+{{- $out := dict -}}
+{{- with (dig "snapshotLocation" "" .derived | default (dig "snapshotLocation" "" $h)) -}}
+{{- $_ := set $out "snapshotLocation" . -}}
+{{- end -}}
+{{- $platform := dict "enabled" $create "name" "kagent" -}}
+{{- range $k := list "compaction" "env" "image" -}}
+{{- with index $h $k -}}{{- $_ := set $platform $k (deepCopy .) -}}{{- end -}}
+{{- end -}}
+{{- $_ := set $out "kagent" $platform -}}
+{{- $_ := set $out "claude" (dict "enabled" false) -}}
+{{- $_ := set $out "codex" (dict "enabled" false) -}}
+{{- $additional := list -}}
+{{- $builtin := dict -}}
+{{- range $entry := (dig "harnesses" list .kagent | default list) -}}
+{{- $runtime := toString ($entry.runtime | default "claude") -}}
+{{- if not (has $runtime (list "kagent" "claude" "codex" "byo")) -}}
+{{- fail (printf "kagent.harnesses entry %q has runtime %s: a Harness runs the kagent, claude, codex or byo runtime" (toString $entry.name) $runtime) -}}
+{{- end -}}
+{{- if ne $runtime "byo" -}}
+{{- $e := deepCopy $entry -}}
+{{- if eq $runtime "claude" -}}
+{{- $env := $e.env | default list -}}
+{{- $named := false -}}
+{{- range $env -}}{{- if eq .name "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" -}}{{- $named = true -}}{{- end -}}{{- end -}}
+{{- if not $named -}}{{- $_ := set $e "env" (append $env (dict "name" "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" "value" "1")) -}}{{- end -}}
+{{- end -}}
+{{- if and (has $runtime (list "claude" "codex")) (not (hasKey $builtin $runtime)) -}}
+{{- $_ := set $builtin $runtime true -}}
+{{- $_ := set $out $runtime (merge (omit $e "runtime") (dict "enabled" true)) -}}
+{{- else -}}
+{{- $_ := set $e "runtime" $runtime -}}
+{{- $additional = append $additional $e -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $out "additional" $additional -}}
+{{- $_ := set $out "enabled" (or $create (gt (len $builtin) 0) (gt (len $additional) 0)) -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
+The kagent release's telemetry settings, from this chart's kagent.otel once
+the shape has resolved it: config.telemetry (the controller's export) and
+config.runtimeDefaults.telemetry (the agents'), each signal that is on with
+its endpoint (a signal's own, else exporter.otlp.endpoint, with http:// when
+it names no scheme), protocol and timeout (exporter.otlp.timeout, in
+milliseconds, as seconds). A signal that is off is left out. {} with neither
+on.
+Usage: include "agent-platform.kagent.telemetry" $kagentBlock | fromJson
+*/}}
+{{- define "agent-platform.kagent.telemetry" -}}
+{{- $otel := dig "otel" dict . | default dict -}}
+{{- $otlp := dig "exporter" "otlp" dict $otel | default dict -}}
+{{- $telemetry := dict -}}
+{{- range $signal := list "traces" "logs" -}}
+{{- if eq (toString (dig $signal "enabled" false $otel)) "true" -}}
+{{- $endpoint := dig $signal "endpoint" "" $otel | default (dig "endpoint" "" $otlp) | toString | trim -}}
+{{- if and $endpoint (ne $endpoint "auto") -}}
+{{- if not (regexMatch "^https?://" $endpoint) -}}{{- $endpoint = printf "http://%s" $endpoint -}}{{- end -}}
+{{- $s := dict "endpoint" $endpoint -}}
+{{- with (dig "protocol" "" $otlp | toString) -}}{{- if ne . "auto" -}}{{- $_ := set $s "protocol" . -}}{{- end -}}{{- end -}}
+{{- with (dig "timeout" "" $otlp | toString) -}}
+{{- if regexMatch "^[0-9]+$" . -}}{{- $_ := set $s "timeout" (printf "%ss" (divf (float64 .) 1000.0 | toString)) -}}{{- end -}}
+{{- end -}}
+{{- $_ := set $telemetry $signal $s -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $telemetry -}}
+{{- dict "telemetry" $telemetry "runtimeDefaults" (dict "telemetry" (deepCopy $telemetry)) | toJson -}}
+{{- else -}}
+{{- dict | toJson -}}
 {{- end -}}
 {{- end -}}
 
@@ -5227,14 +5433,23 @@ off would install a /mcp that reaches nothing; refuse it at render time.
 {{- end -}}
 
 {{/*
-The kagent line's charts from 1.16.0 carry no kagent-tools or kmcp subchart:
-the switch would render nothing, so an installation that turns one on is told
-at render time instead of running without the server it asked for.
+The platform runs neither kagent's built-in tool server (kagent-tools, an
+image on ghcr.io) nor kmcp: muster-registered MCP servers cover them. An
+installation that turns one on is told at render time. So is one that turns on kagent.uiRoute or kagent.oauth2-proxy while the
+kagent UI is off (kagent.ui.enabled).
 */}}
 {{- define "agent-platform.validateKagentSubcharts" -}}
 {{- range $sub := list "kagent-tools" "kmcp" -}}
 {{- if dig $sub "enabled" false ($.Values.kagent | default dict) -}}
-{{- fail (printf "kagent.%s.enabled is true, but the kagent line's charts from 1.16.0 carry no %s subchart; muster-registered MCP servers cover it — turn it off" $sub $sub) -}}
+{{- fail (printf "kagent.%s.enabled is true, but the platform does not run %s; muster-registered MCP servers cover it — turn it off" $sub $sub) -}}
+{{- end -}}
+{{- end -}}
+{{- $kagent := .Values.kagent | default dict -}}
+{{- if not (eq (toString (dig "ui" "enabled" true $kagent)) "true") -}}
+{{- range $key := list "uiRoute" "oauth2-proxy" -}}
+{{- if dig $key "enabled" false $kagent -}}
+{{- fail (printf "kagent.%s.enabled is true while kagent.ui.enabled is false: there is no kagent UI to route to or sign in to — turn it off" $key) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -5561,29 +5776,18 @@ Skipped with gitops.target set (the lookups see the installation, not the
 target); `lookup` is empty under `helm template`, where the guard is silent.
 */}}
 {{- /*
-agent-platform.validateKagentDatabase: the kagent chart deploys no PostgreSQL
-from 1.11 on (the 1.10 chart's bundled instance is gone, and its claim with
-it). kagent on a range that admits 1.11 or later therefore needs the platform's
-CloudNativePG database (postgres.enabled with postgres.databases.kagent-v2) or
-an own connection (kagent.database.postgres.urlFile or connectionStringSecretRef);
-anything else fails the render here instead of leaving the controller without
-a database.
+agent-platform.validateKagentDatabase: the kagent chart deploys no PostgreSQL.
+kagent on needs the platform's CloudNativePG database (postgres.enabled with
+postgres.databases.kagent-v2) or an own connection
+(kagent.database.postgres.readWriteConnectionStringSecretRef); anything else
+fails the render here instead of leaving the controller without a database.
 */ -}}
 {{- define "agent-platform.validateKagentDatabase" -}}
 {{- if eq (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) "true" -}}
-{{- $range := index .Values.components "kagent" "versionRange" | default "" -}}
-{{- $probes := list "1.11.0" "1.11.99999" -}}
-{{- range (regexFindAll "[0-9]+\\.[0-9]+" $range -1) -}}
-{{- if semverCompare ">=1.11.0-0" (printf "%s.0" .) -}}
-{{- $probes = append (append $probes (printf "%s.0" .)) (printf "%s.99999" .) -}}
-{{- end -}}
-{{- end -}}
-{{- $bundleless := false -}}
-{{- range $probes }}{{ if semverCompare $range . }}{{ $bundleless = true }}{{ end }}{{ end -}}
-{{- $pg := dig "database" "postgres" dict (.Values.kagent | default dict) -}}
+{{- $pg := dig "database" "postgres" dict (.Values.kagent | default dict) | default dict -}}
 {{- $platform := and .Values.postgres.enabled (ne (dig "databases" "kagent-v2" "enabled" true .Values.postgres) false) -}}
-{{- if and $bundleless (not $platform) (not $pg.urlFile) (not (dig "connectionStringSecretRef" "name" "" $pg)) -}}
-{{- fail (printf "components.kagent selects kagent %s, whose chart deploys no PostgreSQL: run kagent on the platform's CloudNativePG database, the supported shape (postgres.enabled: true with postgres.databases.kagent-v2, and the CloudNativePG operator on the cluster or components.cloudnative-pg.enabled: true), or point kagent.database.postgres.urlFile or connectionStringSecretRef at an own database. An installation still on the 1.10 chart's bundled PostgreSQL moves its data first: the 1.11 chart's upgrade deletes the bundled claim" $range) -}}
+{{- if and (not $platform) (not (dig "name" "" (get $pg "readWriteConnectionStringSecretRef" | default dict))) -}}
+{{- fail "components.kagent is on without a database: the kagent chart deploys no PostgreSQL. Run kagent on the platform's CloudNativePG database, the supported shape (postgres.enabled: true with postgres.databases.kagent-v2, and the CloudNativePG operator on the cluster or components.cloudnative-pg.enabled: true), or name an own database in kagent.database.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef with kagent.config.database.readWrite.role and owner.role" -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -6304,13 +6508,6 @@ the CEL API's. */ -}}
 {{- if kindIs "map" (dig "controller" "vpa" nil (index $v "kagent" | default dict)) -}}
 {{- $_ := set (index $v "kagent" "controller" "vpa") "enabled" $controllerVpa -}}
 {{- end -}}
-{{- /* substrate.postgres.enabled: `auto` resolved to the boolean the substrate
-chart takes — bundled iff neither the platform Cluster nor a connection string
-holds (agent-platform.substrate.postgresMode); the substrate release and the
-connectivity release both read the resolved value. */ -}}
-{{- if kindIs "map" (dig "postgres" nil (index $v "substrate" | default dict)) -}}
-{{- $_ := set (index $v "substrate" "postgres") "enabled" (eq (include "agent-platform.substrate.postgresMode" $root) "bundled") -}}
-{{- end -}}
 {{- include "agent-platform.shape.otlp" (dict "root" $root "values" $v) -}}
 {{- /* klausGateway.refusals.enabled: auto | true | false, resolved to the
 answer agent-platform.klausGateway.refusalsOn gives, so the connectivity
@@ -6370,18 +6567,36 @@ release opens the gateway's refusal egress exactly while the notices run. */ -}}
 {{- include "agent-platform.shape.dropEnv" (dict "owner" (index $kagent "controller") "names" $drop) -}}
 {{- include "agent-platform.shape.dropEnv" (dict "owner" (index $kagent "harness") "names" $drop) -}}
 {{- end -}}
-{{- /* The kagent-extensions binary's settings join the controller's env once
-the shape has resolved its own entries (agent-platform.kagent.extensions); an
-own entry of the same name stands and keeps its place. */ -}}
-{{- with (include "agent-platform.kagent.extensions" $root | fromJson).env -}}
-{{- $controller := index $v "kagent" "controller" -}}
-{{- $env := index $controller "env" | default list -}}
-{{- $named := list -}}
-{{- range $env -}}{{- $named = append $named (toString .name) -}}{{- end -}}
-{{- range . -}}
-{{- if not (has .name $named) -}}{{- $env = append $env . -}}{{- end -}}
+{{- /* The kagent-extensions binary's settings (agent-platform.kagent.extensions)
+reach the controller as extensions.yaml: the map at controller.extensionsConfig
+(held back from the kagent chart by omitKeys) becomes the connectivity
+release's ConfigMap, mounted read-only at /etc/kagent-extensions, the binary's
+default path. An own key of controller.extensionsConfig wins over the
+derived one. The pod annotation restarts the controller when the file
+changes; it joins the pods' annotations, as the kagent chart reads
+controller.podAnnotations in place of podAnnotations. An own volume or mount
+named kagent-extensions stands. */ -}}
+{{- with (include "agent-platform.kagent.extensions" $root | fromJson) -}}
+{{- $kagent := index $v "kagent" -}}
+{{- $controller := index $kagent "controller" -}}
+{{- $config := mergeOverwrite . (deepCopy (index $controller "extensionsConfig" | default dict)) -}}
+{{- $_ := set $controller "extensionsConfig" $config -}}
+{{- $name := "kagent-extensions" -}}
+{{- $volumes := index $controller "volumes" | default list -}}
+{{- $mounts := index $controller "volumeMounts" | default list -}}
+{{- $volumeNames := list -}}{{- range $volumes -}}{{- $volumeNames = append $volumeNames (toString .name) -}}{{- end -}}
+{{- $mountNames := list -}}{{- range $mounts -}}{{- $mountNames = append $mountNames (toString .name) -}}{{- end -}}
+{{- if not (has $name $volumeNames) -}}
+{{- $volumes = append $volumes (dict "name" $name "configMap" (dict "name" (printf "%s-controller-extensions" ($kagent.fullnameOverride | default "kagent")))) -}}
 {{- end -}}
-{{- $_ := set $controller "env" $env -}}
+{{- if not (has $name $mountNames) -}}
+{{- $mounts = append $mounts (dict "name" $name "mountPath" "/etc/kagent-extensions" "readOnly" true) -}}
+{{- end -}}
+{{- $_ := set $controller "volumes" $volumes -}}
+{{- $_ := set $controller "volumeMounts" $mounts -}}
+{{- $annotations := deepCopy (index $controller "podAnnotations" | default (index $kagent "podAnnotations") | default dict) -}}
+{{- $_ := set $annotations "checksum/kagent-extensions" (toYaml $config | sha256sum) -}}
+{{- $_ := set $controller "podAnnotations" $annotations -}}
 {{- end -}}
 {{- /* klaus-gateway's trace export follows the same answer: the knob resolved
 from auto, and the endpoint and headers the klaus-gateway chart reads emptied
@@ -8086,25 +8301,6 @@ Usage: include "agent-platform.muster.presetIcons" $root | fromJson
 {{- end -}}
 
 {{/*
-A Go duration (time.ParseDuration: 720h, 1h30m, 0, 1.5h) in seconds, empty
-for anything else (a sign, a day unit, a bare number other than 0).
-Usage: include "agent-platform.durationSeconds" "720h"
-*/}}
-{{- define "agent-platform.durationSeconds" -}}
-{{- $d := toString . -}}
-{{- $unit := dict "h" 3600.0 "m" 60.0 "s" 1.0 "ms" 0.001 "us" 0.000001 "µs" 0.000001 "ns" 0.000000001 -}}
-{{- $num := "([0-9]+(\\.[0-9]*)?|\\.[0-9]+)" -}}
-{{- if eq $d "0" -}}0
-{{- else if regexMatch (printf "^(%s(ns|us|µs|ms|h|m|s))+$" $num) $d -}}
-{{- $total := 0.0 -}}
-{{- range regexFindAll (printf "%s(ns|us|µs|ms|h|m|s)" $num) $d -1 -}}
-{{- $total = addf $total (mulf (float64 (regexFind $num .)) (get $unit (regexReplaceAll (printf "^%s" $num) . ""))) -}}
-{{- end -}}
-{{- $total -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 The first release of the workspace-manager line whose manager has the provider
 kind gitlab (gitlab.com or a self-managed GitLab: url, apiURL, a group access
 token as the sync credential, an OAuth application as the sign-in); an earlier
@@ -8283,6 +8479,49 @@ while components.toolchain-manager is on (agent-platform.componentDerivedValues)
 One line, no comment inside the define.
 */}}
 {{- define "agent-platform.agentManager.toolchainsFloor" -}}2.14.0{{- end -}}
+
+{{/*
+muster's resource identifier as agent-manager composes it into every agent
+(agent-manager.muster.resourceIdentifier, the muster RemoteMCPServer's
+spec.actorJwt audience), so the egress gateway adds the Actor's JWT: the
+audience muster accepts Actor JWTs for, its actorBearer audience, else its
+oauth.server.baseUrl, while muster trusts the actor JWT and agent-manager and the agent chart line take the keys
+(agent-platform.agentManager.musterResourceIdentifierFloor,
+agent-platform.agentChart.musterActorJwtFloor). Empty when one of those does
+not hold or agent-manager.muster.resourceIdentifier is set: an own value stands
+and is forwarded as it is.
+*/}}
+{{- define "agent-platform.agentManager.musterResourceIdentifier" -}}
+{{- $am := index .Values "agent-manager" | default dict -}}
+{{- $bearer := (include "agent-platform.muster.credentialProvider" . | fromJson).actorBearer | default dict -}}
+{{- $wantChart := include "agent-platform.agentChart.musterActorJwtFloor" . -}}
+{{- $amFloor := include "agent-platform.semverRangeFloor" (include "agent-platform.componentRef" (dict "root" . "key" "agent-manager") | fromJson).range -}}
+{{- if and $bearer.enabled $wantChart (not (dig "muster" "resourceIdentifier" "" $am)) $amFloor (not (regexMatch "^r[0-9a-f]+t[0-9]{14}h[0-9a-f]{7,40}$" (toString (semver $amFloor).Prerelease))) (ge ((semver $amFloor).Compare (semver (include "agent-platform.agentManager.musterResourceIdentifierFloor" .))) 0) -}}
+{{- $chartFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "agentChart" "semver" "" $am) | default "0.0.0") "" -}}
+{{- if ge ((semver $chartFloor).Compare (semver $wantChart)) 0 -}}
+{{- $bearer.audience | default (dig "muster" "oauth" "server" "baseUrl" "" (.Values.muster | default dict)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The first release of the agent-manager line whose chart takes
+muster.resourceIdentifier (giantswarm/agent-manager#679: composed into every
+agent as muster.actorJwt.audiences); an earlier release's closed values schema
+refuses the key. Compared with its prerelease: a floor at an earlier release
+candidate of 5.0.0, or a branch build's floor, derives nothing. One line, no
+comment inside the define.
+*/}}
+{{- define "agent-platform.agentManager.musterResourceIdentifierFloor" -}}5.0.0-rc.68{{- end -}}
+
+{{/*
+The first Generic agent chart release of the 2.x line that takes
+muster.actorJwt (giantswarm/agent#160: the muster RemoteMCPServer's
+spec.actorJwt); an earlier release's closed values schema refuses the key, so
+agent-manager composes it only while agent-manager.agentChart.semver's floor is
+at least this. One line, no comment inside the define.
+*/}}
+{{- define "agent-platform.agentChart.musterActorJwtFloor" -}}2.7.0{{- end -}}
 
 {{/*
 The first release of the agent-manager line whose chart takes
@@ -8958,7 +9197,10 @@ Usage: include "agent-platform.identity.musterLogin" $values | fromJson
 {{/*
 The values the default agent's release (components.default-agent)
 takes from the platform, merged over agents/default-agent/values.yaml: the
-muster URL every agent targets, its display name and description
+muster URL every agent targets and the audience of its Actor's JWT there
+(muster.actorJwt.audiences: agent-manager.muster.resourceIdentifier, its own
+or the derived one, while components.default-agent.versionRange's floor is at
+least agent-platform.agentChart.musterActorJwtFloor), its display name and description
 (defaultAgent.displayName, defaultAgent.description; the display name also
 replaces `[[ .DisplayName ]]` in the file's system message), its avatar on the
 DiceBear host (the route's first hostname, else avatars.<global.domain>; none
@@ -8995,7 +9237,13 @@ Usage: include "agent-platform.defaultAgent.derived" $ | fromJson
 {{- fail "default.agent.modelName conflicts with deprecated defaultAgent.modelConfig" -}}
 {{- end -}}
 {{- $model := coalesce $override $legacyOverride (dig "model" "name" "" $defaults) | default "" -}}
-{{- $out := dict "muster" (dict "url" (include "agent-platform.musterMcpUrl" .)) "toolset" (list "preset:full") "labels" $labels "modelConfig" (dict "name" $model) -}}
+{{- $muster := dict "url" (include "agent-platform.musterMcpUrl" .) -}}
+{{- $audience := dig "muster" "resourceIdentifier" "" (index .Values "agent-manager" | default dict) | default (include "agent-platform.agentManager.musterResourceIdentifier" .) -}}
+{{- $chartFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" ((index .Values.components "default-agent").versionRange | default "") | default "0.0.0") "" -}}
+{{- if and $audience (ge ((semver $chartFloor).Compare (semver (include "agent-platform.agentChart.musterActorJwtFloor" .))) 0) -}}
+{{- $_ := set $muster "actorJwt" (dict "audiences" (list $audience)) -}}
+{{- end -}}
+{{- $out := dict "muster" $muster "toolset" (list "preset:full") "labels" $labels "modelConfig" (dict "name" $model) -}}
 {{- $_ := set $out "agent" $agent -}}
 {{- $out | toJson -}}
 {{- end -}}
@@ -9165,15 +9413,6 @@ define.
 {{- define "agent-platform.agentManager.fluxNamespaceFloor" -}}4.2.0-rc.20{{- end -}}
 
 {{/*
-The first release of the Substrate line (giantswarm/substrate) whose chart
-takes atelet.imagePullSecrets (the credentials atelet pulls actor images
-with, a Session's tool images among them). From it on (a release candidate of
-it included) the chart derives it from toolchain-manager.registryPullSecret.
-One line, no comment inside the define.
-*/}}
-{{- define "agent-platform.substrate.ateletPullSecretsFloor" -}}1.18.0{{- end -}}
-
-{{/*
 The first release of the toolchain-manager line whose chart takes
 klausGateway (url, audience) and a source's team and slackChannel (the
 outdated notices through klaus-gateway); an earlier
@@ -9212,7 +9451,7 @@ Usage: include "agent-platform.kagent.a2aGatewayUrl" .
 */}}
 {{- define "agent-platform.kagent.a2aGatewayUrl" -}}
 {{- $kagent := .Values.kagent | default dict -}}
-{{- if and (include "agent-platform.kagentControllerTarget" .) (not (dig "controller" "a2aGatewayUrl" "" $kagent)) -}}
+{{- if and (include "agent-platform.kagentControllerTarget" .) (not (dig "config" "gateway" "publicUrl" "" $kagent)) -}}
 {{- $host := dig "controllerRoute" "hostname" "" $kagent -}}
 {{- if and (not $host) (dig "domain" "" (.Values.global | default dict)) }}{{ $host = printf "agentgateway.%s" .Values.global.domain }}{{ end -}}
 {{- with $host }}{{ printf "https://%s" . }}{{ end -}}
@@ -9248,18 +9487,15 @@ klaus-gateway's release namespace and the name of its ServiceAccount and pods
 {{- end -}}
 
 {{/*
-The releases the refusal notices need: klaus-gateway 4.11.0, whose closed
-values schema knows klausGateway.refusals, and kagent 1.20.0, whose
-controller admits a session reader. Truthy (emits "true") while the floors of
-components.klaus-gateway.versionRange and components.kagent.versionRange are
-at or above them; below, the notices stay off and nothing of them renders.
+The release the refusal notices need: klaus-gateway 4.11.0, whose closed
+values schema knows klausGateway.refusals. Truthy (emits "true") while the
+floor of components.klaus-gateway.versionRange is at or above it; below, the
+notices stay off and nothing of them renders.
 */}}
 {{- define "agent-platform.klausGateway.refusalsFloor" -}}4.11.0{{- end -}}
-{{- define "agent-platform.kagent.sessionReaderFloor" -}}1.20.0{{- end -}}
 {{- define "agent-platform.klausGateway.refusalsFloorsMet" -}}
 {{- $kgFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "klaus-gateway" "versionRange" "" .Values.components) | default "0.0.0") "" -}}
-{{- $kaFloor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig "kagent" "versionRange" "" .Values.components) | default "0.0.0") "" -}}
-{{- if and (ge ((semver $kgFloor).Compare (semver (include "agent-platform.klausGateway.refusalsFloor" .))) 0) (ge ((semver $kaFloor).Compare (semver (include "agent-platform.kagent.sessionReaderFloor" .))) 0) -}}true{{- end -}}
+{{- if ge ((semver $kgFloor).Compare (semver (include "agent-platform.klausGateway.refusalsFloor" .))) 0 -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -9267,8 +9503,8 @@ Truthy (emits "true") while the egress refusal notices run
 (giantswarm/giantswarm#38667): klaus-gateway with Slack on
 (klausGateway.slack.enabled), klausGateway.refusals.enabled not false (auto by default),
 kagent and Substrate on, and the controller in the kubernetes authorization
-mode, whose session reader admits the gateway, and the klaus-gateway and kagent
-ranges at or above the releases that carry the notices
+mode, whose session reader admits the gateway, and the klaus-gateway range at
+or above the release that carries the notices
 (agent-platform.klausGateway.refusalsFloorsMet). The gateway then reads the
 Substrate egress's refusal counter and tells each agent's creator by direct
 message. The connectivity chart asks the same (its copy of this define).
@@ -9276,7 +9512,7 @@ message. The connectivity chart asks the same (its copy of this define).
 {{- define "agent-platform.klausGateway.refusalsOn" -}}
 {{- $kg := .Values.klausGateway | default dict -}}
 {{- if and (eq (toString (dig "refusals" "enabled" "auto" $kg)) "true") (not (include "agent-platform.klausGateway.refusalsFloorsMet" .)) -}}
-{{- fail (printf "klausGateway.refusals.enabled is true, but components.klaus-gateway.versionRange admits a klaus-gateway before %s or components.kagent.versionRange a kagent before %s, which cannot run the refusal notices — raise the floors, or leave klausGateway.refusals.enabled at auto" (include "agent-platform.klausGateway.refusalsFloor" .) (include "agent-platform.kagent.sessionReaderFloor" .)) -}}
+{{- fail (printf "klausGateway.refusals.enabled is true, but components.klaus-gateway.versionRange admits a klaus-gateway before %s, which cannot run the refusal notices — raise the floor, or leave klausGateway.refusals.enabled at auto" (include "agent-platform.klausGateway.refusalsFloor" .)) -}}
 {{- end -}}
 {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "klaus-gateway")) (dig "slack" "enabled" false $kg) (ne (toString (dig "refusals" "enabled" "auto" $kg)) "false") (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) (include "agent-platform.componentEnabled" (dict "root" . "name" "substrate")) (eq (toString (dig "controller" "authorization" "mode" "" (.Values.kagent | default dict))) "kubernetes") (include "agent-platform.klausGateway.refusalsFloorsMet" .) -}}true{{- end -}}
 {{- end -}}
@@ -10079,15 +10315,15 @@ Fail the render for an organizations setup that cannot work
     them, and the connectivity chart's admission policies admit and its
     bindings grant what they name;
   - the switch on without kagent or Agent Substrate: the operator copies the
-    curated kagent objects and the WorkerPool, and its cleanup process asks ate-api;
+    curated kagent objects and the WorkerPool;
     without kagent.fluxServiceAccountName, without the llm listener's routing
     of ModelConfigs (llmRouting.enabled, llmRouting.modelConfigPolicy.enabled),
     and without the installation's API hostnames (global.domain or
     agentPlatformOrganizations.apiHostnames);
-  - components.substrate.targetNamespace other than ate-system: the operator
-    calls ate-api there, but the connectivity chart's operator egress rule
-    and operator-to-ate-api ingress policy name ate-system
-    (agent-platform.substrate.namespace there), so the call is dropped.
+  - components.substrate.targetNamespace other than ate-system: the
+    connectivity chart's Substrate policies, the operator's way to the bundled
+    snapshot store among them, name ate-system
+    (agent-platform.substrate.namespace there).
 */}}
 {{- define "agent-platform.validateOrganizations" -}}
 {{- $on := include "agent-platform.organizations.on" . -}}
@@ -10135,7 +10371,7 @@ Fail the render for an organizations setup that cannot work
 {{- fail "agentPlatformOrganizations.enabled needs kagent (components.kagent.enabled): agent-platform-operator copies the curated kagent objects into every organization namespace" -}}
 {{- end -}}
 {{- if not (include "agent-platform.componentEnabled" (dict "root" . "name" "substrate")) -}}
-{{- fail "agentPlatformOrganizations.enabled needs Agent Substrate (components.substrate): an organization's agents run on its copy of the platform WorkerPool, and cleanup of a deleted organization asks ate-api until it has no actor left" -}}
+{{- fail "agentPlatformOrganizations.enabled needs Agent Substrate (components.substrate): an organization's agents run on its copy of the platform WorkerPool" -}}
 {{- end -}}
 {{- /* The namespace the substrate HelmRelease installs into, as
 components.yaml derives it: the kagent namespace with inKagentNamespace,
@@ -10144,7 +10380,7 @@ else targetNamespace, else the platform's. */ -}}
 {{- $ateNs := toString ($sc.targetNamespace | default (include "agent-platform.targetNamespace" .)) -}}
 {{- if $sc.inKagentNamespace -}}{{- $ateNs = include "agent-platform.kagent.namespace" . -}}{{- end -}}
 {{- if ne $ateNs "ate-system" -}}
-{{- fail (printf "components.substrate.targetNamespace: Agent Substrate installs into %s, not ate-system: with agentPlatformOrganizations.enabled the operator calls ate-api in Substrate's namespace, but the connectivity chart's operator egress rule and the operator-to-ate-api ingress policy name ate-system, so the call is dropped and the erasure of a deleted organization stops at the ate-api step — set components.substrate.targetNamespace to ate-system and leave components.substrate.inKagentNamespace unset" $ateNs) -}}
+{{- fail (printf "components.substrate.targetNamespace: Agent Substrate installs into %s, not ate-system: with agentPlatformOrganizations.enabled the connectivity chart's policies for Substrate and its snapshot store name ate-system — set components.substrate.targetNamespace to ate-system and leave components.substrate.inKagentNamespace unset" $ateNs) -}}
 {{- end -}}
 {{- if not (include "agent-platform.kagent.fluxServiceAccountName" .) -}}
 {{- fail "agentPlatformOrganizations.enabled needs kagent.fluxServiceAccountName: it is the operator's helmReleaseServiceAccount, the ServiceAccount an organization's HelmReleases run as" -}}
@@ -10181,7 +10417,8 @@ widens it the same way). */ -}}
 {{- $agentChart := dict "ociUrl" ($chart.ociUrl | default "oci://gsoci.azurecr.io/charts/giantswarm/agent") "semver" (toString ($chart.semver | default "2.x")) -}}
 {{- with $chart.semverFilter }}{{- $_ := set $agentChart "semverFilter" . -}}{{- end -}}
 {{- $_ := set $derived "agentChart" $agentChart -}}
-{{- $_ := set $derived "curated" (dict "enabled" true "workerPool" (dig "substrateWorkerPool" "name" "" $kagent)) -}}
+{{- /* Substrate 2.x serves WorkerPool only at ate.dev/v1. */ -}}
+{{- $_ := set $derived "curated" (dict "enabled" true "workerPool" (dig "substrateWorkerPool" "name" "" $kagent) "workerPoolApiVersion" "ate.dev/v1") -}}
 {{- /* The organizations' snapshots sit beside the platform Harness's, in the
 same bucket (or the container behind the s3proxy façade): s3://<bucket>/<uid>. */ -}}
 {{- $location := include "agent-platform.kagent.snapshotLocation" . -}}
@@ -10202,13 +10439,9 @@ agent-platform.organizations.operator, in the store's account. */ -}}
 {{- $_ := set $derived "serviceAccount" (dict "annotations" (dict "eks.amazonaws.com/role-arn" (include "agent-platform.substrateStore.awsRoleArnOf" (dict "root" . "role" $role)))) -}}
 {{- end -}}
 {{- $_ := set $derived "snapshots" $snapshots -}}
-{{- $ateNs := dig "substrate" "targetNamespace" "ate-system" .Values.components -}}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}
-{{- $erasure := dict
-      "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict))
-      "kagent" (dict "target" (include "agent-platform.kagent.controllerAddress" .) "audience" (include "agent-platform.kagent.tokenAudience" .))
-      "substrate" (dict "target" (printf "grpcs://api.%s.svc:443" $ateNs) "audience" (printf "api.%s.svc" $ateNs) "caClusterTrustBundle" (dict "signerName" "servicedns.podcert.ate.dev/identity" "matchLabels" (dict "podcert.ate.dev/canarying" "live"))) -}}
-{{- $_ := set $derived "erasure" $erasure -}}
+{{- $_ := set $derived "erasure" (dict "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict))) -}}
+{{- $_ := set $derived "kagent" (dict "target" (include "agent-platform.kagent.controllerAddress" .) "audience" (include "agent-platform.kagent.tokenAudience" .)) -}}
 {{- with include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray -}}
 {{- $_ := set $derived "additionalRoleBindings" . -}}
 {{- end -}}
@@ -10379,9 +10612,9 @@ certSecretRef:
 {{- $_ := set $snapshots "region" "us-east-1" -}}
 {{- $_ := set $snapshots "credentials" (dict "existingSecret" (include "agent-platform.organizations.operator" . | fromJson).snapshotSecret) -}}
 {{- else -}}
-{{- range dig "ateApiServer" "extraEnv" list $substrate -}}
+{{- range dig "objectStorePlugin" "extraEnv" list $substrate -}}
 {{- if eq .name "AWS_ENDPOINT_URL" -}}
-{{- $_ := set $snapshots "endpoint" (required "substrate.ateApiServer.extraEnv AWS_ENDPOINT_URL needs a value" .value) -}}
+{{- $_ := set $snapshots "endpoint" (required "substrate.objectStorePlugin.extraEnv AWS_ENDPOINT_URL needs a value" .value) -}}
 {{- else if eq .name "AWS_S3_USE_PATH_STYLE" -}}
 {{- $_ := set $snapshots "usePathStyle" (eq .value "true") -}}
 {{- else if eq .name "AWS_REGION" -}}

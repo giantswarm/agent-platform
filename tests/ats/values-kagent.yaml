@@ -76,11 +76,14 @@ kagent:
           memory: 1Gi
 
 substrate:
-  # The in-cluster S3 store (the chart's static lab credentials) the snapshot
-  # location above names. The control plane's Postgres is a database of the
+  # The in-cluster S3 store the snapshot location above names, on the substrate
+  # chart's static lab credentials: atelet's object store environment needs
+  # them set here. The control plane's Postgres is a database of the
   # platform's CNPG Cluster above: substrate.postgres.enabled `auto` resolves to it.
   rustfs:
     enabled: true
+    accessKey: rustfsadmin
+    secretKey: rustfsadmin
 
 # The engine's helm-controller re-checks a HelmRelease's dependsOn on a fixed
 # timer (--requeue-dependency, 30 s upstream; Flux 2.9 watches no dependency),

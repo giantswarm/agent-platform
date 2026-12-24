@@ -11,11 +11,11 @@ agent-manager gives every agent, and the policy compares with it. On a local API
 components.kagent-crds.versionRange):
 
 - in an organization namespace, a RemoteMCPServer at muster's URL with a
-  literal X-Muster-Toolset header is admitted;
+  literal X-Muster-Toolset header is admitted, with spec.actorJwt too;
 - one at another URL (an external host, muster's host on another port or
   scheme, a URL without a scheme) or with a headersFrom value from a Secret or
   a ConfigMap is refused with the policy's own message, never an evaluation
-  error;
+  error; so is one that sends the Actor's token (spec.actorJwt) elsewhere;
 - in the kagent namespace, labelled as an organization's too, the kagent
   controller's endpoint is admitted;
 - an update that moves a RemoteMCPServer at muster to another URL is refused;
@@ -147,11 +147,11 @@ def apply(obj):
     must(kubectl(["apply", "--server-side", "-f", "-"], yaml.safe_dump(obj)), f"apply {obj['kind']} {obj['metadata']['name']}")
 
 
-def server(name, ns, url, headers=None, finalizers=None):
+def server(name, ns, url, headers=None, finalizers=None, **fields):
     meta = {"name": name, "namespace": ns}
     if finalizers:
         meta["finalizers"] = finalizers
-    spec = {"description": "d", "url": url}
+    spec = {"description": "d", "url": url, **fields}
     if headers is not None:
         spec["headersFrom"] = headers
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "RemoteMCPServer", "metadata": meta, "spec": spec}
@@ -198,6 +198,10 @@ def install(objs):
 def prove():
     create("an organization's RemoteMCPServer at muster with a literal toolset header is admitted",
            server("muster", ORG, MUSTER, TOOLSET), refused=False)
+    create("an organization's RemoteMCPServer at muster with the Actor's token is admitted",
+           server("actor", ORG, MUSTER, TOOLSET, actorJwt={"audiences": ["muster"]}), refused=False)
+    create("an organization's RemoteMCPServer that sends the Actor's token elsewhere is refused",
+           server("actor-elsewhere", ORG, "https://mcp.example.com/mcp", actorJwt={"audiences": ["muster"]}), refused=True)
     for n, url in enumerate(["https://mcp.example.com/mcp", "http://muster.agent-platform.svc.cluster.local:8091/mcp",
                              "https://muster.agent-platform.svc.cluster.local:8090/mcp",
                              "http://muster.agent-platform.svc:8090/mcp", "muster.agent-platform.svc.cluster.local:8090/mcp"]):

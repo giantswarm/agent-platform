@@ -148,6 +148,7 @@ selects the binary.
 
 Usage: verify-organization-admission.py META_CHART CONNECTIVITY_CHART
 """
+import importlib.util
 import json
 import os
 import re
@@ -159,8 +160,13 @@ import urllib.request
 
 import yaml
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 from apiserver import APIServer  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("components_charts", os.path.join(HERE, "verify-components-charts.py"))
+cc = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(cc)
 
 HELM = os.environ.get("HELM", "helm")
 FLUX_INSTALL = "https://github.com/fluxcd/flux2/releases/download/{v}/install.yaml"
@@ -282,7 +288,7 @@ def render(chart, *extra):
     operator = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "organizations-operator-values.yaml")
     return run([HELM, "template", "t", chart, "--namespace", RELEASE_NS,
                 "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "kagent.namespaceOverride=kagent",
+                "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "kagent.namespaceOverride=kagent",
                 "--set", "components.kagent.enabled=true", "-f", operator, *extra])
 
 
@@ -307,8 +313,10 @@ def organization_objects(objs):
 
 
 # The policies of the kagent namespace that hold the platform public namespace
-# by name too (tenants/platform-helmreleases.yaml, platform-tenant-credential-refs.yaml).
-PLATFORM_POLICIES = ("agent-platform-platform-helmreleases", "agent-platform-platform-tenant-credential-refs")
+# by name too (tenants/platform-helmreleases.yaml, platform-tenant-credential-refs.yaml,
+# platform-tenant-session-credentials.yaml).
+PLATFORM_POLICIES = ("agent-platform-platform-helmreleases", "agent-platform-platform-tenant-credential-refs",
+                     "agent-platform-platform-tenant-session-credentials")
 
 
 def check_render(chart):
@@ -447,8 +455,9 @@ def crds(meta, tmp):
             fail(f"helm template {name} {floor}:\n{r.stderr}")
         out += [yaml.safe_dump(d) for d in yaml.safe_load_all(r.stdout) if d and d.get("metadata", {}).get("name") in keep]
     component = values["components"]["muster"]
-    floor = re.match(r"^>=\s*(\S+)", component["versionRange"]).group(1)
-    r = run([HELM, "show", "crds", f"{component['repository']}/{component['chart']}", "--version", floor])
+    url = f"{component['repository']}/{component['chart']}"
+    floor = cc.floor_chart("muster", url, component["versionRange"])
+    r = run([HELM, "show", "crds", url, "--version", floor])
     if r.returncode != 0:
         fail(f"helm show crds muster {floor}:\n{r.stderr}")
     out += [yaml.safe_dump(d) for d in yaml.safe_load_all(r.stdout) if d and d.get("metadata", {}).get("name") == "mcpservers.muster.giantswarm.io"]
@@ -622,8 +631,8 @@ def ocirepository(namespace, labelled=True):
 
 
 def workerpool(namespace, sandbox_class="gvisor", name=POOL, replicas=2):
-    return {"apiVersion": "ate.dev/v1alpha1", "kind": "WorkerPool", "metadata": {"name": name, "namespace": namespace},
-            "spec": {"replicas": replicas, "workerImage": "ghcr.io/x/ateom:1", "sandboxClass": sandbox_class,
+    return {"apiVersion": "ate.dev/v1", "kind": "WorkerPool", "metadata": {"name": name, "namespace": namespace},
+            "spec": {"replicas": replicas, "workerImage": "ghcr.io/x/ateom:1", "sandboxClasses": [{"name": sandbox_class}],
                      "template": {"labels": {"team": "x"}, "serviceAccountName": "workers"}}}
 
 
@@ -1932,7 +1941,7 @@ def prove_platform_public_namespace():
     a fixed name with no organization label. The kagent namespace's policies
     hold it by name; the operator writes its copies there and nothing else;
     its workers are held as an organization's (SR1)."""
-    lock, refs = PLATFORM_POLICIES
+    lock, refs, _ = PLATFORM_POLICIES
     scope, objects = "agent-platform-organization-operator-scope", "agent-platform-organization-operator-objects"
     workers, copy = f"agent-platform-{PLATFORM_PUBLIC}-workers", f"agent-platform-{PLATFORM_PUBLIC}-workerpool-copy"
     case("a cluster-admin creates the namespace public-agents, as the chart does (no organization namespace rule holds the name)",
@@ -1988,13 +1997,13 @@ def prove_platform_public_namespace():
          create({**netpol, "metadata": {**netpol["metadata"], "namespace": "kagent"}}, as_=OP), scope, kagent_scope)
     quota = {"apiVersion": "v1", "kind": "ResourceQuota", "metadata": {"name": "agent-platform-organization-objects"}, "spec": {"hard": {"pods": "10"}}}
     others = (("a ResourceQuota", quota), ("a HelmRelease", helmrelease("shared", None)),
-              ("an Agent", kagent_object("Agent", "a", None, {"templateRef": {"name": "t"}, "harnessRef": {"name": "kagent"}})),
+              ("an Agent", kagent_object("Agent", "a", None, {"template": {"ref": {"name": "t"}}, "harnessRef": {"name": "kagent"}})),
               ("an AgentTemplate", kagent_object("AgentTemplate", "t", None, {})), ("a RemoteMCPServer", remote_mcp_server(None)))
     for what, obj in others:
         for n, by in ((PLATFORM_PUBLIC, scope), (ORG, None)):
             o = {**obj, "metadata": {**obj["metadata"], "namespace": n}}
             case(f"the operator writes {'no ' + what.split(' ', 1)[1] if by else what} in {n}", create(o, as_=OP), by,
-                 f"in {PLATFORM_PUBLIC} only harnesses, workerpools, networkpolicies, ciliumnetworkpolicies, ocirepositories" if by else None)
+                 f"in {PLATFORM_PUBLIC} only harnesses, egresspolicies, workerpools, networkpolicies, ciliumnetworkpolicies, ocirepositories" if by else None)
 
     # Its objects: the WorkerPool's ServiceAccount by name, no other, no RoleBinding.
     case("the operator copies the WorkerPool's ServiceAccount into public-agents", create(sa(POOL, PLATFORM_PUBLIC, uid=False), as_=OP))

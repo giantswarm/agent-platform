@@ -86,7 +86,7 @@ CLEANUP_FLAGS = ["--set", "ingress.parentRefs[0].name=x", "--set", "components.w
 def render(chart):
     r = subprocess.run([HELM, "template", RELEASE, chart, "--namespace", RELEASE_NS,
                         "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                        "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+                        "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
                         "--set", f"kagent.namespaceOverride={KAGENT_NS}", "--set", "components.kagent.enabled=true",
                         "--set", "components.substrate.enabled=true", "--set", "components.substrate-crds.enabled=true",
                         "--set", "postgres.enabled=true",

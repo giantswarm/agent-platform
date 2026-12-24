@@ -1,46 +1,36 @@
 #!/usr/bin/env python3
-"""Assert the platform Harness is the kagent chart's since 4.8.0 (giantswarm/agent-platform#406)
-and that the meta chart forwards its policy alone.
+"""Assert the Harnesses the meta chart writes to the kagent release's harnesses
+map (agent-platform.kagent.harnesses) and the BYO ones the connectivity chart
+renders.
 
-On kagent API v2 how an agent runs is a Harness (giantswarm/agent-platform#344,
-bumblebee-plans#51 D5): a digest-pinned Go ADK runtime image, the environment
-with no KAGENT_PROPAGATE_TOKEN (a Session reaches muster with its Actor's JWT), and the
-Substrate policy (a WorkerPool, a snapshot location). An Agent names its Harness
-by spec.harnessRef; the Harness has no admission selector. This test asserts:
-  - the connectivity chart renders NO Harness and reads no kagent.harness key;
-  - the meta chart forwards kagent.harness with create: true, the snapshot
-    location, the env and the compaction policy — no image, no workerPoolRef
-    (the chart's defaults: its stamped digest, the WorkerPool
-    substrateWorkerPool.name) and no allowedAgentTemplates;
-  - the env follows the kagent OTel exporters the way the controller's tenant
-    header does: empty with both off; with an exporter on,
-    OTEL_EXPORTER_OTLP_HEADERS (the tenant). Both exporters resolve off without
-    the monitoring API (auto) or explicitly. The controller compiles every other
-    telemetry setting into the actors from kagent.otel, whose export timeout
-    (500 ms) is the cap of the Go ADK's flush before a turn's response
+On kagent API v2 how an agent runs is a Harness: a digest-pinned runtime
+image, its environment and the Substrate policy (a WorkerPool, a snapshot
+location). An Agent names its Harness by spec.harnessRef. This test asserts:
+  - the connectivity chart renders no Harness by default and reads no
+    kagent.harness key;
+  - the meta chart forwards no kagent.harness block and writes harnesses:
+    enabled from create, the snapshot location, the platform Harness `kagent`
+    (its name, the compaction, the env), the claude and codex built-ins off;
+    no image (the chart's stamped digest), no workerPoolRef (the chart's
+    substrateWorkerPool.name);
+  - the env carries git's inert credential helper and safe.directory for the
+    mirrors with or without workspaces, and the tenant header follows the kagent
+    OTel exporters: with either on OTEL_EXPORTER_OTLP_HEADERS; the exporters
+    reach the chart as config.telemetry and config.runtimeDefaults.telemetry,
+    only the signals that are on, with the 500 ms export timeout as 0.5s
     (giantswarm/agent-platform#456);
-  - the kagent release's values carry no null anywhere (a null is removed, not
-    stored, by the merge patch of a HelmRelease that already exists, #418);
-  - an override kagent.harness.image (a dev loop's locally built image, by
-    digest) reaches the kagent release's harness.image verbatim;
-  - kagent.substrateWorkerPool.name follows an override (the Harness's
-    workerPoolRef defaults to it in the chart);
-  - kagent.harnesses (a coding agent's claude, codex and omp Harnesses,
-    ci/test-coding-agents-values.yaml) reaches the kagent release's harnesses
-    unchanged, with no null, a codex entry and a BYO omp entry (its own image,
-    command and displayName) beside the claude one; by default
-    the release carries no further Harness (harnesses empty or absent) and
-    the agent-manager release no harness.egress of the chart's own;
-  - agent-manager.harness.egress reaches the agent-manager release with an
-    entry for every coding Harness of kagent.harnesses: agent-manager refuses
-    an agent on a coding Harness without one, and writes the entry's origins
-    into the Agent's spec.egress, the only origins the Substrate egress gate
-    lets it reach;
-  - kagent off forwards nothing.
-
-The rendered objects are the kagent chart's: verify-components-charts renders
-the chart the range resolves to with these values, the coding-agents block
-included, and asserts every Harness it emits against the pinned Harness CRD.
+  - the kagent release's values carry no null (#418);
+  - kagent.harnesses (ci/test-coding-agents-values.yaml) writes the claude and
+    codex built-ins under the entries' names and snapshot locations, the claude
+    one with CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1, nothing of the BYO omp
+    entry, which the connectivity chart renders as a byo Harness with its image,
+    command, display name and snapshot location;
+  - with workspaces, the forge CLI defaults reach every Harness of the map, and
+    explicit values override them;
+  - agent-manager.harness.egress reaches the agent-manager release with an entry
+    for every coding Harness;
+  - an override kagent.harness.image reaches harnesses.kagent.image; kagent off
+    forwards nothing.
 
 Usage: verify-kagent-harness.py <connectivity chart dir> <meta chart dir>
 """
@@ -54,10 +44,39 @@ import yaml
 
 DIGEST = "localhost:5001/golang-adk@sha256:" + "a" * 64
 SNAPSHOT = "s3://bucket/agents"
-CONN_BASE = ["--set", "ingress.parentRefs[0].name=x", "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri"]
+CONN_BASE = ["--set", "ingress.parentRefs[0].name=x", "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db"]
 MONITORING_API = ["--api-versions", "monitoring.coreos.com/v1"]  # the observability platform: the auto knobs resolve on
 ENV_HEADERS = {"name": "OTEL_EXPORTER_OTLP_HEADERS", "value": "X-Scope-OrgID=giantswarm"}
-EXPORT_TIMEOUT = "500"  # kagent.otel.exporter.otlp.timeout, milliseconds (#456)
+EXPORT_TIMEOUT = "0.5s"  # kagent.otel.exporter.otlp.timeout 500 ms as a Duration (#456)
+# The commit-msg hook (git.trailers) writes Agent-Session only in a Session.
+TRAILER_HOOK = ("f() { s=$(cat /run/kagent/identity/name 2>/dev/null) || return 0; s=${s#session-}; [ -n \"$s\" ] || return 0; "
+                "set -- \"$1\"; m=$1; shift; git interpret-trailers --in-place \"$@\" --if-exists replace --trailer \"Agent-Session: $s\" \"$m\"; }; f")
+GIT_ENV = [
+    {"name": "GIT_CONFIG_COUNT", "value": "4"},
+    {"name": "GIT_CONFIG_KEY_0", "value": "credential.helper"},
+    {"name": "GIT_CONFIG_VALUE_0", "value": "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=kagent-credential-injected\\n'; }; f"},
+    {"name": "GIT_CONFIG_KEY_1", "value": "safe.directory"},
+    {"name": "GIT_CONFIG_VALUE_1", "value": "/mirrors/*"},
+    {"name": "GIT_CONFIG_KEY_2", "value": "hook.agent-trailers.event"},
+    {"name": "GIT_CONFIG_VALUE_2", "value": "commit-msg"},
+    {"name": "GIT_CONFIG_KEY_3", "value": "hook.agent-trailers.command"},
+    {"name": "GIT_CONFIG_VALUE_3", "value": TRAILER_HOOK},
+]
+
+
+def map_harnesses(values: dict) -> list[dict]:
+    """The Harnesses of the release's harnesses map that render: the built-ins
+    on, then additional."""
+    h = values.get("harnesses") or {}
+    return [h[r] for r in ("kagent", "claude", "codex") if (h.get(r) or {}).get("enabled") is not False and h.get(r)] + list(h.get("additional") or [])
+
+
+def named_map_harnesses(values: dict) -> list[tuple[str, dict]]:
+    """map_harnesses with each Harness's object name: a built-in's own name,
+    else <runtime>-default as the kagent chart names it."""
+    h = values.get("harnesses") or {}
+    named = [((h[r].get("name") or f"{r}-default"), h[r]) for r in ("kagent", "claude", "codex") if (h.get(r) or {}).get("enabled") is not False and h.get(r)]
+    return named + [(a["name"], a) for a in (h.get("additional") or [])]
 
 
 def fail(msg: str) -> None:
@@ -109,148 +128,139 @@ def merge_patch(target, patch):
 
 def main(connectivity: str, meta: str) -> int:
     if [d for d in render(connectivity, CONN_BASE) if d.get("kind") == "Harness"]:
-        fail("the connectivity chart still renders a Harness; since 4.8.0 the kagent chart renders the platform Harness (kagent.harness.create)")
+        fail("the connectivity chart renders a Harness by default; the kagent chart renders the platform Harness")
     reads = [str(p) for p in pathlib.Path(connectivity, "templates").rglob("*") if p.is_file() and re.search(r"\.Values\.kagent\.harness\b", p.read_text())]
     if reads:
-        fail(f"the connectivity chart reads kagent.harness ({', '.join(reads)}); the key is the kagent chart's now")
-    print("ok: the connectivity chart renders no Harness and reads no kagent.harness key")
+        fail(f"the connectivity chart reads kagent.harness ({', '.join(reads)}); the key is the meta chart's")
+    print("ok: the connectivity chart renders no Harness by default and reads no kagent.harness key")
 
     base = ["-f", f"{meta}/ci/ci-values.yaml", *CONN_BASE, "--set", f"kagent.harness.snapshotLocation={SNAPSHOT}"]
     values = kagent_values(render(meta, base))
-    harness = values.get("harness")
-    if not harness:
-        fail("the meta chart forwards no kagent.harness block to the kagent release")
-    # No --api-versions: the observability knobs resolve off (auto), so the env
-    # carries no exporter entry — the shape of a lab or a cluster without the
-    # observability platform.
+    if "harness" in values:
+        fail("the meta chart forwards kagent.harness to the kagent release; the 2.0 chart reads the harnesses map")
     expected = {
-        "create": True,
+        "enabled": True,
         "snapshotLocation": SNAPSHOT,
-        "env": [],
-        "compaction": {"tokenThreshold": 600000, "eventRetentionSize": 4},
+        "kagent": {"enabled": True, "name": "kagent", "compaction": {"tokenThreshold": 600000, "eventRetentionSize": 4}, "env": GIT_ENV},
+        "claude": {"enabled": False},
+        "codex": {"enabled": False},
+        "additional": [],
     }
-    if harness != expected:
-        fail(f"the forwarded kagent.harness is not the GS policy alone:\n  got      {harness}\n  expected {expected}\n"
-             "(no image by default — the chart's stamped digest is the Harness image; no workerPoolRef — the chart defaults it to "
-             "substrateWorkerPool.name; no allowedAgentTemplates — an Agent names its Harness by spec.harnessRef; with both "
-             "OTel exporters resolved off the env is empty, no KAGENT_PROPAGATE_TOKEN: a runtime never re-emits the caller's token, giantswarm/giantswarm#38993)")
-    print("ok: the meta chart forwards the platform Harness policy — create, the snapshot location, an empty env "
-          "(exporters off, no KAGENT_PROPAGATE_TOKEN), the compaction; no image, no workerPoolRef, no selector")
+    if values.get("harnesses") != expected:
+        fail(f"the harnesses map is not the GS policy alone:\n  got      {values.get('harnesses')}\n  expected {expected}")
+    print("ok: the harnesses map carries the platform Harness kagent (compaction, git's inert helper and the mirrors), the snapshot location, the built-ins off; no image, no workerPoolRef")
 
-    # The actors' tenant header follows the exporters; the signals reach the
-    # kagent chart resolved, in its SDK-spec shape.
-    for label, args, want, signals in (
-        ("both exporters on (auto, monitoring API served)", [*MONITORING_API], [ENV_HEADERS], (True, True)),
-        ("traces on, logs off", [*MONITORING_API, "--set", "kagent.otel.logs.enabled=false"], [ENV_HEADERS], (True, False)),
-        ("logs on alone (explicit, no monitoring API)", ["--set", "kagent.otel.logs.enabled=true"], [ENV_HEADERS], (False, True)),
-        ("both off explicitly with the monitoring API served", [*MONITORING_API, "--set", "kagent.otel.traces.enabled=false", "--set", "kagent.otel.logs.enabled=false"], [], (False, False)),
+    for label, args, header, signals in (
+        ("both exporters on (auto, monitoring API served)", [*MONITORING_API], True, {"traces", "logs"}),
+        ("traces on, logs off", [*MONITORING_API, "--set", "kagent.otel.logs.enabled=false"], True, {"traces"}),
+        ("logs on alone (explicit, no monitoring API)", ["--set", "kagent.otel.logs.enabled=true", "--set", "kagent.otel.exporter.otlp.endpoint=otlp.example.com:4317"], True, {"logs"}),
+        ("both off explicitly with the monitoring API served", [*MONITORING_API, "--set", "kagent.otel.traces.enabled=false", "--set", "kagent.otel.logs.enabled=false"], False, set()),
     ):
         values = kagent_values(render(meta, [*base, *args]))
-        got = values["harness"]["env"]
-        if got != want:
-            fail(f"Harness env with {label}:\n  got      {got}\n  expected {want}\n(OTEL_EXPORTER_OTLP_HEADERS travels with "
-                 "either exporter)")
-        otel = values.get("otel", {})
-        resolved = (otel.get("traces", {}).get("enabled"), otel.get("logs", {}).get("enabled"))
-        if resolved != signals:
-            fail(f"kagent.otel traces/logs enabled with {label}: got {resolved}, expected {signals} (booleans: the kagent "
-                 "chart renders OTEL_<SIGNAL>_EXPORTER from them with ternary, which takes any non-empty string as true)")
-        timeout = otel.get("exporter", {}).get("otlp", {}).get("timeout")
-        if timeout != EXPORT_TIMEOUT:
-            fail(f"kagent.otel.exporter.otlp.timeout with {label}: got {timeout!r}, expected {EXPORT_TIMEOUT!r} (the flush cap — #456)")
-    ctrl_env = kagent_values(render(meta, [*base, *MONITORING_API]))["controller"]["env"]
-    if ENV_HEADERS not in ctrl_env:
-        fail(f"the controller's tenant header is gone with the exporters on: {ctrl_env}")
-    ctrl_env = kagent_values(render(meta, base))["controller"]["env"]
-    if ENV_HEADERS in ctrl_env:
-        fail(f"the controller's tenant header stays with both exporters off: {ctrl_env}")
-    print("ok: the Harness env follows the exporters — the tenant header with either; kagent.otel reaches the chart with "
-          f"resolved booleans and the {EXPORT_TIMEOUT} ms export timeout; the controller's header as before")
+        env = values["harnesses"]["kagent"]["env"]
+        if (ENV_HEADERS["name"] in {e["name"] for e in env}) != header:
+            fail(f"the platform Harness env with {label}: {env} (OTEL_EXPORTER_OTLP_HEADERS travels with either exporter)")
+        if "otel" in values:
+            fail("kagent.otel reaches the kagent release; the 2.0 chart reads config.telemetry")
+        telemetry = (values.get("config") or {}).get("telemetry") or {}
+        runtime = ((values.get("config") or {}).get("runtimeDefaults") or {}).get("telemetry") or {}
+        if set(telemetry) != signals or runtime != telemetry:
+            fail(f"config.telemetry with {label}: {telemetry}, runtime {runtime}; expected the signals {sorted(signals)} on both")
+        for signal in telemetry.values():
+            if signal.get("timeout") != EXPORT_TIMEOUT or not signal.get("endpoint", "").startswith(("http://", "https://")):
+                fail(f"config.telemetry signal {signal} with {label}: expected an http(s) endpoint and the {EXPORT_TIMEOUT} timeout (#456)")
+    print("ok: the tenant header follows the exporters; config.telemetry and runtimeDefaults.telemetry carry the signals that are on with the 0.5s timeout")
 
-    # A null is removed, not stored, by the merge patch of a kagent HelmRelease
-    # that already exists (#418), so whatever it was meant to delete comes back.
+    values = kagent_values(render(meta, base))
     if paths := nulls(values):
-        fail(f"the kagent release's values carry a null at {', '.join(paths)}; a null is removed — not stored — by the merge patch "
-             "of a HelmRelease that already exists, so whatever it was meant to delete comes back on that installation (#418)")
+        fail(f"the kagent release's values carry a null at {', '.join(paths)} (#418)")
     print("ok: the kagent release's values carry no null")
 
-    if values.get("harnesses"):
-        fail(f"the kagent release carries harnesses {values['harnesses']} by default; an empty kagent.harnesses renders no further Harness")
     coding = f"{meta}/ci/test-coding-agents-values.yaml"
     entries = yaml.safe_load(open(coding))["kagent"]["harnesses"]
     values = kagent_values(render(meta, [*base, "-f", coding]))
-    if values.get("harnesses") != entries:
-        fail(f"kagent.harnesses does not reach the kagent release unchanged:\n  got      {values.get('harnesses')}\n  expected {entries}")
+    h = values["harnesses"]
+    for runtime in ("claude", "codex"):
+        entry = next(e for e in entries if e.get("runtime", "claude") == runtime)
+        got = h.get(runtime) or {}
+        if not got.get("enabled") or got.get("name") != entry["name"] or got.get("snapshotLocation") != entry["snapshotLocation"]:
+            fail(f"the {runtime} built-in does not carry the entry {entry['name']}: {got}")
+    if {"name": "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "value": "1"} not in h["claude"].get("env", []):
+        fail(f"the claude Harness lacks CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1: {h['claude'].get('env')}")
+    if "omp" in json.dumps(h["additional"]) or h["additional"]:
+        fail(f"the kagent release carries further Harnesses {h['additional']}; the BYO omp entry is the connectivity chart's")
     if paths := nulls(values):
         fail(f"the kagent release's values carry a null at {', '.join(paths)} with kagent.harnesses set (#418)")
-    runtimes = {e.get("runtime", "claude") for e in entries}
-    if not {"claude", "codex", "byo"} <= runtimes:
-        fail(f"{coding} carries the runtimes {sorted(runtimes)}; the coding-agents values render a codex entry and a BYO omp entry beside the claude one")
-    if incomplete := [e["name"] for e in entries if e.get("runtime") == "byo" and not all(e.get(k) for k in ("image", "command", "displayName"))]:
-        fail(f"{coding}: the BYO entries {incomplete} lack an image, a command or a displayName; the kagent chart requires all three on a BYO entry")
-    print("ok: kagent.harnesses (claude, codex and a BYO omp) reaches the kagent release unchanged, with no null; by default the release carries no further Harness")
+    byo = [d for d in render(connectivity, [*CONN_BASE, "-f", coding]) if d.get("kind") == "Harness"]
+    omp = next(e for e in entries if e.get("runtime") == "byo")
+    if len(byo) != 1 or byo[0]["metadata"]["name"] != omp["name"] or byo[0]["spec"].get("byo") != {} \
+            or byo[0]["spec"]["workload"] != {"image": omp["image"], "command": omp["command"]} \
+            or byo[0]["metadata"]["annotations"].get("ui.giantswarm.io/display-name") != omp["displayName"] \
+            or byo[0]["spec"]["substrate"]["snapshotPolicy"]["location"] != omp["snapshotLocation"]:
+        fail(f"the connectivity chart does not render the BYO omp Harness as the entry says: {byo}")
+    print("ok: kagent.harnesses writes the claude (no nonessential traffic) and codex built-ins; the connectivity chart renders the BYO omp Harness")
 
     workspace_args = [*base, "-f", "tests/fixtures/workspaces-values.yaml", "-f", coding]
     workspace_values = kagent_values(render(meta, workspace_args))
-    harnesses = [workspace_values["harness"], *workspace_values["harnesses"]]
-    required = {"GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GITLAB_HOST", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2"}
+    harnesses = map_harnesses(workspace_values)
+    if len(harnesses) != 3:
+        fail(f"with workspaces and the coding agents the map renders {len(harnesses)} Harnesses; expected kagent, claude and codex")
+    required = {"GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GITLAB_HOST", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
+                "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2", "GIT_CONFIG_KEY_3", "GIT_CONFIG_VALUE_3"}
     for harness in harnesses:
         environment = {entry["name"]: entry["value"] for entry in harness["env"]}
         if len(environment) != len(harness["env"]) or not required <= environment.keys():
-            fail(f"workspace Harness {harness.get('name', 'kagent')} lacks distinct CLI literals")
+            fail(f"workspace Harness {harness.get('name')} lacks distinct CLI literals")
         if environment["GLAB_IS_OAUTH2"] != "true" or environment["GITLAB_HOST"] != "gitlab.example.com:8443":
             fail("workspace glab requires OAuth mode and a declared host")
         if environment.get("GLAB_GIT_PROTOCOL") != "https":
             fail("workspace glab must clone through HTTPS")
         if environment["GIT_CONFIG_KEY_0"] != "credential.helper" or "password=kagent-credential-injected" not in environment["GIT_CONFIG_VALUE_0"]:
             fail("workspace git lacks an inert credential helper")
-        if environment["GIT_CONFIG_COUNT"] != "3" or (environment["GIT_CONFIG_KEY_1"], environment["GIT_CONFIG_VALUE_1"], environment["GIT_CONFIG_KEY_2"]) != ("hook.agent-trailers.event", "commit-msg", "hook.agent-trailers.command"):
+        if environment["GIT_CONFIG_COUNT"] != "4" or (environment["GIT_CONFIG_KEY_2"], environment["GIT_CONFIG_VALUE_2"], environment["GIT_CONFIG_KEY_3"]) != ("hook.agent-trailers.event", "commit-msg", "hook.agent-trailers.command"):
             fail("workspace git lacks the agent-trailers commit-msg hook")
-        if "Agent-Session: $s" not in environment["GIT_CONFIG_VALUE_2"] or "Co-authored-by" in environment["GIT_CONFIG_VALUE_2"]:
+        if "Agent-Session: $s" not in environment["GIT_CONFIG_VALUE_3"] or "Co-authored-by" in environment["GIT_CONFIG_VALUE_3"]:
             fail("without git.trailers.coAuthorEmail the hook writes Agent-Session and no Co-authored-by")
         if not environment["GH_TOKEN"].startswith("ghu_") or environment["GITLAB_TOKEN"] != "kagent-credential-injected":
             fail("workspace CLI defaults must contain inert literals")
     providers = yaml.safe_load(pathlib.Path("tests/fixtures/workspaces-values.yaml").read_text())["workspace-manager"]["providers"]
     github_providers = [provider for provider in providers if provider["kind"] == "github"]
     github_values = kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(github_providers)]))
-    for harness in [github_values["harness"], *github_values["harnesses"]]:
+    for harness in map_harnesses(github_values):
         names = {entry["name"] for entry in harness["env"]}
         if "GH_TOKEN" not in names or names & {"GITLAB_TOKEN", "GITLAB_HOST", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GLAB_CHECK_UPDATE"}:
             fail("a GitHub-only installation must not spend its runtime environment on GitLab defaults")
     gitlab_providers = [provider for provider in providers if provider["kind"] == "gitlab"]
     gitlab_providers[0]["values"]["oauth"] = {"clientSecret": {"name": "gitlab-oauth", "key": "client-secret"}}
     gitlab_values = kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(gitlab_providers), "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=gitlab", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.issuer=https://gitlab.example.com", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.clientCredentialsSecretRef.name=gitlab-oauth"]))
-    for harness in [gitlab_values["harness"], *gitlab_values["harnesses"]]:
+    for harness in map_harnesses(gitlab_values):
         names = {entry["name"] for entry in harness["env"]}
         if "GH_TOKEN" in names or not {"GITLAB_TOKEN", "GITLAB_HOST", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GLAB_CHECK_UPDATE"} <= names:
             fail("a GitLab-only installation must receive its CLI defaults without GitHub defaults")
     explicit = [{"name": "GH_TOKEN", "value": ""}, {"name": "GITLAB_HOST", "value": "gitlab.example.com:8443"}, {"name": "SENTINEL", "value": "a=b"}]
     overrides = ["--set-json", "kagent.harness.env=" + json.dumps(explicit), "--set-json", "kagent.harnesses[0].env=" + json.dumps(explicit)]
     overridden = kagent_values(render(meta, [*workspace_args, *overrides]))
-    for harness in [overridden["harness"], overridden["harnesses"][0]]:
+    for harness in (overridden["harnesses"]["kagent"], overridden["harnesses"]["claude"]):
         environment = {entry["name"]: entry["value"] for entry in harness["env"]}
         if len(environment) != len(harness["env"]) or any(environment.get(entry["name"]) != entry["value"] for entry in explicit):
             fail("explicit Harness literals, including empty values, must override CLI defaults")
-    providers = yaml.safe_load(pathlib.Path("tests/fixtures/workspaces-values.yaml").read_text())["workspace-manager"]["providers"]
     providers.append({"name": "gitlab-other", "kind": "gitlab", "values": {"url": "https://other.example.com", "token": {"name": "other-token", "key": "token"}}})
     multiple = [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(providers)]
     refused = subprocess.run(["helm", "template", "t", meta, *multiple], capture_output=True, text=True)
     if refused.returncode == 0 or "explicit GITLAB_HOST" not in refused.stderr:
         fail("multiple GitLab hosts must require explicit Harness host selection")
-    selected = [*multiple, *overrides, "--set-json", "kagent.harnesses[1].env=" + json.dumps(explicit), "--set-json", "kagent.harnesses[2].env=" + json.dumps(explicit)]
-    selected_values = kagent_values(render(meta, selected))
-    for harness in [selected_values["harness"], *selected_values["harnesses"]]:
+    selected = [*multiple, *overrides, "--set-json", "kagent.harnesses[1].env=" + json.dumps(explicit)]
+    for harness in map_harnesses(kagent_values(render(meta, selected))):
         if not any(entry == {"name": "GITLAB_HOST", "value": "gitlab.example.com:8443"} for entry in harness["env"]):
             fail("explicit GitLab host selection did not reach every Harness")
-    for harness in [workspace_values["harness"], *workspace_values["harnesses"]]:
+    for harness in harnesses:
         if any(entry["name"] == "GLAB_API_PROTOCOL" for entry in harness["env"]):
             fail("an HTTPS GitLab host must keep glab's default API protocol")
     custom_git = [{"name": "GIT_CONFIG_COUNT", "value": "1"}, {"name": "GIT_CONFIG_KEY_0", "value": "core.autocrlf"}, {"name": "GIT_CONFIG_VALUE_0", "value": "false"}]
     partial_git = [{"name": "GIT_CONFIG_COUNT", "value": "0"}]
-    git_values = kagent_values(render(meta, [*workspace_args, "--set-json", "kagent.harness.env=" + json.dumps(custom_git), "--set-json", "kagent.harnesses[0].env=" + json.dumps(partial_git)]))
-    for harness, expected in [(git_values["harness"], custom_git), (git_values["harnesses"][0], partial_git)]:
-        git_entries = [entry for entry in harness["env"] if entry["name"].startswith("GIT_CONFIG_")]
-        if git_entries != expected:
+    git_values = kagent_values(render(meta, [*workspace_args, "--set-json", "kagent.harness.env=" + json.dumps(custom_git), "--set-json", "kagent.harnesses[1].env=" + json.dumps(partial_git)]))
+    for harness, want in [(git_values["harnesses"]["kagent"], custom_git), (git_values["harnesses"]["codex"], partial_git)]:
+        if [entry for entry in harness["env"] if entry["name"].startswith("GIT_CONFIG_")] != want:
             fail("explicit GIT_CONFIG_* entries must replace every git default")
         if not any(entry["name"] == "GH_TOKEN" for entry in harness["env"]):
             fail("explicit git configuration must keep the forge CLI defaults")
@@ -258,16 +268,14 @@ def main(connectivity: str, meta: str) -> int:
     for provider in http_providers:
         if provider["kind"] == "gitlab":
             provider["values"]["url"] = "http://gitlab.example.com:8080"
-    http_values = kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(http_providers)]))
-    for harness in [http_values["harness"], *http_values["harnesses"]]:
+    for harness in map_harnesses(kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(http_providers)]))):
         environment = {entry["name"]: entry["value"] for entry in harness["env"]}
         if environment.get("GITLAB_HOST") != "gitlab.example.com:8080" or environment.get("GLAB_API_PROTOCOL") != "http":
             fail("an HTTP GitLab host must select glab's HTTP API protocol")
     email = "41898282+ci-agents[bot]@users.noreply.github.com"
     attributed = kagent_values(render(meta, [*workspace_args, "--set", f"git.trailers.coAuthorEmail={email}"]))
-    for harness in [attributed["harness"], *attributed["harnesses"]]:
-        command = {entry["name"]: entry["value"] for entry in harness["env"]}["GIT_CONFIG_VALUE_2"]
-        name = harness.get("name", "kagent")
+    for name, harness in named_map_harnesses(attributed):
+        command = {entry["name"]: entry["value"] for entry in harness["env"]}["GIT_CONFIG_VALUE_3"]
         if f"Co-authored-by: {name} <{email}>" not in command or "Agent-Session: $s" not in command:
             fail(f"git.trailers.coAuthorEmail must reach Harness {name}'s commit-msg hook as the Co-authored-by email, named {name}")
     for bad in ['a"b@example.com', "a$(id)@example.com", "a b@example.com"]:
@@ -275,14 +283,15 @@ def main(connectivity: str, meta: str) -> int:
         if refused.returncode == 0 or "git.trailers.coAuthorEmail" not in refused.stderr:
             fail(f"git.trailers.coAuthorEmail {bad!r} must fail the render: the hook runs it in a shell")
     off = kagent_values(render(meta, [*workspace_args, "--set", "git.trailers.enabled=false", "--set", f"git.trailers.coAuthorEmail={email}"]))
-    for harness in [off["harness"], *off["harnesses"]]:
+    for harness in map_harnesses(off):
         git_entries = {entry["name"]: entry["value"] for entry in harness["env"] if entry["name"].startswith("GIT_CONFIG_")}
-        if git_entries != {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": environment["GIT_CONFIG_VALUE_0"]}:
-            fail(f"git.trailers.enabled false must leave only the credential helper, got {sorted(git_entries)}")
+        if git_entries != {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": environment["GIT_CONFIG_VALUE_0"],
+                           "GIT_CONFIG_KEY_1": "safe.directory", "GIT_CONFIG_VALUE_1": "/mirrors/*"}:
+            fail(f"git.trailers.enabled false must leave only the credential helper and safe.directory, got {sorted(git_entries)}")
     moved = subprocess.run(["helm", "template", "t", meta, *workspace_args, "--set", f"workspaces.coAuthorEmail={email}"], capture_output=True, text=True)
     if moved.returncode == 0 or "coAuthorEmail" not in moved.stderr:
         fail("the old workspaces.coAuthorEmail must fail the render")
-    print("ok: workspace CLI configuration reaches all four Harnesses; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol; the commit-msg hook writes Agent-Session, and Co-authored-by with git.trailers.coAuthorEmail, which must be an email, naming the Harness; git.trailers.enabled false renders no hook; workspaces.coAuthorEmail is refused")
+    print("ok: workspace CLI configuration reaches every Harness of the map; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol; the commit-msg hook writes Agent-Session, and Co-authored-by with git.trailers.coAuthorEmail, which must be an email, naming the Harness; git.trailers.enabled false renders no hook; workspaces.coAuthorEmail is refused")
 
     am_on = ["--set", "components.agent-manager.enabled=true"]
     egress = yaml.safe_load(open(coding))["agent-manager"]["harness"]["egress"]
@@ -291,20 +300,20 @@ def main(connectivity: str, meta: str) -> int:
         fail(f"agent-manager.harness.egress does not reach the agent-manager release unchanged:\n  got      {(am or {}).get('harness', {}).get('egress')}\n  expected {egress}")
     coding_harnesses = [e["name"] for e in entries if e.get("runtime", "claude") != "kagent"]
     if missing := [n for n in coding_harnesses if not egress.get(n)]:
-        fail(f"the coding-agents values give the Harnesses {missing} no agent-manager.harness.egress entry; agent-manager refuses an agent on a coding Harness without one")
+        fail(f"the coding-agents values give the Harnesses {missing} no agent-manager.harness.egress entry")
     am = release_values(render(meta, [*base, *am_on]), "agent-manager")
     if am is None or "egress" in am.get("harness", {}):
-        fail("an empty agent-manager.harness.egress reaches the agent-manager release; unset, the agent-manager chart's own list applies")
+        fail("an empty agent-manager.harness.egress reaches the agent-manager release")
     print(f"ok: agent-manager.harness.egress reaches the agent-manager release with an entry for every coding Harness ({', '.join(coding_harnesses)}); empty, none is forwarded")
 
     values = kagent_values(render(meta, [*base, "--set", f"kagent.harness.image={DIGEST}", "--set", "kagent.substrateWorkerPool.name=pool-b"]))
-    if values["harness"].get("image") != DIGEST:
-        fail(f"a set kagent.harness.image does not reach the kagent release's harness.image (got {values['harness'].get('image')!r})")
+    if values["harnesses"]["kagent"].get("image") != DIGEST:
+        fail(f"a set kagent.harness.image does not reach harnesses.kagent.image (got {values['harnesses']['kagent'].get('image')!r})")
     if values["substrateWorkerPool"].get("name") != "pool-b":
-        fail("kagent.substrateWorkerPool.name does not follow an override (the Harness's workerPoolRef defaults to it in the chart)")
-    print("ok: an override kagent.harness.image reaches the kagent release verbatim; the WorkerPool name follows an override")
+        fail("kagent.substrateWorkerPool.name does not follow an override")
+    print("ok: an override kagent.harness.image reaches harnesses.kagent.image; the WorkerPool name follows an override")
 
-    if kagent_values(render(meta, ["-f", f"{meta}/ci/ci-values.yaml", "--set", "ingress.parentRefs[0].name=x", "--set", "components.kagent.enabled=false"])) is not None:
+    if kagent_values(render(meta, ["-f", f"{meta}/ci/ci-values.yaml", "--set", "ingress.parentRefs[0].name=x", "--set", "components.kagent.enabled=false", "--set", "components.substrate.enabled=false"])) is not None:
         fail("a kagent release renders while components.kagent is off")
     print("ok: no kagent release (and so no Harness) while components.kagent is off")
     return 0

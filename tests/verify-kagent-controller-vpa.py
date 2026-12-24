@@ -29,7 +29,7 @@ cc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cc)
 
 KAGENT_ON = [
-    "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     # The connectivity chart's routes need the cluster's public Gateway; the
     # meta chart forwards it through `global` (an installation input).
     "--set-json", 'global.gatewayApi.parentRefs=[{"name": "public", "namespace": "envoy-gateway-system"}]',
