@@ -16,7 +16,7 @@ kagent moves to its 2.0 line (kagent v1.0.x, upstream's GA line) and Agent Subst
 | substrate-atelet | none | `>=2.0.0 <2.1.0` |
 | agent-manager | `>=4.12.0 <5.0.0` | `>=5.0.0-rc.94 <6.0.0-0` |
 | muster | `>=5.80.1 <6.0.0` | `>=5.81.0-rc.2 <6.0.0-0` |
-| klaus-gateway | `>=4.23.0 <5.0.0` | `>=5.0.0-0 <6.0.0-0` |
+| klaus-gateway | `>=4.23.0 <5.0.0` | `>=5.0.0-rc.1 <6.0.0-0` |
 | agent-platform-operator | `>=0.8.0 <0.10.0` | `>=0.10.0-rc.1 <0.11.0-0` |
 | workspace-manager | `>=0.20.0 <0.21.0` | `>=0.21.0-rc.2 <0.22.0-0` |
 | backstage | `>=2.68.0 <4.0.0` | `>=3.68.0-0 <4.0.0-0` |

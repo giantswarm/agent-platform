@@ -1086,10 +1086,10 @@ components:  # @schema additionalProperties: true
     # routing store with the Secret link store (giantswarm/klaus-gateway#651),
     # which this chart then derives as klausGateway.replicaCount: 2; an earlier
     # chart refuses more than one Slack replica.
-    # The floor is 5.0.0-0: the gateway speaks kagent 2.0's kagent.api.v1
+    # The floor is 5.0.0-rc.1: the gateway speaks kagent 2.0's kagent.api.v1
     # (giantswarm/klaus-gateway#738); the 4.x line speaks kagent.api.v1alpha1,
     # which kagent 2.0 does not serve.
-    versionRange: ">=5.0.0-0 <6.0.0-0"
+    versionRange: ">=5.0.0-rc.1 <6.0.0-0"
     valuesFrom: klausGateway
     # klausGateway.observability.enabled is this chart's knob (auto | true |
     # false, resolved by agent-platform.shape.apply); the klaus-gateway chart's
