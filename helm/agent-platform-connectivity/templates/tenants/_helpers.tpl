@@ -440,9 +440,26 @@ agent-platform-tenant-credential-kind-names' messages.
 {{- end -}}
 
 {{/*
+The Secrets the overrides of an EgressPolicy's destinations name, as a CEL
+list expression of the spec variable given; '' for a secretKeyRef without a
+name. The names are joined and split again to flatten a list per destination
+into one: a Secret's name carries no comma.
+*/}}
+{{- define "agent-platform.tenants.overrideSecretNames" -}}
+(request.resource.resource == 'egresspolicies' && 'destinations' in {{ . }} &&
+  dyn({{ . }}.destinations).exists(d, has(d.overrides) && d.overrides.exists(o,
+    has(o.authentication) && has(o.authentication.secretKeyRef))) ?
+  dyn({{ . }}.destinations).filter(d, has(d.overrides) && d.overrides.exists(o,
+    has(o.authentication) && has(o.authentication.secretKeyRef)))
+  .map(d, d.overrides.filter(o, has(o.authentication) && has(o.authentication.secretKeyRef))
+    .map(o, has(o.authentication.secretKeyRef.name) ? string(o.authentication.secretKeyRef.name) : '').join(','))
+  .join(',').split(',') : dyn([]))
+{{- end -}}
+
+{{/*
 The Secrets an object names as its credential, as a CEL list expression of
 the spec variable given: a ModelConfig's apiKeySecret, an EgressPolicy's
-destinations' secretKeyRefs, a RemoteMCPServer's headersFrom Secrets, a muster
+destinations' and overrides' secretKeyRefs, a RemoteMCPServer's headersFrom Secrets, a muster
 MCPServer's headersFrom Secrets (valueFrom.type Secret, or none) and the
 clientCredentialsSecretRef of its authorization server and token exchange in
 its own namespace.
@@ -454,6 +471,7 @@ its own namespace.
   dyn({{ . }}.destinations).filter(d, 'authentication' in d && 'secretKeyRef' in d.authentication &&
     'name' in d.authentication.secretKeyRef)
   .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+{{ include "agent-platform.tenants.overrideSecretNames" . }} +
 (request.resource.resource in ['remotemcpservers', 'mcpservers'] && 'headersFrom' in {{ . }} ?
   dyn({{ . }}.headersFrom).filter(h, 'valueFrom' in h && 'name' in h.valueFrom &&
     ('type' in h.valueFrom ? h.valueFrom.type == 'Secret' : request.resource.resource == 'mcpservers'))

@@ -58,6 +58,7 @@ spec:
         (request.resource.resource == 'egresspolicies' && 'destinations' in variables.spec ?
         dyn(variables.spec.destinations).filter(d, has(d.authentication) && has(d.authentication.secretKeyRef) && has(d.authentication.secretKeyRef.name))
         .map(d, string(d.authentication.secretKeyRef.name)) : dyn([])) +
+        {{- include "agent-platform.tenants.overrideSecretNames" "variables.spec" | nindent 8 }} +
         (request.resource.resource == 'modelconfigs' && 'apiKeySecret' in variables.spec ? [string(variables.spec.apiKeySecret)] : dyn([])) +
         variables.modelProviderRefs +
         (request.resource.resource == 'mcpservers' ? variables.musterRefs : dyn([]))
