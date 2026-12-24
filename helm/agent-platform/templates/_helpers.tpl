@@ -2919,14 +2919,18 @@ Usage: include "agent-platform.agentManager.installationModelsFloor" $root
 {{- end -}}
 
 {{/*
-Whether the floor of components.<name>.versionRange is at least version, a
-release candidate of it included: "true", else empty (a range without a floor
-too, and an empty version: a floor whose release does not exist yet admits
-nothing, so what it gates stays off).
+Whether the floor of components.<name>.versionRange is at least version:
+"true", else empty (a range without a floor too, and an empty version: a floor
+whose release does not exist yet admits nothing, so what it gates stays off).
+A version X.Y.Z admits its release candidates; a version that names a release
+candidate refuses the ones before it. A branch build (X.Y.Z-r<hash>t<time>h<sha>,
+or a range narrowed by the component's semverFilter) has no order among release
+candidates, so it is held to X.Y.Z alone.
 Usage: include "agent-platform.componentFloorAtLeast" (dict "root" $root "name" "<component>" "version" "X.Y.Z")
 */}}
 {{- define "agent-platform.componentFloorAtLeast" -}}
-{{- $floor := regexReplaceAll "-.*$" (include "agent-platform.semverRangeFloor" (dig .name "versionRange" "" .root.Values.components)) "" -}}
+{{- $floor := include "agent-platform.semverRangeFloor" (dig .name "versionRange" "" .root.Values.components) -}}
+{{- if or (not (contains "-" (.version | default ""))) (dig .name "semverFilter" "" .root.Values.components) (regexMatch "-r[0-9a-f]{8}t[0-9]{14}h" $floor) -}}{{- $floor = regexReplaceAll "-.*$" $floor "" -}}{{- end -}}
 {{- if and $floor .version (ge ((semver $floor).Compare (semver .version)) 0) -}}true{{- end -}}
 {{- end -}}
 

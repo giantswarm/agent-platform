@@ -31,6 +31,8 @@ import re
 import subprocess
 import sys
 
+from chart_line_floors import line_floor_copy
+
 HELM = os.environ.get("HELM", "helm")
 CONNECTIVITY = "agent-platform-connectivity"
 CONNECTIVITY_DIR = os.environ.get("CONNECTIVITY_DIR", "helm/agent-platform-connectivity")
@@ -183,8 +185,9 @@ def assert_audience(chart: str) -> None:
     if audience(off) or default_agent_audience(off):
         fail("with the actor bearer off agent-manager or the default agent still gets an audience")
     ok("the actor bearer off: no muster.resourceIdentifier")
-    for floor, why in ((">=5.0.0-rc.52 <6.0.0-0", "an earlier release candidate"), (">=5.0.0-r0a1b2c3t20261218000000h0a1b2c3 <6.0.0-0", "a branch build")):
-        if audience(releases(chart, "--set", f"components.agent-manager.versionRange={floor}")):
+    older = line_floor_copy(chart)
+    for floor, why in ((">=5.0.0-rc.52 <6.0.0-0", "an earlier release candidate"), (">=5.0.0-r0a1b2c3dt20261218000000h0a1b2c3 <6.0.0-0", "a branch build")):
+        if audience(releases(older, "--set", f"components.agent-manager.versionRange={floor}")):
             fail(f"an agent-manager floor at {why} ({floor}) still gets muster.resourceIdentifier")
         ok(f"an agent-manager floor at {why}: no muster.resourceIdentifier")
 
