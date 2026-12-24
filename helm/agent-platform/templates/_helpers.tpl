@@ -2067,6 +2067,11 @@ block set in part. */ -}}
 {{- end -}}
 {{- /* The repositories a Session's tool images may come from: the toolchain
 sources' registries (agent-platform.kagent.sessionToolImages). */ -}}
+{{- range $old, $new := dict "sessionToolImageRepositories" "toolImageRepositories" "sessionToolImageEgressOrigins" "toolImageEgressOrigins" -}}
+{{- if dig "controller" $old "" ($.root.Values.kagent | default dict) -}}
+{{- fail (printf "kagent.controller.%s is gone from the kagent chart: set kagent.config.sessions.%s" $old $new) -}}
+{{- end -}}
+{{- end -}}
 {{- with (include "agent-platform.kagent.sessionToolImages" .root | fromJson).repositories -}}
 {{- $_ := set $sessions "toolImageRepositories" . -}}
 {{- end -}}

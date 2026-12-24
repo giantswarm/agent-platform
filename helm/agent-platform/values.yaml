@@ -7561,7 +7561,7 @@ workspaceManager:  # @schema skipProperties: true; additionalProperties: true
 # and on the other side of a toolchain (agent-platform.toolchains.registries):
 #   - agent-manager.toolchains.repository, the first source's registry (an
 #     own value stands), and .registryConfig.secretName, registryPullSecret;
-#   - kagent.controller.sessionToolImageRepositories, every source's registry
+#   - kagent.config.sessions.toolImageRepositories, every source's registry
 #     (kagent 1.26.0 and later; an own list stands);
 #   - substrate.atelet.imagePullSecrets, registryPullSecret after the
 #     installation's own entries (Substrate 1.18.0 and later);
