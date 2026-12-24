@@ -465,3 +465,16 @@ its own namespace.
       string({{ . }}.auth[k].clientCredentialsSecretRef.namespace) in ['', request.namespace]))
   .map(k, string({{ . }}.auth[k].clientCredentialsSecretRef.name)) : dyn([]))
 {{- end -}}
+
+{{/*
+The origins of an EgressPolicy that receive a credential of the Session, a
+credentialProvider's (the person's own grant) or the Actor's JWT, on a
+destination or an override: a CEL expression over variables.destinations.
+*/}}
+{{- define "agent-platform.tenants.sessionCredentialOrigins" -}}
+variables.destinations.filter(d, (has(d.authentication) &&
+(has(d.authentication.credentialProvider) || has(d.authentication.actorJwt))) ||
+(has(d.overrides) && d.overrides.exists(o, has(o.authentication) &&
+(has(o.authentication.credentialProvider) || has(o.authentication.actorJwt)))))
+.map(d, string(d.origin))
+{{- end -}}

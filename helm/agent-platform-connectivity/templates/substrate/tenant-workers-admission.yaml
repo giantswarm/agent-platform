@@ -11,7 +11,9 @@ listed), for every requester, cluster-admin included:
 
   * agent-platform-organization-workers: only agent-platform-operator's
     ServiceAccount creates, updates or deletes a WorkerPool (the namespace and
-    garbage collectors may also delete one, so a namespace can go). Only
+    garbage collectors may also delete one, so a namespace can go), and
+    Substrate's conversion Job (agent-platform.substrate.conversionUser),
+    which moves every WorkerPool to ate.dev/v1 in the 1.x to 2.0 upgrade. Only
     Substrate's controller chain (agent-platform.tenants.workerWriters, the
     writers the PolicyException excepts) creates or updates a Deployment,
     ReplicaSet or Pod that carries ate.dev/worker-pool, on itself or on its pod
@@ -65,6 +67,7 @@ without the <pool>- prefix the exec rule matches. */}}
 WorkerPools. */}}
 {{- $operatorName := (include "agent-platform.organizations.operatorServiceAccount" . | fromJson).name }}
 {{- $operator := include "agent-platform.organizations.operatorUser" . }}
+{{- $conversion := include "agent-platform.substrate.conversionUser" . }}
 {{- $sets := list (dict "prefix" "agent-platform-organization" "where" "an organization namespace" "writerName" $operatorName "writer" $operator "namespaces" (include "agent-platform.organizations.namespaces" . | fromYaml)) }}
 {{- with include "agent-platform.platformPublicNamespace" . }}
 {{- $sets = append $sets (dict "prefix" (printf "agent-platform-%s" .) "where" (printf "the platform public namespace %s" .) "writerName" $operatorName "writer" $operator "namespaces" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .))) }}
@@ -118,11 +121,11 @@ spec:
         has(o.spec.template.metadata.labels) && 'ate.dev/worker-pool' in o.spec.template.metadata.labels)))
   validations:
     - expression: >-
-        request.resource.resource != 'workerpools' || variables.writer == {{ squote $set.writer }} ||
+        request.resource.resource != 'workerpools' || variables.writer in [{{ squote $set.writer }}, {{ squote $conversion }}] ||
         (request.operation == 'DELETE' && variables.writer in
         ['system:serviceaccount:kube-system:namespace-controller', 'system:serviceaccount:kube-system:generic-garbage-collector'])
       reason: Forbidden
-      messageExpression: {{ printf "'in %s only %s (%s) writes WorkerPools, not ' + variables.writer" $set.where $set.writerName $set.writer | quote }}
+      messageExpression: {{ printf "'in %s only %s (%s) and the Substrate conversion Job (%s) write WorkerPools, not ' + variables.writer" $set.where $set.writerName $set.writer $conversion | quote }}
     - expression: >-
         request.resource.resource == 'workerpools' || request.operation == 'CONNECT' || !variables.worker ||
         (variables.subresource == '' && (variables.writer in variables.writers[request.resource.resource] ||

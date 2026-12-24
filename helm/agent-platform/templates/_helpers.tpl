@@ -3958,7 +3958,7 @@ hop and writes that chart's tools and toolApproval (giantswarm/agent-manager#764
 every agent for chart 4.x, the Agent of kagent 2. Unset, the 4.x line, the only one
 this chart renders, is refused. One line, no comment inside the define.
 */}}
-{{- define "agent-platform.agentManager.agentChartV4Floor" -}}{{- end -}}
+{{- define "agent-platform.agentManager.agentChartV4Floor" -}}5.0.0-rc.94{{- end -}}
 
 {{/*
 The tag of agent-manager's image the connectivity chart's migrate run starts
@@ -10495,10 +10495,8 @@ agent-platform.organizations.operator, in the store's account. */ -}}
 {{- end -}}
 {{- $_ := set $derived "snapshots" $snapshots -}}
 {{- $op := include "agent-platform.organizations.operatorServiceAccount" . | fromJson -}}
-{{- $erasure := dict
-      "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict))
-      "kagent" (dict "target" (include "agent-platform.kagent.controllerAddress" .) "audience" (include "agent-platform.kagent.tokenAudience" .)) -}}
-{{- $_ := set $derived "erasure" $erasure -}}
+{{- $_ := set $derived "erasure" (dict "fluxNamespace" (dig "fluxNamespace" "" (.Values.agentPlatformOrganizations | default dict))) -}}
+{{- $_ := set $derived "kagent" (dict "target" (include "agent-platform.kagent.controllerAddress" .) "audience" (include "agent-platform.kagent.tokenAudience" .)) -}}
 {{- with include "agent-platform.operator.additionalRoleBindings" . | fromJsonArray -}}
 {{- $_ := set $derived "additionalRoleBindings" . -}}
 {{- end -}}

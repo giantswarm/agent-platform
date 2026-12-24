@@ -533,12 +533,12 @@ components:  # @schema additionalProperties: true
     # names they had in muster's namespace, x_slack_<tool> and not
     # x_public-agents_slack_<tool>. An installation that holds a range below
     # it keeps the namespace in those names.
-    # Floor 5.81.0-0 (kagent 2.0, giantswarm/giantswarm#39525): a session
-    # binding without providers authorizes the bound actor for every provider
-    # (giantswarm/muster#2175), which agent-manager's kagent.api.v1 line sends:
-    # kagent 2.0 lists no providers on a Session, and its compiled egress
-    # policy is the one gate of which providers the gateway asks muster for.
-    versionRange: ">=5.81.0-0 <6.0.0-0"
+    # Floor 5.81.0-rc.2 (kagent 2.0, giantswarm/giantswarm#39525): a session
+    # binding may leave out its providers (giantswarm/muster#2174), as
+    # agent-manager's kagent.api.v1 line sends it. The actor's EgressPolicy
+    # selects them, and the admission policies of the connectivity chart hold
+    # who writes one that sends a person's credential.
+    versionRange: ">=5.81.0-rc.2 <6.0.0-0"
     valuesFrom: muster
     # App-owned CRDs: muster ships its MCPServer/Workflow CRDs in its own chart
     # crds/ dir and owns their version. CreateReplace makes Flux upgrade them
@@ -1288,13 +1288,12 @@ components:  # @schema additionalProperties: true
     # calls kagent.api.v1alpha1, which kagent 2.0 does not serve. The floor
     # names a release candidate that exists: the migrate run starts
     # agent-manager at the floor (agentManager.migration.image.tag).
-    # 5.0.0-rc.81 is the first of the line that takes tenants.connectors, by
-    # which it refuses its own connector writes while connector-manager runs
-    # (giantswarm/agent-manager#751). It is above 5.0.0-rc.68, from which it
-    # takes muster.resourceIdentifier, which this chart derives
-    # (agent-platform.agentManager.musterResourceIdentifierFloor,
-    # giantswarm/agent-manager#679).
-    versionRange: ">=5.0.0-rc.81 <6.0.0-0"
+    # 5.0.0-rc.94 is the first release of giantswarm/agent-manager#710
+    # (agent-platform.agentManager.agentChartV4Floor). It is above 5.0.0-rc.81,
+    # from which it takes tenants.connectors (giantswarm/agent-manager#751),
+    # and 5.0.0-rc.68, from which it takes muster.resourceIdentifier
+    # (agent-platform.agentManager.musterResourceIdentifierFloor).
+    versionRange: ">=5.0.0-rc.94 <6.0.0-0"
     valuesFrom: agent-manager
     # harness.egress travels only when set: the key is new in agent-manager
     # 1.11.0, and an older chart's closed harness block refuses it; unset, the
@@ -1649,7 +1648,7 @@ components:  # @schema additionalProperties: true
     # organization runs 0 workers and its agents never become ready
     # (agent-platform-operator#50, giantswarm/giantswarm#39250). It watches
     # Agent metadata in every namespace, which its ClusterRole already
-    # grants, and asks for the sessions through the erasure's kagent target,
+    # grants, and asks for the sessions through its kagent.target,
     # which this chart already derives, binds (organization-erasure) and
     # opens in the network policies: no new wiring here. kagent admits that
     # call as a machine caller only with its controller-extensions controller
@@ -1685,10 +1684,11 @@ components:  # @schema additionalProperties: true
     # 0.9.0 keeps and adopts the agent chart's source kagent/agent in the
     # platform namespace (giantswarm/agent-platform-operator#96), which the
     # operator-scope policy admits from this chart; it needs no other wiring.
-    # 0.10.0 is the floor: the erasure calls kagent 2.0's kagent.api.v1
-    # SessionService and Substrate 2.0's ate-api, and the curated copies are
-    # kagent 2.0 Agents and ate.dev/v1 WorkerPools
-    # (giantswarm/agent-platform-operator#121); 0.9 speaks the 1.x APIs. The
+    # 0.10.0 is the floor: the operator calls kagent 2.0's kagent.api.v1
+    # only, for the sessions and for Substrate's actors, takes kagent.target
+    # and kagent.audience, and its curated copies are kagent 2.0 Agents and
+    # ate.dev/v1 WorkerPools (giantswarm/agent-platform-operator#121); 0.9
+    # speaks the 1.x APIs. The
     # next minor (0.11.0) is outside the range.
     versionRange: ">=0.10.0-0 <0.11.0-0"
     valuesFrom: agent-platform-operator
@@ -6804,7 +6804,7 @@ agentPlatformOrganizations:
 # bucket or container of the Harness snapshot location,
 # kagent.harness.snapshotLocation) and snapshots.region (the Crossplane AWS
 # store's region); erasure.fluxNamespace (agentPlatformOrganizations.fluxNamespace);
-# erasure.kagent.target and .audience (the kagent controller's API Service and
+# kagent.target and .audience (the kagent controller's API Service and
 # the controller's machine audience); publicNamespace.everyone
 # (tenants.platform.users, every subject, a ServiceAccount without a namespace
 # in the kagent namespace, each RBAC identity once; forwarded from operator

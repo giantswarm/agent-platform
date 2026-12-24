@@ -20,9 +20,11 @@ With agentPlatformOrganizations.enabled, in both flavors:
   Deployment, the deployment controller the ReplicaSet, the ReplicaSet
   controller the Pods;
 - two ValidatingAdmissionPolicies hold the writes there, in every labelled
-  namespace: only agent-platform-operator's ServiceAccount writes a
-  WorkerPool, and only as a copy of the platform WorkerPool (the policy's
-  parameter, refused without it); only the writers the PolicyException
+  namespace: only agent-platform-operator's ServiceAccount (and Substrate's
+  conversion Job ate-system:ate-convert, which moves them to ate.dev/v1 in the
+  1.x to 2.0 upgrade) writes a WorkerPool, and only as a copy of the
+  platform WorkerPool (the policy's parameter, refused without it); only
+  the writers the PolicyException
   excepts write a labelled Deployment, ReplicaSet or Pod, and no one adds an
   ephemeral container, execs or attaches to a worker;
 - the platform public namespace public-agents (giantswarm/giantswarm#39639),
@@ -254,6 +256,9 @@ def check_exception(on, off):
 # carries no organization label; only the operator sets it).
 POLICY_NAMESPACES = {"matchExpressions": [{"key": ORG, "operator": "Exists"}]}
 RECONCILER = "system:serviceaccount:agent-platform:agent-platform-operator"
+# Substrate's conversion Job, which moves every WorkerPool to ate.dev/v1 in the
+# 1.x to 2.0 upgrade (crds prepare deletes them, crds restore creates them).
+CONVERSION = "system:serviceaccount:ate-system:ate-convert"
 WORKERS_POLICY = "agent-platform-organization-workers"
 COPY_POLICY = "agent-platform-organization-workerpool-copy"
 WORKERS_RULES = [
@@ -292,8 +297,8 @@ def check_admission(docs, pool="kagent-default", prefix="agent-platform-organiza
     want = {f"{kind.lower()}s": [f"system:serviceaccount:{s['namespace']}:{s['name']}" for s in subjects] for kind, subjects in WRITERS.items()}
     if cel_writers(policy) != want:
         fail(f"{workers_policy}: the workers' writers are {cel_writers(policy)}, not the PolicyException's {want}")
-    if not any(f"variables.writer == '{RECONCILER}'" in v["expression"] for v in policy["validations"]):
-        fail(f"{workers_policy}: no validation lets {RECONCILER} alone write WorkerPools")
+    if not any(f"variables.writer in ['{RECONCILER}', '{CONVERSION}']" in v["expression"] for v in policy["validations"]):
+        fail(f"{workers_policy}: no validation lets {RECONCILER} and {CONVERSION} alone write WorkerPools")
     # A CONNECT request names the pod only: the workers are the pods named after the pool.
     if not any(f"!request.name.startsWith('{pool}-')" in v["expression"] for v in policy["validations"]):
         fail(f"{workers_policy}: no validation refuses exec into the workers of the WorkerPool {pool} ({pool}-*)")

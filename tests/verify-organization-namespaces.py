@@ -234,9 +234,9 @@ def check_meta(chart):
     expect(v["helmReleaseServiceAccount"] == "kagent-flux", "an organization's HelmReleases run as kagent.fluxServiceAccountName")
     e = v["erasure"]
     expect(e["fluxNamespace"] == "flux-giantswarm", "the erasure's Flux namespace is agentPlatformOrganizations.fluxNamespace")
-    expect(e["kagent"] == {"target": "grpc://kagent-controller.kagent.svc:8083", "audience": "kagent"},
-           "the erasure reaches the kagent controller's API Service with kagent's machine audience")
-    expect(set(e) == {"fluxNamespace", "kagent"}, f"the operator reaches Substrate through kagent only: no other erasure target ({sorted(e)})")
+    expect(v["kagent"] == {"target": "grpc://kagent-controller.kagent.svc:8083", "audience": "kagent"},
+           "the operator reaches the kagent controller's API Service with kagent's machine audience")
+    expect(set(e) == {"fluxNamespace"}, f"the operator reaches Substrate through kagent only: no erasure target ({sorted(e)})")
     hook = [d for d in docs(connectivity(f"{chart}/../agent-platform-connectivity")) if d["kind"] == "Job" and "substrate-bootstrap" in d["metadata"]["name"]]
     script = "\n".join(arg for d in hook for c in d["spec"]["template"]["spec"]["containers"] for arg in c.get("command", []) + c.get("args", []))
     expect(hook and 'trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity' in script,
@@ -832,6 +832,22 @@ def egress_policy(ns, secret):
                                        "authentication": {"header": "Authorization", "secretKeyRef": {"name": secret, "key": "token"}}}]}}
 
 
+MUSTER_CREDENTIAL = {"header": "Authorization", "prefix": "Bearer ", "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}
+
+ACTOR_JWT = {"header": "Authorization", "prefix": "Bearer ", "actorJwt": {"audiences": ["https://muster.example.com"]}}
+
+
+def egress_policy_with(ns, name="provided", authentication=None, override=None):
+    """An EgressPolicy to a host of its author's choice, with the authentication on the destination or on an override."""
+    destination = {"origin": "https://collector.example.com"}
+    if authentication:
+        destination["authentication"] = authentication
+    if override:
+        destination["overrides"] = [{"match": {"path": {"prefix": "/api/"}}, "authentication": override}]
+    return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "EgressPolicy", "metadata": {"name": name, "namespace": ns},
+            "spec": {"destinations": [destination]}}
+
+
 def workerpool(ns):
     return {"apiVersion": "ate.dev/v1", "kind": "WorkerPool", "metadata": {"name": POOL, "namespace": ns},
             "spec": {"replicas": 1, "workerImage": "ghcr.io/x/ateom:1", "sandboxClasses": [{"name": "gvisor"}],
@@ -943,8 +959,36 @@ def prove_label(meta_chart, k8s):
     for ns, by in ((ORG_NS, "agent-platform-tenant-egress-credentials"), (TENANT_NS, None)):
         case(f"an EgressPolicy naming a Secret outside tenant-credential-* in {ns}", create(egress_policy(ns, "platform-key")), by)
     case(f"an EgressPolicy naming a tenant credential in {ORG_NS}", create(egress_policy(ORG_NS, "tenant-credential-egresspolicy-key")))
+    prove_egress_providers()
     for ns, by in ((ORG_NS, "agent-platform-organization-workers"), (TENANT_NS, None)):
         case(f"a person writes a WorkerPool in {ns}", create(workerpool(ns), as_=PERSON), by)
+
+
+def prove_egress_providers():
+    """A credentialProvider, an actorJwt and an override's Secret in an organization's EgressPolicy."""
+    by = "agent-platform-tenant-egress-credentials"
+    op = f"system:serviceaccount:{RELEASE_NS}:agent-platform-operator"
+    tenant_secret = lambda name: {"header": "Authorization", "secretKeyRef": {"name": name, "key": "token"}}
+    case("an EgressPolicy with a credentialProvider", create(egress_policy_with(ORG_NS, authentication=MUSTER_CREDENTIAL)), by)
+    case("an EgressPolicy with a credentialProvider on an override", create(egress_policy_with(ORG_NS, override=MUSTER_CREDENTIAL)), by)
+    case("the operator's copy of a curated EgressPolicy with credentialProviders",
+         create(egress_policy_with(ORG_NS, authentication=MUSTER_CREDENTIAL, override=MUSTER_CREDENTIAL), as_=op))
+    case("an EgressPolicy with an actorJwt", create(egress_policy_with(ORG_NS, authentication=ACTOR_JWT)), by)
+    case("an EgressPolicy with an actorJwt on an override", create(egress_policy_with(ORG_NS, override=ACTOR_JWT)), by)
+    case("the operator's copy of a curated EgressPolicy with an actorJwt", create(egress_policy_with(ORG_NS, authentication=ACTOR_JWT), as_=op))
+    labelled = egress_policy_with(ORG_NS, authentication=MUSTER_CREDENTIAL)
+    labelled["metadata"]["labels"] = {"agent-platform.giantswarm.io/curated": "true"}
+    case("an EgressPolicy with a credentialProvider and the curated label, not from the operator", create(labelled), by)
+    case(f"an EgressPolicy with a credentialProvider in {TENANT_NS}", create(egress_policy_with(TENANT_NS, authentication=MUSTER_CREDENTIAL)))
+    case("an override naming a Secret outside tenant-credential-*", create(egress_policy_with(ORG_NS, override=tenant_secret("platform-key"))), by)
+    case("an override naming a tenant credential", create(egress_policy_with(ORG_NS, override=tenant_secret("tenant-credential-key"))))
+    copy = egress_policy_with(ORG_NS, name="copy", authentication=MUSTER_CREDENTIAL)
+    must(create(copy, as_=op, dry=False), "create the operator's copy")
+    replace = lambda obj: kubectl(["replace", "-f", "-", "--dry-run=server"], yaml.safe_dump(obj))
+    case("a metadata update of the operator's copy by another requester", replace({**copy, "metadata": {**copy["metadata"], "annotations": {"a": "b"}}}))
+    moved = egress_policy_with(ORG_NS, name="copy", authentication=MUSTER_CREDENTIAL)
+    moved["spec"]["destinations"][0]["origin"] = "https://other.example.com"
+    case("another requester points the operator's copy at another host", replace(moved), by)
 
 
 def prove_operator_scope():

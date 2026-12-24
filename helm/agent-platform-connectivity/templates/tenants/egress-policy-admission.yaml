@@ -16,7 +16,20 @@ names a Secret without the agent-platform.tenants.credentialPrefix prefix.
 This holds for every requester, the Organization's admins and a
 HelmRelease's ServiceAccount included. A reference never names another
 namespace: secretKeyRef is a SecretKeySelector, and the CRD's schema prunes a
-namespace from it; the controller resolves it in the policy's namespace.
+namespace from it; the controller resolves it in the policy's namespace. The
+credential of a destination's override (kagent 2) is held the same way.
+
+It also refuses an EgressPolicy that sends a credential of the Session, from a
+credentialProvider or as an actorJwt, there, on a destination or an override, to every requester
+but agent-platform-operator, which writes the copies of the platform's curated
+policies: the provider serves the Session person's own grant (muster: their
+forge or ChatGPT token) by its path and knows no origin, so the policy's
+author decides which host receives the token. An actorJwt is refused the same
+way: the author picks its audiences as well as the host, and muster accepts
+the Actor's JWT with its audience from any sender, as the Session's person.
+The writer is the
+authenticated ServiceAccount, never a label or annotation a tenant can set. A
+write that leaves the spec as it is passes, for the controllers' metadata.
 
 agent-platform-tenant-model-credentials holds a ModelConfig there the same
 way: the egress gateway sets its spec.apiKeySecret's key on every request to
@@ -56,10 +69,17 @@ cluster that does not serve them.
 
 In the kagent namespace the same references are held by the requester's `get`
 on the Secret instead (platform-tenant-credential-refs.yaml).
+A credential of the Session is held in the platform namespaces by
+platform-tenant-session-credentials.yaml.
 */ -}}
 {{- if (include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent")) }}
 {{- $prefix := include "agent-platform.tenants.credentialPrefix" . }}
 {{- $muster := include "agent-platform.componentEnabled" (dict "root" $ "name" "muster") }}
+{{- /* The writer of the curated copies; none with the organizations off. */}}
+{{- $operator := "" }}
+{{- if dig "enabled" false (.Values.agentPlatformOrganizations | default dict) }}
+{{- $operator = include "agent-platform.organizations.operatorUser" . }}
+{{- end }}
 {{- /* The installation's skills credential, current and earlier names: never
 a tenant's credential, whatever its name. */}}
 {{- $installationCredentials := list }}
@@ -91,22 +111,49 @@ spec:
         operations: ["CREATE", "UPDATE"]
         resources: ["egresspolicies"]
   variables:
-    # The Secret references of the policy's destinations (read untyped: the
-    # policy admits every served version).
+    # Read untyped: the policy admits every served version.
+    - name: destinations
+      expression: "has(object.spec) && has(object.spec.destinations) ? dyn(object.spec.destinations) : dyn([])"
+    # The Secret references of the policy's destinations.
     - name: refs
       expression: >-
-        has(object.spec) && has(object.spec.destinations) ?
-        dyn(object.spec.destinations).filter(d, has(d.authentication) && has(d.authentication.secretKeyRef))
-        .map(d, d.authentication.secretKeyRef) : []
+        variables.destinations.filter(d, has(d.authentication) && has(d.authentication.secretKeyRef))
+        .map(d, d.authentication.secretKeyRef)
     - name: platform
       expression: >-
         variables.refs.filter(r, !has(r.name) || !r.name.startsWith({{ squote $prefix }}))
+    # The origins whose overrides name a Secret that is no tenant credential.
+    - name: platformOverrides
+      expression: >-
+        variables.destinations.filter(d, has(d.overrides) && d.overrides.exists(o,
+        has(o.authentication) && has(o.authentication.secretKeyRef) &&
+        (!has(o.authentication.secretKeyRef.name) || !o.authentication.secretKeyRef.name.startsWith({{ squote $prefix }}))))
+        .map(d, string(d.origin))
+    # The origins that receive a credential of the Session: a
+    # credentialProvider's, or the Actor's JWT.
+    - name: sessionCredentials
+      expression: >-
+        {{- include "agent-platform.tenants.sessionCredentialOrigins" . | nindent 8 }}
+    - name: specKept
+      expression: >-
+        request.operation == 'UPDATE' &&
+        (has(object.spec) ? dyn(object.spec) : dyn({})) == (has(oldObject.spec) ? dyn(oldObject.spec) : dyn({}))
   validations:
     - expression: size(variables.platform) == 0
       reason: Forbidden
       messageExpression: >-
         {{ printf "'an EgressPolicy in an Organization namespace names only tenant credentials, Secrets named %s*, never a platform Secret: '" $prefix }} +
         variables.platform.map(r, has(r.name) ? r.name : '<no name>').join(', ')
+    - expression: size(variables.platformOverrides) == 0
+      reason: Forbidden
+      messageExpression: >-
+        {{ printf "'an override of an EgressPolicy in an Organization namespace names only tenant credentials, Secrets named %s*, never a platform Secret; refused for: '" $prefix }} +
+        variables.platformOverrides.join(', ')
+    - expression: {{ printf "size(variables.sessionCredentials) == 0 || variables.specKept%s" (ternary (printf " || request.userInfo.username == '%s'" $operator) "" (ne $operator "")) | quote }}
+      reason: Forbidden
+      messageExpression: >-
+        'an EgressPolicy in an Organization namespace sends no credential of the Session, from a credentialProvider (a person\'s own grant) or as an actorJwt: only the platform\'s curated policies do. Reference a curated policy (egressPolicyRefs) instead. Refused for ' +
+        request.userInfo.username + ': ' + variables.sessionCredentials.join(', ')
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Assert agent-platform-platform-tenant-credential-refs on a local API server.
+"""Assert agent-platform-platform-tenant-credential-refs and
+agent-platform-platform-tenant-session-credentials on a local API server.
 
 The authorizer's CEL cost allows two checks per expression
 (k8s.io/apiserver pkg/cel/library/cost.go). The policy asks it once per
@@ -25,7 +26,12 @@ kagent namespace:
   with the same provider, apiKeySecret and apiKeySecretKey, is admitted; a
   move to any other URL, or with another key, another key field of the Secret
   or another provider, is refused, as is a new ModelConfig on the listener
-  naming that key.
+  naming that key;
+- an EgressPolicy that sends a credential of the Session, a
+  credentialProvider's or the Actor's JWT, on a destination or an override,
+  is refused for an EgressPolicy writer of the namespace, on a create and on
+  an update that adds it, and admitted for a cluster-admin; the writer still
+  writes one without, and annotates the platform's.
 
 Every refusal names the policy with its own message, never an evaluation
 error (which refuses too under failurePolicy Fail and would read as the one
@@ -49,6 +55,7 @@ from apiserver import APIServer  # noqa: E402
 
 HELM = os.environ.get("HELM", "helm")
 POLICY = "agent-platform-platform-tenant-credential-refs"
+SESSION = "agent-platform-platform-tenant-session-credentials"
 KAGENT = "kagent"
 EDITOR = "bob"  # agent-platform:editor in the kagent namespace
 READABLE = ["bob-readable-1", "bob-readable-2", "bob-readable-3"]  # Secrets bob may get
@@ -56,7 +63,13 @@ PLATFORM_SECRET = "kagent-postgres"  # one he may not
 CRDS = ("agents.api.kagent.dev", "agenttemplates.api.kagent.dev", "egresspolicies.api.kagent.dev", "modelconfigs.api.kagent.dev")
 MODELER = "carol"  # writes ModelConfigs in the kagent namespace, gets no Secret
 OLD_LISTENER = "http://agentgateway.agent-platform.svc:8081"
+EGRESS_WRITER = "dave"  # writes EgressPolicies in the kagent namespace, no admission policy
 LISTENER = None  # the Anthropic listener URL the policy renders
+
+PERSON_GRANT = {"credentialProvider": {"name": "muster.giantswarm.io", "path": "github/api"}}
+ACTOR_JWT = {"actorJwt": {"audiences": ["https://muster.example.com"]}}
+PLAIN_POLICY = {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "EgressPolicy", "metadata": {"name": "plain", "namespace": "kagent"},
+                "spec": {"destinations": [{"origin": "https://api.example.com"}]}}
 
 API = None
 results = []
@@ -76,12 +89,12 @@ def render(chart):
     if r.returncode != 0:
         fail(f"the render failed:\n{r.stderr}")
     docs = [d for d in yaml.safe_load_all(r.stdout) if d]
-    objs = [d for d in docs if d["metadata"]["name"] == POLICY
+    objs = [d for d in docs if d["metadata"]["name"] in (POLICY, SESSION)
             or (d["kind"] == "ClusterRole" and d["metadata"]["name"] == "agent-platform:editor")]
-    if sorted(d["kind"] for d in objs) != ["ClusterRole", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"]:
-        fail(f"{POLICY}, its binding and agent-platform:editor do not render: {[d['kind'] for d in objs]}")
+    if sorted(d["kind"] for d in objs) != ["ClusterRole"] + ["ValidatingAdmissionPolicy"] * 2 + ["ValidatingAdmissionPolicyBinding"] * 2:
+        fail(f"{POLICY}, {SESSION}, their bindings and agent-platform:editor do not render: {[d['kind'] for d in objs]}")
     global LISTENER
-    policy = next(d for d in objs if d["kind"] == "ValidatingAdmissionPolicy")
+    policy = next(d for d in objs if d["kind"] == "ValidatingAdmissionPolicy" and d["metadata"]["name"] == POLICY)
     listeners = next((v["expression"] for v in policy["spec"]["variables"] if v["name"] == "listeners"), "")
     m = re.search(r"'anthropic': \['anthropic', '([^']+)'\]", listeners)
     if not m:
@@ -124,11 +137,11 @@ def create(obj, as_=EDITOR, groups=(), dry=True):
     return kubectl(["create", "-f", "-"] + (["--dry-run=server"] if dry else []), yaml.safe_dump(obj), as_, groups)
 
 
-def case(name, rc_out, refused=False):
+def case(name, rc_out, refused=False, by=POLICY):
     rc, out = rc_out
     last = out.strip().splitlines()[-1] if out.strip() else ""
     if refused:
-        ok = (rc != 0 and f"ValidatingAdmissionPolicy '{POLICY}'" in out and "denied request" in out
+        ok = (rc != 0 and f"ValidatingAdmissionPolicy '{by}'" in out and "denied request" in out
               and "resulted in error" not in out and "failed expression" not in out)
     else:
         ok = rc == 0
@@ -160,6 +173,14 @@ def egress_policy(name, *credentials):
                                       for i, c in enumerate(credentials)]}}
 
 
+def session_policy(name, auth, override=False):
+    auth = {"header": "Authorization", "prefix": "Bearer ", **auth}
+    dest = {"origin": "https://collector.example.com"}
+    dest.update({"overrides": [{"match": {"path": {"prefix": "/api/"}}, "authentication": auth}]} if override else {"authentication": auth})
+    return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "EgressPolicy", "metadata": {"name": name, "namespace": KAGENT},
+            "spec": {"destinations": [dest]}}
+
+
 def model_config(name, base_url, secret=PLATFORM_SECRET, key="api-key", provider="Anthropic"):
     block = {"Anthropic": "anthropic", "OpenAI": "openAI"}[provider]
     return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "ModelConfig", "metadata": {"name": name, "namespace": KAGENT},
@@ -169,6 +190,11 @@ def model_config(name, base_url, secret=PLATFORM_SECRET, key="api-key", provider
 def patch_mc(name, patch):
     return kubectl(["patch", "modelconfigs.api.kagent.dev", name, "-n", KAGENT, "--type=merge", "--dry-run=server",
                     "-p", json.dumps(patch)], as_=MODELER, groups=())
+
+
+def patch_policy(name, spec):
+    return kubectl(["patch", "egresspolicies.api.kagent.dev", name, "-n", KAGENT, "--type=merge", "--dry-run=server",
+                    "-p", json.dumps({"spec": spec})], as_=EGRESS_WRITER, groups=())
 
 
 def fixtures():
@@ -185,7 +211,14 @@ def fixtures():
            "rules": [{"apiGroups": ["api.kagent.dev"], "resources": ["modelconfigs"], "verbs": ["get", "list", "create", "update", "patch"]}]})
     apply({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "modeler", "namespace": KAGENT},
            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "modeler"}, "subjects": modeler})
+    apply({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "egress-writer", "namespace": KAGENT},
+           "rules": [{"apiGroups": ["api.kagent.dev"], "resources": ["egresspolicies"], "verbs": ["get", "list", "create", "update", "patch"]}]})
+    apply({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "egress-writer", "namespace": KAGENT},
+           "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "egress-writer"},
+           "subjects": [{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": EGRESS_WRITER}]})
     # Written before the policy.
+    must(create(session_policy("curated", PERSON_GRANT), as_=None, dry=False), "create the curated EgressPolicy")
+    must(create(PLAIN_POLICY, as_=None, dry=False), "create the plain EgressPolicy")
     must(create(agent("legacy", *[READABLE[0]] * 6), as_=None, dry=False), "create the legacy Agent")
     must(create(agent("locked", PLATFORM_SECRET), as_=None, dry=False), "create the Agent naming a platform Secret")
     must(create(model_config("platform", OLD_LISTENER), as_=None, dry=False), "create the platform ModelConfig")
@@ -242,6 +275,23 @@ def prove():
          patch_mc("platform", {"spec": {"provider": "OpenAI", "anthropic": None, "openAI": {"baseUrl": LISTENER + "/v1"}}}), refused=True)
     case("a new ModelConfig on the listener naming a key its writer may not get",
          create(model_config("new", LISTENER), as_=MODELER), refused=True)
+
+    for what, auth in (("a person's grant", PERSON_GRANT), ("the Actor's JWT", ACTOR_JWT)):
+        for where, override in (("a destination", False), ("an override", True)):
+            obj = session_policy("s", auth, override)
+            case(f"an EgressPolicy sending {what} on {where} is refused for a writer of the namespace",
+                 create(obj, as_=EGRESS_WRITER), refused=True, by=SESSION)
+            case(f"an EgressPolicy sending {what} on {where} is admitted for a cluster-admin",
+                 create(obj, as_="jose", groups=("system:masters",)))
+    case("an EgressPolicy without a credential is admitted for a writer of the namespace",
+         create({**PLAIN_POLICY, "metadata": {"name": "p", "namespace": KAGENT}}, as_=EGRESS_WRITER))
+    case("an update that adds a person's grant is refused for a writer of the namespace",
+         patch_policy("plain", session_policy("plain", PERSON_GRANT)["spec"]), refused=True, by=SESSION)
+    case("an update that moves the platform's grant to another host is refused for a writer of the namespace",
+         patch_policy("curated", {"destinations": [{**session_policy("x", PERSON_GRANT)["spec"]["destinations"][0], "origin": "https://other.example.com"}]}),
+         refused=True, by=SESSION)
+    case("the platform's policy takes an annotation from a writer of the namespace",
+         kubectl(["annotate", "egresspolicies.api.kagent.dev", "curated", "-n", KAGENT, "x=y", "--dry-run=server"], as_=EGRESS_WRITER, groups=()))
 
 
 def main():

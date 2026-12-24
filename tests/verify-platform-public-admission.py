@@ -13,7 +13,8 @@ the rendered tenant ClusterRoles, the Namespace public-agents with its
 bindings and the Helm ServiceAccount's Role, and every rendered admission
 policy that selects public-agents or every namespace are applied, among them
 the ones under test: agent-platform-platform-public-secrets, -rolebindings,
--egress-floor and -vertex, agent-platform-platform-tenant-credential-refs and
+-egress-floor and -vertex, agent-platform-platform-tenant-credential-refs,
+agent-platform-platform-tenant-session-credentials and
 agent-platform-organizations-admin-rolebindings. Then, for an admin bound by
 the rendered agent-platform:admin binding (a writer without `get` on
 Secrets) in public-agents:
@@ -34,7 +35,10 @@ Secrets) in public-agents:
   member there; one who is not stays refused, there and in a namespace that
   is no organization's;
 - an EgressPolicy to a *.svc host or to the installation's API is refused,
-  one to an external host admitted;
+  one to an external host admitted; one that sends a person's grant from a
+  credentialProvider is refused, and admitted for agent-platform-operator,
+  which copies the platform's curated policies there, but not for it in the
+  kagent namespace;
 - a Vertex ModelConfig without apiKeySecret or with a location that is a
   host is refused, a valid one naming a tenant credential admitted, and an
   OpenAI ModelConfig at the provider's URL too (no listener rule here);
@@ -118,13 +122,16 @@ AM_SKILLS = "agent-manager-skills-token"
 AM_NS = "managers"
 AM_SA = f"system:serviceaccount:{AM_NS}:agent-manager"
 # The user workspace-manager's ServiceAccount authenticates as (workspace-manager.fullnameOverride).
+OPERATOR = f"system:serviceaccount:{RELEASE_NS}:agent-platform-operator"
 WM_SA = f"system:serviceaccount:{RELEASE_NS}:workspace-manager"
 # A skills credential agent-manager's values still name while the component is off.
 OUTGROWN = "tenant-credential-platform-skills"
 POLICIES = ("agent-platform-platform-public-secrets", "agent-platform-platform-public-rolebindings",
             "agent-platform-platform-public-egress-floor", "agent-platform-platform-public-vertex",
-            "agent-platform-platform-tenant-credential-refs", "agent-platform-organizations-admin-rolebindings")
-SECRETS, BINDINGS, EGRESS, VERTEX, REFS, ORG_ADMIN = POLICIES
+            "agent-platform-platform-tenant-credential-refs", "agent-platform-organizations-admin-rolebindings",
+            "agent-platform-platform-tenant-session-credentials")
+SECRETS, BINDINGS, EGRESS, VERTEX, REFS, ORG_ADMIN, SESSION = POLICIES
+OPERATOR_SCOPE = "agent-platform-organization-operator-scope"
 KAGENT_CRDS = ("egresspolicies.api.kagent.dev", "modelconfigs.api.kagent.dev", "agents.api.kagent.dev")
 
 API = None
@@ -277,13 +284,14 @@ def delete(kind, name, ns, as_):
 def case(name, rc_out, by=None, msg=None):
     """by=None: admitted. by=<policy>: refused by that ValidatingAdmissionPolicy,
     with msg in its message, never by an expression that fails to evaluate
-    (which refuses too under failurePolicy Fail)."""
+    (which refuses too under failurePolicy Fail). A tuple names every policy that
+    refuses the write: the API server's answer carries one of them."""
     rc, out = rc_out
     last = out.strip().splitlines()[-1] if out.strip() else ""
     if by is None:
         ok = rc == 0
     else:
-        ok = (rc != 0 and f"ValidatingAdmissionPolicy '{by}'" in out and "denied request" in out
+        ok = (rc != 0 and any(f"ValidatingAdmissionPolicy '{p}'" in out for p in ([by] if isinstance(by, str) else by)) and "denied request" in out
               and "resulted in error" not in out and "failed expression" not in out and (msg is None or msg in out))
     results.append((ok, name))
     print(("ok:  " if ok else "FAIL:"), name, "|", last)
@@ -373,7 +381,10 @@ def fixtures(objs):
     order = ("Namespace", "ServiceAccount", "ClusterRole", "Role", "RoleBinding")
     for d in sorted((d for d in objs if d["kind"] in order), key=lambda d: order.index(d["kind"])):
         apply(d)
-    for o in (crb("olga-organizations-admin", "agent-platform:organizations-admin", OLGA),
+    for o in ({"apiVersion": f"{RBAC}/v1", "kind": "ClusterRole", "metadata": {"name": "operator-egress"},
+               "rules": [{"apiGroups": ["api.kagent.dev"], "resources": ["egresspolicies"], "verbs": ["get", "create", "update"]}]},
+              crb("operator-egress", "operator-egress", OPERATOR),  # the operator's chart's grant
+              crb("olga-organizations-admin", "agent-platform:organizations-admin", OLGA),
               crb("alice-organizations-admin", "agent-platform:organizations-admin", ALICE),
               rb("rita-admin", "agent-platform:admin", user(RITA)),
               {"apiVersion": f"{RBAC}/v1", "kind": "Role", "metadata": {"name": "rita-key-reader", "namespace": PUBLIC},
@@ -479,6 +490,13 @@ def prove_egress():
             EGRESS, floor)
     refused("an admin's EgressPolicy to the installation's API", lambda as_: create(egress("api", f"https://{API_HOST}"), as_), EGRESS, floor)
     case("an admin's EgressPolicy to an external host is admitted", create(egress("github", "https://api.github.com"), ADMIN))
+    grant = egress("github-person", "https://api.github.com")
+    grant["spec"]["destinations"][0]["authentication"] = {
+        "header": "Authorization", "prefix": "Bearer ", "credentialProvider": {"name": "muster.giantswarm.io", "path": "github/api"}}
+    refused("an admin's EgressPolicy sending a person's grant", lambda as_: create(grant, as_), SESSION, "only the platform writes")
+    case("the operator's copy of a policy sending a person's grant is admitted", create(grant, OPERATOR))
+    case("the operator's policy sending a person's grant in the kagent namespace is refused",
+         create({**grant, "metadata": {"name": "github-person", "namespace": KAGENT}}, OPERATOR), (SESSION, OPERATOR_SCOPE))
 
 
 def prove_modelconfigs():

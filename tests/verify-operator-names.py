@@ -52,7 +52,7 @@ must agree on:
   credential providers' Secret readers and, with tool approval on in the CI
   shape, agent-manager's release reader) are the pairs the admission policy
   admits;
-- the kagent controller's API port it calls (erasure.kagent.target) is the
+- the kagent controller's API port it calls (kagent.target) is the
   port its egress policy opens;
 - the agent chart's OCIRepository name (the last segment of agentChart.ociUrl)
   is the one the admission policy admits; commit mode's source, path prefix
@@ -412,7 +412,7 @@ def agreement(m, c):
     out.append((bool(egress) and egress["metadata"]["namespace"] == ns and selector == names["podLabels"],
                 "the connectivity chart's operator egress policy selects podLabels in its namespace"))
     operator = (ns, frozenset(names["podLabels"].items()))
-    for call, policy, whom in ((ov["erasure"]["kagent"]["target"], "operator-to-kagent-controller", "the kagent controller"),):
+    for call, policy, whom in ((ov["kagent"]["target"], "operator-to-kagent-controller", "the kagent controller"),):
         callee_ns, port = target(call)
         ingress = find(c, kind, f"agent-platform-connectivity-{policy}")
         callee = None

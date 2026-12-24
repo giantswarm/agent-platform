@@ -230,7 +230,8 @@ def check_connectivity(m, c):
     check(migrate_sa in bindings and bindings[migrate_sa]["subjects"] == [{"kind": "ServiceAccount", "name": migrate_sa, "namespace": kagent_ns}],
           f"migrate's Role in {PUBLIC} binds its ServiceAccount of {kagent_ns}")
 
-    for policy in ("agent-platform-platform-helmreleases", "agent-platform-platform-tenant-credential-refs"):
+    for policy in ("agent-platform-platform-helmreleases", "agent-platform-platform-tenant-credential-refs",
+                   "agent-platform-platform-tenant-session-credentials"):
         vap = on_.find(c, "ValidatingAdmissionPolicy", policy)
         got = selector_names(vap["spec"]["matchConstraints"]["namespaceSelector"]) if vap else None
         check(got is not None and sorted(got) == sorted([kagent_ns, PUBLIC]), f"{policy} selects {kagent_ns} and {PUBLIC} by name ({got})")
@@ -305,7 +306,7 @@ def check_platform_names(chart, conn):
         ("muster >=5.78.0-rc.1 <6.0.0-0 with its own matching platformNamespaces",
          [*MUSTER_NAMES_AT, "--set-json", f'muster.muster.platformNamespaces=["{PUBLIC}"]'], True, [PUBLIC]),
         ("the muster list floor >=5.75.0-rc.1 <6.0.0-0", MUSTER_AT, True, None),
-        ("the default muster range (>=5.81.0-0 <6.0.0-0)", [], True, [PUBLIC]),
+        ("the default muster range (>=5.81.0-rc.2 <6.0.0-0)", [], True, [PUBLIC]),
         ("muster >=5.68.0 <6.0.0", ["--set", "components.muster.versionRange=>=5.68.0 <6.0.0"], True, None),
         ("the organizations off at the platformNamespaces floor", MUSTER_NAMES_AT, False, None),
         # The 6.0.0 release candidates before giantswarm/muster#2142 refuse the key.
