@@ -5142,8 +5142,10 @@ klausGateway:  # @schema skipProperties: true; additionalProperties: true
   # agent's creator (the Agent's agent-platform.giantswarm.io/created-by,
   # which agent-manager records) gets a direct message from the app, one per
   # agent and destination within `window` (24h), later refusals counted into
-  # it. Runs while Slack is on, kagent and Substrate are on and the
-  # controller is in the kubernetes authorization mode
+  # it. A host name outside the policy does not resolve in the sandbox, so
+  # it never reaches the egress and gets no notice
+  # (agent-substrate/substrate#3228). Runs while Slack is on, kagent and
+  # Substrate are on and the controller is in the kubernetes authorization mode
   # (agent-platform.klausGateway.refusalsOn). The chart derives
   # egressService (Substrate's atenet-egress), kagentTarget (the controller's
   # in-cluster gRPC API) and kagentAudience (the controller's ServiceAccount
