@@ -1595,7 +1595,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # inherit this parent value. Each agent block below sets it explicitly.
   namespaceOverride: kagent
 
-  # --- Security contexts (required by Kyverno restricted-PSS on GS clusters) ---
+  # === Security contexts (required by Kyverno restricted-PSS on GS clusters) ---
   podSecurityContext:
     runAsNonRoot: true
     seccompProfile:
@@ -1623,7 +1623,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
     logs:
       enabled: auto  # auto | true | false (resolved by the meta chart)
 
-  # --- UI auth: oauth2-proxy in front of the kagent UI ---
+  # === UI auth: oauth2-proxy in front of the kagent UI ---
   # Disabled by default. Enable and supply Dex OIDC credentials to secure the UI.
   # Requires a Dex client pre-registered with redirect URI:
   #   https://<kagent-ui-hostname>/oauth2/callback
@@ -1700,7 +1700,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
         labels:
           observability.giantswarm.io/tenant: giantswarm
 
-  # --- Bundled MCP servers (disabled) ---
+  # === Bundled MCP servers (disabled) ---
   # These are composable MCP servers usable by any agent harness via muster.
   # They are disabled here because GS has equivalent or superior alternatives
   # already registered in muster. Enable individually if you need the specific
@@ -1720,7 +1720,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   querydoc:
     enabled: false
 
-  # --- Bundled declarative agents (all disabled) ---
+  # === Bundled declarative agents (all disabled) ---
   # These are kagent-specific agents using the kagent ADK / declarative spec.
   # They work only within kagent and are not accessible to other agent harnesses
   # (Klaus, OpenClaw, etc.) via muster. Prefer wiring equivalent capabilities
@@ -1793,7 +1793,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
     enabled: false
     namespaceOverride: kagent
 
-  # --- Network policy peers (read by umbrella templates/kagent/netpol.yaml, not passed to subchart) ---
+  # === Network policy peers (read by umbrella templates/kagent/netpol.yaml, not passed to subchart) ---
   oauth2ProxyIngress:
     # Callers admitted on oauth2-proxy's proxy port (4180) next to the public
     # Gateway's Envoy pods, cilium flavor only (the kubernetes flavor renders no
@@ -1811,7 +1811,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
     #       io.kubernetes.pod.namespace: kube-system
     additionalPeers: []
 
-  # --- Tenant identity (read by umbrella templates/kagent/flux-service-account.yaml, not passed to subchart) ---
+  # === Tenant identity (read by umbrella templates/kagent/flux-service-account.yaml, not passed to subchart) ---
   # -- The ServiceAccount the agents' Flux `HelmRelease`s execute as. Rendered in
   # the kagent namespace whenever kagent is on, bound to the Role
   # `<name>-agent-releases` there (the Generic agent chart's Agents and
@@ -1825,7 +1825,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # identity and hands both callers an empty name.
   fluxServiceAccountName: kagent-flux
 
-  # --- Routing (read by umbrella templates/kagent/, not passed to subchart) ---
+  # === Routing (read by umbrella templates/kagent/, not passed to subchart) ---
   # Expose the kagent controller API through agentgateway: an AgentgatewayBackend
   # (h2c to the controller) and a GRPCRoute in the release namespace, matched by
   # gRPC service (controllerRoute.grpc.services) —
@@ -1997,7 +1997,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       annotations: {}
       labels: {}
 
-  # --- Admin-owned kagent CRs (read by connectivity templates, not the subchart) ---
+  # === Admin-owned kagent CRs (read by connectivity templates, not the subchart) ---
   # Tenant agents — created with the generic agent chart
   # (https://github.com/giantswarm/agent), one release per agent — reference
   # these by name. Every object here is api.kagent.dev/v1alpha3 in
