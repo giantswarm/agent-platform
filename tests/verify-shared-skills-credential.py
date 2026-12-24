@@ -230,7 +230,10 @@ def manager_chart(meta):
     """The actual published implementation chart must accept the derived values."""
     # Installation credentials normally arrive through valuesFrom. Use names
     # of fixture Secrets, without creating or reading any real credentials.
-    r = meta_render(meta, *ON, "--set", "global.identity.clientId=fixture-manager",
+    # connector-manager is off: this agent-manager release does not take the
+    # tenants.connectors it derives.
+    r = meta_render(meta, *ON, "--set", "components.connector-manager.enabled=false",
+                    "--set", "global.identity.clientId=fixture-manager",
                     "--set", "global.identity.existingSecret=fixture-oauth",
                     "--set", "agent-manager.skills.github.app.secretName=fixture-skills-app")
     if r.returncode != 0:

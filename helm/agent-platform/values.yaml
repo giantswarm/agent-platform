@@ -1575,7 +1575,10 @@ components:  # @schema additionalProperties: true
     # giantswarm/giantswarm#39277): MCP tools that create, change, suspend,
     # restart and remove the connectors muster serves (its MCPServers), live
     # or in a pull request, as the signed-in person, through muster only
-    # (x_connector-manager_<tool>). Off by default.
+    # (x_connector-manager_<tool>). No `enabled` here: it is on while muster is
+    # on and a login is known (global.identity.issuerUrl, else muster's), and
+    # `enabled: false` turns it off. It needs a portal that writes connectors
+    # through it (Backstage from 3.72.0).
     repository: oci://gsoci.azurecr.io/charts/giantswarm
     # 0.4.0 was the previous floor (giantswarm/giantswarm#39961). From 0.3.0
     # (giantswarm/connector-manager#81) its tools take organization and
@@ -1600,7 +1603,6 @@ components:  # @schema additionalProperties: true
     # (agentPlatformOrganizations.fluxNamespace), and with none derived an
     # empty value must not reach the release.
     omitEmptyKeys: [namespaces.flux]
-    enabled: false
     # Creates a muster.giantswarm.io/MCPServer CR (CRD owned by the muster app);
     # the reference is dropped at render time when muster is off.
     dependsOn: [muster]

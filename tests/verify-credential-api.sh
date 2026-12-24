@@ -308,9 +308,9 @@ expect_managers() {
     exit 1
   fi
 }
-meta_orgs --set components.credential-api.enabled=true > "$test_directory/meta-orgs.yaml"
+meta_orgs --set components.credential-api.enabled=true --set components.connector-manager.enabled=false > "$test_directory/meta-orgs.yaml"
 expect_managers "$test_directory/meta-orgs.yaml" '{"bound": [["agent-manager", "model-manager"]], "forwarded": ["agent-platform/agent-manager", "agent-platform/model-manager"]}' \
-  'with the organizations, agent-manager and credential-api on, the operator must bind Agent Manager and Model Manager to credential-api:manager and the connectivity release must get it'
+  'with the organizations, agent-manager and credential-api on and connector-manager off, the operator must bind Agent Manager and Model Manager to credential-api:manager and the connectivity release must get it'
 meta_orgs --set components.credential-api.enabled=true --set components.connector-manager.enabled=true > "$test_directory/meta-orgs-connectors.yaml"
 expect_managers "$test_directory/meta-orgs-connectors.yaml" '{"bound": [["agent-manager", "connector-manager", "model-manager"]], "forwarded": ["agent-platform/agent-manager", "agent-platform/connector-manager", "agent-platform/model-manager"]}' \
   'with connector-manager on too, the operator must bind the three managers to credential-api:manager in one entry and the connectivity release must get both'

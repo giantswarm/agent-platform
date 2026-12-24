@@ -116,6 +116,10 @@ spec:
     skills:
       repositories: []
     tenants:
+      connectors:
+        message: 'connector-manager writes connectors on this installation: call x_connector-manager_create_connector,
+          x_connector-manager_update_connector or x_connector-manager_delete_connector.'
+        readOnly: true
       enabled: false
 ---
 # Source: agent-platform/templates/components.yaml
@@ -439,6 +443,8 @@ spec:
         enabled: false
       cluster-manager:
         enabled: false
+      connector-manager:
+        enabled: true
       default-agent:
         enabled: true
       dicebear:
@@ -1387,6 +1393,17 @@ spec:
           app.kubernetes.io/instance: alloy-metrics
         namespace: kube-system
       mcpBackends:
+        connector-manager:
+          identityProvider:
+            issuerUrl: https://dex.ci.example.com
+            provider: dex
+          ingressPolicy: false
+          kubernetesAPI: true
+          namespace: default
+          podSelector:
+            app.kubernetes.io/name: connector-manager
+          ports:
+          - 8081
         skill-manager:
           identityProvider:
             issuerUrl: https://dex.ci.example.com
@@ -1950,6 +1967,97 @@ spec:
       maxSkew: 1
       topologyKey: kubernetes.io/hostname
       whenUnsatisfiable: ScheduleAnyway
+---
+# Source: agent-platform/templates/components.yaml
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: connector-manager
+  namespace: default
+  labels:
+    app: "agent-platform"
+    app.kubernetes.io/name: "agent-platform"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-1.1.35"
+  annotations:
+    application.giantswarm.io/team: "bumblebee"
+spec:
+  interval: 10m
+  releaseName: connector-manager
+  targetNamespace: default
+  chartRef:
+    kind: OCIRepository
+    name: connector-manager
+    namespace: default
+  install:
+    createNamespace: true
+    remediation:
+      retries: 5
+  upgrade:
+    remediation:
+      retries: 5
+  dependsOn:
+    - name: muster
+  values:
+    global:
+      domain: ""
+      gatewayApi:
+        parentRefs: []
+      identity:
+        clientId: ""
+        existingSecret: ""
+        issuerUrl: https://dex.ci.example.com
+        kubernetes:
+          audiences:
+          - dex-k8s-authenticator
+        type: dex
+      imagePullSecrets: []
+      observability:
+        metrics:
+          serviceMonitor:
+            enabled: false
+            interval: ""
+            labels: {}
+        traces:
+          otlp:
+            endpoint: http://otlp-gateway.kube-system.svc:4317
+            headers: {}
+            protocol: grpc
+            tenant: giantswarm
+      registry: gsoci.azurecr.io
+    muster:
+      mcpServer:
+        auth:
+          requiredAudiences:
+          - dex-k8s-authenticator
+    namespaces:
+      default: default
+    networkPolicy:
+      musterPeers:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: default
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: muster
+    oauth:
+      resourceServer:
+        authorizationServers:
+        - https://dex.ci.example.com
+        trustedIssuers:
+        - acceptedTypHeaders:
+          - ""
+          - JWT
+          allowPrivateIPJWKSHosts:
+          - dex.ci.example.com
+          audiences:
+          - dex-k8s-authenticator
+          issuer: https://dex.ci.example.com
+          jwksURI: https://dex.ci.example.com/keys
+          openIDProvider: true
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -2822,6 +2930,11 @@ spec:
     muster:
       approval:
         installation: agent-platform
+      coreTools:
+        mcpserver:
+          message: 'connector-manager writes connectors on this installation: call x_connector-manager_create_connector,
+            x_connector-manager_update_connector or x_connector-manager_delete_connector.'
+          readOnly: true
       credentialProvider:
         actorBearer:
           enabled: true
@@ -2855,6 +2968,11 @@ spec:
           - list_organization_members
           - list_organization_connectors
           server: agent-manager
+        - role: connectorManager
+          safe:
+          - list_connectors
+          - get_connector
+          server: connector-manager
         - role: sessionManager
           safe:
           - list_sessions
@@ -3819,6 +3937,31 @@ spec:
   ref:
     semver: ">=2.9.0-rc.1 <3.0.0-0"
     semverFilter: "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
+---
+# Source: agent-platform/templates/components.yaml
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: connector-manager
+  namespace: default
+  labels:
+    app: "agent-platform"
+    app.kubernetes.io/name: "agent-platform"
+    app.kubernetes.io/instance: "t"
+    app.kubernetes.io/managed-by: "Helm"
+    app.kubernetes.io/version: "0.1.0"
+    application.giantswarm.io/team: "bumblebee"
+    helm.sh/chart: "agent-platform-1.1.35"
+  annotations:
+    application.giantswarm.io/team: "bumblebee"
+spec:
+  interval: 1m
+  url: oci://gsoci.azurecr.io/charts/giantswarm/connector-manager
+  layerSelector:
+    mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
+    operation: copy
+  ref:
+    semver: ">=0.6.1 <0.7.0"
 ---
 # Source: agent-platform/templates/components.yaml
 apiVersion: source.toolkit.fluxcd.io/v1

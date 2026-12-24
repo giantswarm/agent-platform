@@ -138,6 +138,8 @@ def targeted(doc: str) -> str:
     namespace muster's session bindings and approval binder name
     (muster.credentialProvider.sessionBindings.allowedFrom,
     rbac.approvalBinder.subjects, networkPolicy.musterSessionBindingsNamespace),
+    and the namespace connector-manager writes muster's connectors in
+    (namespaces.default),
     and the substrate release the substrate-atelet release reads its shared
     resources from (substrateReleaseName)."""
     out, section, backends, skills, agentManagerNs = [], "", -1, -1, -1
@@ -161,7 +163,7 @@ def targeted(doc: str) -> str:
             line = line.replace(": default", ": agent-platform")
         elif agentManagerNs >= 0 and re.match(r"^ +(- )?namespace: default$", line):
             line = line.replace(": default", ": agent-platform")
-        elif re.match(r"^ +musterSessionBindingsNamespace: default$", line):
+        elif re.match(r"^ +musterSessionBindingsNamespace: default$", line) or line == "      default: default":
             line = line.replace(": default", ": agent-platform")
         elif skills >= 0 and re.match(r"^ +url: http://[^.]+\.default\.svc\.cluster\.local[:/]", line):
             line = line.replace(".default.svc.", ".agent-platform.svc.", 1)

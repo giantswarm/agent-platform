@@ -41,7 +41,7 @@ MUSTER_CHART = ("oci://gsoci.azurecr.io/charts/giantswarm/muster", "5.52.5")
 # The muster chart the release's values render against: the default range's
 # floor, whose schema takes what the meta chart derives from its release floors
 # (approval, governance, the session bindings port).
-MUSTER_RELEASE_CHART = ("oci://gsoci.azurecr.io/charts/giantswarm/muster", "5.68.0-rc.1")
+MUSTER_RELEASE_CHART = ("oci://gsoci.azurecr.io/charts/giantswarm/muster", "5.81.0-rc.2")
 CONN_DIR = "helm/agent-platform-connectivity"
 APP = "- flow: chatgptDeviceCode\n{i}  name: chatgpt\n"
 
