@@ -1707,7 +1707,7 @@ components:  # @schema additionalProperties: true
     # The roster entry reaches the connectivity release only while the
     # component is on (see components.yaml, gatedRoster).
     gatedRoster: true
-  # --- The standalone chart's extras -------------------------------------------
+  # === The standalone chart's extras -------------------------------------------
   # The components the agent-platform-standalone umbrella carried as Helm
   # dependencies on top of the fleet's roster: Backstage, mcp-kubernetes, the
   # CloudNativePG operator and the KServe charts. Off by default: a management
@@ -3989,7 +3989,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # inherit this parent value. Each agent block below sets it explicitly.
   namespaceOverride: kagent
 
-  # --- Security contexts (required by Kyverno restricted-PSS on GS clusters) ---
+  # === Security contexts (required by Kyverno restricted-PSS on GS clusters) ---
   podSecurityContext:
     runAsNonRoot: true
     seccompProfile:
@@ -4033,7 +4033,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
     logs:
       enabled: auto  # @schema type: [boolean, string]; enum: [auto, true, false]
 
-  # --- UI auth: oauth2-proxy in front of the kagent UI ---
+  # === UI auth: oauth2-proxy in front of the kagent UI ---
   # Disabled by default. Enable and supply Dex OIDC credentials to secure the UI.
   # Requires a Dex client pre-registered with redirect URI:
   #   https://<kagent-ui-hostname>/oauth2/callback
@@ -4126,7 +4126,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
         labels:
           observability.giantswarm.io/tenant: giantswarm
 
-  # --- Bundled MCP servers (disabled) ---
+  # === Bundled MCP servers (disabled) ---
   # These are composable MCP servers usable by any agent harness via muster.
   # They are disabled here because GS has equivalent or superior alternatives
   # already registered in muster. Enable individually if you need the specific
@@ -4144,7 +4144,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # MCP servers cover both. Either switched on fails the render
   # (agent-platform.validateKagentSubcharts).
 
-  # --- Tenant identity (read by the connectivity chart, not passed to the kagent chart) ---
+  # === Tenant identity (read by the connectivity chart, not passed to the kagent chart) ---
   # -- The ServiceAccount the agents' Flux `HelmRelease`s execute as. The
   # connectivity chart renders it in the kagent namespace whenever kagent is
   # on, bound to the Role `<name>-agent-releases` there (the Generic agent
@@ -4158,7 +4158,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   # callers an empty name.
   fluxServiceAccountName: kagent-flux
 
-  # --- The platform Harness (the kagent chart's harness.* keys; GS policy only) ---
+  # === The platform Harness (the kagent chart's harness.* keys; GS policy only) ---
   # On kagent API v2 how an agent runs is a Harness: a digest-pinned runtime
   # image plus the Substrate policy (the WorkerPool above, a snapshot
   # location). The kagent chart renders ONE platform Harness, `kagent`, in the
@@ -4358,7 +4358,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       - name: OTEL_EXPORTER_OTLP_HEADERS
         value: auto
 
-  # --- Routing (read by umbrella templates/kagent/, not passed to subchart) ---
+  # === Routing (read by umbrella templates/kagent/, not passed to subchart) ---
   # Expose the kagent controller API through agentgateway: an AgentgatewayBackend
   # (h2c to the controller) and a GRPCRoute in the release namespace, matched by
   # gRPC service (controllerRoute.grpc.services) —
@@ -4534,7 +4534,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
       annotations: {}
       labels: {}
 
-  # --- Admin-owned kagent CRs (read by connectivity templates, not the subchart) ---
+  # === Admin-owned kagent CRs (read by connectivity templates, not the subchart) ---
   # Tenant agents — created with the generic agent chart
   # (https://github.com/giantswarm/agent), one release per agent — reference
   # these by name. Every object here is api.kagent.dev/v1alpha3 in
@@ -4558,7 +4558,7 @@ kagent:  # @schema skipProperties: true; additionalProperties: true
   #   tokenSecret: ""   # optional: pre-existing Secret with key "token"
   #   description: "external MCP server"
 
-  # --- Coding agents: further Harnesses ---
+  # === Coding agents: further Harnesses ---
   # A coding agent is an Agent whose spec.harnessRef names a coding Harness:
   # Claude Code (claude) or the codex CLI (codex) run headless by the kagent
   # line's built-in claude or codex image in a Substrate actor, calling muster
@@ -5275,8 +5275,8 @@ agentgateway:  # @schema skipProperties: true; additionalProperties: true
     # the controller namespace (templates/role.yaml) and sets no
     # AGW_DISABLE_LEADER_ELECTION.
     #
-    # What the second replica buys: every replica serves xDS, so one pod gone
-    # -- a failure, a rolling restart, its node drained -- leaves the data
+    # What the second replica buys: every replica serves xDS, so one pod gone --
+    # a failure, a rolling restart, its node drained -- leaves the data
     # plane configured. The spread below keeps the two pods on separate nodes,
     # and the budget lets a drain evict only one of them at a time, so one
     # node going away never takes both.
@@ -7755,7 +7755,7 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
       endpoint: auto
       protocol: auto
       headers: auto
-  # --- Wiring (read by the connectivity chart, not passed to the backstage chart) ---
+  # === Wiring (read by the connectivity chart, not passed to the backstage chart) ---
   # Public hostname; empty derives backstage.<global.domain>.
   hostname: ""
   # publicPort: the port of the portal's public URL when it is not 443 (a lab
@@ -7841,7 +7841,7 @@ backstage:  # @schema skipProperties: true; additionalProperties: true
       name: giantswarm/kubectl
       # registry: gsoci.azurecr.io/giantswarm/kubectl
       version: "v1.38.0"
-  # --- The backstage chart's own values (forwarded verbatim) ---
+  # === The backstage chart's own values (forwarded verbatim) ---
   ingress:
     enabled: false
   resources:
@@ -7942,7 +7942,7 @@ mcp-kubernetes:  # @schema skipProperties: true; additionalProperties: true
     giantswarm:
       enabled: true
       organization: "Shared Org"
-  # --- Wiring (read by the connectivity chart, not passed to the mcp-kubernetes chart) ---
+  # === Wiring (read by the connectivity chart, not passed to the mcp-kubernetes chart) ---
   # Audience the upstream IdP identity must carry for kube-apiserver access.
   # The Kubernetes MCP requests this cross-client audience in its own OAuth
   # flow and uses the identity at the apiserver (enableDownstreamOAuth).
