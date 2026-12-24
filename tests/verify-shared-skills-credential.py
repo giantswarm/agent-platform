@@ -371,6 +371,9 @@ def prove(rendered_agent):
     for kind, spec in (
         ("EgressPolicy", {"destinations": [{"origin": "https://example.invalid", "authentication": {
             "header": "Authorization", "secretKeyRef": {"name": SHARED, "key": "token"}}}]}),
+        ("EgressPolicy", {"destinations": [{"origin": "https://example.invalid", "overrides": [{
+            "match": {"path": {"prefix": "/api/"}}, "authentication": {
+                "header": "Authorization", "secretKeyRef": {"name": SHARED, "key": "token"}}}]}]}),
         ("ModelConfig", {"provider": "OpenAI", "model": "test-model", "apiKeySecret": SHARED, "apiKeySecretKey": "token"}),
         ("ModelProviderConfig", {"type": "OpenAI", "discoveryAuth": {"secretRef": {"name": SHARED, "key": "token"}}}),
         ("ModelProviderConfig", {"type": "OpenAI", "modelConfigTemplate": {"auth": {"secretRef": {"name": SHARED, "key": "token"}}}}),

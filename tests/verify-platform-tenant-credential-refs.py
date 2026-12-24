@@ -27,6 +27,9 @@ kagent namespace:
   move to any other URL, or with another key, another key field of the Secret
   or another provider, is refused, as is a new ModelConfig on the listener
   naming that key;
+- an EgressPolicy whose override names a Secret its writer may not get is
+  refused like one whose destination does, on a create and on an update, and
+  the overrides' names count toward the limit;
 - an EgressPolicy that sends a credential of the Session, a
   credentialProvider's or the Actor's JWT, on a destination or an override,
   is refused for an EgressPolicy writer of the namespace, on a create and on
@@ -173,6 +176,17 @@ def egress_policy(name, *credentials):
                                       for i, c in enumerate(credentials)]}}
 
 
+def override_policy(name, *credentials, destination=None):
+    """One destination whose overrides name credentials, on a path each."""
+    auth = lambda c: {"header": "Authorization", "secretKeyRef": {"name": c, "key": "token"}}  # noqa: E731
+    dest = {"origin": "https://collector.example.com",
+            "overrides": [{"match": {"path": {"prefix": f"/p{i}/"}}, "authentication": auth(c)} for i, c in enumerate(credentials)]}
+    if destination:
+        dest["authentication"] = auth(destination)
+    return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "EgressPolicy", "metadata": {"name": name, "namespace": KAGENT},
+            "spec": {"destinations": [{"origin": "https://plain.example.com"}, dest]}}
+
+
 def session_policy(name, auth, override=False):
     auth = {"header": "Authorization", "prefix": "Bearer ", **auth}
     dest = {"origin": "https://collector.example.com"}
@@ -215,6 +229,9 @@ def fixtures():
            "rules": [{"apiGroups": ["api.kagent.dev"], "resources": ["egresspolicies"], "verbs": ["get", "list", "create", "update", "patch"]}]})
     apply({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "egress-writer", "namespace": KAGENT},
            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "egress-writer"},
+           "subjects": [{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": EGRESS_WRITER}]})
+    apply({"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": {"name": "egress-writer-readable", "namespace": KAGENT},
+           "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "bob-readable"},
            "subjects": [{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": EGRESS_WRITER}]})
     # Written before the policy.
     must(create(session_policy("curated", PERSON_GRANT), as_=None, dry=False), "create the curated EgressPolicy")
@@ -275,6 +292,17 @@ def prove():
          patch_mc("platform", {"spec": {"provider": "OpenAI", "anthropic": None, "openAI": {"baseUrl": LISTENER + "/v1"}}}), refused=True)
     case("a new ModelConfig on the listener naming a key its writer may not get",
          create(model_config("new", LISTENER), as_=MODELER), refused=True)
+
+    case("an EgressPolicy whose override names a Secret its writer may not get is refused",
+         create(override_policy("o", PLATFORM_SECRET), as_=EGRESS_WRITER), refused=True)
+    case("an EgressPolicy whose second override names a Secret its writer may not get is refused",
+         create(override_policy("o", one, PLATFORM_SECRET, destination=one), as_=EGRESS_WRITER), refused=True)
+    case("an EgressPolicy whose overrides name Secrets its writer may get is admitted",
+         create(override_policy("o", one, READABLE[1], one, destination=one), as_=EGRESS_WRITER))
+    case("an update that adds an override naming a Secret its writer may not get is refused",
+         patch_policy("plain", override_policy("x", PLATFORM_SECRET)["spec"]), refused=True)
+    case("a cluster-admin's EgressPolicy whose overrides name three distinct Secrets is refused by the limit",
+         create(override_policy("o", *READABLE), as_="jose", groups=("system:masters",)), refused=True)
 
     for what, auth in (("a person's grant", PERSON_GRANT), ("the Actor's JWT", ACTOR_JWT)):
         for where, override in (("a destination", False), ("an override", True)):

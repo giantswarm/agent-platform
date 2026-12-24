@@ -981,7 +981,7 @@ def prove_egress_providers():
     case("an EgressPolicy with a credentialProvider and the curated label, not from the operator", create(labelled), by)
     case(f"an EgressPolicy with a credentialProvider in {TENANT_NS}", create(egress_policy_with(TENANT_NS, authentication=MUSTER_CREDENTIAL)))
     case("an override naming a Secret outside tenant-credential-*", create(egress_policy_with(ORG_NS, override=tenant_secret("platform-key"))), by)
-    case("an override naming a tenant credential", create(egress_policy_with(ORG_NS, override=tenant_secret("tenant-credential-key"))))
+    case("an override naming a tenant credential", create(egress_policy_with(ORG_NS, override=tenant_secret("tenant-credential-egresspolicy-key"))))
     copy = egress_policy_with(ORG_NS, name="copy", authentication=MUSTER_CREDENTIAL)
     must(create(copy, as_=op, dry=False), "create the operator's copy")
     replace = lambda obj: kubectl(["replace", "-f", "-", "--dry-run=server"], yaml.safe_dump(obj))

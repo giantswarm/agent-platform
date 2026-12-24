@@ -89,6 +89,8 @@ import sys
 
 import yaml
 
+from chart_line_floors import line_floor_copy
+
 _spec = importlib.util.spec_from_file_location("operator_names", os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify-operator-names.py"))
 on_ = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(on_)
@@ -505,7 +507,13 @@ def test_meta_platform():
 
     no_tag = [a for a in on if a not in META_TAG]
     old_range = ["--set", "components.agent-manager.versionRange=>=4.6.0 <5.0.0"]
+    # An own tag below the 4.x line's floor fails on the line first, so the
+    # connector move's guard reads it on the copy with the line floors lowered.
     r = on_.meta(META, *no_tag, *muster_floor, *tag("5.0.0-rc.36"), *MOVE)
+    check(r.returncode != 0 and 'image.tag "5.0.0-rc.36" is below the floor' in r.stderr,
+          f"the organizations on, muster at the floor, an own tag 5.0.0-rc.36: the meta render fails on the agent chart line's floor "
+          f"({r.stderr.strip()[-250:]})")
+    r = on_.meta(line_floor_copy(META), *no_tag, *muster_floor, *tag("5.0.0-rc.36"), *MOVE)
     check(r.returncode != 0 and "has no --platform-namespaces" in r.stderr and "4.10.0-rc.1" in r.stderr and "5.0.0-rc.37" in r.stderr,
           f"the organizations on, muster at the floor, an own tag 5.0.0-rc.36: the meta render fails naming the flag and both versions "
           f"({r.stderr.strip()[-250:]})")
