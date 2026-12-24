@@ -47,6 +47,15 @@ The move is one way. The kagent chart's migration job converts the 1.x database 
     | "\(.metadata.namespace)/\(.metadata.name)"'
   ```
   Delete the ones you no longer need. Move the others after step 2, once the 1.x controller is stopped: before that it would start a 2.0 image it cannot run. The digests of the 2.0 images are in `files/builtin-harness-images.json` of the kagent 2.0 chart. A `runtime: byo` entry of `kagent.harnesses` (omp) pins an image of its own, which the upgrade does not move: set the digest of its 2.0 image (giantswarm/giantswarm#39850) in the values that move the chart, or remove the entry.
+- **Move the organizations' MCP servers that bypass muster.** In an organization namespace a `RemoteMCPServer` that points anywhere but muster, or sends a Secret or ConfigMap value as a header, is now refused: on kagent 2.0 its `spec.actorJwt` would send the Actor's token to the URL its author chose. An existing one also stops the upgrade, because the conversion to the 2.0 shape rewrites it. This lists them (put your muster's address in place of the default):
+  ```sh
+  kubectl get remotemcpservers.api.kagent.dev -A -o json | jq -r '.items[]
+    | select(.metadata.namespace != "kagent")
+    | select((.spec.url | startswith("http://muster.agent-platform.svc.cluster.local:8090/") | not)
+        or any(.spec.headersFrom[]?; .valueFrom != null))
+    | "\(.metadata.namespace)/\(.metadata.name) \(.spec.url)"'
+  ```
+  Add each backend as a muster connector through connector-manager, then delete the object. agent-manager's `set_organization_connector` writes such objects, so an installation whose organizations use it turns on `components.connector-manager` first.
 - **Plan for downtime of the agents.** The Substrate move stops every actor (below), so no Session runs a turn during the upgrade.
 
 ### What changes in the values
