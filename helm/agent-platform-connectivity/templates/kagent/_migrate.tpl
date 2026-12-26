@@ -77,8 +77,18 @@ agent-platform-organization-migrate-scope renders, and an init container
 (agent-platform.kagent.migration.scopeProbe) then checks the policy before
 migrate starts. The main run passes none, so its template and hash are as
 they were.
+
+The Secrets of a private chart registry
+(agent-platform.agentManager.registryFiles) are read from the run's own
+namespace, the kagent namespace, under the names agent-manager reads in its
+own: a pod mounts no Secret of another namespace, and Flux needs both beside
+the OCIRepository in the kagent namespace anyway. The chart copies neither.
+They are optional, as in agent-manager's own chart: without one the run goes on
+as when the registry is unreachable, and its log names the missing file, where
+a required one would hold the pod in ContainerCreating until its deadline.
 */}}
 {{- define "agent-platform.kagent.migration.podTemplate" -}}
+{{- $registryFiles := include "agent-platform.agentManager.registryFiles" .root | fromJsonArray -}}
 metadata:
   labels:
     {{- include "agent-platform.kagent.migration.podLabels" .root | nindent 4 }}
@@ -124,10 +134,24 @@ spec:
       volumeMounts:
         - name: tmp
           mountPath: /tmp
+        {{- range $registryFiles }}
+        - name: {{ .name }}
+          mountPath: {{ .dir }}
+          readOnly: true
+        {{- end }}
   volumes:
     - name: tmp
       emptyDir:
         sizeLimit: {{ include "agent-platform.hooks.tmpLimit" .root }}
+    {{- range $registryFiles }}
+    - name: {{ .name }}
+      secret:
+        secretName: {{ .secret }}
+        optional: true
+        items:
+          - key: {{ .key }}
+            path: {{ .file }}
+    {{- end }}
 {{- end -}}
 
 {{/*

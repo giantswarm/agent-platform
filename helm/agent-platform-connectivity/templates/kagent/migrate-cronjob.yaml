@@ -75,7 +75,10 @@ while it exists and is not the default one, giantswarm/giantswarm#39639:
 agent-platform-operator holds its chart source at a major until a migrate
 report there allows the move), the
 agent chart's OCI URL
-and range (2.x on the api.kagent.dev line), the GitOps namespaces the GitOps-owned
+and range (2.x on the api.kagent.dev line), the credentials and the CA of its
+registry when agent-manager.agentChart.registryConfig names them (Secrets of
+those names in this namespace, agent-platform.kagent.migration.podTemplate),
+the GitOps namespaces the GitOps-owned
 releases are read from, and the platform Harness name. It reads no GitHub
 token: public skill repositories resolve, private refs are reported as
 pending (agents read private skills through agent-manager's minted
@@ -110,6 +113,11 @@ over.
 {{- $env = append $env (dict "name" "AGENT_CHART_SEMVER" "value" (dig "agentChart" "semver" "2.x" $am | toString)) }}
 {{- with (dig "agentChart" "semverFilter" "" $am) }}
 {{- $env = append $env (dict "name" "AGENT_CHART_SEMVER_FILTER" "value" .) }}
+{{- end }}
+{{- /* The credentials and the CA of a private registry, from the mounts of
+agent-platform.kagent.migration.podTemplate. */ -}}
+{{- range include "agent-platform.agentManager.registryFiles" . | fromJsonArray }}
+{{- $env = append $env (dict "name" .env "value" (printf "%s/%s" .dir .file)) }}
 {{- end }}
 {{- with $m.gitopsNamespaces }}
 {{- /* The namespaces the GitOps-owned releases are read from (the Roles of
