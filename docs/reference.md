@@ -896,6 +896,40 @@ These charts read their own `image.registry` keys:
 
 To mirror the charts themselves, set `components.<name>.repository`. `make verify-images` asserts that every default image reference is on gsoci.
 
+### The agent chart from a private registry
+
+`agent-manager.agentChart.ociUrl` names the chart every agent renders from. It may be on a private registry with its own port, for example `oci://registry.example.com:5000/charts/agent`. `gitops.mirror.registry` moves it with the other sources.
+
+A registry with a private CA or credentials needs agent-manager 5.0.0 or later. An earlier agent-manager chart refuses `registryConfig`, and its release fails.
+
+```yaml
+agent-manager:
+  agentChart:
+    ociUrl: oci://registry.example.com:5000/charts/agent
+    registryConfig:
+      secretName: agent-chart-pull   # kubernetes.io/dockerconfigjson
+      caSecretName: agent-chart-ca   # key ca.crt
+```
+
+The values only name the Secrets. You create them, under the same names, in each namespace that reads them; the chart copies none:
+
+| Namespace | Read by |
+|---|---|
+| agent-manager's (the release namespace by default) | agent-manager |
+| the kagent namespace | the `agent-manager migrate` run, which runs there |
+| every namespace with agents | Flux, through the `secretRef` and `certSecretRef` you set on the namespace's agent `OCIRepository` |
+
+In the kagent namespace the run and Flux can share them. If one is missing there, the run still starts, and its log names the missing file.
+
+The network policies of agent-manager and of the migrate run open the registry's port:
+
+- **`cilium`**: to the registry alone, by name, or by address when the URL holds an IP address.
+- **`kubernetes`**: to the registry alone when the URL holds an IP address. A name cannot be selected in this flavor, so the port opens to the destinations port 443 opens to. For a registry on a private address, use the address in the URL, or list its block in `agentManager.networkPolicy.egress.cidrs`. That list replaces every public destination, so it also needs GitHub's blocks where agents take skills from there.
+
+The chart renders no policy for Flux's source-controller. If your cluster restricts it, open the registry's port there too.
+
+`make verify-agent-chart-registry` asserts this.
+
 ## Security
 
 The controller renders the agentgateway data-plane pod, not Helm. The chart patches it through `AgentgatewayParameters` with restricted-PSS `securityContext` fields and `gateway.parameters.serviceType: ClusterIP`. Set `LoadBalancer` there when no front Gateway exposes the data plane.

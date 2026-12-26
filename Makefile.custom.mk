@@ -1760,6 +1760,12 @@ verify-vm-manager-auth: ## Assert the connectivity chart's wiring of vm-manager 
 	@HELM="$(HELM)" python3 tests/verify-vm-manager-auth.py $(CONNECTIVITY_DIR)
 	@echo "vm-manager authentication wiring verified."
 
+.PHONY: verify-agent-chart-registry
+verify-agent-chart-registry: ## Assert that the agent chart can come from a private registry (agent-manager.agentChart.ociUrl, .registryConfig): in both network policy flavors agent-manager's egress and the migrate run's open the registry's own port, to the registry alone by name (cilium) or by address, every CronJob of the run mounts the Secrets registryConfig names and passes their paths, no Secret renders, the defaults render as before, and the meta chart passes registryConfig on only when it is set.
+	@echo "====> $@ ($(CHART_DIR), $(CONNECTIVITY_DIR))"
+	@HELM="$(HELM)" python3 tests/verify-agent-chart-registry.py $(CHART_DIR) $(CONNECTIVITY_DIR)
+	@echo "agent chart registry verified."
+
 .PHONY: verify-idp-egress
 verify-idp-egress: ## Assert the identity provider egress of the services that validate tokens themselves (giantswarm/agent-platform#1169), cilium flavour: the workspace-, cluster-, agent-, vm- and model-manager egress policies and the portal's open, for an issuer on accounts.google.com, exactly accounts.google.com, www.googleapis.com (JWKS), openidconnect.googleapis.com (userinfo) and oauth2.googleapis.com (token) on 443, whatever provider their block names; for a Dex issuer its host alone. An MCP backend entry with identityProvider (the skill-manager's) gets the same rules for its pods, fails the render without a podSelector, and renders nothing in the kubernetes flavour. The in-cluster leg (giantswarm/agent-platform#1383): no caller opens the cluster entity on 443 or 10443; each opens networkPolicy.identityProvider.inClusterPeers — unset, the proxy pods of the Gateway muster's route attaches to (ingress.parentRefs) on 443 and 10443 and an in-cluster issuer Service's namespace on its URL's port; a list replaces them, [] renders none. A token-validating workload (the policies above, the skill-manager's and the toolchain-manager's pods) that an egress policy selects has the identity provider rule in one of them. HELM selects the binary.
 	@echo "====> $@ ($(CONNECTIVITY_DIR))"

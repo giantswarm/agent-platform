@@ -66,14 +66,45 @@ The namespace agent-manager creates agents in by default (agent-manager.kagent.n
 {{- end -}}
 
 {{/*
-The host of the agent chart's OCI registry (agent-manager.agentChart.ociUrl),
-the one destination the service must reach for the chart's versions and
-values schema.
+The agent chart's OCI registry (agent-manager.agentChart.ociUrl), the one
+destination the service must reach for the chart's versions and values schema,
+as a JSON object: host (a name, or an address without brackets), port (443
+unless the URL names one) and cidr (the address as a single-address block,
+empty for a name: no FQDN selector matches an address).
 */}}
-{{- define "agent-platform.agentManager.registryHost" -}}
+{{- define "agent-platform.agentManager.registry" -}}
 {{- $chart := include "agent-platform.agentManager.chartValues" . | fromJson -}}
 {{- $url := dig "agentChart" "ociUrl" "oci://gsoci.azurecr.io/charts/giantswarm/agent" $chart -}}
-{{- regexReplaceAll "^oci://([^/]+)/.*$" $url "${1}" -}}
+{{- if not (regexMatch "^oci://[^/]+/." $url) -}}
+{{- fail (printf "agent-manager.agentChart.ociUrl %q is not oci://<registry>[:<port>]/<path>" $url) -}}
+{{- end -}}
+{{- $parsed := urlParse $url -}}
+{{- $host := include "agent-platform.jwks.normalizeHost" $parsed.hostname -}}
+{{- $port := regexFind ":[0-9]+$" $parsed.host | trimPrefix ":" | default "443" | int -}}
+{{- $cidr := "" -}}
+{{- if include "agent-platform.jwks.addrLiteral" $host -}}
+{{- $cidr = printf "%s/%s" $host (ternary "128" "32" (contains ":" $host)) -}}
+{{- end -}}
+{{- dict "host" $host "port" $port "cidr" $cidr | toJson -}}
+{{- end -}}
+
+{{/*
+The Secrets of the agent chart's registry
+(agent-manager.agentChart.registryConfig), as a JSON list of the files a pod
+reads them from: env (the variable agent-manager takes the path from), name (of
+the volume), secret, key, dir and file. The names, paths and keys are
+agent-manager's own chart's. Empty while neither Secret is named.
+*/}}
+{{- define "agent-platform.agentManager.registryFiles" -}}
+{{- $config := dig "agentChart" "registryConfig" dict (include "agent-platform.agentManager.chartValues" . | fromJson) | default dict -}}
+{{- $files := list -}}
+{{- with $config.secretName -}}
+{{- $files = append $files (dict "env" "AGENT_CHART_REGISTRY_CONFIG" "name" "agent-chart-registry" "secret" . "key" ".dockerconfigjson" "dir" "/etc/agent-manager/agent-chart-registry" "file" "config.json") -}}
+{{- end -}}
+{{- with $config.caSecretName -}}
+{{- $files = append $files (dict "env" "AGENT_CHART_REGISTRY_CA_FILE" "name" "agent-chart-registry-ca" "secret" . "key" "ca.crt" "dir" "/etc/agent-manager/agent-chart-registry-ca" "file" "ca.crt") -}}
+{{- end -}}
+{{- $files | toJson -}}
 {{- end -}}
 
 {{/*
@@ -146,28 +177,50 @@ The egress rules to the agent chart's sources — the OCI registry
 front the registry redirects blob downloads to (gsoci.azurecr.io answers a
 chart blob GET with a redirect to *.blob.core.windows.net, which a policy that
 names the registry alone drops) and the GitHub API skill discovery and pinning
-read from — on 443, in the flavor's own dialect. One definition for every pod
+read from — on 443, the registry on its own port when the URL names one, in the
+flavor's own dialect. One definition for every pod
 that reads the chart: the agent-manager Deployment and the cut-over Job
 (templates/kagent/migrate-*.yaml) admit exactly the same destinations
 (giantswarm/agent-platform#433: the Job's policy named the registry and GitHub
 only, and the migration rewrote nothing on a Cilium installation).
 cilium: the registry host and agentManager.networkPolicy.egress.fqdns by name,
-agentManager.networkPolicy.egress.cidrs by address. kubernetes: vanilla
-NetworkPolicy selects addresses, never names — the cidrs when set, else every
-public destination (0.0.0.0/0 minus networkPolicy.kubernetes.worldExcludedCIDRs).
+agentManager.networkPolicy.egress.cidrs by address. A registry on another port,
+or named by its address, gets a rule of its own, so that its port opens to it
+alone. kubernetes: vanilla NetworkPolicy selects addresses, never names — the
+cidrs when set, else every public destination (0.0.0.0/0 minus
+networkPolicy.kubernetes.worldExcludedCIDRs). A registry named by its address
+gets a rule of its own; the port of one named by a host opens to those same
+destinations, the narrowest this flavor can say.
 Rendered as YAML list items; the caller provides the indentation.
 */}}
 {{- define "agent-platform.agentManager.chartSourcesEgress.cilium" -}}
 {{- $egress := .Values.agentManager.networkPolicy.egress -}}
+{{- $registry := include "agent-platform.agentManager.registry" . | fromJson -}}
+{{- $names := $egress.fqdns | default list -}}
+{{- if or $registry.cidr (ne (int $registry.port) 443) -}}
+# The agent chart's registry (agent-manager.agentChart.ociUrl), on its port.
+- {{ if $registry.cidr }}toCIDR:
+    - {{ $registry.cidr | quote }}
+  {{- else }}toFQDNs:
+    - matchName: {{ $registry.host }}
+  {{- end }}
+  toPorts:
+    - ports:
+        - port: {{ $registry.port | int | quote }}
+          protocol: TCP
+{{ else -}}
+{{- $names = prepend $names (dict "matchName" $registry.host) -}}
+{{- end -}}
+{{- if $names -}}
 - toFQDNs:
-    - matchName: {{ include "agent-platform.agentManager.registryHost" . }}
-    {{- range $egress.fqdns }}
+    {{- range $names }}
     - {{ toYaml . | nindent 6 | trim }}
     {{- end }}
   toPorts:
     - ports:
         - port: "443"
           protocol: TCP
+{{- end }}
 {{- with $egress.cidrs }}
 - toCIDR:
     {{- toYaml . | nindent 4 }}
@@ -180,6 +233,19 @@ Rendered as YAML list items; the caller provides the indentation.
 
 {{- define "agent-platform.agentManager.chartSourcesEgress.kubernetes" -}}
 {{- $egress := .Values.agentManager.networkPolicy.egress -}}
+{{- $registry := include "agent-platform.agentManager.registry" . | fromJson -}}
+{{- $ports := list 443 -}}
+{{- if $registry.cidr -}}
+# The agent chart's registry (agent-manager.agentChart.ociUrl), on its port.
+- to:
+    - ipBlock:
+        cidr: {{ $registry.cidr | quote }}
+  ports:
+    - port: {{ $registry.port | int }}
+      protocol: TCP
+{{ else if ne (int $registry.port) 443 -}}
+{{- $ports = append $ports (int $registry.port) -}}
+{{- end -}}
 {{- if $egress.cidrs -}}
 # The chart registry and GitHub by address (agentManager.networkPolicy.egress.cidrs).
 - to:
@@ -188,8 +254,10 @@ Rendered as YAML list items; the caller provides the indentation.
         cidr: {{ . | quote }}
     {{- end }}
   ports:
-    - port: 443
+    {{- range $ports }}
+    - port: {{ . }}
       protocol: TCP
+    {{- end }}
 {{- else -}}
 # The chart registry, its storage front and GitHub: every public destination.
 - to:
@@ -197,8 +265,10 @@ Rendered as YAML list items; the caller provides the indentation.
         cidr: 0.0.0.0/0
         except: {{ toYaml .Values.networkPolicy.kubernetes.worldExcludedCIDRs | nindent 10 }}
   ports:
-    - port: 443
+    {{- range $ports }}
+    - port: {{ . }}
       protocol: TCP
+    {{- end }}
 {{- end }}
 {{- end -}}
 
