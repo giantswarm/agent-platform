@@ -83,9 +83,9 @@ The Secrets of a private chart registry
 namespace, the kagent namespace, under the names agent-manager reads in its
 own: a pod mounts no Secret of another namespace, and Flux needs both beside
 the OCIRepository in the kagent namespace anyway. The chart copies neither.
-They are optional, as in agent-manager's own chart: without one the run starts
-and its log names the missing file, where a required one would hold the pod in
-ContainerCreating until its deadline.
+They are optional, as in agent-manager's own chart: without one the run goes on
+as when the registry is unreachable, and its log names the missing file, where
+a required one would hold the pod in ContainerCreating until its deadline.
 */}}
 {{- define "agent-platform.kagent.migration.podTemplate" -}}
 {{- $registryFiles := include "agent-platform.agentManager.registryFiles" .root | fromJsonArray -}}

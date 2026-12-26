@@ -919,7 +919,7 @@ The values only name the Secrets. You create them, under the same names, in each
 | the kagent namespace | the `agent-manager migrate` run, which runs there |
 | every namespace with agents | Flux, through the `secretRef` and `certSecretRef` you set on the namespace's agent `OCIRepository` |
 
-In the kagent namespace the run and Flux can share them. If one is missing there, the run still starts, and its log names the missing file.
+In the kagent namespace the run and Flux can share them. If one is missing there, the run goes on as when the registry is unreachable: it validates against the chart built into agent-manager, and its log names the missing file. Create the Secret, then start the run again with `kubectl -n <kagent namespace> create job agent-manager-migrate-rerun-1 --from=cronjob/agent-platform-connectivity-agent-manager-migrate`.
 
 The network policies of agent-manager and of the migrate run open the registry's port:
 
