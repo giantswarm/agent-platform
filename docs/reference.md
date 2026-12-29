@@ -456,14 +456,40 @@ A workspace is an Organization's set of repositories, mirrored on one shared rea
 - The Secret lives in the template's namespace. Its key holds `base64("<username>:<token>")`; on GitHub that is `x-access-token:<token>`.
 - The source URL must be `https://`.
 - Use one credential per host. An agent with sources on several hosts names each host's Secret (the agent chart's `skillsGitAuthSecretRefs`, from 2.9.0 on its 2.x line), and no host is sent another's.
-- On a GitLab instance the username is `oauth2` and the token a project, group or personal access token with `read_repository`. The Secret is the agent's own (agent-manager's `gitAuthSecretName`): the credentials agent-manager keeps itself are GitHub tokens. The agents' egress gateway must trust a private CA of the instance (`substrate.atenetEgress.upstreamTrust.caBundle`) and, for an instance on a private address with the `kubernetes` network policy flavor, be allowed to reach it (`networkPolicy.substrate.egressGateway.privateCIDRs`).
+- On a GitLab instance the username is `oauth2` and the token a project, group or personal access token with `read_repository`. The Secret is the instance's (`agent-manager.skills.gitHosts`, below) or the agent's own (agent-manager's `gitAuthSecretName`); the credential agent-manager keeps itself is a GitHub token. The agents' egress gateway must trust a private CA of the instance (`substrate.atenetEgress.upstreamTrust.caBundle`) and, for an instance on a private address with the `kubernetes` network policy flavor, be allowed to reach it (`networkPolicy.substrate.egressGateway.privateCIDRs`).
 - An agent clones a GitLab project at `<project>.git`. A skill pinned through agent-manager gets that URL; write it so in an agent's values by hand. GitLab redirects a clone of the URL without `.git`, and the egress gateway refuses the redirect's target, so the agent never gets ready.
 - With a Substrate below 1.19 an agent cannot reach a Git host on port 8443: the egress gateway listens on that port itself and answers the connection with its own certificate. skill-manager reads such a host, but an agent that mounts a skill from it never gets ready. Serve the instance on another port.
 - The label `ui.giantswarm.io/agent-skills-git-auth: "true"` makes the portal offer the Secret.
 - Any other namespace than `kagent` also needs an entry in `substrate.credentialProvider.namespacePolicies`. With `agentPlatformOrganizations.enabled`, the chart adds the organizations' namespaces itself.
 - To rotate, replace the Secret's contents and keep its name.
+- An agent of the kagent namespace names at most two distinct Secrets, so its private git sources are on at most two hosts (`agent-platform-platform-tenant-credential-refs`).
 - agent-manager can keep a Secret named `agent-manager-skills-token` filled with its GitHub App's token (`agent-manager.skills.mintGitAuthSecret`). It belongs to the installation, so a tenant's Organization namespace refuses it.
 - **Shared skills credential** (`skillManager.sharedCredential.enabled`, off by default): explicitly shared private repositories for all Organization namespaces. See [shared private skills](shared-private-skills.md) for admission, token retirement, the release gate and live proof requirements.
+
+**One clone Secret per GitLab instance.** An agent clones its skills when nobody is signed in, so it needs a token of its own. `agent-manager.skills.gitHosts` names one Secret per instance, for every agent of the installation's own namespaces (`kagent`, `public-agents`):
+
+```yaml
+skill-manager:
+  gitHosts:
+    - name: gitlab
+      type: gitlab
+      url: https://gitlab.example.com
+      # gitlab.oauth.client, caSecretRef: see the skill-manager above
+agent-manager:
+  skills:
+    gitHosts:
+      - url: https://gitlab.example.com
+        cloneSecretName: gitlab-skills
+```
+
+- Every entry is a host of `skill-manager.gitHosts`, and takes its `caSecretRef`; the render fails for any other. The chart opens agent-manager's egress to the host's port.
+- The token is a **group access token** with the role Reporter and the scope `read_repository`. It reads every project of its group and subgroups, so **put it on a group that holds only skills**. Write `base64("oauth2:<token>")` to the key `token` of a Secret of that name in each of those namespaces. The chart renders no such Secret.
+- agent-manager attaches it to git sources on that host only, and only after skill-manager confirmed that the person reads them. An agent that names its own Secret for the host keeps it.
+- The policy `agent-platform-platform-helmreleases` holds the same: the Secret passes for its own host only. It sees who writes a `HelmRelease`, not what they read on GitLab. Someone who may write `HelmRelease`s in those namespaces directly, past agent-manager, can have an agent clone whatever the token reads. This is the second reason for a group that holds only skills.
+- **The token expires**; GitLab sets an expiry date on every group access token. From then on new and restarted agents cannot clone. agent-manager reports the state and the expiry date per host (`get_info`, `skillsGitHosts`), refuses a create with `clone_credential_unusable`, and names the rejected token in `get_agent_status`. To renew it, write a new token to the same Secret.
+- Agents of an organization and on a workload cluster never get it. They name a `tenant-credential-*` Secret of their own.
+
+`make verify-skills-git-hosts` and `make verify-platform-helmreleases` assert this. agent-manager's [skill-manager page](https://github.com/giantswarm/agent-manager/blob/main/docs/skill-manager.md) lists the states and what each means.
 - A missing or wrong credential fails only the templates that name it: `Ready=False`, `ActorTemplateRetrying`, then `ActorTemplateFailed`.
 
 **Prerequisites.** Those of [Agent Substrate](#agent-substrate). Upgrading: [UPGRADE.md](../UPGRADE.md).
@@ -662,7 +688,7 @@ Agents are Flux `HelmRelease`s in the kagent namespace. Under a Flux multi-tenan
 
 The platform's own component `HelmRelease`s need no tenant identity in an exempt namespace (`gitops.namespace: flux-giantswarm` on Giant Swarm management clusters). With the bundled Flux engine they run as `agent-platform-flux`.
 
-The admission policy `agent-platform-platform-helmreleases` holds every `HelmRelease` written into the kagent namespace to the shape of an agent release: the agent chart, run as `kagent-flux`, with no `valuesFrom`, `postRenderers` or `targetNamespace`. As a git credential it names a Secret its writer may `get`, or the installation's skills credential; an entry of the agent chart's `skillsGitAuthSecretRefs`, one credential per git host, names the latter for github.com only. The meta chart keeps kagent's own `HelmRelease` in its own namespace with `targetNamespace: kagent`, so the policy never sees it. A deployer that puts each workload's `HelmRelease` in its target namespace puts kagent's in the kagent namespace, where the policy would refuse its upgrades. For that layout, set `tenants.platform.kagentRelease`: `name` is that `HelmRelease`'s name, and `writers` lists the identities that write it, as RBAC subjects of kind `User`, `Group` or `ServiceAccount`. The policy admits that one name from those writers. That name from anyone else, and any other `HelmRelease` from those writers, it still holds to an agent release's shape. Set both keys or neither; the render fails otherwise. `make verify-platform-helmreleases` asserts this.
+The admission policy `agent-platform-platform-helmreleases` holds every `HelmRelease` written into the kagent namespace to the shape of an agent release: the agent chart, run as `kagent-flux`, with no `valuesFrom`, `postRenderers` or `targetNamespace`. As a git credential it names a Secret its writer may `get`, or the installation's skills credential; an entry of the agent chart's `skillsGitAuthSecretRefs`, one credential per git host, names the latter for github.com only and the clone Secret of a GitLab instance (`agent-manager.skills.gitHosts`) for that instance only. The meta chart keeps kagent's own `HelmRelease` in its own namespace with `targetNamespace: kagent`, so the policy never sees it. A deployer that puts each workload's `HelmRelease` in its target namespace puts kagent's in the kagent namespace, where the policy would refuse its upgrades. For that layout, set `tenants.platform.kagentRelease`: `name` is that `HelmRelease`'s name, and `writers` lists the identities that write it, as RBAC subjects of kind `User`, `Group` or `ServiceAccount`. The policy admits that one name from those writers. That name from anyone else, and any other `HelmRelease` from those writers, it still holds to an agent release's shape. Set both keys or neither; the render fails otherwise. `make verify-platform-helmreleases` asserts this.
 
 ### An organization's own model
 

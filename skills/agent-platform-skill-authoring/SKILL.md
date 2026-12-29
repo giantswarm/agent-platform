@@ -81,8 +81,12 @@ fix is not live when it merges. Re-pinning belongs to the
 A **private** repository (on GitLab also an `internal` one) needs the person's read access to pin it
 (without their grant of its Git host, pinning or reading it answers with the sign-in link over MCP,
 and `403` with code `grant_required` over skill-manager's REST API), and a credential Secret in the
-agent's namespace to boot: the agent's `gitAuthSecretName`, else, on github.com only, the
-installation's (`get_info`). Without the Secret the skill fetch fails and the agent never boots.
+agent's namespace to boot: the agent's `gitAuthSecretName`, else the installation's for that host:
+on github.com its skills credential, on a GitLab instance the clone Secret `get_info` lists in
+`skillsGitHosts` (agents of the installation's own namespaces only). Without a Secret the skill fetch
+fails and the agent never boots. `clone_credential_unusable` means the installation's Secret for that
+host is missing or GitLab rejects its token, which expires: an operator renews it (`skillsGitHosts`
+has the state and `expiresAt`); changing the skill or its ref does not help.
 A Secret is sent to one host only. With git sources on several hosts, `gitAuthHost` names the one
 `gitAuthSecretName` is for (`gitlab.example.com`, with a port `git.example.com:9443`); without it
 the call is refused. An update with `gitAuthHost` changes that host's Secret alone.

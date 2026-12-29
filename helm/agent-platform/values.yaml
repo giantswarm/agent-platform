@@ -5853,6 +5853,15 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
   # not pin through the skill-manager (components.skill-manager off, or
   # agent-manager below agent-platform.agentManager.skillManagerFloor), as
   # URLs; when set, replaces skillManager.sources for agent-manager.
+  #
+  # skills.gitHosts (agent-manager's own value; needs the skill-manager): one
+  # Secret per GitLab instance that agents clone private skills with,
+  # [{url, cloneSecretName, caSecretRef}]. The url is one of
+  # skill-manager.gitHosts, whose caSecretRef it takes. The Secret (key token:
+  # base64("oauth2:<group access token>")) is yours to create in the kagent
+  # namespace: a token that expires and reads its whole group, so put it on a
+  # group that holds only skills (docs/reference.md, "One clone Secret per
+  # GitLab instance").
   skills:
     repositories: []
   mcp:
