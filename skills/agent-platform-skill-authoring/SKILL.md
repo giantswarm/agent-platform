@@ -87,7 +87,8 @@ A Secret is sent to one host only. With git sources on several hosts, `gitAuthHo
 `gitAuthSecretName` is for (`gitlab.example.com`, with a port `git.example.com:9443`); without it
 the call is refused. An update with `gitAuthHost` changes that host's Secret alone.
 A pinned GitLab project gets the URL git clones it at, `<project>.git`; write that one in values by
-hand, or the agent never boots. Agents cannot reach a Git host on port 8443.
+hand, or the agent never boots. With a Substrate below 1.19 agents cannot reach a Git host on port
+8443.
 Shared private skills need agent-manager 5.0.0-rc.50 or later on the v5 line;
 earlier candidates and the v4 line are refused until a verified backport exists.
 This version check does not authorize an installation upgrade: see
