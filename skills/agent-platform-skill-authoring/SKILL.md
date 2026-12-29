@@ -85,8 +85,10 @@ agent's namespace to boot: the agent's `gitAuthSecretName`, else the installatio
 on github.com its skills credential, on a GitLab instance the clone Secret `get_info` lists in
 `skillsGitHosts` (agents of the installation's own namespaces only). Without a Secret the skill fetch
 fails and the agent never boots. `clone_credential_unusable` means the installation's Secret for that
-host is missing or GitLab rejects its token, which expires: an operator renews it (`skillsGitHosts`
-has the state and `expiresAt`); changing the skill or its ref does not help.
+host is missing, GitLab rejects its token, which expires, or the token does not reach the project;
+the message says which. An operator fixes it (`skillsGitHosts` has the state and `expiresAt`);
+changing the skill or its ref does not help. An agent that failed to start before the renewal starts
+with its next update.
 A Secret is sent to one host only. With git sources on several hosts, `gitAuthHost` names the one
 `gitAuthSecretName` is for (`gitlab.example.com`, with a port `git.example.com:9443`); without it
 the call is refused. An update with `gitAuthHost` changes that host's Secret alone.
