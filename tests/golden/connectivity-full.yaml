@@ -16081,12 +16081,18 @@ spec:
         ('plugins' in variables.extraAgentSpec ? dyn(variables.extraAgentSpec.plugins) : dyn([])))
         .filter(s, has(s.source) && has(s.source.git) && has(s.source.git.credentialRef))
         .map(s, has(s.source.git.credentialRef.name) ? string(s.source.git.credentialRef.name) : '')).distinct()
+    # The entries of skillsGitAuthSecretRefs, one credential per git host, that
+    # do not name the installation's credential for the entry's host.
+    - name: hostCredentials
+      expression: >-
+        ('skillsGitAuthSecretRefs' in variables.values ? dyn(variables.values.skillsGitAuthSecretRefs) : dyn([]))
+        .map(r, has(r.name) ? string(r.name) : '')
     # The credentials the authorizer is asked about, each distinct name once:
     # its cost allows two checks per expression (k8s.io/apiserver
     # pkg/cel/library/cost.go).
     - name: checked
       expression: >-
-        variables.credentials
+        (variables.credentials + variables.hostCredentials).distinct()
   validations:
     - expression: "size(variables.forbidden) == 0"
       reason: Forbidden
@@ -16107,7 +16113,7 @@ spec:
       reason: Forbidden
       messageExpression: >-
         'in the kagent namespace, a HelmRelease names as a git credential (values.skillsGitAuthSecretRef.name,
-        values.extraAgentSpec skills and plugins) at most two distinct Secrets besides the installation skills credential;
+        values.skillsGitAuthSecretRefs, values.extraAgentSpec skills and plugins) at most two distinct Secrets besides the installation skills credential;
         refused for ' + request.userInfo.username + ': ' + variables.checked.map(n, n == '' ? '<no name>' : n).join(', ')
     - expression: >-
         size(variables.checked) > 2 || variables.checked.all(n,
@@ -16115,9 +16121,10 @@ spec:
       reason: Forbidden
       messageExpression: >-
         'in the kagent namespace, a HelmRelease names as a git credential (values.skillsGitAuthSecretRef.name,
-        values.extraAgentSpec skills and plugins) the installation skills credential or a Secret its writer may get;
+        values.skillsGitAuthSecretRefs, values.extraAgentSpec skills and plugins) the installation skills credential, in
+        values.skillsGitAuthSecretRefs for its own host only, or a Secret its writer may get;
         refused for ' + request.userInfo.username + ', who may not get at least one of: ' +
-        variables.credentials.map(n, n == '' ? '<no name>' : n).join(', ')
+        variables.checked.map(n, n == '' ? '<no name>' : n).join(', ')
 ---
 # Source: agent-platform-connectivity/templates/tenants/platform-tenant-credential-refs.yaml
 apiVersion: admissionregistration.k8s.io/v1
