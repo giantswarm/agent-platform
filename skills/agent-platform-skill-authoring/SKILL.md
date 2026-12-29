@@ -17,12 +17,13 @@ a scored review is `agent-platform-skill-review`.
 An installation offers skills from its **skill sources**, which skill-manager serves (tools
 `x_skill-manager_*`, as you): `x_skill-manager_list_skill_sources` lists them (`url`, `ref`, `path`,
 `readOnly`, the commit the ref resolves to), `x_skill-manager_list_skills` their skills (name,
-description, path, tags) and plugins (path, `format`; `source` reads any other GitHub repository,
-`refresh` bypasses the cache). `x_skill-manager_get_skill` reads one skill's SKILL.md and file list at a
-commit, `x_skill-manager_get_skill_file` one of its files. A private source you cannot read, or not
-yet (no GitHub grant), is left out of both lists, never named: `partial` flags the list as incomplete,
-`withheld` counts what was left out, and `grantRequired.app` names the GitHub App whose grant would
-show it.
+description, path, tags) and plugins (path, `format`; `source` reads any other repository
+on github.com or a GitLab instance the installation configured, `refresh` bypasses the cache).
+`x_skill-manager_get_skill` reads one skill's SKILL.md and file list at a commit,
+`x_skill-manager_get_skill_file` one of its files. A private source you cannot read, or not
+yet (no grant of its Git host), is left out of both lists, never named: `partial` flags the list as
+incomplete, `withheld` counts what was left out, and `grantRequired.app` names the GitHub App or the
+GitLab instance whose grant would show it.
 The first source is the platform's own, `giantswarm/agent-platform` (`skills/`), pinned to the
 platform release and **read-only**: the portal proposes no change to it and a fix goes upstream; the
 installation configures the rest (`skillManager.sources`). A skill outside every source — any other
@@ -76,11 +77,14 @@ agent** until that agent is re-pinned — that makes an agent version reproducib
 fix is not live when it merges. Re-pinning belongs to the
 `agent-platform-agent-management` skill; the platform's own skills move with a platform release.
 
-A **private** repository needs the person's read access to pin it (without their GitHub grant,
-pinning or reading it answers with the App's sign-in link over MCP, and `403` with code
-`grant_required` over skill-manager's REST API), and a credential Secret in the
-agent's namespace to boot: the agent's `gitAuthSecretName`, else the installation's (`get_info`).
-Without the Secret the skill fetch fails and the agent never boots.
+A **private** repository (on GitLab also an `internal` one) needs the person's read access to pin it
+(without their grant of its Git host, pinning or reading it answers with the sign-in link over MCP,
+and `403` with code `grant_required` over skill-manager's REST API), and a credential Secret in the
+agent's namespace to boot: the agent's `gitAuthSecretName`, else, on github.com only, the
+installation's (`get_info`). Without the Secret the skill fetch fails and the agent never boots.
+A Secret is sent to one host only. With git sources on several hosts, `gitAuthHost` names the one
+`gitAuthSecretName` is for (`gitlab.example.com`, with a port `git.example.com:8443`); without it
+the call is refused. An update with `gitAuthHost` changes that host's Secret alone.
 Shared private skills need agent-manager 5.0.0-rc.50 or later on the v5 line;
 earlier candidates and the v4 line are refused until a verified backport exists.
 This version check does not authorize an installation upgrade: see
@@ -88,7 +92,8 @@ This version check does not authorize an installation upgrade: see
 Where the installation enables shared private skills, `get_info.sharedSkills.sources` names
 repositories available to all Organizations. No Secret is entered for these sources. Public
 sources can be mixed in and fetch anonymously. An unsupported private source is refused by
-create or update before writes; do not suggest a personal-token fallback. The person's GitHub
+create or update before writes, a repository on any host but github.com among them; do not
+suggest a personal-token fallback. The person's GitHub
 read grant is still needed for pinning. Report a `sharedSkills.error` to the operator; it can
 mean that a token withdrawal is pending. A removed source does not recall prepared files.
 

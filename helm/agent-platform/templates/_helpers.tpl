@@ -8351,7 +8351,7 @@ Usage: include "agent-platform.skills.sharedCredential" $ | fromJson
 {{- if kindIs "map" . }}{{ $url = dig "url" "" . }}{{ else }}{{ $url = toString . }}{{ end -}}
 {{- $url = trimSuffix ".git" (trimSuffix "/" (lower (trim $url))) -}}
 {{- if or (not (regexMatch "^https://github\\.com/[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9_.-]+$" $url)) (has (last (splitList "/" $url)) (list "." "..")) -}}
-{{- fail "skillManager.sharedCredential.enabled: each skill source must be a canonical HTTPS github.com repository URL" -}}
+{{- fail (printf "skillManager.sharedCredential.enabled: each skill source must be a canonical HTTPS github.com repository URL, not %s: the shared credential is a GitHub token and reads no other host" $url) -}}
 {{- end -}}
 {{- $nextOwner := index (splitList "/" $url) 3 -}}
 {{- if and $owner (ne $owner $nextOwner) -}}
