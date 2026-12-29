@@ -2,6 +2,15 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (the agent chart from a private registry)
+
+The network policies of agent-manager and of its migrate run open the port `agent-manager.agentChart.ociUrl` names, and select a registry on an IP address by that address. Before, they opened 443 only. The migrate run also reads the Secrets `agent-manager.agentChart.registryConfig` names (agent-manager 5.0.0 or later).
+
+### Operator action
+
+- **None** while `agent-manager.agentChart.ociUrl` names a public registry on port 443, the default.
+- **A registry with a private CA or credentials**, once agent-manager is on 5.0.0: create the Secrets in agent-manager's namespace and, under the same names, in the kagent namespace, then set `registryConfig` ([docs/reference.md](docs/reference.md#the-agent-chart-from-a-private-registry)). An agent-manager below 5.0.0 refuses the key.
+
 ## \<current\> → \<next\> (model-manager trusts the platform's Dex)
 
 From 2.1.0 the model-manager chart trusts no token issuer of its own accord, so model-manager refused the Dex ID tokens muster forwards. `components.model-manager.dexIDTokenCompatibility` is now on: the platform passes its Dex issuer, with muster's login client ID and `global.identity.kubernetes.audiences` as the accepted audiences.

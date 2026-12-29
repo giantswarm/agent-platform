@@ -2940,6 +2940,13 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
     namespace: kagent
   agentChart:
     ociUrl: oci://gsoci.azurecr.io/charts/giantswarm/agent
+    # A registry with a private CA or credentials: `registryConfig.secretName`
+    # (a kubernetes.io/dockerconfigjson Secret) and
+    # `registryConfig.caSecretName` (key ca.crt), each in agent-manager's
+    # namespace and, for the migrate run, in the kagent namespace. Not
+    # defaulted here: agent-manager takes them from 5.0.0, and an earlier chart
+    # refuses the key (docs/reference.md, "The agent chart from a private
+    # registry").
     # The 3.x line composes the 0.x agent chart. Generic chart 1.0.0 renders the
     # kagent API v2 shape (kagent.dev/v1alpha3 AgentTemplate), which no 3.x
     # installation can install; an open range here would pull it into every
@@ -3044,8 +3051,9 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
   # on) and the kubelet's probes. Egress: DNS, the Kubernetes API, the identity
   # provider (oauth on: the Dex issuer by name, or for
   # agent-manager.oauth.provider google its discovery, JWKS/userinfo and token
-  # hosts), and 443 to the agent chart's registry (derived from
-  # agent-manager.agentChart.ociUrl) plus the names below. The egress block is
+  # hosts), the agent chart's registry (host and port derived from
+  # agent-manager.agentChart.ociUrl, 443 when it names no port) and 443 to the
+  # names below. The egress block is
   # read by the cut-over Job's policy too (migration below,
   # templates/kagent/migrate-networkpolicy-*.yaml): every pod that reads the
   # agent chart admits the same destinations.
@@ -3077,7 +3085,9 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
       # IP blocks of the registry and GitHub. kubernetes flavor: vanilla
       # NetworkPolicy selects addresses, never names, so an empty list (the
       # default) opens 443 to every public destination — 0.0.0.0/0 minus
-      # networkPolicy.kubernetes.worldExcludedCIDRs. A list here narrows the
+      # networkPolicy.kubernetes.worldExcludedCIDRs. A registry port in
+      # agent-manager.agentChart.ociUrl opens to the same destinations; a
+      # registry named by its address needs no entry. A list here narrows the
       # egress to exactly these blocks (a mirror, a proxy) — for agent-manager
       # and the cut-over Job alike. The cilium flavor adds them next to the
       # names.
