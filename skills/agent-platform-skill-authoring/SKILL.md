@@ -23,7 +23,8 @@ on github.com or a GitLab instance the installation configured, `refresh` bypass
 `x_skill-manager_get_skill_file` one of its files. A private source you cannot read, or not
 yet (no grant of its Git host), is left out of both lists, never named: `partial` flags the list as
 incomplete, `withheld` counts what was left out, and `grantRequired.app` names the GitHub App or the
-GitLab instance whose grant would show it.
+GitLab instance whose grant would show it. With `connect: true`, `x_skill-manager_list_skills` asks you
+for that grant with a sign-in link, then lists what it shows.
 The first source is the platform's own, `giantswarm/agent-platform` (`skills/`), pinned to the
 platform release and **read-only**: the portal proposes no change to it and a fix goes upstream; the
 installation configures the rest (`skillManager.sources`). A skill outside every source — any other
@@ -83,8 +84,10 @@ and `403` with code `grant_required` over skill-manager's REST API), and a crede
 agent's namespace to boot: the agent's `gitAuthSecretName`, else, on github.com only, the
 installation's (`get_info`). Without the Secret the skill fetch fails and the agent never boots.
 A Secret is sent to one host only. With git sources on several hosts, `gitAuthHost` names the one
-`gitAuthSecretName` is for (`gitlab.example.com`, with a port `git.example.com:8443`); without it
+`gitAuthSecretName` is for (`gitlab.example.com`, with a port `git.example.com:9443`); without it
 the call is refused. An update with `gitAuthHost` changes that host's Secret alone.
+A pinned GitLab project gets the URL git clones it at, `<project>.git`; write that one in values by
+hand, or the agent never boots. Agents cannot reach a Git host on port 8443.
 Shared private skills need agent-manager 5.0.0-rc.50 or later on the v5 line;
 earlier candidates and the v4 line are refused until a verified backport exists.
 This version check does not authorize an installation upgrade: see
