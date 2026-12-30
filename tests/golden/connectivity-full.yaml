@@ -16082,7 +16082,7 @@ spec:
         .filter(s, has(s.source) && has(s.source.git) && has(s.source.git.credentialRef))
         .map(s, has(s.source.git.credentialRef.name) ? string(s.source.git.credentialRef.name) : '')).distinct()
     # The entries of skillsGitAuthSecretRefs, one credential per git host, that
-    # do not name the installation's credential for the entry's host.
+    # do not name an installation's credential for the entry's host.
     - name: hostCredentials
       expression: >-
         ('skillsGitAuthSecretRefs' in variables.values ? dyn(variables.values.skillsGitAuthSecretRefs) : dyn([]))
@@ -16121,7 +16121,7 @@ spec:
       reason: Forbidden
       messageExpression: >-
         'in the kagent namespace, a HelmRelease names as a git credential (values.skillsGitAuthSecretRef.name,
-        values.skillsGitAuthSecretRefs, values.extraAgentSpec skills and plugins) the installation skills credential, in
+        values.skillsGitAuthSecretRefs, values.extraAgentSpec skills and plugins) a skills credential of the installation, in
         values.skillsGitAuthSecretRefs for its own host only, or a Secret its writer may get;
         refused for ' + request.userInfo.username + ', who may not get at least one of: ' +
         variables.checked.map(n, n == '' ? '<no name>' : n).join(', ')

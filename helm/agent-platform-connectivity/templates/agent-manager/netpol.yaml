@@ -224,6 +224,9 @@ spec:
               protocol: TCP
     {{- end }}
     {{- include "agent-platform.agentManager.chartSourcesEgress.cilium" . | nindent 4 }}
+    {{- with include "agent-platform.agentManager.skillsGitHostsEgress" (dict "ctx" . "flavor" "cilium") | trim }}
+    {{- . | nindent 4 }}
+    {{- end }}
     {{- with .Values.networkPolicy.additionalEgressCIDRs }}
     - toCIDR:
         {{- toYaml . | nindent 8 }}
@@ -454,6 +457,9 @@ spec:
           protocol: TCP
     {{- end }}
     {{- include "agent-platform.agentManager.chartSourcesEgress.kubernetes" . | nindent 4 }}
+    {{- with include "agent-platform.agentManager.skillsGitHostsEgress" (dict "ctx" . "flavor" "kubernetes") | trim }}
+    {{- . | nindent 4 }}
+    {{- end }}
     {{- with $broker }}
     # Native NetworkPolicy cannot select a DNS origin. Private DNS origins
     # use the component's cidrs or additionalEgressCIDRs.

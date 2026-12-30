@@ -273,6 +273,78 @@ Rendered as YAML list items; the caller provides the indentation.
 {{- end -}}
 
 {{/*
+The Secrets agents clone private GitLab skills with, agent-manager.skills.gitHosts,
+as a JSON list of {host, secret}: the host as a skillsGitAuthSecretRefs entry of
+the agent chart spells it, in lower case, with its port, the default port 443
+listed with and without.
+Usage: include "agent-platform.agentManager.skillsCloneSecrets" . | fromJsonArray
+*/}}
+{{- define "agent-platform.agentManager.skillsCloneSecrets" -}}
+{{- $out := list -}}
+{{- range (dig "skills" "gitHosts" list (include "agent-platform.agentManager.chartValues" . | fromJson)) -}}
+{{- $host := (urlParse .url).host | lower | trimSuffix ":443" -}}
+{{- $out = append $out (dict "host" $host "secret" .cloneSecretName) -}}
+{{- if not (regexMatch ":[0-9]+$" $host) -}}
+{{- $out = append $out (dict "host" (printf "%s:443" $host) "secret" .cloneSecretName) -}}
+{{- end -}}
+{{- end -}}
+{{- $out | toJson -}}
+{{- end -}}
+
+{{/*
+agent-manager's egress to the GitLab instances of agent-manager.skills.gitHosts,
+which it asks whether the token agents clone with is still accepted: each on
+its URL's port. cilium: the host by name, or by address when the URL names one.
+kubernetes: vanilla NetworkPolicy selects no names, so the port opens to the
+public destinations, agentManager.networkPolicy.egress.cidrs and
+networkPolicy.additionalEgressCIDRs, where a private instance's address goes.
+Rendered as YAML list items; the caller provides the indentation.
+Usage: include "agent-platform.agentManager.skillsGitHostsEgress" (dict "ctx" $ "flavor" "cilium")
+*/}}
+{{- define "agent-platform.agentManager.skillsGitHostsEgress" -}}
+{{- $values := .ctx.Values -}}
+{{- $flavor := .flavor -}}
+{{- range (dig "skills" "gitHosts" list (include "agent-platform.agentManager.chartValues" .ctx | fromJson)) }}
+{{- $parsed := urlParse .url -}}
+{{- $host := include "agent-platform.jwks.normalizeHost" ($parsed.hostname | default "") -}}
+{{- $port := regexFind ":[0-9]+$" ($parsed.host | default "") | trimPrefix ":" | default "443" | int -}}
+{{- $cidr := "" -}}
+{{- if include "agent-platform.jwks.addrLiteral" $host -}}
+{{- $cidr = printf "%s/%s" $host (ternary "128" "32" (contains ":" $host)) -}}
+{{- end }}
+# {{ $host }}: the state of the token agents clone its skills with.
+{{- if eq $flavor "cilium" }}
+- {{ if $cidr }}toCIDR:
+    - {{ $cidr | quote }}
+  {{- else }}toFQDNs:
+    - matchName: {{ $host | quote }}
+  {{- end }}
+  toPorts:
+    - ports:
+        - port: {{ $port | quote }}
+          protocol: TCP
+{{- else }}
+- to:
+    {{- if $cidr }}
+    - ipBlock:
+        cidr: {{ $cidr | quote }}
+    {{- else }}
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: {{ toYaml $values.networkPolicy.kubernetes.worldExcludedCIDRs | nindent 10 }}
+    {{- range concat ($values.agentManager.networkPolicy.egress.cidrs | default list) ($values.networkPolicy.additionalEgressCIDRs | default list) }}
+    - ipBlock:
+        cidr: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+  ports:
+    - port: {{ $port }}
+      protocol: TCP
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
 The user agent-manager's ServiceAccount authenticates as:
 system:serviceaccount:<namespace>:<name>, the namespace agentManager.namespace
 (which the meta chart sets when the manager's release is not in this
