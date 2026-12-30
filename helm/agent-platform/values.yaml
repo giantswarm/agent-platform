@@ -6087,9 +6087,11 @@ skillManager:
 # NetworkPolicy reaches the Valkey (agent-platform.skillManager.valkey).
 # GitHub is read with the App (github.app.secretName) or
 # token Secret (github.tokenSecret.name) set here; empty: anonymous, public
-# repositories only. The connectivity chart registers it as muster's MCP
-# backend (networkPolicy.mcpBackends.skill-manager, derived) and opens
-# agent-manager's egress to it.
+# repositories only. GitLab instances are configured in gitHosts ({name,
+# type: gitlab, url, caSecretRef, gitlab.oauth.client}); their projects are
+# then sources in skillManager.sources too. The connectivity chart registers
+# it as muster's MCP backend (networkPolicy.mcpBackends.skill-manager,
+# derived) and opens agent-manager's egress to it.
 skill-manager:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: skill-manager
   # OTLP trace export: `auto` takes global.observability.traces.otlp (endpoint,
