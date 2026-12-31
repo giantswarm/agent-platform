@@ -2,7 +2,7 @@
 name: agent-platform-organizations
 description: Use when someone asks who owns an agent, why they can or cannot see or start one, what an organization (tenant) or its public namespace is, how to share an agent with everyone or with a team, how to move an agent between an organization's namespace and its public namespace, how to find the agents that organizations share, how to join an organization, who manages model configs and egress policies, how an organization or its admins are created, changed or deleted, or why an agent-manager tool refuses an organization.
 metadata:
-  version: "1.9.0"
+  version: "1.9.1"
 ---
 
 # Organizations: who owns an agent, who may use it
@@ -219,10 +219,13 @@ In the portal, in the actions menu (⋮) of the agent's page: **Make public…**
 agent, **Limit to <organization>…** (its display name) on a public one. The dialog's title and
 confirm use the same words. It says first who can use the agent afterwards (everyone on the
 installation, or only the organization's members) and that its page moves to a new address, then
-the dry run: the person's own sessions that end, by name and state, that every other person's end
+the dry run: the model change, when there is one ("Its model changes from <from> to <to>", with the
+reason), the person's own sessions that end, by name and state, that every other person's end
 too, the connectors outside the public namespaces, and the notes. The confirm moves it and opens
-the agent's page at its new address; **Cancel** moves nothing; a refused dry run offers no
-confirm. An agent applied from git moves by pull request. The menu offers the move to the people
+the agent's page at its new address, and the confirmation names the model it now runs on when that
+changed (by pull request: runs on once merged); **Cancel** moves nothing; a refused dry run offers no
+confirm. When the target lacks the agent's model and has no default model, the dialog says so and
+what to do under **Customize → Models**: set one as the default, or add a model. An agent applied from git moves by pull request. The menu offers the move to the people
 who may write both namespaces, and not on an agent being removed, nor on one whose ownership
 agent-manager cannot confirm (`managed: unconfirmed`) or has not answered.
 
