@@ -1781,7 +1781,8 @@ def prove_delete_intent():
          delete("organization", "switched-off", None, as_=PERSON))
     in_git = "erased only once its delete pull request merged"
     case("an Organization in git with prune: enabled is not deleted", delete("organization", "in-git", None, as_=PERSON), policy, in_git)
-    case("an Organization missing from git with prune: enabled is not deleted", delete("organization", "lost", None, as_=PERSON), policy, in_git)
+    case("an Organization missing from git with prune: enabled is not deleted", delete("organization", "lost", None, as_=PERSON), policy,
+         "set the annotation agent-platform.giantswarm.io/delete-pull-request to the URL of the merged pull request that removed the file")
     case("an Organization whose delete pull request merged is deleted", delete("organization", "merged", None, as_=PERSON))
 
 
