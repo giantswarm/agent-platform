@@ -1121,7 +1121,8 @@ spec:
       reason: Forbidden
       messageExpression: >-
         'an Organization applied from git is erased only once its delete pull request merged (AgentPlatformOrphaned, reason DeleteMerged):
-        delete it with agent-manager in mode commit, then erase it; refused: ' + oldObject.metadata.name
+        delete it with agent-manager in mode commit, then erase it; where agent-manager does not write its file, set the annotation
+        agent-platform.giantswarm.io/delete-pull-request to the URL of the merged pull request that removed the file; refused: ' + oldObject.metadata.name
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
