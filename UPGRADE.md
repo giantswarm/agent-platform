@@ -2,6 +2,16 @@
 
 Operator action required between releases. CHANGELOG.md captures the diff; UPGRADE.md captures what an operator has to *do*.
 
+## \<current\> → \<next\> (git settings in one variable)
+
+With `workspaces.enabled`, the chart carries every Harness's git settings in one variable, `GIT_CONFIG_PARAMETERS`, instead of `GIT_CONFIG_COUNT` with its key and value pairs. The `agent-trailers` hook had raised those to seven variables, which took Agents with telemetry on over the 32 that Substrate accepts per actor: they were not Ready (`runtime revision has 34 environment variables; Substrate supports at most 32`) and stayed on their last revision.
+
+### Operator action
+
+- **None** for the chart's own git settings. The Agents get a new revision and become Ready again; existing Sessions keep their conversation.
+- **A Harness with its own `GIT_CONFIG_*` entries** keeps them, and they still replace all git defaults.
+- **Own variables in `kagent.harness.env` or `kagent.harnesses[].env`** count against the same limit ([Workspace CLI configuration](docs/cli-environment.md#the-variables-an-actor-has-room-for)).
+
 ## \<current\> → \<next\> (the agent chart from a private registry)
 
 The network policies of agent-manager and of its migrate run open the port `agent-manager.agentChart.ociUrl` names, and select a registry on an IP address by that address. Before, they opened 443 only. The migrate run also reads the Secrets `agent-manager.agentChart.registryConfig` names (agent-manager 5.0.0 or later).
@@ -116,7 +126,7 @@ The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` 
 ## \<current\> → \<next\> (commit trailers)
 
 With `workspaces.enabled`, every Harness's git configuration gains the
-`agent-trailers` commit-msg hook: `GIT_CONFIG_COUNT` is `3`. A Harness with its
+`agent-trailers` commit-msg hook. A Harness with its
 own `GIT_CONFIG_*` entries keeps them and gets no hook; add
 `hook.agent-trailers.event` and `hook.agent-trailers.command` to it to keep the
 trailers. Set `git.trailers.coAuthorEmail` to the GitHub App bot account's email
