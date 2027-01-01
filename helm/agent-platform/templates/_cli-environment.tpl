@@ -7,7 +7,8 @@ GIT_CONFIG_PARAMETERS, the variable `git -c` hands its settings on in
 (tests/verify-kagent-harness.py counts them). The git settings are one
 unit: any explicit GIT_CONFIG_* entry replaces all git defaults. Every Harness
 of the kagent release's harnesses map gets them (kagent, claude and codex while
-on, and additional[]), with or without workspaces; safe.directory admits the
+on, and additional[]), and so does every BYO Harness of the connectivity
+release, with or without workspaces; safe.directory admits the
 repository mirrors under /mirrors, which another user owns. The commit-msg hook
 is defined in git configuration (git 2.54), on unless git.trailers.enabled is
 false, and writes its trailers only in a Session, whose actor name kagent

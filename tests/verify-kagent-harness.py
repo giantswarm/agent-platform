@@ -27,6 +27,7 @@ location). An Agent names its Harness by spec.harnessRef. This test asserts:
     command, display name and snapshot location;
   - with workspaces, the forge CLI defaults reach every Harness of the map, and
     explicit values override them;
+  - the BYO entry reaches the connectivity release with the same CLI defaults;
   - with workspaces, all git settings travel in one GIT_CONFIG_PARAMETERS that
     git itself reads back, and the chart's variables leave every Harness room
     below Substrate's 32 per actor, the ones kagent adds counted in: an Agent
@@ -72,6 +73,12 @@ def map_harnesses(values: dict) -> list[dict]:
     on, then additional."""
     h = values.get("harnesses") or {}
     return [h[r] for r in ("kagent", "claude", "codex") if (h.get(r) or {}).get("enabled") is not False and h.get(r)] + list(h.get("additional") or [])
+
+
+def connectivity_byo(docs: list[dict], name: str) -> dict:
+    """The BYO entry of kagent.harnesses in the connectivity release's values."""
+    release = next(d for d in docs if d.get("kind") == "HelmRelease" and d["spec"]["values"].get("kagent", {}).get("harnesses"))
+    return next(h for h in release["spec"]["values"]["kagent"]["harnesses"] if h["name"] == name)
 
 
 def named_map_harnesses(values: dict) -> list[tuple[str, dict]]:
@@ -271,6 +278,15 @@ def main(connectivity: str, meta: str) -> int:
             fail("without git.trailers.coAuthorEmail the hook writes Agent-Session and no Co-authored-by")
         if not environment["GH_TOKEN"].startswith("ghu_") or environment["GITLAB_TOKEN"] != "kagent-credential-injected":
             fail("workspace CLI defaults must contain inert literals")
+    byo_env = {entry["name"]: entry["value"] for entry in connectivity_byo(render(meta, workspace_args), omp["name"])["env"]}
+    if not required <= byo_env.keys() or byo_env["GH_TOKEN"] != environment["GH_TOKEN"] or git_settings({"env": [{"name": k, "value": v} for k, v in byo_env.items()]}).keys() != GIT_SETTINGS.keys():
+        fail(f"the BYO Harness lacks the CLI defaults of the built-in ones: {sorted(byo_env)}")
+    own = [{"name": "GH_TOKEN", "value": ""}, {"name": "SENTINEL", "value": "a=b"}]
+    index = entries.index(omp)
+    byo_own = connectivity_byo(render(meta, [*workspace_args, "--set-json", f"kagent.harnesses[{index}].env=" + json.dumps(own)]), omp["name"])["env"]
+    if [entry for entry in byo_own if entry["name"] in ("GH_TOKEN", "SENTINEL")] != own:
+        fail(f"explicit literals of a BYO entry must override the CLI defaults: {byo_own}")
+    print("ok: the BYO Harness entry reaches the connectivity release with the CLI defaults, its own env winning")
     providers = yaml.safe_load(pathlib.Path("tests/fixtures/workspaces-values.yaml").read_text())["workspace-manager"]["providers"]
     github_providers = [provider for provider in providers if provider["kind"] == "github"]
     github_values = kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(github_providers)]))
@@ -310,7 +326,7 @@ def main(connectivity: str, meta: str) -> int:
     refused = subprocess.run(["helm", "template", "t", meta, *multiple], capture_output=True, text=True)
     if refused.returncode == 0 or "explicit GITLAB_HOST" not in refused.stderr:
         fail("multiple GitLab hosts must require explicit Harness host selection")
-    selected = [*multiple, *overrides, "--set-json", "kagent.harnesses[1].env=" + json.dumps(explicit)]
+    selected = [*multiple, *overrides, *[arg for i in range(1, len(entries)) for arg in ("--set-json", f"kagent.harnesses[{i}].env=" + json.dumps(explicit))]]
     for harness in map_harnesses(kagent_values(render(meta, selected))):
         if not any(entry == {"name": "GITLAB_HOST", "value": "gitlab.example.com:8443"} for entry in harness["env"]):
             fail("explicit GitLab host selection did not reach every Harness")
