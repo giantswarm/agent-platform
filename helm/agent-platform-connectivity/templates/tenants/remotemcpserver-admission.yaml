@@ -1,11 +1,11 @@
 {{- /*
 An organization's RemoteMCPServer reaches its backend through muster
-(connector-manager plan, slice 10a; giantswarm/giantswarm#39598). A
+(connector-manager plan, slice 10; giantswarm/giantswarm#39276). A
 RemoteMCPServer that names another URL, or that sends a Secret or ConfigMap
 value as a header, bypasses muster: the backend is then neither a muster
 connector nor under its sign-in and access rules.
 
-agent-platform-tenant-remotemcpserver-target flags, in every organization
+agent-platform-tenant-remotemcpserver-target refuses, in every organization
 namespace (agent-platform.orgNamespaces.selector: selected by the label, never
 listed) except the kagent namespace, the platform tenant, for every requester,
 a RemoteMCPServer:
@@ -13,23 +13,17 @@ a RemoteMCPServer:
 - whose spec.url is not muster's in-cluster MCP URL
   (agent-platform.musterMcpUrl). The parsed scheme, host name and port are
   compared exactly; the path is not. A URL without a scheme, or another
-  spelling of muster's Service (a short name, another port), is flagged;
+  spelling of muster's Service (a short name, another port), is refused;
 - whose headersFrom has an entry with valueFrom, of a Secret or a ConfigMap.
   A literal value (the X-Muster-Toolset header that every agent's
   RemoteMCPServer at muster sets) is admitted.
 
 The kagent namespace is outside its scope: the platform's own RemoteMCPServers
 there, the kagent controller's endpoint (http://kagent-controller.kagent.svc:8083/mcp)
-among them, are not flagged.
+among them, are admitted.
 
-The binding's validationActions is [Audit, Warn] (set in the binding below,
-in one place): a flagged RemoteMCPServer is admitted, its writer gets a warning,
-the API server's audit log records the failure (the
-validation.policy.admission.k8s.io/validation_failure annotation of the
-request's event, where the audit policy logs the request) and
-apiserver_validating_admission_policy_check_total counts it with
-enforcement_action "audit" and "warn". Nothing is refused. Slice 10
-(giantswarm/giantswarm#39276) changes the binding to [Deny].
+A RemoteMCPServer written before the policy stays and keeps running; a write
+to it is refused until it complies, and deleting it is always admitted.
 
 A write to an object already being deleted that leaves its spec as it is
 passes, so its controllers can release their finalizers, as in the other
@@ -104,7 +98,5 @@ metadata:
     {{- include "labels.common" . | nindent 4 }}
 spec:
   policyName: agent-platform-tenant-remotemcpserver-target
-  # Audit and warn only (slice 10a). giantswarm/giantswarm#39276 changes this
-  # to [Deny] once every organization's RemoteMCPServer points at muster.
-  validationActions: [Audit, Warn]
+  validationActions: [Deny]
 {{- end }}

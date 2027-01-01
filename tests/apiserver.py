@@ -100,9 +100,7 @@ def _free_port() -> int:
 class APIServer:
     """etcd and kube-apiserver in a temporary directory; stop() removes both."""
 
-    def __init__(self, audit_policy=None):
-        """audit_policy, an audit.k8s.io/v1 Policy as a dict, turns on the
-        API server's audit log; audit_events() reads it."""
+    def __init__(self):
         self.bin = envtest_dir()
         self.dir = tempfile.mkdtemp(prefix="verify-apiserver-")
         self.procs = []
@@ -115,13 +113,6 @@ class APIServer:
         with open(tokens, "w") as f:
             f.write(f'{ADMIN_TOKEN},admin,admin,"system:masters"\n')
         self.log = open(os.path.join(self.dir, "apiserver.log"), "w")
-        self.audit_log = os.path.join(self.dir, "audit.log")
-        audit = []
-        if audit_policy:
-            policy = os.path.join(self.dir, "audit-policy.json")
-            with open(policy, "w") as f:
-                json.dump(audit_policy, f)
-            audit = ["--audit-policy-file", policy, "--audit-log-path", self.audit_log, "--audit-log-format", "json"]
         self.procs.append(subprocess.Popen([
             os.path.join(self.bin, "etcd"), "--data-dir", os.path.join(self.dir, "etcd"),
             "--listen-client-urls", f"http://127.0.0.1:{etcd_port}", "--advertise-client-urls", f"http://127.0.0.1:{etcd_port}",
@@ -137,7 +128,7 @@ class APIServer:
             "--service-account-issuer", "https://kubernetes.default.svc",
             "--service-account-key-file", key + ".pub", "--service-account-signing-key-file", key,
             "--service-cluster-ip-range", "10.0.0.0/24", "--disable-admission-plugins", "ServiceAccount",
-            "--endpoint-reconciler-type", "none", *audit,
+            "--endpoint-reconciler-type", "none",
         ], stdout=self.log, stderr=subprocess.STDOUT))
         self.kubeconfig = os.path.join(self.dir, "kubeconfig")
         with open(self.kubeconfig, "w") as f:
@@ -309,13 +300,6 @@ class APIServer:
         if waits:
             self._settle_fail(f"the API server did not decide by {' or by '.join(waits)} within {timeout}s"
                               + (f": one of the {len(policies)} applied policies and bindings is not in force" if policies else ""))
-
-    def audit_events(self):
-        """The events of the audit log so far (empty without an audit_policy)."""
-        if not os.path.exists(self.audit_log):
-            return []
-        with open(self.audit_log) as f:
-            return [json.loads(line) for line in f if line.strip()]
 
     @staticmethod
     def _settle_fail(msg):
