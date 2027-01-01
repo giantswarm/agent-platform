@@ -2,7 +2,7 @@
 name: agent-platform-agent-management
 description: Use when asked to create, change, inspect, troubleshoot, re-pin or delete an agent on the Agent Platform, to choose its model, skills, toolset (its tool list and Allow/Ask/Block settings) or egress, or to read, continue or evaluate one of its sessions.
 metadata:
-  version: "3.13.0"
+  version: "3.13.1"
 ---
 
 # Managing agents and their building blocks
@@ -76,9 +76,9 @@ Where the reference lives — fetch it, never quote it from memory:
   person to take `agent-manager` out of that file, or to close the pull request, then call again;
   where the write would open a new pull request, do as above. In agent-manager 4.3.0-rc.11 and
   later, a delete, or a move of an agent out of the target path, is also refused where the write
-  does not change that file and that branch has an `agent-manager/kustomization.yaml` that the
-  write leaves as it is and that lists files the write removes: Flux would fail on those files. On
-  the head, tell the person to take those files out of `agent-manager/kustomization.yaml`, or to
+  does not change that file, the base branch had no `agent-manager/kustomization.yaml` when
+  agent-manager planned the write, and that branch has one that lists files the write removes: Flux
+  would fail on those files. On the head, tell the person to take those files out of `agent-manager/kustomization.yaml`, or to
   close the pull request, then call again; where the write would open a new pull request, do as
   above. In agent-manager 4.3.0-rc.7 and later, a write that does not change the target path's
   `kustomization.yaml` is also refused where Kustomize and agent-manager read that file on the

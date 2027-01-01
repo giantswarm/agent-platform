@@ -17,11 +17,20 @@ OCIRepository (agent-manager.agentChart.ociUrl's last segment), run as
 kagent.fluxServiceAccountName, with none of spec.chart, valuesFrom,
 postRenderers, kubeConfig, targetNamespace and storageNamespace. The Secrets
 the agent chart names, values.skillsGitAuthSecretRef.name (every git skill's
-and plugin's credentialRef) and a git credentialRef of a skill or plugin of
-values.extraAgentSpec (merged over the Agent's template), are each the
-installation's skills credential (current or earlier name), or a Secret the
-requester may `get`, at most two distinct Secrets of the latter (the
-authorizer checks one expression may run).
+and plugin's credentialRef), the name of each values.skillsGitAuthSecretRefs
+entry (the credentialRef of the git sources on the entry's host) and a git
+credentialRef of a skill or plugin of values.extraAgentSpec (merged over the
+Agent's template), are each the installation's skills credential (current or
+earlier name), or a Secret the requester may `get`, at most two distinct
+Secrets of the latter (the authorizer checks one expression may run). A
+skillsGitAuthSecretRefs entry names the installation's skills credential for
+github.com only, and the clone Secret of an agent-manager.skills.gitHosts
+entry for that entry's host only, the hosts they are for: on any other host,
+and anywhere but in skillsGitAuthSecretRefs, a clone Secret needs `get` like
+every Secret, since the chart sends the value to the source's host. The policy
+sees who writes, not what the writer may read on that host: agent-manager asks
+that before it names a clone Secret, a HelmRelease written past agent-manager
+is not asked.
 An update that leaves the spec as it is (a finalizer, a reconcile request)
 passes. kagent's own HelmRelease, where the installation's deployer places it
 in the kagent namespace, passes for its writers only
@@ -46,12 +55,20 @@ names a release there, and its writers get no exception in public-agents.
 {{- $chartSource := include "agent-platform.organizations.chartSource" . }}
 {{- $kagentReleaseWrite := include "agent-platform.tenants.kagentReleaseWrite" . }}
 {{- $installationCredentials := list }}
+{{- /* What a skillsGitAuthSecretRefs entry may name without `get`, as
+"<host> <name>", the host with and without the default port, as the agent
+chart compares it. */}}
+{{- $hostCredentials := list }}
 {{- if include "agent-platform.agentManager.enabled" . }}
 {{- $skillsAuth := include "agent-platform.agentManager.skillsGitAuth" . | fromJson }}
 {{- range prepend $skillsAuth.previous $skillsAuth.current }}
 {{- if . }}
 {{- $installationCredentials = append $installationCredentials (squote .) }}
+{{- $hostCredentials = concat $hostCredentials (list (squote (printf "github.com %s" .)) (squote (printf "github.com:443 %s" .))) }}
 {{- end }}
+{{- end }}
+{{- range (include "agent-platform.agentManager.skillsCloneSecrets" . | fromJsonArray) }}
+{{- $hostCredentials = append $hostCredentials (squote (printf "%s %s" .host .secret)) }}
 {{- end }}
 {{- end }}
 ---
@@ -110,15 +127,25 @@ spec:
         ('plugins' in variables.extraAgentSpec ? dyn(variables.extraAgentSpec.plugins) : dyn([])))
         .filter(s, has(s.source) && has(s.source.git) && has(s.source.git.credentialRef))
         .map(s, has(s.source.git.credentialRef.name) ? string(s.source.git.credentialRef.name) : '')).distinct()
+    # The entries of skillsGitAuthSecretRefs, one credential per git host, that
+    # do not name an installation's credential for the entry's host.
+    - name: hostCredentials
+      expression: >-
+        ('skillsGitAuthSecretRefs' in variables.values ? dyn(variables.values.skillsGitAuthSecretRefs) : dyn([]))
+        {{- if $hostCredentials }}
+        .filter(r, !(has(r.host) && has(r.name) &&
+        string(r.host).lowerAscii() + ' ' + string(r.name) in [{{ join ", " $hostCredentials }}]))
+        {{- end }}
+        .map(r, has(r.name) ? string(r.name) : '')
     # The credentials the authorizer is asked about, each distinct name once:
     # its cost allows two checks per expression (k8s.io/apiserver
     # pkg/cel/library/cost.go).
     - name: checked
       expression: >-
         {{- if $installationCredentials }}
-        variables.credentials.filter(n, !(n in [{{ join ", " $installationCredentials }}]))
+        (variables.credentials.filter(n, !(n in [{{ join ", " $installationCredentials }}])) + variables.hostCredentials).distinct()
         {{- else }}
-        variables.credentials
+        (variables.credentials + variables.hostCredentials).distinct()
         {{- end }}
   validations:
     - expression: "size(variables.forbidden) == 0"
@@ -140,7 +167,7 @@ spec:
       reason: Forbidden
       messageExpression: >-
         '{{ $in }}, a HelmRelease names as a git credential (values.skillsGitAuthSecretRef.name,
-        values.extraAgentSpec skills and plugins) at most two distinct Secrets besides the installation skills credential;
+        values.skillsGitAuthSecretRefs, values.extraAgentSpec skills and plugins) at most two distinct Secrets besides the installation skills credential;
         refused for ' + request.userInfo.username + ': ' + variables.checked.map(n, n == '' ? '<no name>' : n).join(', ')
     - expression: >-
         size(variables.checked) > 2 || variables.checked.all(n,
@@ -148,9 +175,10 @@ spec:
       reason: Forbidden
       messageExpression: >-
         '{{ $in }}, a HelmRelease names as a git credential (values.skillsGitAuthSecretRef.name,
-        values.extraAgentSpec skills and plugins) the installation skills credential or a Secret its writer may get;
+        values.skillsGitAuthSecretRefs, values.extraAgentSpec skills and plugins) a skills credential of the installation, in
+        values.skillsGitAuthSecretRefs for its own host only, or a Secret its writer may get;
         refused for ' + request.userInfo.username + ', who may not get at least one of: ' +
-        variables.credentials.map(n, n == '' ? '<no name>' : n).join(', ')
+        variables.checked.map(n, n == '' ? '<no name>' : n).join(', ')
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

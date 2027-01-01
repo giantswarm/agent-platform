@@ -5865,6 +5865,13 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
     egress: {}  # @schema additionalProperties: true
   agentChart:
     ociUrl: oci://gsoci.azurecr.io/charts/giantswarm/agent
+    # A registry with a private CA or credentials: `registryConfig.secretName`
+    # (a kubernetes.io/dockerconfigjson Secret) and
+    # `registryConfig.caSecretName` (key ca.crt), each in agent-manager's
+    # namespace and, for the migrate run, in the kagent namespace. Not
+    # defaulted here: agent-manager takes them from 5.0.0, and an earlier chart
+    # refuses the key (docs/reference.md, "The agent chart from a private
+    # registry").
     # The Generic agent chart line agent-manager composes into every agent's
     # OCIRepository: 4.x renders one api.kagent.dev/v1alpha3 Agent of kagent 2
     # (the template in spec.template.inline, the Harness by name, agent.egress
@@ -5883,6 +5890,15 @@ agent-manager:  # @schema skipProperties: true; additionalProperties: true
   # not pin through the skill-manager (components.skill-manager off, or
   # agent-manager below agent-platform.agentManager.skillManagerFloor), as
   # URLs; when set, replaces skillManager.sources for agent-manager.
+  #
+  # skills.gitHosts (agent-manager's own value; needs the skill-manager): one
+  # Secret per GitLab instance that agents clone private skills with,
+  # [{url, cloneSecretName, caSecretRef}]. The url is one of
+  # skill-manager.gitHosts, whose caSecretRef it takes. The Secret (key token:
+  # base64("oauth2:<group access token>")) is yours to create in the kagent
+  # namespace: a token that expires and reads its whole group, so put it on a
+  # group that holds only skills (docs/reference.md, "One clone Secret per
+  # GitLab instance").
   skills:
     repositories: []
   mcp:
@@ -5991,8 +6007,9 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
   # on) and the kubelet's probes. Egress: DNS, the Kubernetes API, the identity
   # provider (oauth on: the Dex issuer by name, or for
   # agent-manager.oauth.provider google its discovery, JWKS/userinfo and token
-  # hosts), and 443 to the agent chart's registry (derived from
-  # agent-manager.agentChart.ociUrl) plus the names below. The egress block is
+  # hosts), the agent chart's registry (host and port derived from
+  # agent-manager.agentChart.ociUrl, 443 when it names no port) and 443 to the
+  # names below. The egress block is
   # read by the cut-over Job's policy too (migration below,
   # templates/kagent/migrate-networkpolicy-*.yaml): every pod that reads the
   # agent chart admits the same destinations.
@@ -6022,7 +6039,9 @@ agentManager:  # @schema skipProperties: true; additionalProperties: true
       # IP blocks of the registry and GitHub. kubernetes flavor: vanilla
       # NetworkPolicy selects addresses, never names, so an empty list (the
       # default) opens 443 to every public destination — 0.0.0.0/0 minus
-      # networkPolicy.kubernetes.worldExcludedCIDRs. A list here narrows the
+      # networkPolicy.kubernetes.worldExcludedCIDRs. A registry port in
+      # agent-manager.agentChart.ociUrl opens to the same destinations; a
+      # registry named by its address needs no entry. A list here narrows the
       # egress to exactly these blocks (a mirror, a proxy) — for agent-manager
       # and the cut-over Job alike. The cilium flavor adds them next to the
       # names.
@@ -6114,9 +6133,11 @@ skillManager:
 # NetworkPolicy reaches the Valkey (agent-platform.skillManager.valkey).
 # GitHub is read with the App (github.app.secretName) or
 # token Secret (github.tokenSecret.name) set here; empty: anonymous, public
-# repositories only. The connectivity chart registers it as muster's MCP
-# backend (networkPolicy.mcpBackends.skill-manager, derived) and opens
-# agent-manager's egress to it.
+# repositories only. GitLab instances are configured in gitHosts ({name,
+# type: gitlab, url, caSecretRef, gitlab.oauth.client}); their projects are
+# then sources in skillManager.sources too. The connectivity chart registers
+# it as muster's MCP backend (networkPolicy.mcpBackends.skill-manager,
+# derived) and opens agent-manager's egress to it.
 skill-manager:  # @schema skipProperties: true; additionalProperties: true
   fullnameOverride: skill-manager
   # OTLP trace export: `auto` takes global.observability.traces.otlp (endpoint,

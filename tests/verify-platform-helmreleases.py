@@ -18,7 +18,14 @@ Each case pins one property:
   skills credential (either name) or as a Secret the editor may get, and
   refused for one the editor may not get; each name counts once, and more
   than two distinct Secrets besides the installation's skills credential are
-  refused, for a cluster-admin too; a HelmRelease written before the
+  refused, for a cluster-admin too; a values.skillsGitAuthSecretRefs entry
+  (one credential per git host) is admitted with the installation's skills
+  credential for github.com, whatever the host's case and with its port 443,
+  and with a Secret the editor may get for any host, and refused with the
+  installation's skills credential for another host, a Secret the editor may
+  not get or no name; the clone Secret of an agent-manager.skills.gitHosts entry
+  is admitted there for that entry's host and port, and refused for any other
+  host and in every other place; its names count toward the two; a HelmRelease written before the
   policy takes an annotation but no spec change; a HelmRelease outside the
   kagent namespace is not held. Every refusal names the policy with its own
   message, never an evaluation error;
@@ -53,6 +60,8 @@ OTHER = "team-a"
 EDITOR = "bob"  # agent-platform:editor in the kagent namespace, no Secret rights
 SKILLS = "agent-manager-skills-token"
 SKILLS_OLD = "old-skills-token"
+CLONE = "gitlab-clone"  # the clone Secret of a GitLab instance on the default port
+CLONE_PORT = "gitlab-port-clone"  # and of one on port 9443
 READABLE = "bob-readable"  # a Secret bob may get
 READABLE_MORE = ["bob-readable-2", "bob-readable-3"]  # two more he may get
 PLATFORM_SECRET = "kagent-postgres"  # one he may not
@@ -84,7 +93,11 @@ def render(chart, *extra, fails=None):
                         "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
                         "--set", "components.agent-manager.enabled=true", "--set", "agent-manager.oauth.enabled=false",
                         "--set", f"agent-manager.skills.gitAuthSecretName={SKILLS}",
-                        "--set", f"agent-manager.skills.previousGitAuthSecretNames[0]={SKILLS_OLD}", *extra],
+                        "--set", f"agent-manager.skills.previousGitAuthSecretNames[0]={SKILLS_OLD}",
+                        "--set", "agent-manager.skills.gitHosts[0].url=https://GitLab.example.com/",
+                        "--set", f"agent-manager.skills.gitHosts[0].cloneSecretName={CLONE}",
+                        "--set", "agent-manager.skills.gitHosts[1].url=https://gitlab.example.org:9443",
+                        "--set", f"agent-manager.skills.gitHosts[1].cloneSecretName={CLONE_PORT}", *extra],
                        capture_output=True, text=True)
     if fails is not None:
         if r.returncode == 0 or fails not in r.stderr:
@@ -206,12 +219,14 @@ def git_source(credential):
                                "credentialRef": {"name": credential, "key": "token"}}, "path": "."}}
 
 
-def helmrelease(name, namespace=KAGENT, skills=None, extra_agent_spec=None, **spec_extra):
+def helmrelease(name, namespace=KAGENT, skills=None, extra_agent_spec=None, per_host=None, **spec_extra):
     """An agent's HelmRelease as agent-manager composes it
     (internal/agents/compose.go)."""
     values = {"agent": {"name": name}}
     if skills is not None:
         values["skillsGitAuthSecretRef"] = {"name": skills}
+    if per_host is not None:
+        values["skillsGitAuthSecretRefs"] = [{k: v for k, v in (("host", h), ("name", n)) if v is not None} for h, n in per_host]
     if extra_agent_spec is not None:
         values["extraAgentSpec"] = extra_agent_spec
     spec = {"interval": "10m", "chartRef": {"kind": "OCIRepository", "name": "agent"}, "serviceAccountName": "kagent-flux",
@@ -277,6 +292,30 @@ def prove():
     case("a HelmRelease names no Secret its writer may not get", create(helmrelease("a", skills=PLATFORM_SECRET)), refused=True)
     case("a cluster-admin names any Secret", create(helmrelease("a", skills=PLATFORM_SECRET), as_="jose", groups=("system:masters",)))
     case("an empty skills credential name passes", create(helmrelease("a", skills="")))
+    for name in (SKILLS, SKILLS_OLD):
+        for host in ("github.com", "GitHub.com", "github.com:443"):
+            case(f"a HelmRelease names the installation skills credential {name} for {host}", create(helmrelease("a", per_host=[(host, name)])))
+        for host in ("git.example.com", "github.com.example.com", "github.com:8443", None):
+            case(f"a HelmRelease names the installation skills credential {name} for no other host ({host})",
+                 create(helmrelease("a", per_host=[(host, name)])), refused=True)
+    for host, name in (("gitlab.example.com", CLONE), ("GitLab.example.com:443", CLONE), ("gitlab.example.org:9443", CLONE_PORT)):
+        case(f"a HelmRelease names the clone Secret {name} for {host}",
+             create(helmrelease("a", per_host=[("github.com", SKILLS), (host, name)])))
+    for host, name in (("git.example.com", CLONE), ("gitlab.example.com:9443", CLONE), ("github.com", CLONE),
+                       ("gitlab.example.org", CLONE_PORT), ("gitlab.example.com", CLONE_PORT), ("gitlab.example.com", SKILLS)):
+        case(f"a HelmRelease does not name {name} for {host}", create(helmrelease("a", per_host=[(host, name)])), refused=True)
+    case("a HelmRelease names no clone Secret for every source", create(helmrelease("a", skills=CLONE)), refused=True)
+    case("an extraAgentSpec credentialRef names no clone Secret",
+         create(helmrelease("a", extra_agent_spec={"skills": [{"name": "s", **git_source(CLONE)}]})), refused=True)
+    case("a HelmRelease names a Secret its writer may get for a host",
+         create(helmrelease("a", per_host=[("github.com", SKILLS), ("git.example.com", READABLE)])))
+    case("a HelmRelease names no Secret its writer may not get for a host",
+         create(helmrelease("a", per_host=[("github.com", SKILLS), ("git.example.com", PLATFORM_SECRET)])), refused=True)
+    case("a host without a Secret name is refused", create(helmrelease("a", per_host=[("git.example.com", None)])), refused=True)
+    case("a cluster-admin names any Secret for a host",
+         create(helmrelease("a", per_host=[("git.example.com", PLATFORM_SECRET)]), as_="jose", groups=("system:masters",)))
+    case("three distinct Secrets for three hosts are refused by the limit",
+         create(helmrelease("a", per_host=[(f"git{i}.example.com", n) for i, n in enumerate([READABLE, *READABLE_MORE])])), refused=True)
     case("an extraAgentSpec without a credential passes",
          create(helmrelease("a", extra_agent_spec={"systemMessage": "hi", "skills": [{"name": "s", "source": {"oci": "r@sha256:" + "0" * 64}}]})))
     for kind in ("skills", "plugins"):

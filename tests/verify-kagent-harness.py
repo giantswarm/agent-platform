@@ -27,6 +27,11 @@ location). An Agent names its Harness by spec.harnessRef. This test asserts:
     command, display name and snapshot location;
   - with workspaces, the forge CLI defaults reach every Harness of the map, and
     explicit values override them;
+  - with workspaces, all git settings travel in one GIT_CONFIG_PARAMETERS that
+    git itself reads back, and the chart's variables leave every Harness room
+    below Substrate's 32 per actor, the ones kagent adds counted in: an Agent
+    over the limit is not Ready and stays on its last revision
+    (docs/cli-environment.md);
   - agent-manager.harness.egress reaches the agent-manager release with an entry
     for every coding Harness;
   - an override kagent.harness.image reaches harnesses.kagent.image; kagent off
@@ -35,10 +40,12 @@ location). An Agent names its Harness by spec.harnessRef. This test asserts:
 Usage: verify-kagent-harness.py <connectivity chart dir> <meta chart dir>
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 import yaml
 
@@ -51,17 +58,13 @@ EXPORT_TIMEOUT = "0.5s"  # kagent.otel.exporter.otlp.timeout 500 ms as a Duratio
 # The commit-msg hook (git.trailers) writes Agent-Session only in a Session.
 TRAILER_HOOK = ("f() { s=$(cat /run/kagent/identity/name 2>/dev/null) || return 0; s=${s#session-}; [ -n \"$s\" ] || return 0; "
                 "set -- \"$1\"; m=$1; shift; git interpret-trailers --in-place \"$@\" --if-exists replace --trailer \"Agent-Session: $s\" \"$m\"; }; f")
-GIT_ENV = [
-    {"name": "GIT_CONFIG_COUNT", "value": "4"},
-    {"name": "GIT_CONFIG_KEY_0", "value": "credential.helper"},
-    {"name": "GIT_CONFIG_VALUE_0", "value": "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=kagent-credential-injected\\n'; }; f"},
-    {"name": "GIT_CONFIG_KEY_1", "value": "safe.directory"},
-    {"name": "GIT_CONFIG_VALUE_1", "value": "/mirrors/*"},
-    {"name": "GIT_CONFIG_KEY_2", "value": "hook.agent-trailers.event"},
-    {"name": "GIT_CONFIG_VALUE_2", "value": "commit-msg"},
-    {"name": "GIT_CONFIG_KEY_3", "value": "hook.agent-trailers.command"},
-    {"name": "GIT_CONFIG_VALUE_3", "value": TRAILER_HOOK},
-]
+CREDENTIAL_HELPER = "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=kagent-credential-injected\\n'; }; f"
+GIT_SETTINGS = {
+    "credential.helper": CREDENTIAL_HELPER,
+    "safe.directory": "/mirrors/*",
+    "hook.agent-trailers.event": "commit-msg",
+    "hook.agent-trailers.command": TRAILER_HOOK,
+}
 
 
 def map_harnesses(values: dict) -> list[dict]:
@@ -77,6 +80,20 @@ def named_map_harnesses(values: dict) -> list[tuple[str, dict]]:
     h = values.get("harnesses") or {}
     named = [((h[r].get("name") or f"{r}-default"), h[r]) for r in ("kagent", "claude", "codex") if (h.get(r) or {}).get("enabled") is not False and h.get(r)]
     return named + [(a["name"], a) for a in (h.get("additional") or [])]
+
+
+# Container.env in Substrate's ateapi.proto (maxItems); kagent refuses a runtime
+# revision above it.
+SUBSTRATE_MAX_ENV = 32
+# What kagent 2.0 adds itself per runtime with one model key: the key, egress
+# trust, the bootstrap descriptor, the resource attributes and, for claude, the
+# provider's address and headers. Telemetry travels in the runtime's own
+# configuration. Count them again when components.kagent.versionRange selects a
+# new line: the variables of an ActorTemplate less those of its Harness.
+KAGENT_ENV = {"kagent": 10, "claude": 13, "codex": 10}
+# Left free for what one Agent or Session adds: a private skill's credential and
+# the PATH of its toolchains.
+AGENT_ENV_RESERVE = 2
 
 
 def fail(msg: str) -> None:
@@ -99,6 +116,26 @@ def release_values(docs: list[dict], name: str) -> dict | None:
 
 def kagent_values(docs: list[dict]) -> dict | None:
     return release_values(docs, "kagent")
+
+
+def git(environment: dict[str, str], *args: str, stdin: str = "") -> str:
+    """git outside a repository, configured by the given variables alone."""
+    with tempfile.TemporaryDirectory() as home:
+        r = subprocess.run(["git", *args], capture_output=True, text=True, input=stdin, cwd=home, env={
+            "PATH": os.environ["PATH"], "HOME": home, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CEILING_DIRECTORIES": home, "GIT_TERMINAL_PROMPT": "0", **environment})
+    if r.returncode != 0:
+        fail(f"git {' '.join(args)} refuses the Harness's git variables {sorted(environment)}:\n{r.stderr}")
+    return r.stdout
+
+
+def git_environment(harness: dict) -> dict[str, str]:
+    return {entry["name"]: entry["value"] for entry in harness["env"] if entry["name"].startswith("GIT_CONFIG_")}
+
+
+def git_settings(harness: dict) -> dict[str, str]:
+    """The settings git reads from a Harness's environment."""
+    listed = git(git_environment(harness), "config", "--list", "-z")
+    return dict(entry.split("\n", 1) for entry in listed.split("\0") if entry)
 
 
 def nulls(value, path: str = "") -> list[str]:
@@ -138,10 +175,13 @@ def main(connectivity: str, meta: str) -> int:
     values = kagent_values(render(meta, base))
     if "harness" in values:
         fail("the meta chart forwards kagent.harness to the kagent release; the 2.0 chart reads the harnesses map")
+    platform = values.get("harnesses", {}).get("kagent") or {}
+    if list(git_environment(platform)) != ["GIT_CONFIG_PARAMETERS"] or git_settings(platform) != GIT_SETTINGS:
+        fail(f"git reads {git_settings(platform)} from the platform Harness, expected {GIT_SETTINGS} in the one variable GIT_CONFIG_PARAMETERS")
     expected = {
         "enabled": True,
         "snapshotLocation": SNAPSHOT,
-        "kagent": {"enabled": True, "name": "kagent", "compaction": {"tokenThreshold": 600000, "eventRetentionSize": 4}, "env": GIT_ENV},
+        "kagent": {"enabled": True, "name": "kagent", "compaction": {"tokenThreshold": 600000, "eventRetentionSize": 4}, "env": [{"name": name, "value": value} for name, value in git_environment(platform).items()]},
         "claude": {"enabled": False},
         "codex": {"enabled": False},
         "additional": [],
@@ -205,8 +245,7 @@ def main(connectivity: str, meta: str) -> int:
     harnesses = map_harnesses(workspace_values)
     if len(harnesses) != 3:
         fail(f"with workspaces and the coding agents the map renders {len(harnesses)} Harnesses; expected kagent, claude and codex")
-    required = {"GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GITLAB_HOST", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0",
-                "GIT_CONFIG_KEY_1", "GIT_CONFIG_VALUE_1", "GIT_CONFIG_KEY_2", "GIT_CONFIG_VALUE_2", "GIT_CONFIG_KEY_3", "GIT_CONFIG_VALUE_3"}
+    required = {"GH_TOKEN", "GITLAB_TOKEN", "GLAB_IS_OAUTH2", "GITLAB_HOST", "GIT_CONFIG_PARAMETERS"}
     for harness in harnesses:
         environment = {entry["name"]: entry["value"] for entry in harness["env"]}
         if len(environment) != len(harness["env"]) or not required <= environment.keys():
@@ -215,11 +254,20 @@ def main(connectivity: str, meta: str) -> int:
             fail("workspace glab requires OAuth mode and a declared host")
         if environment.get("GLAB_GIT_PROTOCOL") != "https":
             fail("workspace glab must clone through HTTPS")
-        if environment["GIT_CONFIG_KEY_0"] != "credential.helper" or "password=kagent-credential-injected" not in environment["GIT_CONFIG_VALUE_0"]:
+        if list(git_environment(harness)) != ["GIT_CONFIG_PARAMETERS"]:
+            fail(f"workspace git settings must share the one variable GIT_CONFIG_PARAMETERS, got {sorted(git_environment(harness))}")
+        settings = git_settings(harness)
+        if settings.keys() != GIT_SETTINGS.keys():
+            fail(f"git reads {sorted(settings)} from a workspace Harness, expected the credential helper, safe.directory and the agent-trailers hook")
+        filled = git(git_environment(harness), "credential", "fill", stdin="protocol=https\nhost=github.com\n\n")
+        if not {"username=x-access-token", "password=kagent-credential-injected"} <= set(filled.splitlines()):
             fail("workspace git lacks an inert credential helper")
-        if environment["GIT_CONFIG_COUNT"] != "4" or (environment["GIT_CONFIG_KEY_2"], environment["GIT_CONFIG_VALUE_2"], environment["GIT_CONFIG_KEY_3"]) != ("hook.agent-trailers.event", "commit-msg", "hook.agent-trailers.command"):
+        if settings["hook.agent-trailers.event"] != "commit-msg":
             fail("workspace git lacks the agent-trailers commit-msg hook")
-        if "Agent-Session: $s" not in environment["GIT_CONFIG_VALUE_3"] or "Co-authored-by" in environment["GIT_CONFIG_VALUE_3"]:
+        hook = settings["hook.agent-trailers.command"]
+        if subprocess.run(["sh", "-n", "-c", hook], capture_output=True).returncode != 0:
+            fail(f"the agent-trailers hook git reads is no shell command: {hook}")
+        if "Agent-Session: $s" not in hook or "Co-authored-by" in hook:
             fail("without git.trailers.coAuthorEmail the hook writes Agent-Session and no Co-authored-by")
         if not environment["GH_TOKEN"].startswith("ghu_") or environment["GITLAB_TOKEN"] != "kagent-credential-injected":
             fail("workspace CLI defaults must contain inert literals")
@@ -230,6 +278,19 @@ def main(connectivity: str, meta: str) -> int:
         names = {entry["name"] for entry in harness["env"]}
         if "GH_TOKEN" not in names or names & {"GITLAB_TOKEN", "GITLAB_HOST", "GLAB_IS_OAUTH2", "GLAB_GIT_PROTOCOL", "GLAB_CHECK_UPDATE"}:
             fail("a GitHub-only installation must not spend its runtime environment on GitLab defaults")
+    budget_values = kagent_values(render(meta, [*workspace_args, *MONITORING_API, "--set-json", "workspace-manager.providers=" + json.dumps(github_providers)]))
+    room = []
+    for runtime in KAGENT_ENV:
+        harness = budget_values["harnesses"][runtime]
+        name = harness.get("name") or f"{runtime}-default"
+        names = sorted(entry["name"] for entry in harness["env"])
+        free = SUBSTRATE_MAX_ENV - KAGENT_ENV[runtime] - len(names)
+        if free < AGENT_ENV_RESERVE:
+            fail(f"Harness {name} ({runtime}) leaves {free} of Substrate's {SUBSTRATE_MAX_ENV} variables per actor free, fewer than {AGENT_ENV_RESERVE}: "
+                 f"kagent adds {KAGENT_ENV[runtime]}, this chart {len(names)} ({', '.join(names)}). An Agent over the limit is not Ready and stays on its "
+                 "last revision; carry the setting in a variable the Harness already has (docs/cli-environment.md)")
+        room.append(f"{name} {free}")
+    print(f"ok: with telemetry and a GitHub provider every Harness keeps at least {AGENT_ENV_RESERVE} of Substrate's {SUBSTRATE_MAX_ENV} variables per actor free ({', '.join(room)})")
     gitlab_providers = [provider for provider in providers if provider["kind"] == "gitlab"]
     gitlab_providers[0]["values"]["oauth"] = {"clientSecret": {"name": "gitlab-oauth", "key": "client-secret"}}
     gitlab_values = kagent_values(render(meta, [*workspace_args, "--set-json", "workspace-manager.providers=" + json.dumps(gitlab_providers), "--set", "components.workspace-manager.versionRange=0.18.0", "--set", "workspace-manager.muster.mcpServer.auth.provider=gitlab", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.issuer=https://gitlab.example.com", "--set", "workspace-manager.muster.mcpServer.auth.authorizationServer.clientCredentialsSecretRef.name=gitlab-oauth"]))
@@ -275,7 +336,7 @@ def main(connectivity: str, meta: str) -> int:
     email = "41898282+ci-agents[bot]@users.noreply.github.com"
     attributed = kagent_values(render(meta, [*workspace_args, "--set", f"git.trailers.coAuthorEmail={email}"]))
     for name, harness in named_map_harnesses(attributed):
-        command = {entry["name"]: entry["value"] for entry in harness["env"]}["GIT_CONFIG_VALUE_3"]
+        command = git_settings(harness)["hook.agent-trailers.command"]
         if f"Co-authored-by: {name} <{email}>" not in command or "Agent-Session: $s" not in command:
             fail(f"git.trailers.coAuthorEmail must reach Harness {name}'s commit-msg hook as the Co-authored-by email, named {name}")
     for bad in ['a"b@example.com', "a$(id)@example.com", "a b@example.com"]:
@@ -284,14 +345,12 @@ def main(connectivity: str, meta: str) -> int:
             fail(f"git.trailers.coAuthorEmail {bad!r} must fail the render: the hook runs it in a shell")
     off = kagent_values(render(meta, [*workspace_args, "--set", "git.trailers.enabled=false", "--set", f"git.trailers.coAuthorEmail={email}"]))
     for harness in map_harnesses(off):
-        git_entries = {entry["name"]: entry["value"] for entry in harness["env"] if entry["name"].startswith("GIT_CONFIG_")}
-        if git_entries != {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": environment["GIT_CONFIG_VALUE_0"],
-                           "GIT_CONFIG_KEY_1": "safe.directory", "GIT_CONFIG_VALUE_1": "/mirrors/*"}:
-            fail(f"git.trailers.enabled false must leave only the credential helper and safe.directory, got {sorted(git_entries)}")
+        if git_settings(harness) != {key: settings[key] for key in ("credential.helper", "safe.directory")}:
+            fail(f"git.trailers.enabled false must leave only the credential helper and safe.directory, got {sorted(git_settings(harness))}")
     moved = subprocess.run(["helm", "template", "t", meta, *workspace_args, "--set", f"workspaces.coAuthorEmail={email}"], capture_output=True, text=True)
     if moved.returncode == 0 or "coAuthorEmail" not in moved.stderr:
         fail("the old workspaces.coAuthorEmail must fail the render")
-    print("ok: workspace CLI configuration reaches every Harness of the map; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol; the commit-msg hook writes Agent-Session, and Co-authored-by with git.trailers.coAuthorEmail, which must be an email, naming the Harness; git.trailers.enabled false renders no hook; workspaces.coAuthorEmail is refused")
+    print("ok: workspace CLI configuration reaches every Harness of the map, git's in one variable that git reads back; explicit host, empty, git and sentinel values override defaults without duplicates; HTTP GitLab selects its API protocol; the commit-msg hook writes Agent-Session, and Co-authored-by with git.trailers.coAuthorEmail, which must be an email, naming the Harness; git.trailers.enabled false renders no hook; workspaces.coAuthorEmail is refused")
 
     am_on = ["--set", "components.agent-manager.enabled=true"]
     egress = yaml.safe_load(open(coding))["agent-manager"]["harness"]["egress"]

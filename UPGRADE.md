@@ -190,6 +190,25 @@ ModelConfigs kept in Git go back in this order. Before the 2.0 CRDs are installe
 
 Substrate goes back by its runbook: reinstall the 1.x release against schema `public` (never written), copy each snapshot's `manifest.fork.json` back over `manifest.json`, and reverse step 5 (re-create the exported objects at `ate.dev/v1alpha1` and re-point the three release manifests back). Anything done on 2.0 after the cut-over is lost.
 
+## \<current\> → \<next\> (git settings in one variable)
+
+With `workspaces.enabled`, the chart carries every Harness's git settings in one variable, `GIT_CONFIG_PARAMETERS`, instead of `GIT_CONFIG_COUNT` with its key and value pairs. The `agent-trailers` hook had raised those to seven variables, which took Agents with telemetry on over the 32 that Substrate accepts per actor: they were not Ready (`runtime revision has 34 environment variables; Substrate supports at most 32`) and stayed on their last revision.
+
+### Operator action
+
+- **None** for the chart's own git settings. The Agents get a new revision and become Ready again; existing Sessions keep their conversation.
+- **A Harness with its own `GIT_CONFIG_*` entries** keeps them, and they still replace all git defaults.
+- **Own variables in `kagent.harness.env` or `kagent.harnesses[].env`** count against the same limit ([Workspace CLI configuration](docs/cli-environment.md#the-variables-an-actor-has-room-for)).
+
+## \<current\> → \<next\> (the agent chart from a private registry)
+
+The network policies of agent-manager and of its migrate run open the port `agent-manager.agentChart.ociUrl` names, and select a registry on an IP address by that address. Before, they opened 443 only. The migrate run also reads the Secrets `agent-manager.agentChart.registryConfig` names (agent-manager 5.0.0 or later).
+
+### Operator action
+
+- **None** while `agent-manager.agentChart.ociUrl` names a public registry on port 443, the default.
+- **A registry with a private CA or credentials**, once agent-manager is on 5.0.0: create the Secrets in agent-manager's namespace and, under the same names, in the kagent namespace, then set `registryConfig` ([docs/reference.md](docs/reference.md#the-agent-chart-from-a-private-registry)). An agent-manager below 5.0.0 refuses the key.
+
 ## \<current\> → \<next\> (model-manager trusts the platform's Dex)
 
 From 2.1.0 the model-manager chart trusts no token issuer of its own accord, so model-manager refused the Dex ID tokens muster forwards. `components.model-manager.dexIDTokenCompatibility` is now on: the platform passes its Dex issuer, with muster's login client ID and `global.identity.kubernetes.audiences` as the accepted audiences.
@@ -295,7 +314,7 @@ The meta chart now sets `connector-manager.oauth.resourceServer.trustedIssuers` 
 ## \<current\> → \<next\> (commit trailers)
 
 With `workspaces.enabled`, every Harness's git configuration gains the
-`agent-trailers` commit-msg hook: `GIT_CONFIG_COUNT` is `3`. A Harness with its
+`agent-trailers` commit-msg hook. A Harness with its
 own `GIT_CONFIG_*` entries keeps them and gets no hook; add
 `hook.agent-trailers.event` and `hook.agent-trailers.command` to it to keep the
 trailers. Set `git.trailers.coAuthorEmail` to the GitHub App bot account's email

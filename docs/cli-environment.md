@@ -23,10 +23,14 @@ including a non-default port. With no GitLab provider, no GitLab values are
 added. With multiple GitLab hosts, every Harness must explicitly select its
 `GITLAB_HOST`; use separate Harness configurations for distinct default hosts.
 An `http://` GitLab provider also sets `GLAB_API_PROTOCOL=http`; a Harness that
-selects its own `GITLAB_HOST` sets the matching protocol itself. Git's indexed
-configuration is one unit: any explicit `GIT_CONFIG_*` entry replaces all git
-defaults, so custom configuration that still needs the inert credential helper
-declares it with a consistent `GIT_CONFIG_COUNT`.
+selects its own `GITLAB_HOST` sets the matching protocol itself.
+
+All git settings share one variable, `GIT_CONFIG_PARAMETERS`, as `'key'='value'`
+pairs separated by a space (git 2.31 or later; `git -c` hands its settings on in
+the same variable and adds to it). They are one unit: any explicit
+`GIT_CONFIG_*` entry replaces all git defaults, so custom configuration that
+still needs the inert credential helper declares it, in `GIT_CONFIG_PARAMETERS`
+or with a consistent `GIT_CONFIG_COUNT`, which takes two variables per setting.
 
 Git also gets a commit-msg hook, `agent-trailers`, defined in git configuration
 (`hook.agent-trailers.event` and `hook.agent-trailers.command`, git 2.54 or later;
@@ -41,6 +45,30 @@ user's id from `GET /users/<app slug>[bot]`) it also adds
 `Agent-Session` trailer identifies the agent. GitHub shows the App as the commit's co-author. The person stays the commit's
 author. `git commit --no-verify` skips the hook; `git.trailers.enabled: false`
 renders no hook.
+
+## The variables an actor has room for
+
+Substrate accepts at most 32 environment variables per actor, and kagent sets
+most of them itself. An Agent whose runtime revision has more is not Ready
+(`runtime revision has 34 environment variables; Substrate supports at most 32`):
+it stays on its last working revision, and a new Agent does not start.
+
+| Harness | Set by kagent, telemetry on | Set by this chart, GitHub provider | Free |
+|---|---|---|---|
+| `kagent` (Go ADK) | 10 | 3 | 19 |
+| `claude` | 13 | 3 | 16 |
+| `codex` | 10 | 2 | 20 |
+| BYO (`omp`) | 22 | none | 10 |
+
+kagent 2.0 hands the built-in runtimes their telemetry in their own
+configuration; a BYO image gets it as variables.
+What is free pays for the entries of `kagent.harness.env` and
+`kagent.harnesses[].env`, one variable per private skill credential and one for
+the Session's toolchains. A model that needs more than one key, such as Bedrock
+with static credentials, takes more as well.
+A GitLab provider takes five variables, six over HTTP.
+`make verify-kagent-harness` counts the variables of the built-in runtimes with
+a GitHub provider.
 
 ```yaml
 kagent:
