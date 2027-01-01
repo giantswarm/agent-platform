@@ -523,6 +523,15 @@ providers above, so no merge rule decides between a 0 and an own 4. */ -}}
 {{- include "agent-platform.kagent.cliEnvironment" (dict "values" $vals "providers" (dig "providers" (list) (index $root.Values "workspace-manager" | default dict)) "trailers" (dig "trailers" dict ($root.Values.git | default dict))) }}
 {{- end }}
 {{- end }}
+{{- /* The connectivity release renders the BYO Harnesses (kagent/byo-harnesses.yaml),
+which take the same CLI defaults as the kagent release's. */ -}}
+{{- if and (eq $key "agent-platform-connectivity") (include "agent-platform.componentEnabled" (dict "root" $root "name" "kagent")) }}
+{{- $byo := list }}
+{{- range (dig "harnesses" (list) ($vals.kagent | default dict) | default list) }}
+{{- if eq (toString .runtime) "byo" }}{{- $byo = append $byo . }}{{- end }}
+{{- end }}
+{{- include "agent-platform.kagent.cliEnvironment" (dict "values" (dict "harnesses" (dict "additional" $byo)) "providers" (dig "providers" (list) (index $root.Values "workspace-manager" | default dict)) "trailers" (dig "trailers" dict ($root.Values.git | default dict))) }}
+{{- end }}
 {{- /* On the mirror, every source reference of the release's values moves there.
 The connectivity chart's model-serving presets name their runtime and model
 images in files of the chart, not in values: their registry keys take the

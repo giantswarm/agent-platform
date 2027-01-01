@@ -2,7 +2,7 @@
 
 With `workspaces.enabled`, the platform configures git, gh and glab through the
 existing upstream `Harness.spec.env` mechanism. The default and additional
-Harnesses receive only inert credential values. Git receives a credential
+Harnesses, `runtime: byo` ones included, receive only inert credential values. Git receives a credential
 helper. A configured GitHub provider adds gh's token value; a configured GitLab
 provider adds glab's token, OAuth mode, HTTPS git protocol and host. Unconfigured
 providers add no CLI defaults. The explicit git protocol preserves HTTPS
