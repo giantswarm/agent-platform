@@ -86,7 +86,7 @@ AUTH = "kagent.controller.auth"
 # range below the kagent-extensions floor are its alone.
 OWN = ["--set", "kagent.controller.image.repository=giantswarm/kagent/controller"]
 DEX_KEYS = "http://dex.giantswarm.svc.cluster.local:5556/keys"
-AUTHENTICATION = {"issuer": "https://dex.ci.example.com", "jwksURL": DEX_KEYS, "audiences": ["platform"]}
+AUTHENTICATION = {"issuer": "https://dex.ci.example.com", "jwks_url": DEX_KEYS, "audiences": ["platform"]}
 DEX_EGRESS = {"toEndpoints": [{"matchLabels": {"io.kubernetes.pod.namespace": "giantswarm"}}],
               "toPorts": [{"ports": [{"port": "5556", "protocol": "TCP"}]}]}
 CILIUM = ["--set", "networkPolicy.enabled=true", "--set", "networkPolicy.flavor=cilium"]
@@ -187,11 +187,11 @@ def check_authentication() -> None:
            "https://route.example.com", "the issuer follows kagent.controllerRoute.jwtAuthentication.issuer")
     public = ["--set", "kagent.controllerRoute.jwtAuthentication.jwks.host=dex.ci.example.com",
               "--set", "kagent.controllerRoute.jwtAuthentication.jwks.port=443"]
-    expect(auth(public)["jwksURL"], "https://dex.ci.example.com/keys", "an issuer on 443: an https key set")
+    expect(auth(public)["jwks_url"], "https://dex.ci.example.com/keys", "an issuer on 443: an https key set")
     expect(auth(["--set", f"{AUTH}.issuer=https://own.example.com", "--set", f"{AUTH}.audiences={{own-client}}"]),
            {**AUTHENTICATION, "issuer": "https://own.example.com", "audiences": ["own-client"]}, "an own issuer and audiences stand, the key set is derived")
     got = auth(["--set", f"{AUTH}.jwksURL=https://keys.example.com/jwks"])
-    expect((got["issuer"], got["jwksURL"]), ("https://dex.ci.example.com", "https://keys.example.com/jwks"), "an own jwksURL stands")
+    expect((got["issuer"], got["jwks_url"]), ("https://dex.ci.example.com", "https://keys.example.com/jwks"), "an own jwksURL stands")
     expect(auth([*OWN, "--set", f"{AUTH}.mode=insecure"]), None, "the line's own controller in the insecure mode: no issuer reaches it")
     expect(auth([*OWN, "--set", "global.identity.issuerUrl="]), None, "the line's own controller without an issuer: none reaches it")
     must_fail(["--set", "kagent.controllerRoute.jwtAuthentication.jwks.tls.enabled=true",
