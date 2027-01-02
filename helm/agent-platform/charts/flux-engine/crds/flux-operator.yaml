@@ -1,5 +1,5 @@
 # The four CustomResourceDefinitions of the Flux Operator, rendered from the
-# upstream chart controlplaneio-fluxcd/flux-operator 0.65.0 (templates/crds.yaml
+# upstream chart controlplaneio-fluxcd/flux-operator 0.66.0 (templates/crds.yaml
 # with installCRDs=true, the labels app.kubernetes.io/instance,
 # app.kubernetes.io/managed-by and helm.sh/chart removed). They live in
 # crds/ so Helm installs them before the FluxInstance template is validated.
@@ -21,7 +21,7 @@ metadata:
     helm.sh/resource-policy: keep
   labels:
     app.kubernetes.io/name: 'flux-operator'
-    app.kubernetes.io/version: 'v0.65.0'
+    app.kubernetes.io/version: 'v0.66.0'
   name: fluxinstances.fluxcd.controlplane.io
 spec:
   group: fluxcd.controlplane.io
@@ -398,8 +398,11 @@ spec:
                     properties:
                       endpoint:
                         description: |-
-                          Endpoint is the address of the SPIFFE Broker API endpoint,
-                          e.g. 'dns:///spiffe-broker.example.com:443'.
+                          Endpoint is the address of the SPIFFE Broker API endpoint.
+                          For Flux 2.10, legacy gRPC targets such as
+                          'dns:///spiffe-broker.example.com:443' are supported. For Flux 2.11
+                          and later, it must be an RFC 3986 URI with either a unix or tcp
+                          scheme, e.g. 'tcp://spiffe-broker.example.com:443'.
                           The flux-operator pod accepts the same --spiffe-broker-endpoint flag
                           as the Flux controllers. For OLM installations, the endpoint can be
                           set with the SPIFFE_BROKER_ENDPOINT environment variable.
@@ -902,7 +905,7 @@ metadata:
     helm.sh/resource-policy: keep
   labels:
     app.kubernetes.io/name: 'flux-operator'
-    app.kubernetes.io/version: 'v0.65.0'
+    app.kubernetes.io/version: 'v0.66.0'
   name: fluxreports.fluxcd.controlplane.io
 spec:
   group: fluxcd.controlplane.io
@@ -1204,7 +1207,7 @@ metadata:
     helm.sh/resource-policy: keep
   labels:
     app.kubernetes.io/name: 'flux-operator'
-    app.kubernetes.io/version: 'v0.65.0'
+    app.kubernetes.io/version: 'v0.66.0'
   name: resourcesetinputproviders.fluxcd.controlplane.io
 spec:
   group: fluxcd.controlplane.io
@@ -1760,7 +1763,7 @@ metadata:
     helm.sh/resource-policy: keep
   labels:
     app.kubernetes.io/name: 'flux-operator'
-    app.kubernetes.io/version: 'v0.65.0'
+    app.kubernetes.io/version: 'v0.66.0'
   name: resourcesets.fluxcd.controlplane.io
 spec:
   group: fluxcd.controlplane.io
