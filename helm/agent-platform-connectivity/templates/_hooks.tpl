@@ -1,7 +1,7 @@
 {{/*
 The hook Jobs of this release, and their one identity.
 
-Seven hooks: the Substrate namespaces (templates/substrate/bootstrap.yaml,
+Eight hooks: the Substrate namespaces (templates/substrate/bootstrap.yaml,
 pre-install + pre-upgrade at weight -4 — creates the two namespaces the
 bootstrap writes into when they are missing, so its Roles have somewhere to
 be), the Agent Substrate bootstrap (templates/substrate/bootstrap.yaml,
@@ -23,7 +23,9 @@ takes the listener URL the policies wrote back off the ModelConfigs once
 routing is off, which Helm cannot: it never owned the baseUrl) and the sign-in
 keys cleanup (templates/workspace-manager/signin-keys-cleanup.yaml,
 post-install + post-upgrade — deletes the workspace-manager sign-in keys Secret
-an earlier release kept). All run under the
+an earlier release kept) and the ChatGPT login refs
+(templates/kagent/chatgpt-egress-refs-hook.yaml, post-install + post-upgrade:
+names the EgressPolicy chatgpt in every Agent on the login). All run under the
 restricted pod security profile (this chart's Jobs have to be admitted where
 restricted PSS is enforced — the hook pods themselves violate nothing) as the
 ServiceAccount <release>-hooks (templates/substrate/hooks-rbac.yaml): a
@@ -98,15 +100,16 @@ helm.sh/hook annotation: the install and upgrade events while the bootstrap,
 the databases hook or the cache claim hook renders, pre-delete while the
 pre-pull DaemonSet does (its cleanup Job runs then), the post events alone
 while only the ModelConfig reconcile of llmRouting
-(templates/llm/modelconfig-routing-hook.yaml) or the sign-in keys cleanup
-(templates/workspace-manager/signin-keys-cleanup.yaml) renders. Empty when no
+(templates/llm/modelconfig-routing-hook.yaml), the sign-in keys cleanup
+(templates/workspace-manager/signin-keys-cleanup.yaml) or the ChatGPT login
+refs (templates/kagent/chatgpt-egress-refs-hook.yaml) renders. Empty when no
 hook Job renders.
 */}}
 {{- define "agent-platform.hooks.events" -}}
 {{- $events := list -}}
 {{- if or (include "agent-platform.substrate.enabled" .) (include "agent-platform.postgres.databases" . | fromJsonArray) (include "agent-platform.modelServing.cacheClaimManaged" .) -}}
 {{- $events = list "pre-install" "pre-upgrade" "post-install" "post-upgrade" -}}
-{{- else if or (include "agent-platform.llmRouting.modelConfigs" .) (include "agent-platform.workspaceManager.signinKeysOrphan" .) -}}
+{{- else if or (include "agent-platform.llmRouting.modelConfigs" .) (include "agent-platform.workspaceManager.signinKeysOrphan" .) (include "agent-platform.kagent.chatgptLogin" .) -}}
 {{- $events = list "post-install" "post-upgrade" -}}
 {{- end -}}
 {{- if include "agent-platform.modelServing.prepull.enabled" . -}}
@@ -246,12 +249,16 @@ spec:
 {{- end -}}
 
 {{/*
-The Secrets and ConfigMaps each hook Job reads or writes, by namespace: the
-Roles of the hook identity (templates/substrate/hooks-rbac.yaml). A JSON array
-of {purpose, namespace, events, rules: [{resource, names, verbs}]}. A rule
+The objects each hook Job reads or writes, by namespace: the Roles of the hook
+identity (templates/substrate/hooks-rbac.yaml). A JSON array of {purpose,
+namespace, events, rules: [{group, resource, names, verbs}]}; group defaults
+to the core group. A rule
 without names is the bootstrap's create: a POST names no object, so RBAC cannot
 narrow it. A server-side apply authorizes the create it makes with the object's
-name, so the SSA-only databases hook holds create on its names alone.
+name, so the SSA-only databases hook holds create on its names alone. The
+ChatGPT login refs hook reads every Agent, AgentTemplate and ModelConfig of
+the kagent namespace and patches the Agents on the login, whose names only
+the read gives.
 */}}
 {{- define "agent-platform.hooks.secretGrants" -}}
 {{- $out := list -}}
@@ -259,13 +266,13 @@ name, so the SSA-only databases hook holds create on its names alone.
 {{- if include "agent-platform.substrate.enabled" . -}}
 {{- $events := "pre-install,pre-upgrade" -}}
 {{- $out = append $out (dict "purpose" "substrate-bootstrap" "namespace" (include "agent-platform.substrate.podcertNamespace" .) "events" $events "rules" (list
-      (dict "resource" "secrets" "names" (list "service-dns-ca-pool" "pod-identity-ca-pool") "verbs" (list "get"))
+      (dict "resource" "secrets" "names" (list "service-dns-ca-pool" "pod-identity-ca-pool" "postgres-ca-pool") "verbs" (list "get"))
       $create)) -}}
 {{- $out = append $out (dict "purpose" "substrate-bootstrap" "namespace" (include "agent-platform.substrate.namespace" .) "events" $events "rules" (list
       (dict "resource" "secrets" "names" (list "actor-id-jwt-pool" "actor-id-ca-pool" "egress-mitm-ca-pool") "verbs" (list "get"))
       (dict "resource" "secrets" "names" (list "actor-id-ca-certs") "verbs" (list "get" "patch"))
       $create
-      (dict "resource" "configmaps" "names" (list "ate-api-authentication") "verbs" (list "get"))
+      (dict "resource" "configmaps" "names" (list "ate-api-authentication") "verbs" (list "get" "patch"))
       (dict "resource" "configmaps" "names" list "verbs" (list "create")))) -}}
 {{- end -}}
 {{- $databases := include "agent-platform.postgres.databases" . | fromJsonArray -}}
@@ -293,9 +300,21 @@ name, so the SSA-only databases hook holds create on its names alone.
 {{- $out = append $out (dict "purpose" "postgres-databases" "namespace" $ns "events" "post-install,post-upgrade" "rules" $rules) -}}
 {{- end -}}
 {{- end -}}
+{{- with include "agent-platform.postgres.kagentUpgradeGate" . -}}
+{{- $gate := fromJson . -}}
+{{- $out = append $out (dict "purpose" "kagent-upgrade-backup" "namespace" $gate.namespace "events" "pre-upgrade" "rules" (list
+      (dict "group" "postgresql.cnpg.io" "resource" "backups" "names" list "verbs" (list "create" "get"))
+      (dict "group" "apps" "resource" "deployments" "names" (list $gate.deployment) "verbs" (list "get")))) -}}
+{{- end -}}
 {{- with include "agent-platform.workspaceManager.signinKeysOrphan" . -}}
 {{- $out = append $out (dict "purpose" "signin-keys-cleanup" "namespace" $.Release.Namespace "events" "post-install,post-upgrade" "rules" (list
       (dict "resource" "secrets" "names" (list .) "verbs" (list "delete")))) -}}
+{{- end -}}
+{{- with include "agent-platform.kagent.chatgptLogin" . -}}
+{{- $out = append $out (dict "purpose" "chatgpt-egress-refs" "namespace" (fromJson .).namespace "events" "post-install,post-upgrade" "rules" (list
+      (dict "group" "api.kagent.dev" "resource" "modelconfigs" "names" list "verbs" (list "get" "list"))
+      (dict "group" "api.kagent.dev" "resource" "agenttemplates" "names" list "verbs" (list "get" "list"))
+      (dict "group" "api.kagent.dev" "resource" "agents" "names" list "verbs" (list "get" "list" "patch")))) -}}
 {{- end -}}
 {{- $out | toJson -}}
 {{- end -}}

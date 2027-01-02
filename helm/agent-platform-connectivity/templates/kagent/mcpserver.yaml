@@ -1,10 +1,10 @@
 {{- /*
 Registers kagent's MCP server with muster (kagent.controllerRoute.mcp). The
-controller serves it at /mcp on its API port: list_sessions (the ready
-sessions the caller may see), invoke_session (a message to one of them
-through kagent's A2A gateway, synchronous or through the MCP Tasks extension;
-hence mcp.timeout, the seconds muster waits, at the CRD's maximum by default)
-and the checkpoint and fork tools. Registered, every session whose toolset includes the agent-platform
+controller serves it at /mcp on its API port: list_agents, the session and
+task tools (list_sessions, the sessions the caller may see), invoke_agent (a
+message to one of them through kagent's A2A gateway, synchronous or through
+the MCP Tasks extension; hence mcp.timeout, the seconds muster waits, at the
+CRD's maximum by default) and the checkpoint, fork and sandbox tools. Registered, every session whose toolset includes the agent-platform
 preset lists and messages the person's other sessions as x_kagent_<tool>, and
 the Dev Portal's MCP servers page lists it in the Agent Platform group, by
 mcp.displayName (the ui.giantswarm.io/display-name annotation) when set, with

@@ -4,8 +4,9 @@ agents' HelmReleases run as (helm-controller impersonates the organization's
 Helm ServiceAccount, kagent.fluxServiceAccountName, which agent-platform-operator
 binds to this ClusterRole in the organization namespace only). The rules are
 those of the kagent namespace's Role <kagent.fluxServiceAccountName>-agent-releases
-(kagent/flux-service-account.yaml): the two kinds the Generic agent chart 2.x
-renders and Helm's release Secrets. No muster MCPServer: the agent chart
+(kagent/flux-service-account.yaml): the kinds the Generic agent chart 4.x
+renders (the Agent, its RemoteMCPServer and its EgressPolicy) and Helm's
+release Secrets. No muster MCPServer: the agent chart
 renders none, and an editor writes the HelmReleases that run as this role, so
 a connector grant here would serve nothing (giantswarm/giantswarm#39603). A
 connector committed in commit mode is applied by
@@ -34,6 +35,6 @@ rules:
     resources: ["secrets"]
     verbs: ["get", "list", "create", "update", "delete"]
   - apiGroups: ["api.kagent.dev"]
-    resources: ["agents", "remotemcpservers"]
+    resources: ["agents", "remotemcpservers", "egresspolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 {{- end }}

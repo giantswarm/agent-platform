@@ -202,11 +202,12 @@ On the installation, after the cutover:
   codex agents a model whose calls take the listener's Responses route
   (`/v1/responses`): priced by the gateway's catalog, in the GenAI usage
   metrics, under `llmRouting.rateLimits`.
-- **codex on a ChatGPT subscription**: an `OpenAI` ModelConfig with
-  `openAI.credentialType: chatgptOAuth` stays off the listener: the policy
-  skips it and the hook takes a listener URL it wrote off again, because the
-  listener's OpenAI route serves the OpenAI API, not the ChatGPT Codex backend,
-  and a subscription has no per-token price. Its turns are not in the GenAI
+- **codex on a ChatGPT subscription**: an `OpenAI` ModelConfig whose
+  `openAI.baseUrl` is the ChatGPT Codex backend stays off the listener: the
+  policy leaves a ModelConfig that names its own `baseUrl` untouched, because
+  the listener's OpenAI route serves the OpenAI API, not the ChatGPT Codex
+  backend, and a subscription has no per-token price. The chart renders the
+  EgressPolicy `chatgpt` (`kagent.chatgptLogin`) its agents name. Its turns are not in the GenAI
   usage metrics. What a person connects and what the meta chart derives:
   [docs/chatgpt-login.md](../../docs/chatgpt-login.md).
 - The policy writes the `baseUrl` under the CRD's block for the ModelConfig's

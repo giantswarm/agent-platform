@@ -24,10 +24,16 @@ toggle the release says. This test asserts:
       ModelConfig's cutover stays the README's second step);
       a second run on the result changes nothing;
       without the ModelConfig API (a first install before kagent's) it exits 0;
+      on moves a marked listener URL the listener no longer has (the short
+      Service name before the cluster-domain one) to the current one;
       with agentPlatformOrganizations.enabled it reconciles the ModelConfigs of
       the kagent namespace and of the platform public namespace public-agents
       (giantswarm/giantswarm#39639), each in its own namespace; off, the kagent
-      namespace's only.
+      namespace's only;
+      with agentPlatformOrganizations.enabled it also lists the organization
+      namespaces by their label (list on namespaces for the hook identity) and
+      moves the chart's stale listener URL there, and never takes a baseUrl
+      off there (a ChatGPT login, a provider the listener does not serve).
 
 Usage: verify-llm-routing-modelconfigs.py <connectivity chart dir>
 """
@@ -41,7 +47,9 @@ import tempfile
 import yaml
 
 MARK = "agent-platform.giantswarm.io/llm-routing-base-url"
-ORIGIN = "http://agentgateway.default.svc:8081"
+ORIGIN = "http://agentgateway.default.svc.cluster.local:8081"
+OLD_ORIGIN = "http://agentgateway.default.svc:8081"
+ORG_LABEL = "agent-platform.giantswarm.io/organization"
 MAP = ["-a", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
 HOOK = "t-llm-routing-modelconfigs"
 
@@ -49,6 +57,9 @@ HOOK = "t-llm-routing-modelconfigs"
 STUB_KUBECTL = """#!/bin/sh
 case " $* " in
   *" api-resources "*) cat "$STUB/api-resources" ;;
+  *" get namespaces "*)
+    echo "$*" >>"$STUB/namespace-queries"
+    cat "$STUB/namespaces" 2>/dev/null || true ;;
   *" get "*)
     echo "$2" >>"$STUB/read"
     if [ -f "$STUB/modelconfigs-$2.json" ]; then cat "$STUB/modelconfigs-$2.json"; else cat "$STUB/modelconfigs.json"; fi ;;
@@ -109,7 +120,7 @@ FIXTURE = [
 ]
 
 
-def run_hook(script, items, api=True, by_namespace=None):
+def run_hook(script, items, api=True, by_namespace=None, org_namespaces=None):
     with tempfile.TemporaryDirectory() as stub:
         s = pathlib.Path(stub)
         (s / "bin").mkdir()
@@ -118,6 +129,8 @@ def run_hook(script, items, api=True, by_namespace=None):
         k.chmod(0o755)
         (s / "api-resources").write_text("modelconfigs.api.kagent.dev\nagents.api.kagent.dev\n" if api else "")
         (s / "modelconfigs.json").write_text(json.dumps({"items": items}))
+        if org_namespaces is not None:
+            (s / "namespaces").write_text(" ".join(org_namespaces))
         for namespace, its in (by_namespace or {}).items():
             (s / f"modelconfigs-{namespace}.json").write_text(json.dumps({"items": its}))
         env = dict(os.environ, STUB=stub, PATH=f"{s / 'bin'}:{os.environ['PATH']}", TMPDIR=stub)
@@ -130,9 +143,14 @@ def run_hook(script, items, api=True, by_namespace=None):
                 name, patch = line.split(" ", 1)
                 patched[name] = json.loads(patch)
         if by_namespace is not None:
+            queries = (s / "namespace-queries").read_text() if (s / "namespace-queries").exists() else ""
+            if org_namespaces is not None and f"-l {ORG_LABEL}" not in queries:
+                fail(f"the hook does not list the organization namespaces by {ORG_LABEL}: {queries!r}")
+            if org_namespaces is None and queries:
+                fail(f"the hook lists namespaces without the organizations: {queries!r}")
             read = (s / "read").read_text().split() if (s / "read").exists() else []
             where = (s / "patched-in").read_text().split() if (s / "patched-in").exists() else []
-            return read, where, out.stdout
+            return read, where, patched, out.stdout
         return patched, out.stdout
 
 
@@ -191,9 +209,13 @@ def main():
         expr = pol["spec"]["mutations"][0]["applyConfiguration"]["expression"]
         if f'"{MARK}": "{url}"' not in expr or f'baseUrl: "{url}"' not in expr:
             fail(f"{name} does not write and mark {url}: {expr}")
+        # A ChatGPT login is a ModelConfig on the Codex backend that names its
+        # baseUrl, which base-url-absent already leaves alone.
         chatgpt = [c for c in pol["spec"]["matchConditions"] if "chatgptOAuth" in c["expression"]]
-        if (url == ORIGIN + "/v1") != bool(chatgpt):
-            fail(f"{name}: a ChatGPT login condition {chatgpt}, want one on the OpenAI policy only")
+        if chatgpt:
+            fail(f"{name}: a ChatGPT login condition {chatgpt} on the chatgptOAuth credential type, which kagent 2.0 does not have")
+        if not any(c["name"] == "base-url-absent" for c in pol["spec"]["matchConditions"]):
+            fail(f"{name}: no base-url-absent condition, so a ModelConfig that names its baseUrl (a ChatGPT login) is rerouted")
 
     print("--> the hook renders on and off wherever the policies would, with its RBAC")
     off = render(chart, *MAP, "--set", "llmRouting.enabled=false")
@@ -239,6 +261,18 @@ def main():
     if again:
         fail(f"on: a second run patches {sorted(again)}")
 
+    print("--> on: a marked listener URL the listener no longer has moves to the current one")
+    stale = [mc("stale", "Anthropic", OLD_ORIGIN, mark=OLD_ORIGIN),
+             mc("stale-openai", "OpenAI", OLD_ORIGIN + "/v1", mark=OLD_ORIGIN + "/v1"),
+             mc("stale-operator", "Anthropic", OLD_ORIGIN)]
+    patched, _ = run_hook(hook_script(on), stale)
+    got = {n: url_of(p) for n, p in patched.items()}
+    if got != {"stale": ORIGIN, "stale-openai": ORIGIN + "/v1"}:
+        fail(f"on, a moved listener: patched {got}, want stale and stale-openai on {ORIGIN}")
+    again, _ = run_hook(hook_script(on), apply(stale, patched))
+    if again:
+        fail(f"on, a moved listener: a second run patches {sorted(again)}")
+
     print("--> on: a provider the listener no longer serves leaves it")
     anthropic_only = render(chart, *MAP, "--set-json", 'llmRouting.models=[{"name":"anthropic","provider":"Anthropic","baseURL":"https://api.anthropic.com/v1","match":"claude-*"}]')
     patched, _ = run_hook(hook_script(anthropic_only), FIXTURE)
@@ -252,13 +286,37 @@ def main():
             "--set", "agentPlatformOrganizations.enabled=true", "--set", "agentPlatformOrganizations.apiHostnames[0]=api.ci.example.com",
             "--set", "kagent.fluxServiceAccountName=kagent-flux"]
     # An unmarked listener URL on an object Helm does not manage: routing on marks it.
-    for docs, label, want in ((render(chart, *MAP, *orgs), "on", (["kagent", "public-agents"], ["kagent/legacy", "public-agents/legacy-public"])),
+    for docs, label, want in ((render(chart, *MAP, *orgs), "on", (["kagent", "public-agents", "acme"], ["kagent/legacy", "public-agents/legacy-public"])),
                               (on, "off", (["kagent"], ["kagent/legacy"]))):
-        read, where, _ = run_hook(hook_script(docs), [], by_namespace={
+        read, where, _, _ = run_hook(hook_script(docs), [], by_namespace={
             "kagent": [mc("legacy", "Anthropic", ORIGIN)],
-            "public-agents": [mc("legacy-public", "Anthropic", ORIGIN)]})
+            "public-agents": [mc("legacy-public", "Anthropic", ORIGIN)]},
+            org_namespaces=["acme"] if label == "on" else None)
         if (read, where) != want:
             fail(f"organizations {label}: the hook reads {read} and patches {where}, want {want}")
+
+    print("--> organizations on: the organization namespaces' chart URLs move to the listener, none is taken off")
+    org_docs = render(chart, *MAP, *orgs)
+    role = find(org_docs, "ClusterRole", "t-hooks")
+    if {"apiGroups": [""], "resources": ["namespaces"], "verbs": ["list"]} not in (role or {}).get("rules", []):
+        fail(f"organizations on: the hook identity cannot list namespaces: {(role or {}).get('rules')}")
+    if any(r.get("resources") == ["namespaces"] and "list" in r["verbs"] for r in (find(on, "ClusterRole", "t-hooks") or {}).get("rules", [])):
+        fail("organizations off: the hook identity lists namespaces")
+    read, where, patched, _ = run_hook(hook_script(org_docs), [], by_namespace={
+        "acme": [mc("stale", "Anthropic", OLD_ORIGIN, mark=OLD_ORIGIN),
+                 mc("current", "Anthropic", ORIGIN, mark=ORIGIN),
+                 mc("own", "Anthropic", "https://proxy.example.com"),
+                 mc("chatgpt", "OpenAI", OLD_ORIGIN + "/v1", mark=OLD_ORIGIN + "/v1", chatgpt=True),
+                 mc("vertex", "AnthropicVertexAI")],
+        "globex": [mc("stale-globex", "Anthropic", OLD_ORIGIN, mark=OLD_ORIGIN)]},
+        org_namespaces=["acme", "globex"])
+    if read != ["kagent", "public-agents", "acme", "globex"]:
+        fail(f"organizations on: the hook reads {read}, want kagent, public-agents, acme and globex")
+    if where != ["acme/stale", "globex/stale-globex"]:
+        fail(f"organizations on: the hook patches {where}, want acme/stale and globex/stale-globex")
+    for name, p in patched.items():
+        if url_of(p) != ORIGIN:
+            fail(f"organizations on: {name} moves to {url_of(p)}, want {ORIGIN}")
 
     print("--> without the ModelConfig API the hook has nothing to do")
     patched, log = run_hook(hook_script(off), FIXTURE, api=False)

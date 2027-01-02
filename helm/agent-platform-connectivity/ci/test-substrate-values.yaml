@@ -18,22 +18,12 @@ kagent:
     snapshotLocation: s3://ci-agent-snapshots/agents
   database:
     postgres:
-      urlFile: /etc/cnpg/uri
-      vectorEnabled: true
-      bundled:
-        enabled: false
-  controller:
-    volumes:
-      - name: cnpg-dsn
-        secret:
-          secretName: kagent-pg-app
-          items:
-            - key: uri
-              path: uri
-    volumeMounts:
-      - name: cnpg-dsn
-        mountPath: /etc/cnpg
-        readOnly: true
+      readWriteConnectionStringSecretRef:
+        name: kagent-pg-kagent-v2-app
+        key: uri
+      ownerConnectionStringSecretRef:
+        name: kagent-pg-kagent-v2-app
+        key: uri
 
 postgres:
   enabled: true

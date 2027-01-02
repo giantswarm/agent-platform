@@ -34,7 +34,7 @@ USER_INFO = ("subjects", "roles", "clusterRoles")
 FLEET_APIS = ["--api-versions", "kyverno.io/v1", "--api-versions", "cilium.io/v2", "--api-versions", "monitoring.coreos.com/v1",
               "--api-versions", "gateway.networking.k8s.io/v1", "--api-versions", "gateway.envoyproxy.io/v1alpha1"]
 KAGENT = ["--set", "components.kagent.enabled=true", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-          "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri"]
+          "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db"]
 KYVERNO = ["--set", "kyvernoPolicies.enabled=true"]
 # The operator's names, which the meta chart derives onto the connectivity release.
 OPERATOR_VALUES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "organizations-operator-values.yaml")

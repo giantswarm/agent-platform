@@ -615,6 +615,10 @@
             "type": "object",
             "additionalProperties": true
         },
+        "egressPolicies": {
+            "type": "object",
+            "additionalProperties": true
+        },
         "externalDNSIP": {
             "type": "string"
         },
@@ -2105,6 +2109,19 @@
                         },
                         "immediate": {
                             "type": "boolean"
+                        },
+                        "kagentUpgradeGate": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "timeoutSeconds": {
+                                    "type": "integer",
+                                    "minimum": 60
+                                }
+                            }
                         },
                         "method": {
                             "type": "string"

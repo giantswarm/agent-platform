@@ -240,6 +240,15 @@ stored credentials; do not replace it to repair a retry. See
   One GitLab provider supplies its host; with several, explicitly select
   `GITLAB_HOST` on every Harness. Never put a real provider token
   there: the Session grant and gateway binding control access independently.
+- **Forge access as the person**: each workspace provider instance with sign-in has a platform
+  `EgressPolicy` of the same name (for example `github`, `gitlab`), copied into every organization
+  namespace: its git and API hosts with the person's own login. An agent that clones, pushes or runs `gh` or `glab`
+  names that policy in its `egressPolicyRefs`; never a raw origin for a forge host, which carries no credential.
+  An agent on a coding Harness may name only these curated policies (`curated` in
+  `list_egress_policies`); agent-manager references them itself for the Harness origins they carry
+  (`github.com`, `api.github.com`), and the 2.x to 3.x agent migration does the same for existing agents. The person connects the forge in muster once; until then `start_session`
+  answers `auth_required` with muster's sign-in for that provider App (where agent-manager knows
+  muster's credential provider), and pass that link to the person.
 
 - **What starts an agent**: today only a person, in a session: in the Dev Portal (**New session**
   or the agent's start link), in a Slack thread where the installation runs klaus-gateway, or
@@ -256,8 +265,9 @@ stored credentials; do not replace it to repair a retry. See
   installation's models; the key goes into the credential form it links). Native Vertex models also take nonsecret `projectID` and `location`;
   upload their JSON only in that credential form. Direct Vertex calls are
   unmetered by the LLM gateway. A local or Hugging Face model is model-manager (`agent-platform-tools`); a
-  subscription (OAuth) model — `openAI.credentialType: chatgptOAuth`, `apiFormat: responses` — is the
-  platform's configuration in git, which no tool writes.
+  subscription model — a keyless OpenAI model on `https://chatgpt.com/backend-api/codex`, `apiFormat:
+  responses`, whose agents name the EgressPolicy `chatgpt` — is the platform's configuration in git,
+  which no tool writes.
 - **Toolset**: the smallest that does the job; `preset:none` for chat only; the broadest preset only
   on an explicit request. An own-account (OAuth) connector without `grantScope: subject` needs a
   sign-in in each of the agent's conversations (`agent-platform-tools`); say so before choosing it.

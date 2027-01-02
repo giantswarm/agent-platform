@@ -14,7 +14,7 @@ In a Slack thread someone else started, every turn runs on the subscription of t
 
 ## What an installation enables
 
-A ModelConfig declared next to the agents with `openAI.credentialType: chatgptOAuth` and **no** `apiKeySecret`. It is the only switch: the meta chart wires muster's provider App `chatgpt` and kagent's installation provider `chatgpt` wherever the platform carries the login (kagent and muster on, workspaces with Substrate, muster's token encryption and OAuth client role, kagent 1.24.0 and muster 5.52.5 or later), and wires nothing otherwise.
+A ModelConfig declared next to the agents: an OpenAI model with no `apiKeySecret`, whose `baseUrl` is the ChatGPT Codex backend, and the Responses API. An agent on it names the EgressPolicy `chatgpt` in `spec.egressPolicyRefs`. After every install and upgrade, the connectivity release adds that ref to each Agent of the kagent namespace whose template names such a ModelConfig and lacks it.
 
 ```yaml
 apiVersion: api.kagent.dev/v1alpha3
@@ -28,25 +28,23 @@ spec:
   provider: OpenAI
   model: gpt-5.6-luna
   openAI:
-    credentialType: chatgptOAuth
+    baseUrl: https://chatgpt.com/backend-api/codex
     apiFormat: responses
 ```
 
-From the switch the chart derives:
+Wherever the platform carries the login (kagent and muster on, muster's credential provider, which runs with Substrate, muster's token encryption and OAuth client role, muster 5.52.5 or later), the meta chart derives:
 
 - muster's provider App `chatgpt` (OpenAI's device-code sign-in). muster keeps each person's login as their grant in its encrypted token store and is its only refresher;
-- kagent's installation provider `chatgpt` (host `chatgpt.com`, path prefix `/backend-api/codex/`, scheme Bearer), admitted on every Session bound to a person. On a Session whose agent does not run codex on this model it opens nothing: only the codex compile opens egress to `chatgpt.com`.
+- the EgressPolicy `chatgpt` in the kagent namespace, an entry of the platform's [`egressPolicies`](reference.md) (`chatgpt: false` removes it): `https://chatgpt.com`, with an override matching the path prefix `/backend-api/codex/` whose `Authorization` header muster's credential provider serves (`credentialProvider` with muster's authority and the path `chatgpt/api`): requests elsewhere on chatgpt.com get no credential.
 
-The ModelConfig needs no Secret: the codex compiler sends placeholders, and Substrate's egress gateway replaces them on the ChatGPT backend's path with the access token muster releases for the Session's person. The refresh token never leaves muster, and the sandbox never sees a token.
+The ModelConfig needs no Secret: the codex compiler sends a placeholder as the key, and Substrate's egress gateway replaces it on the Codex backend's path with the access token muster releases for the Session's person. The refresh token never leaves muster, and the sandbox never sees a token.
 
 The render fails, naming the key, unless the installation has:
 
-- workspaces with Substrate (`workspaces.enabled`, `components.substrate.enabled`): muster's credential provider and the Session binding that carry the person;
 - muster's token encryption (`muster.muster.oauth.server.encryptionKey`, the key `oauth-encryption-key` in muster's OAuth Secret): a person's ChatGPT tokens are never stored unencrypted;
-- muster's OAuth client role (`muster.muster.oauth.mcpClient.enabled` with its `publicUrl`);
-- kagent and kagent-crds from 1.24.0 and muster from 5.52.5 in `components.*.versionRange` (the chart's defaults).
+- muster's OAuth client role (`muster.muster.oauth.mcpClient.enabled` with its `publicUrl`).
 
-The CRD admits `chatgptOAuth` on the `OpenAI` provider only and refuses `apiKeySecretKey` beside it; the codex compiler requires `apiFormat: responses`. `model` is one the ChatGPT Codex backend serves to a subscription (`gpt-5.6-luna` is proven); any other is answered with HTTP 400 and the turn fails with "Codex execution failed".
+`model` is one the ChatGPT Codex backend serves to a subscription (`gpt-5.6-luna` is proven); any other is answered with HTTP 400 and the turn fails with "Codex execution failed".
 
 ## Why there is no shared login
 
@@ -56,7 +54,7 @@ The CRD admits `chatgptOAuth` on the `OpenAI` provider only and refuses `apiKeyS
 
 ## Not through the LLM listener
 
-Subscription turns stay off the LLM listener (`llmRouting`): the admission policy writes no listener `baseUrl` into a `chatgptOAuth` ModelConfig, and the reconcile hook takes a listener URL it wrote earlier off it again.
+Subscription turns stay off the LLM listener (`llmRouting`): the admission policy leaves a ModelConfig that names its own `baseUrl` untouched.
 
 - The listener's OpenAI route serves the OpenAI API (`api.openai.com`), not the ChatGPT Codex backend, which would reject the subscription's token.
 - A subscription is billed flat, not per token: the gateway's price catalog has nothing to attribute, and the subscription's own limits bound it instead of `llmRouting.rateLimits`. A turn refused for the plan's limit shows the backend's message.

@@ -5,9 +5,12 @@ override these defaults by name. A Substrate actor takes at most 32 variables
 and kagent sets most of them itself, so all git settings share one,
 GIT_CONFIG_PARAMETERS, the variable `git -c` hands its settings on in
 (tests/verify-kagent-harness.py counts them). The git settings are one
-unit: any explicit GIT_CONFIG_* entry replaces all git defaults. The commit-msg
-hook is defined in git configuration (git 2.54), on unless git.trailers.enabled
-is false, and writes its trailers only in a Session, whose actor name kagent
+unit: any explicit GIT_CONFIG_* entry replaces all git defaults. Every Harness
+of the kagent release's harnesses map gets them (kagent, claude and codex while
+on, and additional[]), with or without workspaces; safe.directory admits the
+repository mirrors under /mirrors, which another user owns. The commit-msg hook
+is defined in git configuration (git 2.54), on unless git.trailers.enabled is
+false, and writes its trailers only in a Session, whose actor name kagent
 projects at /run/kagent/identity/name. Its Co-authored-by names the Harness
 the hook is rendered for; the Session identifies the agent.
 */}}
@@ -53,14 +56,23 @@ the hook is rendered for; the Session identifies the agent.
 {{- $defaults = append $defaults (dict "name" "GLAB_API_PROTOCOL" "value" "http") -}}
 {{- end -}}
 {{- end -}}
-{{- range concat (list .values.harness) (.values.harnesses | default list) -}}
+{{- $harnesses := .values.harnesses | default dict -}}
+{{- $entries := list -}}
+{{- range $runtime := list "kagent" "claude" "codex" -}}
+{{- with index $harnesses $runtime -}}{{- if ne (toString .enabled) "false" -}}{{- $entries = append $entries (dict "harness" . "name" (.name | default (printf "%s-default" $runtime))) -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- range ($harnesses.additional | default list) -}}
+{{- $entries = append $entries (dict "harness" . "name" .name) -}}
+{{- end -}}
+{{- range $entry := $entries -}}
+{{- with $entry.harness -}}
 {{- $configured := .env | default list -}}
 {{- $names := dict -}}
 {{- range $configured -}}
 {{- $_ := set $names .name true -}}
 {{- end -}}
 {{- if and (gt (len $hosts) 1) (not (hasKey $names "GITLAB_HOST")) -}}
-{{- fail "multiple GitLab hosts require an explicit GITLAB_HOST in kagent.harness.env and each kagent.harnesses[].env" -}}
+{{- fail "multiple GitLab hosts require an explicit GITLAB_HOST in kagent.harness.env and in every kagent.harnesses[].env" -}}
 {{- end -}}
 {{- $environment := list -}}
 {{- $gitConfigured := false -}}
@@ -70,11 +82,14 @@ the hook is rendered for; the Session identifies the agent.
 {{- end -}}
 {{- end -}}
 {{- if not $gitConfigured -}}
-{{- $settings := list (dict "key" "credential.helper" "value" $credentialHelper) -}}
+{{- $settings := list
+  (dict "key" "credential.helper" "value" $credentialHelper)
+  (dict "key" "safe.directory" "value" "/mirrors/*")
+-}}
 {{- if $hookOn -}}
 {{- $settings = concat $settings (list
   (dict "key" "hook.agent-trailers.event" "value" "commit-msg")
-  (dict "key" "hook.agent-trailers.command" "value" (include "agent-platform.kagent.gitTrailersHook" (dict "harness" (.name | default "kagent") "email" $coAuthorEmail)))
+  (dict "key" "hook.agent-trailers.command" "value" (include "agent-platform.kagent.gitTrailersHook" (dict "harness" $entry.name "email" $coAuthorEmail)))
 ) -}}
 {{- end -}}
 {{- $environment = append $environment (dict "name" "GIT_CONFIG_PARAMETERS" "value" (include "agent-platform.kagent.gitConfigParameters" $settings)) -}}
@@ -85,6 +100,7 @@ the hook is rendered for; the Session identifies the agent.
 {{- end -}}
 {{- end -}}
 {{- $_ := set . "env" (concat $environment $configured) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 

@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
 """Assert the network policies of Substrate's bundled stores (giantswarm/agent-platform#381).
 
-The substrate chart bundles two stores an installation runs when it has nothing
-better: the single-instance Postgres StatefulSet (`app: postgres`, port 5432;
-substrate.postgres resolving to `bundled`) and the rustfs snapshot store
-(`app: rustfs`, port 9000; substrate.rustfs.enabled) with its bucket-init Job
-(the Job controller's `job-name: rustfs-bucket-init` label). Under a default-deny
-CNI an endpoint no policy selects is unreachable, so the connectivity chart
-renders, in the Substrate namespace:
+The substrate chart bundles one store an installation runs when it has nothing
+better: the rustfs snapshot store (`app: rustfs`, port 9000;
+substrate.rustfs.enabled) with its bucket-init Job (the Job controller's
+`job-name: rustfs-bucket-init` label). It deploys no PostgreSQL, so no policy
+names one. Under a default-deny CNI an endpoint no policy selects is
+unreachable, so the connectivity chart renders, in the Substrate namespace:
 
-  cilium:     substrate-postgres            ingress ate-api-server :5432; egress DNS
-              substrate-rustfs              ingress ate-api-server, atelet,
+  cilium:     substrate-rustfs              ingress ate-api-server, atelet,
                                             bucket-init :9000; egress DNS
               substrate-rustfs-bucket-init  egress rustfs :9000, DNS
-  kubernetes: substrate-postgres-ingress, substrate-rustfs-ingress (the flavour
-              restricts what reaches a workload and leaves egress open)
+  kubernetes: substrate-rustfs-ingress (the flavour restricts what reaches a
+              workload and leaves egress open)
 
-and none of them while the store is not bundled (the CNPG Cluster, an external
-database, an S3 snapshot store).
+and none of them with an S3 snapshot store.
 
 Usage: verify-substrate-store-netpol.py {--cilium|--kubernetes|--off} RENDER
 """
@@ -151,11 +148,8 @@ def main():
         print("ok: no bundled-store policy without the bundled stores")
         return
     if mode == "--cilium":
-        pg = get(pols, "substrate-postgres", "CiliumNetworkPolicy")
-        if pg["spec"]["endpointSelector"] != {"matchLabels": {"app": "postgres"}}:
-            fail(f"substrate-postgres selects {pg['spec']['endpointSelector']}")
-        cilium_ingress(pg, [{"app": "ate-api-server"}], "5432")
-        cilium_egress(pg, None)
+        if "substrate-postgres" in pols:
+            fail("substrate-postgres renders; the Substrate chart deploys no PostgreSQL")
         rf = get(pols, "substrate-rustfs", "CiliumNetworkPolicy")
         if rf["spec"]["endpointSelector"] != {"matchLabels": {"app": "rustfs"}}:
             fail(f"substrate-rustfs selects {rf['spec']['endpointSelector']}")
@@ -167,10 +161,11 @@ def main():
         if bi["spec"].get("ingress"):
             fail("substrate-rustfs-bucket-init admits ingress; the Job serves nothing")
         cilium_egress(bi, ({"app": "rustfs"}, "9000"))
-        print("ok: cilium — Postgres from ate-api-server, rustfs from ate-api-server, atelet and the bucket-init Job, DNS out")
+        print("ok: cilium — rustfs from ate-api-server, atelet and the bucket-init Job, DNS out; no Postgres policy")
         return
     if mode == "--kubernetes":
-        k8s_ingress(get(pols, "substrate-postgres-ingress", "NetworkPolicy"), {"app": "postgres"}, ["ate-api-server"], [], "5432")
+        if "substrate-postgres-ingress" in pols:
+            fail("substrate-postgres-ingress renders; the Substrate chart deploys no PostgreSQL")
         k8s_ingress(
             get(pols, "substrate-rustfs-ingress", "NetworkPolicy"),
             {"app": "rustfs"},
@@ -181,7 +176,7 @@ def main():
         for name in ("substrate-postgres", "substrate-rustfs", "substrate-rustfs-bucket-init"):
             if name in pols:
                 fail(f"the kubernetes flavour renders {name}, an egress policy it leaves to the CNI")
-        print("ok: kubernetes — the two ingress policies, nothing else")
+        print("ok: kubernetes — the rustfs ingress policy, nothing else")
         return
     fail(f"unknown mode {mode}")
 

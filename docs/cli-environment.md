@@ -55,19 +55,20 @@ it stays on its last working revision, and a new Agent does not start.
 
 | Harness | Set by kagent, telemetry on | Set by this chart, GitHub provider | Free |
 |---|---|---|---|
-| `kagent` (Go ADK) | 25 | 3 | 4 |
-| `claude` | 26 | 2 | 4 |
-| `codex` | 23 | 2 | 7 |
-| BYO (`omp`) | 23 | 2 | 7 |
+| `kagent` (Go ADK) | 10 | 3 | 19 |
+| `claude` | 13 | 3 | 16 |
+| `codex` | 10 | 2 | 20 |
+| BYO (`omp`) | 22 | none | 10 |
 
+kagent 2.0 hands the built-in runtimes their telemetry in their own
+configuration; a BYO image gets it as variables.
 What is free pays for the entries of `kagent.harness.env` and
 `kagent.harnesses[].env`, one variable per private skill credential and one for
 the Session's toolchains. A model that needs more than one key, such as Bedrock
 with static credentials, takes more as well.
-A GitLab provider takes five variables, six over HTTP. With telemetry on, a
-GitHub and a GitLab provider together exceed the limit on the `kagent` and
-`claude` Harnesses. `make verify-kagent-harness` counts the variables with a
-GitHub provider.
+A GitLab provider takes five variables, six over HTTP.
+`make verify-kagent-harness` counts the variables of the built-in runtimes with
+a GitHub provider.
 
 ```yaml
 kagent:
@@ -84,3 +85,29 @@ Tool binaries come from digest-pinned toolchains. Image binaries precede mounted
 tools on PATH, so a proof of a pinned CLI selects its mounted absolute path.
 The platform adds no additional OAuth sign-in for attachments; the GitHub upload
 service restriction is independent of ordinary git and API requests.
+
+## The forge EgressPolicies
+
+For each `workspace-manager.providers` instance with person sign-in (an
+instance whose grants muster's credential provider releases), the chart
+derives an EgressPolicy named after the instance in the platform's
+[`egressPolicies`](reference.md). It lists the hosts workspace-manager
+contacts for that instance, and the egress gateway puts the Session's person's
+login on them, fetched from muster's credential provider:
+
+| Instance | Destination | Header |
+|---|---|---|
+| github on github.com | `https://github.com` | `Basic`, `<instance>/git` |
+| | `https://api.github.com`, `https://uploads.github.com` | `Bearer`, `<instance>/api` |
+| GitHub Enterprise Server, API under the git host (`<url>/api/v3`) | `<url>`'s origin | `Basic`, `<instance>/git`, for git and the API |
+| GitHub Enterprise Server with an `apiURL` on another host | `<url>`'s origin; `apiURL`'s origin | `Basic` git; `Bearer` API |
+| gitlab, API under the git host (`<url>/api/v4`) | `<url>`'s origin, with an override under the API's directory (`/api/`) | `Basic`, `<instance>/git`; `Bearer`, `<instance>/api` under `/api/` |
+| gitlab with an `apiURL` on another host | `<url>`'s origin; `apiURL`'s origin | `Basic` git; `Bearer` API |
+
+muster answers `<instance>/git` with the base64 of `<git user>:<token>`
+(`x-access-token` for GitHub, `oauth2` for GitLab) and `<instance>/api` with
+the bare token. An Agent reaches a forge as its person only when it names the
+instance's EgressPolicy in `spec.egressPolicyRefs`. `<instance>: false` in
+`egressPolicies` removes the derived policy, and an own entry of the same name
+replaces it. `tests/fixtures/workspace-manager-hosts.yaml` pins the hosts to
+workspace-manager's `Hosts()`; `make verify-forge-egress-policies` checks them.

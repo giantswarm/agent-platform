@@ -22,7 +22,7 @@ def render(chart, flavor, settings, policy_name="agent-platform-connectivity-kla
         "-f", str(chart / "ci/test-klausgateway-a2a-values.yaml"),
         "--set", "ingress.parentRefs[0].name=x",
         "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-        "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+        "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
         "--set", f"networkPolicy.flavor={flavor}",
         "--set", "klausGateway.obo.enabled=false",
         "--set", "klausGateway.slack.enabled=false",

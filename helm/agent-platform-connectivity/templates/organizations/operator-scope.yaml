@@ -5,7 +5,7 @@ cannot select namespaces by label) are written only in organization
 namespaces, labelled agent-platform.giantswarm.io/organization: the network
 policies it copies, the ResourceQuota, the agent chart's OCIRepository, the
 HelmReleases and Agents the erasure deletes, and the curated copies (Agents,
-AgentTemplates, Harnesses, RemoteMCPServers, WorkerPools). It reads the
+AgentTemplates, EgressPolicies, Harnesses, RemoteMCPServers, WorkerPools). It reads the
 platform namespace and writes nothing there but the agent chart's
 OCIRepository (below). A bug or a leaked operator token
 then cannot overwrite the platform's policies, add one in kube-system or
@@ -15,8 +15,8 @@ agent-platform-organization-operator-namespaces' (admission.yaml).
 
 One exception, by name: in the platform public namespace public-agents
 (agent-platform.platformPublicNamespace, giantswarm/giantswarm#39639) the
-operator writes its copies of the kagent namespace's Harnesses and WorkerPool,
-of the workers' network policies, and the agent chart's OCIRepository, and no
+operator writes its copies of the kagent namespace's Harnesses, WorkerPool and
+curated EgressPolicies, of the workers' network policies, and the agent chart's OCIRepository, and no
 other kind this policy matches: no Agent, AgentTemplate or RemoteMCPServer
 copy, no ResourceQuota, no HelmRelease. The namespace carries no organization
 label.
@@ -32,7 +32,7 @@ adopting the one agent-manager created there (giantswarm/agent-platform-operator
 {{- $operator := include "agent-platform.organizations.operatorUser" . }}
 {{- $label := include "agent-platform.organizations.label" . }}
 {{- $public := include "agent-platform.platformPublicNamespace" . }}
-{{- $publicKinds := list "harnesses" "workerpools" "networkpolicies" "ciliumnetworkpolicies" "ocirepositories" }}
+{{- $publicKinds := list "harnesses" "egresspolicies" "workerpools" "networkpolicies" "ciliumnetworkpolicies" "ocirepositories" }}
 {{- $kagentNs := first (include "agent-platform.platformNamespaces" . | fromJsonArray) }}
 {{- $chartSource := include "agent-platform.organizations.chartSource" . }}
 ---
@@ -69,7 +69,7 @@ spec:
       - apiGroups: ["api.kagent.dev"]
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE", "DELETE"]
-        resources: ["agents", "agenttemplates", "harnesses", "remotemcpservers"]
+        resources: ["agents", "agenttemplates", "egresspolicies", "harnesses", "remotemcpservers"]
       - apiGroups: ["ate.dev"]
         apiVersions: ["*"]
         operations: ["CREATE", "UPDATE", "DELETE"]

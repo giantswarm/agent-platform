@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Assert a workspace Session's directory lives as long as its Session (giantswarm/agent-platform#1007).
+"""Assert kagent's idle TTL is the one limit on a workspace Session's directory (giantswarm/agent-platform#1007).
 
-kagent deletes a Session idle for kagent.controller.sessionIdleTTL and the
-workspace-manager removes its directory at once, so the TTL bounds every
-directory whatever workspace-manager.sessions.cleanupAfter says. One value
-drives both. Each case below pins one property:
+kagent deletes a Session idle for kagent.config.sessions.idleTtl and the
+workspace-manager removes its directory at once; a Session kagent lists keeps
+its directory. Each case below pins one property:
 
-- the kagent release carries controller.sessionIdleTTL 336h by default, the 14
-  days of inactivity after which a Session goes with its directory (the kagent
-  chart's own default is 168h), with workspaces off too;
-- with workspaces on the workspace-manager release carries
-  sessions.cleanupAfter equal to the TTL: 336h by default, an installation's
-  own TTL followed (240h, 1h30m);
-- an own cleanupAfter shorter than or equal to the TTL stands (72h, 90m against
-  1h30m); a longer one fails the render naming both keys;
-- a TTL of 0 never deletes a Session: it reaches kagent and derives no
-  cleanupAfter (the manager refuses 0 and keeps its own default);
-- a TTL that is not a Go duration (30d) fails the render naming the key.
+- the kagent release carries config.sessions.idleTtl 1209600s by default, the
+  14 days of inactivity after which a Session goes with its directory (the
+  kagent chart's own default is 604800s), with workspaces off too; an own TTL
+  reaches it, 0s included;
+- the workspace-manager release carries no sessions block by default, whatever
+  the TTL; an own sessions.unknownTtl, the window of a directory whose Session
+  kagent does not know, reaches it, also one longer than the TTL;
+- workspace-manager.sessions.cleanupAfter fails naming its replacement;
+- a TTL that is not a duration in seconds (336h) fails the render naming the
+  key, and the 1.x key kagent.controller.sessionIdleTTL fails naming its
+  replacement.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
 """
@@ -66,19 +65,23 @@ def session_idle_ttl(render: str) -> str:
     doc = release(render, "kagent")
     if not doc:
         fail("no kagent HelmRelease rendered")
-    m = re.search(r"^    controller:\n(?:      .*\n|\s*\n)*?      sessionIdleTTL: \"?([^\"\n]*)\"?$", doc, re.M)
+    m = re.search(r"^    config:\n(?:      .*\n|\s*\n)*?      sessions:\n(?:        .*\n)*?        idleTtl: \"?([^\"\n]*)\"?$", doc, re.M)
     if not m:
-        fail(f"the kagent release carries no controller.sessionIdleTTL:\n{doc}")
+        fail(f"the kagent release carries no config.sessions.idleTtl:\n{doc}")
     return m.group(1)
 
 
-def cleanup_after(render: str) -> str:
-    """workspace-manager's sessions.cleanupAfter, "" when not forwarded."""
+def unknown_ttl(render: str) -> str:
+    """workspace-manager's sessions.unknownTtl, "" when no sessions block is forwarded."""
     doc = release(render, "workspace-manager")
     if not doc:
         fail("no workspace-manager HelmRelease rendered")
-    m = re.search(r"^    sessions:\n      cleanupAfter: \"?([^\"\n]*)\"?$", doc, re.M)
-    return m.group(1) if m else ""
+    if not re.search(r"^    sessions:", doc, re.M):
+        return ""
+    m = re.search(r"^    sessions:\n      unknownTtl: \"?([^\"\n]*)\"?$", doc, re.M)
+    if not m:
+        fail(f"the workspace-manager release's sessions block is not unknownTtl alone:\n{doc}")
+    return m.group(1)
 
 
 def must_fail(chart: str, flags: list, needles: tuple, what: str) -> None:
@@ -90,42 +93,32 @@ def must_fail(chart: str, flags: list, needles: tuple, what: str) -> None:
 
 
 def main(chart: str) -> None:
+    ttl_key = "kagent.config.sessions.idleTtl"
     off = helm(chart, [])
-    if session_idle_ttl(off) != "336h":
-        fail(f"the kagent release's sessionIdleTTL is {session_idle_ttl(off)!r}, not 336h, with workspaces off")
+    if session_idle_ttl(off) != "1209600s":
+        fail(f"the kagent release's idleTtl is {session_idle_ttl(off)!r}, not 1209600s, with workspaces off")
     if release(off, "workspace-manager"):
         fail("a workspace-manager release renders with workspaces off")
-    ok("kagent carries sessionIdleTTL 336h with workspaces off")
+    ok("kagent carries idleTtl 1209600s with workspaces off")
 
-    on = helm(chart, ON)
-    if (session_idle_ttl(on), cleanup_after(on)) != ("336h", "336h"):
-        fail(f"workspaces on: sessionIdleTTL {session_idle_ttl(on)!r}, cleanupAfter {cleanup_after(on)!r}, not 336h and 336h")
-    ok("workspaces on: sessionIdleTTL 336h and cleanupAfter 336h, one value")
+    for ttl in ("", "864000s", "5400s", "0s"):
+        r = helm(chart, [*ON, *(["--set", f"{ttl_key}={ttl}"] if ttl else [])])
+        want = ttl or "1209600s"
+        if (session_idle_ttl(r), unknown_ttl(r)) != (want, ""):
+            fail(f"TTL {want}: idleTtl {session_idle_ttl(r)!r}, unknownTtl {unknown_ttl(r)!r}, not {want} and none")
+        ok(f"workspaces on: the TTL {want} reaches kagent and derives nothing for the workspace-manager")
 
-    for ttl in ("240h", "1h30m"):
-        r = helm(chart, [*ON, "--set", f"kagent.controller.sessionIdleTTL={ttl}"])
-        if (session_idle_ttl(r), cleanup_after(r)) != (ttl, ttl):
-            fail(f"TTL {ttl}: sessionIdleTTL {session_idle_ttl(r)!r}, cleanupAfter {cleanup_after(r)!r}")
-        ok(f"an own TTL {ttl} reaches kagent and is the cleanupAfter")
+    for own in ("72h", "1000h"):
+        r = helm(chart, [*ON, "--set", f"workspace-manager.sessions.unknownTtl={own}"])
+        if unknown_ttl(r) != own:
+            fail(f"an own unknownTtl {own} became {unknown_ttl(r)!r}")
+        ok(f"an own unknownTtl {own} reaches the workspace-manager")
 
-    for ttl, own in (("720h", "72h"), ("1h30m", "90m")):
-        r = helm(chart, [*ON, "--set", f"kagent.controller.sessionIdleTTL={ttl}", "--set", f"workspace-manager.sessions.cleanupAfter={own}"])
-        if cleanup_after(r) != own:
-            fail(f"an own cleanupAfter {own} under TTL {ttl} became {cleanup_after(r)!r}")
-        ok(f"an own cleanupAfter {own}, not longer than the TTL {ttl}, stands")
-
-    for ttl, own in (("720h", "1000h"), ("1h30m", "91m")):
-        must_fail(chart, [*ON, "--set", f"kagent.controller.sessionIdleTTL={ttl}", "--set", f"workspace-manager.sessions.cleanupAfter={own}"],
-                  (f"workspace-manager.sessions.cleanupAfter ({own}) is longer than kagent.controller.sessionIdleTTL ({ttl})",),
-                  f"an own cleanupAfter {own} over the TTL {ttl}")
-
-    zero = helm(chart, [*ON, "--set-string", "kagent.controller.sessionIdleTTL=0"])
-    if (session_idle_ttl(zero), cleanup_after(zero)) != ("0", ""):
-        fail(f"TTL 0: sessionIdleTTL {session_idle_ttl(zero)!r}, cleanupAfter {cleanup_after(zero)!r}, not 0 and none")
-    ok("a TTL of 0 reaches kagent and derives no cleanupAfter")
-
-    must_fail(chart, [*ON, "--set", "kagent.controller.sessionIdleTTL=30d"],
-              ("kagent.controller.sessionIdleTTL (30d) is not a Go duration",), "a TTL of 30d")
+    must_fail(chart, [*ON, "--set", "workspace-manager.sessions.cleanupAfter=72h"],
+              ("workspace-manager.sessions.cleanupAfter is gone", "workspace-manager.sessions.unknownTtl"), "the 0.20 key")
+    must_fail(chart, [*ON, "--set", f"{ttl_key}=336h"], (f"{ttl_key} (336h) is not a duration in seconds",), "a TTL of 336h")
+    must_fail(chart, [*ON, "--set", "kagent.controller.sessionIdleTTL=336h"],
+              ("kagent.controller.sessionIdleTTL is gone from the kagent chart: set kagent.config.sessions.idleTtl",), "the 1.x key")
 
 
 if __name__ == "__main__":

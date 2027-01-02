@@ -1,0 +1,72 @@
+{{- /*
+The backup kagent 2.0 needs before it migrates its database in place
+(postgres.backup.kagentUpgradeGate): a pre-upgrade hook Job reads the
+helm.sh/chart label of the kagent controller Deployment and, while it names a
+1.x kagent chart, creates an on-demand CNPG Backup of the Cluster with
+postgres.backup.method and waits until its phase is completed. A failed Backup
+or one that outlasts timeoutSeconds fails the hook, so this release's upgrade
+fails and the kagent release, which depends on it, does not upgrade. Without the
+Deployment (a first install of kagent) or on the 2.x line, the hook does
+nothing.
+*/ -}}
+{{- with include "agent-platform.postgres.kagentUpgradeGate" . }}
+{{- $gate := fromJson . }}
+{{ include "agent-platform.hooks.job" (dict "root" $ "name" "kagent-upgrade-backup" "hook" "pre-upgrade" "timeout" (add $gate.timeout 120)
+      "about" (printf "back up the CNPG Cluster %s/%s before kagent 2.0 migrates its database" $gate.namespace $gate.cluster)
+      "script" (include "agent-platform.postgres.kagentUpgradeBackup.script" $gate)) }}
+{{- end }}
+
+{{- define "agent-platform.postgres.kagentUpgradeBackup.script" -}}
+ns={{ .namespace | quote }}
+cluster={{ .cluster | quote }}
+deployment={{ .deployment | quote }}
+timeout={{ .timeout }}
+if [ -z "$(kubectl -n "$ns" get deployment "$deployment" --ignore-not-found -o name)" ]; then
+  echo "no Deployment $ns/$deployment: kagent is not installed yet, nothing to back up"
+  exit 0
+fi
+chart=$(kubectl -n "$ns" get deployment "$deployment" -o jsonpath='{.metadata.labels.helm\.sh/chart}')
+major=$(printf '%s' "$chart" | sed -n 's/^kagent-\([0-9][0-9]*\)\..*$/\1/p')
+if [ -n "$major" ] && [ "$major" -ge 2 ]; then
+  echo "Deployment $ns/$deployment runs $chart: no backup needed"
+  exit 0
+fi
+echo "Deployment $ns/$deployment runs ${chart:-an unlabelled kagent chart}: backing up $ns/$cluster before kagent 2.0"
+name="${cluster}-pre-kagent-2-$(date +%s)"
+kubectl create -f - >/dev/null <<EOF
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata:
+  name: $name
+  namespace: $ns
+  labels:
+    agent-platform.giantswarm.io/purpose: kagent-upgrade-backup
+spec:
+  cluster:
+    name: $cluster
+  method: {{ .method }}
+{{- if eq .method "plugin" }}
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}
+EOF
+deadline=$(( $(date +%s) + timeout ))
+while :; do
+  phase=$(kubectl -n "$ns" get backup "$name" -o jsonpath='{.status.phase}')
+  case "$phase" in
+    completed)
+      echo "Backup $ns/$name completed"
+      exit 0
+      ;;
+    failed)
+      echo "Backup $ns/$name failed: $(kubectl -n "$ns" get backup "$name" -o jsonpath='{.status.error}')" >&2
+      exit 1
+      ;;
+  esac
+  if [ "$(date +%s)" -ge "$deadline" ]; then
+    echo "Backup $ns/$name is still ${phase:-pending} after ${timeout}s" >&2
+    exit 1
+  fi
+  sleep 10
+done
+{{- end -}}

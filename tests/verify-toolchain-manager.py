@@ -46,6 +46,12 @@ knows (agent-platform.toolchainManager.derived). Each case below pins one proper
 - examples/customer-bom.yaml pins the exact version and the pin reaches the OCIRepository.
 
 Deliberately stdlib-only: the CI image has no PyYAML. HELM selects the binary.
+
+An agent-manager below agent-platform.agentManager.agentChartV4Floor cannot
+render on the agent chart 4.x line: the meta chart renders here run on a copy
+whose line floors admit the older agent-manager ranges these checks pin
+(chart_line_floors.line_floor_copy), so their feature floors are what the
+render reads.
 """
 
 import os
@@ -55,6 +61,8 @@ import sys
 import tempfile
 
 import floors
+
+from chart_line_floors import line_floor_copy
 
 HELM = os.environ.get("HELM", "helm")
 NAME = "toolchain-manager"
@@ -288,46 +296,39 @@ def main(meta: str, connectivity: str) -> int:
     PRIVATE = ["--set", "toolchain-manager.additionalSources[0].repository=giantswarm/agent-toolchains-lab",
                "--set", f"toolchain-manager.additionalSources[0].registry={LAB}",
                "--set", "toolchain-manager.registryPullSecret=toolchains-pull"]
-    LINES = ["--set", "components.substrate.versionRange=1.18.0-rc.1", "--set", "components.substrate-crds.versionRange=1.18.0-rc.1",
-             "--set", "components.agent-manager.versionRange=>=2.16.0 <3.0.0"]
-    PULL = "  imagePullSecrets:\n  - name: toolchains-pull\n"
+    LINES = ["--set", "components.agent-manager.versionRange=>=2.16.0 <3.0.0"]
+    PULL = "  registryCredentialSecrets:\n  - name: toolchains-pull\n"
     d = documents(helm(meta, [*ON, *IDENTITY, *AGENTS, *PRIVATE, *LINES]))
     must_have(values(d[("HelmRelease", "agent-manager")]), (
         "toolchains:\n  registryConfig:\n    secretName: toolchains-pull\n  repository: gsoci.azurecr.io/giantswarm/agent-toolchains\n",
     ), "the agent-manager release values with a private source")
-    must_have(values(d[("HelmRelease", "substrate")]), (PULL,), "the substrate release values with a private source")
+    must_have(values(d[("HelmRelease", "substrate-atelet")]), (PULL,), "the substrate-atelet release values with a private source")
     must_lack(values(d[("HelmRelease", NAME)]), ("registryPullSecret",), "the toolchain-manager release values")
     d = documents(helm(meta, [*ON, *IDENTITY, *AGENTS, *PRIVATE, *LINES,
                               "--set", "agent-manager.toolchains.repository=registry.example.com/toolchains",
-                              "--set", "substrate.atelet.imagePullSecrets[0].name=own"]))
+                              "--set", "substrate.atelet.registryCredentialSecrets[0].name=own"]))
     must_have(values(d[("HelmRelease", "agent-manager")]), ("  repository: registry.example.com/toolchains\n",), "the agent-manager release values with an own repository")
-    must_have(values(d[("HelmRelease", "substrate")]), ("  imagePullSecrets:\n  - name: own\n  - name: toolchains-pull\n",), "the substrate release values with an own pull secret")
+    must_have(values(d[("HelmRelease", "substrate-atelet")]), ("  registryCredentialSecrets:\n  - name: own\n  - name: toolchains-pull\n",), "the substrate-atelet release values with an own pull secret")
     d = documents(helm(meta, [*IDENTITY, *AGENTS, *PRIVATE, *LINES]))
     must_lack(values(d[("HelmRelease", "agent-manager")]), ("registryConfig", "agent-toolchains"), "the agent-manager release values with the component off")
-    must_lack(values(d[("HelmRelease", "substrate")]), ("toolchains-pull",), "the substrate release values with the component off")
-    d = documents(helm(meta, [*ON, *IDENTITY, *AGENTS, *PRIVATE, "--set", "components.agent-manager.versionRange=>=2.14.0 <3.0.0",
-                              "--set", "components.substrate.versionRange=>=1.17.5 <1.18.0", "--set", "components.substrate-crds.versionRange=>=1.17.5 <1.18.0"]))
+    must_lack(values(d[("HelmRelease", "substrate-atelet")]), ("toolchains-pull",), "the substrate-atelet release values with the component off")
+    d = documents(helm(meta, [*ON, *IDENTITY, *AGENTS, *PRIVATE, "--set", "components.agent-manager.versionRange=>=2.14.0 <3.0.0"]))
     must_lack(values(d[("HelmRelease", "agent-manager")]), ("registryConfig",), "the agent-manager release values below the 2.16.0 floor")
-    must_lack(values(d[("HelmRelease", "substrate")]), ("toolchains-pull",), "the substrate release values below the 1.18.0 floor")
     if "differs from toolchain-manager.registryPullSecret" not in helm(meta, [*ON, *IDENTITY, *AGENTS, *PRIVATE, *LINES, "--set", "agent-manager.toolchains.registryConfig.secretName=other"], expect_fail=True):
         fail("an own agent-manager.toolchains.registryConfig.secretName that differs failed for the wrong reason")
-    ok("while the component is on: agent-manager's toolchains.repository the first source's registry (an own value stands) and toolchains.registryConfig.secretName toolchain-manager.registryPullSecret from agent-manager 2.16.0 (an own value that differs fails), Substrate's atelet.imagePullSecrets the pull secret after its own from Substrate 1.18.0; none off or below a floor; registryPullSecret not forwarded")
+    ok("while the component is on: agent-manager's toolchains.repository the first source's registry (an own value stands) and toolchains.registryConfig.secretName toolchain-manager.registryPullSecret from agent-manager 2.16.0 (an own value that differs fails), the substrate-atelet release's atelet.registryCredentialSecrets the pull secret after its own; none off or below a floor; registryPullSecret not forwarded")
     # --- kagent admits the sources' tool images ------------------------------------
     KAGENT = ["--set", "components.kagent.enabled=true"]
-    REPOS = "  sessionToolImageRepositories:\n  - gsoci.azurecr.io/giantswarm/agent-toolchains\n"
+    REPOS = "    toolImageRepositories:\n    - gsoci.azurecr.io/giantswarm/agent-toolchains\n"
     must_have(values(documents(helm(meta, [*ON, *IDENTITY, *KAGENT]))[("HelmRelease", "kagent")]), (REPOS,), "the kagent release values with the component on")
     must_have(values(documents(helm(meta, [*ON, *IDENTITY, *KAGENT,
                                            "--set", "toolchain-manager.additionalSources[0].repository=acme/toolchains",
                                            "--set", "toolchain-manager.additionalSources[0].registry=registry.acme.example/toolchains"]))[("HelmRelease", "kagent")]),
-              (REPOS + "  - registry.acme.example/toolchains\n",), "the kagent release values with additionalSources")
-    must_lack(values(documents(helm(meta, [*IDENTITY, *KAGENT]))[("HelmRelease", "kagent")]), ("sessionToolImageRepositories",), "the kagent release values with the component off")
-    must_lack(values(documents(helm(meta, [*ON, *IDENTITY, *KAGENT, "--set", "components.kagent.versionRange=>=1.25.0 <1.26.0", "--set", "kagent.controller.image.repository=giantswarm/kagent/controller",
-                                           "--set", "kagent.controller.auth.mode=insecure",
-                                           "--set", "components.kagent-crds.versionRange=>=1.25.0 <1.26.0"]))[("HelmRelease", "kagent")]),
-              ("sessionToolImageRepositories",), "the kagent release values below the 1.26.0 floor")
-    must_have(values(documents(helm(meta, [*ON, *IDENTITY, *KAGENT, "--set", "kagent.controller.sessionToolImageRepositories[0]=registry.own.example/tools"]))[("HelmRelease", "kagent")]),
-              ("  sessionToolImageRepositories:\n  - registry.own.example/tools\n",), "the kagent release values with an own list")
-    ok("kagent's controller.sessionToolImageRepositories are the sources' registries while the component is on, from kagent 1.26.0; none off or below the floor; an own list stands")
+              (REPOS + "    - registry.acme.example/toolchains\n",), "the kagent release values with additionalSources")
+    must_lack(values(documents(helm(meta, [*IDENTITY, *KAGENT]))[("HelmRelease", "kagent")]), ("toolImageRepositories",), "the kagent release values with the component off")
+    must_have(values(documents(helm(meta, [*ON, *IDENTITY, *KAGENT, "--set", "kagent.config.sessions.toolImageRepositories[0]=registry.own.example/tools"]))[("HelmRelease", "kagent")]),
+              ("    toolImageRepositories:\n    - registry.own.example/tools\n",), "the kagent release values with an own list")
+    ok("kagent's config.sessions.toolImageRepositories are the sources' registries while the component is on; none off; an own list stands")
 
     # --- the notices and asks through klaus-gateway --------------------------------
     GATEWAY = ["--set", "components.klaus-gateway.enabled=true"]
@@ -452,4 +453,4 @@ def main(meta: str, connectivity: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1], sys.argv[2]))
+    sys.exit(main(line_floor_copy(sys.argv[1]), sys.argv[2]))

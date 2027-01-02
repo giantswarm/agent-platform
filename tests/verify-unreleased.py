@@ -34,6 +34,8 @@ import tempfile
 
 import yaml
 
+from chart_line_floors import line_floor_copy
+
 HELM = os.environ.get("HELM", "helm")
 HERE = pathlib.Path(__file__).resolve().parent
 RELEASE = "agent-platform"
@@ -81,7 +83,8 @@ def main(src: str) -> int:
     waits = {COMPONENT: {"versionRange": RANGE, "waitsFor": WAITS_FOR}}
     with tempfile.TemporaryDirectory() as tmp:
         chart = f"{tmp}/agent-platform"
-        shutil.copytree(src, chart)
+        # RANGE is below the agent chart line's floors.
+        shutil.copytree(line_floor_copy(src), chart)
         original = open(f"{chart}/Chart.yaml", encoding="utf-8").read()
         if cc.recorded_waits(chart):
             cc.write_waits(chart, {})

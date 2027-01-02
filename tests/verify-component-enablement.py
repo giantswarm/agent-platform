@@ -44,12 +44,12 @@ WIRING = {
     # on by default); the guards need a backend endpoint / the kagent runtime.
     "model-manager": (
         "\n  name: model-manager\n",
-        ["--set", "model-manager.ollama.endpoint=http://10.0.0.1:11434", "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "model-manager.oauth.enabled=false"],
+        ["--set", "model-manager.ollama.endpoint=http://10.0.0.1:11434", "--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "model-manager.oauth.enabled=false"],
         [],
     ),
     "agent-manager": (
         "agent-platform-connectivity-agent-manager-egress",
-        ["--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents", "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", "agent-manager.oauth.enabled=false"],
+        ["--set", "components.kagent.enabled=true", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents", "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", "agent-manager.oauth.enabled=false"],
         [],
     ),
     # The egress policy renders whenever the component is on; the guard needs

@@ -95,7 +95,7 @@ def run(cmd):
 def render(chart, *extra):
     r = run([HELM, "template", "t", chart, "--namespace", "agent-platform",
              "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-             "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri", "--set", f"kagent.namespaceOverride={KAGENT}",
+             "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db", "--set", f"kagent.namespaceOverride={KAGENT}",
              *extra])
     if r.returncode != 0:
         fail(f"the render failed:\n{r.stderr}")

@@ -93,6 +93,11 @@ agent-platform.giantswarm.io/organization-uid
 agent-platform.giantswarm.io/organization-object
 {{- end -}}
 
+{{/* The label of a curated source in the kagent namespace, which agent-platform-operator copies into every organization namespace. */}}
+{{- define "agent-platform.organizations.curatedLabel" -}}
+agent-platform.giantswarm.io/curated
+{{- end -}}
+
 {{/* The annotation that names the object a copy was made from. */}}
 {{- define "agent-platform.organizations.copiedFromAnnotation" -}}
 agent-platform.giantswarm.io/copied-from

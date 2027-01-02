@@ -54,9 +54,9 @@
         'gsoci.azurecr.io/giantswarm/agentgateway-upstream/agentgateway',
       ],
       groupName: 'agentgateway line',
-      // 2.7 runs upstream v1.7.0, which speaks only Substrate 2.0's v1 gRPC
-      // names; the Substrate 1.x this chart runs needs the 2.6 line.
-      allowedVersions: '<2.7.0',
+      // Substrate 2.0 speaks only the v1 gRPC names, which the line serves
+      // from 2.7 (upstream v1.7.0) on.
+      allowedVersions: '>=2.7.0 <3.0.0',
     },
     {
       // kagent.oauth2-proxy.image is the gsoci copy of the default image of

@@ -1,0 +1,66 @@
+# The hosts workspace-manager's provider kinds contact, per instance values:
+# what Hosts() returns in giantswarm/workspace-manager
+# internal/provider/github/github.go and internal/provider/gitlab/gitlab.go
+# (Hosts, apiPrefix and the url and apiURL defaults of New), at `commit`.
+# tests/verify-forge-egress-policies.py renders one provider instance per case
+# and asserts the derived EgressPolicy of each lists exactly these hosts:
+# a git host takes Basic (the user, muster's gitUsers), an API host Bearer,
+# an API with a pathPrefix lies under a git host of the same name.
+# With WORKSPACE_MANAGER_DIR set to a checkout, the test hashes those Go
+# functions and fails on a change: re-read Hosts(), update the cases, then
+# `sources` and `commit`.
+commit: f64285a0f21826bf2cda3bfc49fda5c6bd6691e5
+sources:
+  internal/provider/github/github.go: c4cbbfec4c48e3676eb0ab437871609d401c3c523a82756ceea3c10b5af011a1
+  internal/provider/gitlab/gitlab.go: 5aef0caa9ea24af62c2624497f8e04b2869a4e83462c16198be7baeaf99c4829
+cases:
+  - name: github
+    kind: github
+    values: {}
+    scheme: https
+    git: [{name: github.com, user: x-access-token}]
+    api: [{name: api.github.com}, {name: uploads.github.com}]
+  - name: ghes
+    kind: github
+    values:
+      url: https://ghes.example.com
+    scheme: https
+    git: [{name: ghes.example.com, user: x-access-token}]
+    api: []
+  - name: ghes-api-host
+    kind: github
+    values:
+      url: https://ghes2.example.com
+      apiURL: https://api.ghes2.example.com
+    scheme: https
+    git: [{name: ghes2.example.com, user: x-access-token}]
+    api: [{name: api.ghes2.example.com}]
+  - name: gitlab
+    kind: gitlab
+    values:
+      url: https://gitlab.com
+    scheme: https
+    git: [{name: gitlab.com, user: oauth2}]
+    api: [{name: gitlab.com, pathPrefix: /api/}]
+  - name: gitlab-port
+    kind: gitlab
+    values:
+      url: https://gitlab.example.com:8443
+    scheme: https
+    git: [{name: gitlab.example.com:8443, user: oauth2}]
+    api: [{name: gitlab.example.com:8443, pathPrefix: /api/}]
+  - name: gitlab-subpath
+    kind: gitlab
+    values:
+      url: https://code.example.com/gitlab/
+    scheme: https
+    git: [{name: code.example.com, user: oauth2}]
+    api: [{name: code.example.com, pathPrefix: /gitlab/api/}]
+  - name: gitlab-api-host
+    kind: gitlab
+    values:
+      url: https://gitlab2.example.com
+      apiURL: https://gitlab-api.example.com/api/v4
+    scheme: https
+    git: [{name: gitlab2.example.com, user: oauth2}]
+    api: [{name: gitlab-api.example.com}]

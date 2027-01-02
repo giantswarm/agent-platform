@@ -63,7 +63,7 @@ BASE = [
 ]
 ORGS = ["--set", "agentPlatformOrganizations.enabled=true", "--set", "kagent.fluxServiceAccountName=kagent-flux",
         "--set", "global.domain=ci.example.com"]
-LISTENER = "http://agentgateway.agent-platform.svc:8081"
+LISTENER = "http://agentgateway.agent-platform.svc.cluster.local:8081"
 MAP = ["--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
 ON = ORGS + MAP
 OPENAI = ["--set", "llmRouting.models[0].name=anthropic", "--set", "llmRouting.models[0].provider=Anthropic",

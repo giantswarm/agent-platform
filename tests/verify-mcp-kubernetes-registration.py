@@ -71,6 +71,16 @@ def main() -> None:
     if display_name(single) != "Kubernetes":
         fail(f"default: the singleton's {DISPLAY_NAME} is {display_name(single)!r}, want 'Kubernetes'")
 
+    if single["spec"].get("url") != "http://mcp-kubernetes.default.svc.cluster.local:8080/mcp":
+        fail(f"default: url {single['spec'].get('url')!r}, want the in-cluster Service URL")
+    public = mcpservers(render(conn, CONN_BASE + ["--set", "mcp-kubernetes.mcpServer.url=https://kubernetes.example.com:8443/mcp"]))
+    if len(public) != 1 or public[0]["spec"].get("url") != "https://kubernetes.example.com:8443/mcp":
+        fail(f"url set: want spec.url https://kubernetes.example.com:8443/mcp, got {[d['spec'].get('url') for d in public]}")
+    for bad in ("kubernetes.example.com/mcp", "https://kubernetes.example.com/mcp#x"):
+        err = render(conn, CONN_BASE + ["--set", "mcp-kubernetes.mcpServer.url=" + bad], expect_fail=True)
+        if "mcp-kubernetes.mcpServer.url" not in err:
+            fail(f"url {bad!r}: the failure does not name the key:\n{err}")
+
     member = mcpservers(render(conn, CONN_BASE + ["--set", "mcp-kubernetes.mcpServer.managementCluster=agentlab"]))
     if len(member) != 1:
         fail(f"member: want one MCPServer, got {len(member)}")

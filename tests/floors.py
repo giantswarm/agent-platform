@@ -133,6 +133,7 @@ def main() -> None:
     fp = sub.add_parser("floor")
     fp.add_argument("name")
     fp.add_argument("--min")
+    sub.add_parser("pin").add_argument("name")
     sub.add_parser("bom").add_argument("--write", action="store_true")
     a = p.parse_args()
     if a.cmd == "range":
@@ -142,6 +143,8 @@ def main() -> None:
         if a.min and fluxsemver.Version(f) < fluxsemver.Version(a.min):
             fail(f"the floor of components.{a.name}.versionRange is {f}, below {a.min}")
         print(f)
+    elif a.cmd == "pin":
+        print(release_floor(floor(a.name, a.chart)))
     else:
         bom(a.chart, a.write)
 

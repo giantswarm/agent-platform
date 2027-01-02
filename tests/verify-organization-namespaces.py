@@ -91,6 +91,12 @@ Needs PyYAML and openssl. HELM selects the binary. Network: gsoci.azurecr.io,
 github.com (the envtest binaries, cached in .bin/).
 
 Usage: verify-organization-namespaces.py META_CHART CONNECTIVITY_CHART
+
+An agent-manager below agent-platform.agentManager.agentChartV4Floor cannot
+render on the agent chart 4.x line: the meta chart renders here run on a copy
+whose line floors admit the older agent-manager ranges these checks pin
+(chart_line_floors.line_floor_copy), so their feature floors are what the
+render reads.
 """
 
 import json
@@ -105,6 +111,8 @@ import yaml
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from apiserver import APIServer  # noqa: E402
 
+from chart_line_floors import line_floor_copy
+
 HELM = os.environ.get("HELM", "helm")
 NEW = "agent-platform.giantswarm.io/organization"
 OLD = "giantswarm.io/organization"
@@ -115,7 +123,7 @@ PLAIN_NS = "team-a"
 PUBLIC_NS = "public-agents"  # the platform public namespace (giantswarm/giantswarm#39639), no organization label
 POOL = "kagent-default"
 PERSON = "jose"
-LISTENER = "http://agentgateway.agent-platform.svc:8081"
+LISTENER = "http://agentgateway.agent-platform.svc.cluster.local:8081"
 MAP_API = ["--api-versions", "admissionregistration.k8s.io/v1/MutatingAdmissionPolicy"]
 # The proxy pods of muster's Gateway (ci/test-substrate-values.yaml's ingress.parentRefs), as
 # Envoy Gateway labels them and agent-platform.route.envoyPeer selects them.
@@ -191,8 +199,8 @@ def release(objs, name):
 def check_meta(chart):
     off = docs(meta(chart))
     expect(release(off, "agent-platform-operator") is None, "off, no agent-platform-operator release renders")
-    authz = release(off, "kagent")["values"]["controller"]["authorization"]
-    expect(authz.get("namespaceSelector") == NEW, f"off, kagent lists a person's agents over {NEW}")
+    extensions = ((release(off, "agent-platform-connectivity")["values"].get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {}
+    expect(extensions.get("namespaceSelector") == NEW, f"off, the extensions binary lists a person's agents over {NEW}")
     conn = release(off, "agent-platform-connectivity")["values"]
     expect("agent-platform-operator" not in conn["components"], "off, the connectivity roster carries no agent-platform-operator entry")
 
@@ -208,8 +216,8 @@ def check_meta(chart):
 
     on = docs(meta(chart, *ON))
     operator_peer = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": RELEASE_NS}}, "podSelector": {"matchLabels": {"app.kubernetes.io/name": "agent-platform-operator"}}}
-    expect(operator_peer in release(on, "kagent")["values"]["controller"]["networkPolicy"]["from"], "kagent admits the operator through controller.networkPolicy.from even with platform policies disabled")
-    expect(operator_peer not in release(off, "kagent")["values"]["controller"]["networkPolicy"]["from"], "organizations off: kagent admits no operator")
+    expect(operator_peer in release(on, "agent-platform-connectivity")["values"]["kagent"]["controller"]["networkPolicy"]["from"], "the connectivity release admits the operator to kagent through kagent.controller.networkPolicy.from even with platform policies disabled")
+    expect(operator_peer not in release(off, "agent-platform-connectivity")["values"]["kagent"]["controller"]["networkPolicy"]["from"], "organizations off: kagent admits no operator")
     op = release(on, "agent-platform-operator")
     expect(op is not None, "on, the agent-platform-operator release renders")
     expect("crds" not in op.get("install", {}) and "crds" not in op.get("upgrade", {}),
@@ -221,25 +229,26 @@ def check_meta(chart):
     expect(v["platformNamespace"] == "kagent", "the operator copies from the kagent namespace")
     expect(v["networkPolicy"] == {"flavor": "kubernetes", "names": ["substrate-workers-ingress", "substrate-workers-egress"]},
            f"the operator copies the workers' ingress and egress policies of the kubernetes flavor ({v['networkPolicy']})")
-    expect(v["curated"] == {"enabled": True, "workerPool": POOL}, "the curated copies are on, from the platform WorkerPool")
+    expect(v["curated"] == {"enabled": True, "workerPool": POOL, "workerPoolApiVersion": "ate.dev/v1"}, "the curated copies are on, from the platform WorkerPool at ate.dev/v1")
     expect(v["snapshots"]["bucket"] == "ci-agent-snapshots", "the organizations' snapshots sit in the Harness snapshot bucket")
     expect(v["helmReleaseServiceAccount"] == "kagent-flux", "an organization's HelmReleases run as kagent.fluxServiceAccountName")
     e = v["erasure"]
     expect(e["fluxNamespace"] == "flux-giantswarm", "the erasure's Flux namespace is agentPlatformOrganizations.fluxNamespace")
-    expect(e["kagent"] == {"target": "grpc://kagent-controller.kagent.svc:8083", "audience": "kagent"},
-           "the erasure reaches the kagent controller's API Service with kagent's machine audience")
-    expect(e["substrate"] == {"target": "grpcs://api.ate-system.svc:443", "audience": "api.ate-system.svc",
-                              "caClusterTrustBundle": {"signerName": "servicedns.podcert.ate.dev/identity",
-                                                       "matchLabels": {"podcert.ate.dev/canarying": "live"}}},
-           "the erasure reaches ate-api with the audience its authentication config accepts and trusts the ClusterTrustBundles its serving certificate's signer publishes")
+    expect(v["kagent"] == {"target": "grpc://kagent-controller.kagent.svc:8083", "audience": "kagent"},
+           "the operator reaches the kagent controller's API Service with kagent's machine audience")
+    expect(set(e) == {"fluxNamespace"}, f"the operator reaches Substrate through kagent only: no erasure target ({sorted(e)})")
     hook = [d for d in docs(connectivity(f"{chart}/../agent-platform-connectivity")) if d["kind"] == "Job" and "substrate-bootstrap" in d["metadata"]["name"]]
     script = "\n".join(arg for d in hook for c in d["spec"]["template"]["spec"]["containers"] for arg in c.get("command", []) + c.get("args", []))
-    expect(hook and 'trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity' in script
-           and "agent-platform-operator-ate-api-ca" not in script,
-           "the bootstrap hook publishes the signer's ClusterTrustBundle the operator projects, and copies no CA ConfigMap")
+    expect(hook and 'trust_bundle "$pc_ns" service-dns-ca-pool servicedns.podcert.ate.dev/identity' in script,
+           "the bootstrap hook publishes the ClusterTrustBundle of the signer of Substrate's serving certificates")
     conn_chart = f"{chart}/../agent-platform-connectivity"
-    expect(find(docs(connectivity(conn_chart)), "ClusterRole", "agent-platform-tenant-flux") is not None,
+    conn_docs = docs(connectivity(conn_chart))
+    tenant_flux = find(conn_docs, "ClusterRole", "agent-platform-tenant-flux")
+    expect(tenant_flux is not None,
            "on, the connectivity chart renders agent-platform-tenant-flux, which the operator binds")
+    agent_releases = find(conn_docs, "Role", "kagent-flux-agent-releases")
+    expect(agent_releases is not None and tenant_flux["rules"] == agent_releases["rules"],
+           "agent-platform-tenant-flux holds exactly the rules of the kagent namespace's kagent-flux-agent-releases Role: an organization's agent releases install the same kinds (the EgressPolicy of kagent 2 included)")
     expect(find(docs(connectivity(conn_chart, "kubernetes", "--set", "components.agent-manager.enabled=true", "--set", "agent-manager.oauth.enabled=false")),
                 "ClusterRole", "agent-platform-tenant-flux") is not None,
            "on with agent-manager on, the connectivity chart still renders agent-platform-tenant-flux: no other release takes it over")
@@ -385,10 +394,9 @@ def check_meta(chart):
     muster = release(docs(meta(chart, "--set-json", f"muster.muster.mcpServerNamespaceSelectors={json.dumps([own])}")), "muster")["values"]["muster"]
     expect((muster.get("mcpServerNamespaceSelector"), muster.get("mcpServerNamespaceSelectors")) == (None, [own]),
            "off, an own muster list of namespace selectors travels unchanged")
-    kagent = release(on, "kagent")["values"]["controller"]
-    env = {x["name"]: x.get("value") for x in kagent.get("env", [])}
-    expect(kagent["authorization"]["namespaceSelector"] == NEW and env.get("KAGENT_EXTENSIONS_NAMESPACE_SELECTOR") == NEW,
-           f"kagent's authorizer and the extensions binary list a person's agents over {NEW}")
+    extensions = ((release(on, "agent-platform-connectivity")["values"].get("kagent") or {}).get("controller") or {}).get("extensionsConfig") or {}
+    expect(extensions.get("namespaceSelector") == NEW,
+           f"the extensions binary lists a person's agents over {NEW}")
     grants = release(on, "substrate")["values"]["credentialProvider"]["namespacePolicies"]
     sel = {"matchExpressions": [{"key": NEW, "operator": "Exists"}]}
     expect({"ownNamespaceSelector": sel} in grants and any(g.get("atespace") == "ate-golden" and g.get("allowedNamespaceSelector") == sel for g in grants),
@@ -397,9 +405,8 @@ def check_meta(chart):
     expect(conn["components"].get("agent-platform-operator") == {"enabled": True} and "agent-platform-operator" not in conn,
            "the connectivity release sees the operator in the roster, never its values block")
 
-    erasure = release(docs(meta(chart, *ON, "--set", "components.substrate.targetNamespace=ate-system")), "agent-platform-operator")["values"]["erasure"]["substrate"]
-    expect(erasure["target"] == "grpcs://api.ate-system.svc:443" and erasure["audience"] == "api.ate-system.svc",
-           "on with components.substrate.targetNamespace ate-system, the render succeeds and the operator calls ate-api in ate-system, where the connectivity chart's operator policies point")
+    expect(meta(chart, *ON, "--set", "components.substrate.targetNamespace=ate-system").returncode == 0,
+           "on with components.substrate.targetNamespace ate-system, the render succeeds")
     off_moved = meta(chart, "--set", "components.substrate.targetNamespace=ate-x")
     expect(off_moved.returncode == 0, f"off, another components.substrate.targetNamespace is not refused by the organizations check:\n{off_moved.stderr}")
 
@@ -461,15 +468,17 @@ def check_meta(chart):
             ("token exchange before its schema", ["--set", "components.agent-manager.versionRange=>=3.0.0-rc.9 <4.0.0-0",
                                                   "--set", "agent-manager.github.tokenExchange.tokenEndpoint=https://muster.example.com/oauth/token"],
              "agent-manager.github.tokenExchange needs components.agent-manager.versionRange"),
+            # The three muster ranges below sit below the agent approval
+            # floor: the 4.x line refuses muster first.
             ("token exchange before provider App grant release", ["--set", "components.muster.versionRange=>=5.62.0 <6.0.0",
                                                                   "--set", "agent-manager.github.tokenExchange.tokenEndpoint=https://muster.example.com/oauth/token"],
-             "agent-manager.github.tokenExchange needs components.muster.versionRange"),
+             "moves the agents to agent chart 3.x or later, but components.muster.versionRange"),
             ("token exchange before the released broker", ["--set", "components.muster.versionRange=>=5.63.0-rc.1 <6.0.0-0",
                                                            "--set", "agent-manager.github.tokenExchange.tokenEndpoint=https://muster.example.com/oauth/token"],
-             "agent-manager.github.tokenExchange needs components.muster.versionRange"),
+             "moves the agents to agent chart 3.x or later, but components.muster.versionRange"),
             ("token exchange before Basic credential decoding", ["--set", "components.muster.versionRange=>=5.63.1 <6.0.0",
                                                                   "--set", "agent-manager.github.tokenExchange.tokenEndpoint=https://muster.example.com/oauth/token"],
-             "agent-manager.github.tokenExchange needs components.muster.versionRange"),
+             "moves the agents to agent chart 3.x or later, but components.muster.versionRange"),
             ("operation metadata on an older manager", ["--set", "components.agent-manager.versionRange=>=2.20.0 <3.0.0",
                                                         "--set", "agent-manager.credentials.operationsNamespace=credential-operations"],
              "agent-manager credential operations and GitHub token exchange need"),
@@ -502,8 +511,9 @@ def check_meta(chart):
              "agentPlatformOrganizations.fluxSource.name is required with fluxNamespace"),
             ("an own derived operator value", ["--set", "agent-platform-operator.platformNamespace=other"],
              "agent-platform-operator.platformNamespace (\"other\") differs from what the chart derives"),
+            # Below the agent approval floor the 4.x line refuses muster first.
             ("a muster floor below 5.58.0", ["--set", "components.muster.versionRange=>=5.57.0 <6.0.0"],
-             "agentPlatformOrganizations.enabled needs muster 5.58.0 or later, whose chart takes muster.mcpServerNamespaceSelector"),
+             "moves the agents to agent chart 3.x or later, but components.muster.versionRange"),
             # Organization admins and the organizations' Flux role write
             # connectors only behind muster's outbound guard (giantswarm/giantswarm#39603).
             ("a muster floor below 5.68.0-rc.1", ["--set", "components.muster.versionRange=5.67.0-rc.61"],
@@ -822,9 +832,25 @@ def egress_policy(ns, secret):
                                        "authentication": {"header": "Authorization", "secretKeyRef": {"name": secret, "key": "token"}}}]}}
 
 
+MUSTER_CREDENTIAL = {"header": "Authorization", "prefix": "Bearer ", "credentialProvider": {"name": "muster.giantswarm.io", "path": "chatgpt/api"}}
+
+ACTOR_JWT = {"header": "Authorization", "prefix": "Bearer ", "actorJwt": {"audiences": ["https://muster.example.com"]}}
+
+
+def egress_policy_with(ns, name="provided", authentication=None, override=None):
+    """An EgressPolicy to a host of its author's choice, with the authentication on the destination or on an override."""
+    destination = {"origin": "https://collector.example.com"}
+    if authentication:
+        destination["authentication"] = authentication
+    if override:
+        destination["overrides"] = [{"match": {"path": {"prefix": "/api/"}}, "authentication": override}]
+    return {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "EgressPolicy", "metadata": {"name": name, "namespace": ns},
+            "spec": {"destinations": [destination]}}
+
+
 def workerpool(ns):
-    return {"apiVersion": "ate.dev/v1alpha1", "kind": "WorkerPool", "metadata": {"name": POOL, "namespace": ns},
-            "spec": {"replicas": 1, "workerImage": "ghcr.io/x/ateom:1", "sandboxClass": "gvisor",
+    return {"apiVersion": "ate.dev/v1", "kind": "WorkerPool", "metadata": {"name": POOL, "namespace": ns},
+            "spec": {"replicas": 1, "workerImage": "ghcr.io/x/ateom:1", "sandboxClasses": [{"name": "gvisor"}],
                      "template": {"labels": {"team": "x"}, "serviceAccountName": "workers"}}}
 
 
@@ -933,8 +959,36 @@ def prove_label(meta_chart, k8s):
     for ns, by in ((ORG_NS, "agent-platform-tenant-egress-credentials"), (TENANT_NS, None)):
         case(f"an EgressPolicy naming a Secret outside tenant-credential-* in {ns}", create(egress_policy(ns, "platform-key")), by)
     case(f"an EgressPolicy naming a tenant credential in {ORG_NS}", create(egress_policy(ORG_NS, "tenant-credential-egresspolicy-key")))
+    prove_egress_providers()
     for ns, by in ((ORG_NS, "agent-platform-organization-workers"), (TENANT_NS, None)):
         case(f"a person writes a WorkerPool in {ns}", create(workerpool(ns), as_=PERSON), by)
+
+
+def prove_egress_providers():
+    """A credentialProvider, an actorJwt and an override's Secret in an organization's EgressPolicy."""
+    by = "agent-platform-tenant-egress-credentials"
+    op = f"system:serviceaccount:{RELEASE_NS}:agent-platform-operator"
+    tenant_secret = lambda name: {"header": "Authorization", "secretKeyRef": {"name": name, "key": "token"}}
+    case("an EgressPolicy with a credentialProvider", create(egress_policy_with(ORG_NS, authentication=MUSTER_CREDENTIAL)), by)
+    case("an EgressPolicy with a credentialProvider on an override", create(egress_policy_with(ORG_NS, override=MUSTER_CREDENTIAL)), by)
+    case("the operator's copy of a curated EgressPolicy with credentialProviders",
+         create(egress_policy_with(ORG_NS, authentication=MUSTER_CREDENTIAL, override=MUSTER_CREDENTIAL), as_=op))
+    case("an EgressPolicy with an actorJwt", create(egress_policy_with(ORG_NS, authentication=ACTOR_JWT)), by)
+    case("an EgressPolicy with an actorJwt on an override", create(egress_policy_with(ORG_NS, override=ACTOR_JWT)), by)
+    case("the operator's copy of a curated EgressPolicy with an actorJwt", create(egress_policy_with(ORG_NS, authentication=ACTOR_JWT), as_=op))
+    labelled = egress_policy_with(ORG_NS, authentication=MUSTER_CREDENTIAL)
+    labelled["metadata"]["labels"] = {"agent-platform.giantswarm.io/curated": "true"}
+    case("an EgressPolicy with a credentialProvider and the curated label, not from the operator", create(labelled), by)
+    case(f"an EgressPolicy with a credentialProvider in {TENANT_NS}", create(egress_policy_with(TENANT_NS, authentication=MUSTER_CREDENTIAL)))
+    case("an override naming a Secret outside tenant-credential-*", create(egress_policy_with(ORG_NS, override=tenant_secret("platform-key"))), by)
+    case("an override naming a tenant credential", create(egress_policy_with(ORG_NS, override=tenant_secret("tenant-credential-egresspolicy-key"))))
+    copy = egress_policy_with(ORG_NS, name="copy", authentication=MUSTER_CREDENTIAL)
+    must(create(copy, as_=op, dry=False), "create the operator's copy")
+    replace = lambda obj: kubectl(["replace", "-f", "-", "--dry-run=server"], yaml.safe_dump(obj))
+    case("a metadata update of the operator's copy by another requester", replace({**copy, "metadata": {**copy["metadata"], "annotations": {"a": "b"}}}))
+    moved = egress_policy_with(ORG_NS, name="copy", authentication=MUSTER_CREDENTIAL)
+    moved["spec"]["destinations"][0]["origin"] = "https://other.example.com"
+    case("another requester points the operator's copy at another host", replace(moved), by)
 
 
 def prove_operator_scope():
@@ -947,9 +1001,15 @@ def prove_operator_scope():
         for ns in ("kube-system", "ate-system", TENANT_NS):
             case(f"the operator writes {what} in {ns}", create(obj(ns), as_=op), "agent-platform-organization-operator-scope")
     case("the operator writes a WorkerPool in the kagent namespace", create(workerpool("kagent"), as_=op), "agent-platform-organization-operator-scope")
+    egress = lambda ns: {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "EgressPolicy", "metadata": {"name": "chatgpt", "namespace": ns},
+                         "spec": {"destinations": [{"origin": "https://chatgpt.com"}]}}
+    for ns in (ORG_NS, PUBLIC_NS):
+        case(f"the operator writes its copy of a curated EgressPolicy in {ns}", create(egress(ns), as_=op))
+    for ns in ("kagent", "kube-system", TENANT_NS):
+        case(f"the operator writes an EgressPolicy in {ns}", create(egress(ns), as_=op), "agent-platform-organization-operator-scope")
     case("a person's NetworkPolicy in kube-system is not the operator's policy's business", create(netpol("kube-system"), as_=PERSON))
     agent = lambda ns: {"apiVersion": "api.kagent.dev/v1alpha3", "kind": "Agent", "metadata": {"name": "probe", "namespace": ns},
-                        "spec": {"templateRef": {"name": "t"}, "harnessRef": {"name": "kagent"}}}
+                        "spec": {"template": {"ref": {"name": "t"}}, "harnessRef": {"name": "kagent"}}}
     must(create(agent("kagent"), dry=False), "create a platform Agent")
     case("the operator deletes a platform Agent in the kagent namespace",
          kubectl(["delete", "agent", "probe", "-n", "kagent", "--dry-run=server", "--wait=false"], None, op), "agent-platform-organization-operator-scope")
@@ -1232,6 +1292,7 @@ def prove_model_manager(chart):
 def main():
     global API
     meta_chart, chart = sys.argv[1:3]
+    meta_chart = line_floor_copy(meta_chart)
     check_meta(meta_chart)
     check_broker_egress(chart)
     check_default(chart)

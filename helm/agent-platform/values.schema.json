@@ -1387,6 +1387,83 @@
                         "injectGlobal": {
                             "type": "boolean"
                         },
+                        "repository": {
+                            "type": "string"
+                        },
+                        "targetNamespace": {
+                            "type": "string"
+                        },
+                        "timeout": {
+                            "type": "string",
+                            "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
+                        },
+                        "upgradeStrategy": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "enum": [
+                                        "RemediateOnFailure",
+                                        "RetryOnFailure"
+                                    ]
+                                },
+                                "retryInterval": {
+                                    "type": "string",
+                                    "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
+                                }
+                            }
+                        },
+                        "valuesFrom": {
+                            "type": "string"
+                        },
+                        "versionRange": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "substrate-atelet": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "chart": {
+                            "type": "string"
+                        },
+                        "dependsOn": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "driftDetection": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "mode": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "injectGlobal": {
+                            "type": "boolean"
+                        },
+                        "installStrategy": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "enum": [
+                                        "RemediateOnFailure",
+                                        "RetryOnFailure"
+                                    ]
+                                },
+                                "retryInterval": {
+                                    "type": "string",
+                                    "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
+                                }
+                            }
+                        },
                         "omitEmptyKeys": {
                             "type": "array",
                             "items": {
@@ -1458,6 +1535,62 @@
                         },
                         "injectGlobal": {
                             "type": "boolean"
+                        },
+                        "repository": {
+                            "type": "string"
+                        },
+                        "targetNamespace": {
+                            "type": "string"
+                        },
+                        "valuesFrom": {
+                            "type": "string"
+                        },
+                        "versionRange": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "substrate-podcert": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                        "chart": {
+                            "type": "string"
+                        },
+                        "dependsOn": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        },
+                        "driftDetection": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "mode": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "injectGlobal": {
+                            "type": "boolean"
+                        },
+                        "installStrategy": {
+                            "type": "object",
+                            "additionalProperties": true,
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "enum": [
+                                        "RemediateOnFailure",
+                                        "RetryOnFailure"
+                                    ]
+                                },
+                                "retryInterval": {
+                                    "type": "string",
+                                    "pattern": "^([0-9]+(\\.[0-9]+)?(ms|s|m|h))+$"
+                                }
+                            }
                         },
                         "repository": {
                             "type": "string"
@@ -1708,6 +1841,10 @@
             }
         },
         "dicebear": {
+            "type": "object",
+            "additionalProperties": true
+        },
+        "egressPolicies": {
             "type": "object",
             "additionalProperties": true
         },
@@ -3549,6 +3686,19 @@
                         "immediate": {
                             "type": "boolean"
                         },
+                        "kagentUpgradeGate": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "timeoutSeconds": {
+                                    "type": "integer",
+                                    "minimum": 60
+                                }
+                            }
+                        },
                         "method": {
                             "type": "string"
                         },
@@ -3986,6 +4136,10 @@
             "additionalProperties": true
         },
         "substrate-crds": {
+            "type": "object",
+            "additionalProperties": true
+        },
+        "substrate-podcert": {
             "type": "object",
             "additionalProperties": true
         },

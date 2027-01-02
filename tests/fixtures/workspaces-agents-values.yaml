@@ -8,6 +8,11 @@ components:
 kagent:
   database:
     postgres:
-      urlFile: /etc/kagent-db/uri
+      readWriteConnectionStringSecretRef:
+        name: kagent-db
   harness:
     snapshotLocation: s3://ci/agents
+substrate:
+  postgres:
+    readWriteConnectionStringSecretRef:
+      name: substrate-db

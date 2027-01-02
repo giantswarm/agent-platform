@@ -38,4 +38,9 @@ kagent:
     snapshotLocation: s3://ci-agent-snapshots/agents
   database:
     postgres:
-      urlFile: /etc/kagent-db/uri
+      readWriteConnectionStringSecretRef:
+        name: kagent-db
+substrate:
+  postgres:
+    readWriteConnectionStringSecretRef:
+      name: substrate-db

@@ -25,7 +25,7 @@ producing a silently-broken release.
          3.x shape — it would be forwarded silently (the kagent block is
          additionalProperties: true), so fail the render and say so. */ -}}
   {{- if hasKey .Values.kagent.controllerRoute "pathPrefix" }}
-    {{- fail "kagent.controllerRoute.pathPrefix was retired with 4.0: the controller is a GRPCRoute matched by gRPC service (kagent.api.v1alpha1.*, lf.a2a.v1.A2AService) on kagent.controllerRoute.hostname with no path prefix; remove the key. Clients dial https://<hostname> (gRPC origin) or grpc://agentgateway.<release namespace>.svc.cluster.local:8080 in-cluster." }}
+    {{- fail "kagent.controllerRoute.pathPrefix was retired with 4.0: the controller is a GRPCRoute matched by gRPC service (kagent.api.v1.*, lf.a2a.v1.A2AService) on kagent.controllerRoute.hostname with no path prefix; remove the key. Clients dial https://<hostname> (gRPC origin) or grpc://agentgateway.<release namespace>.svc.cluster.local:8080 in-cluster." }}
   {{- end }}
 
   {{- /* A parentRef override needs both halves: a route with namespace ""

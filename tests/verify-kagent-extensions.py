@@ -6,33 +6,38 @@ agent-platform.kagent.extensions).
 Each case pins one property:
 
 - on by default: the controller's repository is
-  giantswarm/kagent/controller-extensions and the kagent release's
-  controller.env sets the binary's KAGENT_EXTENSIONS_*
-  variables from the controller's own settings: the issuer and key set of
-  controller.auth with its trusted audiences,
-  the user ID claim, the groups claim and the prefixes, the namespace selector
-  and the included namespaces, the machine audience, workspace-manager's
-  ServiceAccount as the machine caller while workspaces are on (following
-  workspace-manager.serviceAccount.name and its release namespace), and
-  klaus-gateway's ServiceAccount as the session reader while refusal notices
-  are on; an installation's own authorization keys stand;
-- an own entry of kagent.controller.env stands, first and once;
+  giantswarm/kagent/controller-extensions and the binary's extensions.yaml
+  (the connectivity release's kagent.controller.extensionsConfig) holds the
+  controller's own settings: the issuer and key set of controller.auth with
+  its trusted audiences, the user ID claim, the groups claim and the prefixes,
+  the namespace selector and the included namespaces, the machine audience,
+  workspace-manager's ServiceAccount as a machine caller while workspaces are
+  on (following workspace-manager.serviceAccount.name and its release
+  namespace), and klaus-gateway's ServiceAccount as the session reader while
+  refusal notices are on; an installation's own authorization keys stand;
+  every key is a field of the binary's configuration;
+- an own key of kagent.controller.extensionsConfig wins over the derived one;
+- the kagent release carries no extensionsConfig; its controller mounts the
+  ConfigMap kagent-controller-extensions read-only at /etc/kagent-extensions
+  and its pods carry checksum/kagent-extensions beside the pod annotations
+  (an own controller.podAnnotations, else the top-level podAnnotations); an
+  own volume or mount named kagent-extensions stands, once;
+- the connectivity chart renders that ConfigMap in the kagent namespace with
+  the map as extensions.yaml;
 - with agentPlatformOrganizations on, agent-platform-operator's ServiceAccount
   (in the connectivity release's namespace) is a machine caller too
   (giantswarm/giantswarm#38988);
-- with the line's own controller (giantswarm/kagent/controller) no variable of
-  the binary is set, and its audience-validation version guard applies;
-- every variable the chart sets names a flag of the binary;
+- with the line's own controller (giantswarm/kagent/controller) there is no
+  extensions.yaml and no mount;
 - the render fails naming the key in the noop authorization mode, in the
   insecure authentication mode, without an issuer and with a kagent range
   below agent-platform.kagent.extensionsFloor; the line's own controller keeps
-  its own mode, issuer and version requirements;
-- the kagent chart of the floor release (until it is published, the newest
-  release before it, which renders the controller the same way), rendered
-  with the release's values, runs controller-extensions at the chart's own
-  release with the binary's variables beside the chart's own, and the
-  controller ConfigMap's IMAGE_TAG, which the binary checks its release
-  against, names the same release.
+  its own mode and issuer requirements;
+- chartRelease names the floor of components.kagent.versionRange;
+- the kagent chart of the floor release, rendered with the release's values,
+  runs controller-extensions at the chart's own release with the
+  extensions.yaml volume mounted and the checksum on its pods, and the
+  controller ConfigMap's controller.yaml names the namespace it runs in.
 
 Usage: verify-kagent-extensions.py <meta chart dir> <connectivity chart dir>
 Network: gsoci.azurecr.io. Needs PyYAML. HELM selects the binary.
@@ -65,16 +70,21 @@ DEPLOYMENT = "kagent-controller"
 REPOSITORY = "giantswarm/kagent/controller-extensions"
 FLOOR = "1.26.2"
 BELOW_FLOOR = "1.26.1"
+KAGENT_FLOOR = re.match(r">=(\S+)", yaml.safe_load(open(os.path.join(HERE, "..", "helm", "agent-platform", "values.yaml"), encoding="utf-8"))["components"]["kagent"]["versionRange"]).group(1)
 ON: list = []
 OWN = ["--set", "kagent.controller.image.repository=giantswarm/kagent/controller"]
 REFUSALS = ["--set", "components.klaus-gateway.enabled=true", "--set", "klausGateway.slack.enabled=true",
             "--set", "klausGateway.slack.secretName=slack"]
-# The binary's flags (giantswarm/kagent-extensions README, Configuration), as
-# the variables that set them.
-FLAGS = {f"KAGENT_EXTENSIONS_{name}" for name in (
-    "OIDC_ISSUERS", "OIDC_USERNAME_CLAIM", "OIDC_GROUPS_CLAIM", "OIDC_USERNAME_PREFIX", "OIDC_GROUPS_PREFIX",
-    "MACHINE_AUDIENCE", "MACHINE_CALLER", "SESSION_READER", "TOKEN_REVIEW_CACHE_TTL", "AUTHORIZATION_MODE",
-    "NAMESPACE_SELECTOR", "INCLUDE_NAMESPACE", "AUTHORIZATION_DECISION_TTL", "ALLOW_VERSION_SKEW")}
+# The binary's configuration fields (giantswarm/kagent-extensions README,
+# Configuration), as their protobuf JSON names.
+FIELDS = {
+    "oidcIssuers", "oidcUsernameClaim", "oidcGroupsClaim", "oidcUsernamePrefix", "oidcGroupsPrefix",
+    "serviceAccountAudience", "allowedServiceAccounts", "sessionReader", "tokenReviewCacheTtl", "authorizationMode",
+    "namespaceSelector", "includeNamespaces", "authorizationDecisionTtl", "egressCredentials", "config",
+    "checkConfig", "logLevel", "chartRelease", "allowVersionSkew"}
+VOLUME = {"name": "kagent-extensions", "configMap": {"name": "kagent-controller-extensions"}}
+MOUNT = {"name": "kagent-extensions", "mountPath": "/etc/kagent-extensions", "readOnly": True}
+CHECKSUM = "checksum/kagent-extensions"
 
 
 def kagent_release(flags: list) -> dict:
@@ -89,8 +99,8 @@ def controller(flags: list) -> dict:
     return kagent_release(flags)["spec"]["values"].get("controller") or {}
 
 
-def env(values: dict) -> dict:
-    return {e["name"]: e.get("value") for e in values.get("env") or [] if e["name"].startswith("KAGENT_EXTENSIONS_")}
+def config(flags: list) -> dict:
+    return ka.extensions(flags)
 
 
 def must_fail(flags: list, needle: str, what: str) -> None:
@@ -104,70 +114,86 @@ def main() -> None:
     c = controller([*ON, *WORKSPACES])
     expect(c["image"]["repository"], REPOSITORY, "on by default: the controller runs the binary the kagent line publishes")
     want = {
-        "KAGENT_EXTENSIONS_OIDC_ISSUERS": [{"issuer": "https://dex.ci.example.com", "jwksURL": ka.DEX_KEYS, "audiences": ["platform"]}],
-        "KAGENT_EXTENSIONS_OIDC_USERNAME_CLAIM": "email",
-        "KAGENT_EXTENSIONS_OIDC_GROUPS_CLAIM": "groups",
-        "KAGENT_EXTENSIONS_OIDC_USERNAME_PREFIX": "",
-        "KAGENT_EXTENSIONS_OIDC_GROUPS_PREFIX": "",
-        "KAGENT_EXTENSIONS_AUTHORIZATION_MODE": "kubernetes",
-        "KAGENT_EXTENSIONS_NAMESPACE_SELECTOR": "agent-platform.giantswarm.io/organization",
-        "KAGENT_EXTENSIONS_INCLUDE_NAMESPACE": "kagent",
-        "KAGENT_EXTENSIONS_MACHINE_AUDIENCE": "kagent",
-        "KAGENT_EXTENSIONS_MACHINE_CALLER": f"{ka.NAMESPACE}/workspace-manager",
-        "KAGENT_EXTENSIONS_SESSION_READER": "",
+        "oidcIssuers": [{"issuer": "https://dex.ci.example.com", "jwks_url": ka.DEX_KEYS, "audiences": ["platform"]}],
+        "oidcUsernameClaim": "email",
+        "oidcGroupsClaim": "groups",
+        "oidcUsernamePrefix": "",
+        "oidcGroupsPrefix": "",
+        "authorizationMode": "kubernetes",
+        "namespaceSelector": "agent-platform.giantswarm.io/organization",
+        "includeNamespaces": ["kagent"],
+        "serviceAccountAudience": "kagent",
+        "allowedServiceAccounts": [f"{ka.NAMESPACE}/workspace-manager"],
+        "sessionReader": "",
+        "chartRelease": KAGENT_FLOOR,
     }
-    got = env(c)
-    got["KAGENT_EXTENSIONS_OIDC_ISSUERS"] = json.loads(got.get("KAGENT_EXTENSIONS_OIDC_ISSUERS", "null"))
+    got = config([*ON, *WORKSPACES])
     expect(got, want, "the binary's settings are the controller's own")
-    expect(set(env(c)) - FLAGS, set(), "every variable names a flag of the binary")
+    expect(set(got) - FIELDS, set(), "every key is a field of the binary's configuration")
+    expect("extensionsConfig" in c, False, "the kagent release carries no extensionsConfig")
     ok("on: the controller runs the binary with the controller's settings")
 
-    issuer = json.loads(env(controller(["--set", f"{ka.AUTH}.audiences={{portal,kagent-cli}}"]))["KAGENT_EXTENSIONS_OIDC_ISSUERS"])[0]
-    expect(issuer["audiences"], ["portal", "kagent-cli"], "the extensions binary receives the native controller's explicit trust set")
-    own_issuers = '[{"issuer":"https://own.example.com","audiences":["own-client"]}]'
-    overridden = controller(["--set-json", "kagent.controller.env=" + json.dumps([
-        {"name": "KAGENT_EXTENSIONS_OIDC_ISSUERS", "value": own_issuers}])])
-    expect(env(overridden)["KAGENT_EXTENSIONS_OIDC_ISSUERS"], own_issuers,
-           "an explicit extensions issuer environment entry remains authoritative")
+    expect(config(["--set", f"{ka.AUTH}.audiences={{portal,kagent-cli}}"])["oidcIssuers"][0]["audiences"], ["portal", "kagent-cli"],
+           "the extensions binary receives the native controller's explicit trust set")
+    own_issuers = [{"issuer": "https://own.example.com", "audiences": ["own-client"], "jwks_url": "https://own.example.com/keys"}]
+    own = config(["--set-json", "kagent.controller.extensionsConfig=" + json.dumps({"oidcIssuers": own_issuers, "logLevel": "debug"})])
+    expect((own["oidcIssuers"], own["logLevel"], own["serviceAccountAudience"]), (own_issuers, "debug", "kagent"),
+           "an own key of kagent.controller.extensionsConfig wins, the derived ones stay")
 
-    got = env(controller([*ON, *WORKSPACES, "--set", "workspace-manager.serviceAccount.name=wm",
-                          "--set", "components.workspace-manager.targetNamespace=workspaces"]))
-    expect(got["KAGENT_EXTENSIONS_MACHINE_CALLER"], "workspaces/wm",
+    got = config([*ON, *WORKSPACES, "--set", "workspace-manager.serviceAccount.name=wm",
+                  "--set", "components.workspace-manager.targetNamespace=workspaces"])
+    expect(got["allowedServiceAccounts"], ["workspaces/wm"],
            "the machine caller follows workspace-manager's ServiceAccount and release namespace")
-    expect(env(controller(ON))["KAGENT_EXTENSIONS_MACHINE_CALLER"], "", "without workspaces no machine caller")
+    expect(config(ON)["allowedServiceAccounts"], [], "without workspaces no machine caller")
     ok("the machine caller is workspace-manager's ServiceAccount while workspaces are on")
 
     erasure = ["--set", "agentPlatformOrganizations.enabled=true", "--set", "kagent.fluxServiceAccountName=kagent-flux",
                "--set", "llmRouting.enabled=true", "--set", "global.domain=ci.example.com"]
-    expect(env(controller([*ON, *erasure]))["KAGENT_EXTENSIONS_MACHINE_CALLER"], f"{ka.NAMESPACE}/agent-platform-operator",
+    expect(config([*ON, *erasure])["allowedServiceAccounts"], [f"{ka.NAMESPACE}/agent-platform-operator"],
            "with agentPlatformOrganizations the machine caller is agent-platform-operator's ServiceAccount")
-    expect(env(controller([*ON, *WORKSPACES, *erasure]))["KAGENT_EXTENSIONS_MACHINE_CALLER"],
-           f"{ka.NAMESPACE}/workspace-manager,{ka.NAMESPACE}/agent-platform-operator",
+    expect(config([*ON, *WORKSPACES, *erasure])["allowedServiceAccounts"],
+           [f"{ka.NAMESPACE}/workspace-manager", f"{ka.NAMESPACE}/agent-platform-operator"],
            "with workspaces and agentPlatformOrganizations both are machine callers")
-    expect(env(controller([*ON, *erasure, "--set", "components.agent-platform-connectivity.targetNamespace=apo"]))["KAGENT_EXTENSIONS_MACHINE_CALLER"],
-           "apo/agent-platform-operator", "the operator's machine caller is in the connectivity release's namespace, where the operator installs")
+    expect(config([*ON, *erasure, "--set", "components.agent-platform-connectivity.targetNamespace=apo"])["allowedServiceAccounts"],
+           ["apo/agent-platform-operator"], "the operator's machine caller is in the connectivity release's namespace, where the operator installs")
     ok("agent-platform-operator's ServiceAccount is a machine caller while agentPlatformOrganizations is on")
 
-    got = env(controller([*ON, *REFUSALS]))
-    expect(got["KAGENT_EXTENSIONS_SESSION_READER"], f"{ka.NAMESPACE}/klaus-gateway",
+    expect(config([*ON, *REFUSALS])["sessionReader"], f"{ka.NAMESPACE}/klaus-gateway",
            "with refusal notices the session reader is klaus-gateway's ServiceAccount")
     ok("the session reader is klaus-gateway's ServiceAccount while refusal notices are on")
 
-    got = env(controller([*ON, "--set", f"{ka.AUTHZ}.groupsPrefix=oidc:", "--set", f"{ka.AUTHZ}.usernamePrefix=oidc:",
-                          "--set", f"{ka.AUTHZ}.includeNamespaces={{kagent,shared}}"]))
-    expect((got["KAGENT_EXTENSIONS_OIDC_GROUPS_PREFIX"], got["KAGENT_EXTENSIONS_OIDC_USERNAME_PREFIX"],
-            got["KAGENT_EXTENSIONS_INCLUDE_NAMESPACE"]), ("oidc:", "oidc:", "kagent,shared"),
+    got = config([*ON, "--set", f"{ka.AUTHZ}.groupsPrefix=oidc:", "--set", f"{ka.AUTHZ}.usernamePrefix=oidc:",
+                  "--set", f"{ka.AUTHZ}.includeNamespaces={{kagent,shared}}"])
+    expect((got["oidcGroupsPrefix"], got["oidcUsernamePrefix"], got["includeNamespaces"]), ("oidc:", "oidc:", ["kagent", "shared"]),
            "an installation's own authorization keys stand")
     ok("an installation's own authorization keys reach the binary")
 
-    c = controller([*ON, "--set", "kagent.controller.env[0].name=KAGENT_EXTENSIONS_SESSION_READER",
-                    "--set", "kagent.controller.env[0].value=ops/reader", "--set", "kagent.controller.env[1].name=LOG_LEVEL",
-                    "--set", "kagent.controller.env[1].value=debug"])
-    names = [e["name"] for e in c["env"]]
-    expect(names[:2], ["KAGENT_EXTENSIONS_SESSION_READER", "LOG_LEVEL"], "own entries keep their place, first")
-    expect(names.count("KAGENT_EXTENSIONS_SESSION_READER"), 1, "an own variable of the binary is not set twice")
-    expect(env(c)["KAGENT_EXTENSIONS_SESSION_READER"], "ops/reader", "an own variable of the binary stands")
-    ok("an own entry of kagent.controller.env stands")
+    c = controller(ON)
+    expect((c.get("volumes"), c.get("volumeMounts")), ([VOLUME], [MOUNT]),
+           "the controller mounts kagent-controller-extensions read-only at /etc/kagent-extensions")
+    expect(bool(c.get("podAnnotations", {}).get(CHECKSUM)), True, f"the controller's pods carry {CHECKSUM}")
+    expect(c["podAnnotations"][CHECKSUM] != controller([*ON, *REFUSALS])["podAnnotations"][CHECKSUM], True,
+           f"a change of extensions.yaml changes {CHECKSUM}")
+    top = controller([*ON, "--set", "kagent.controller.podAnnotations=null", "--set", "kagent.podAnnotations.team=bumblebee"])["podAnnotations"]
+    expect((top.get("team"), CHECKSUM in top), ("bumblebee", True),
+           "without an own controller.podAnnotations the top-level podAnnotations join the checksum")
+    own = controller([*ON, "--set", "kagent.controller.podAnnotations.own=yes", "--set", "kagent.podAnnotations.team=bumblebee"])["podAnnotations"]
+    expect((own.get("own"), own.get("team"), CHECKSUM in own), ("yes", None, True),
+           "an own controller.podAnnotations joins the checksum in place of the top-level ones, as the kagent chart reads them")
+    own_volume = {"name": "kagent-extensions", "secret": {"secretName": "own"}}
+    c = controller([*ON, "--set-json", "kagent.controller.volumes=" + json.dumps([own_volume])])
+    expect((c["volumes"], c["volumeMounts"]), ([own_volume], [MOUNT]), "an own volume named kagent-extensions stands, once")
+    ok("the controller mounts extensions.yaml and restarts when it changes")
+
+    docs = ka.connectivity(ON)
+    cm = find(docs, "ConfigMap", "kagent-controller-extensions")
+    if cm is None:
+        fail("the connectivity chart renders no ConfigMap kagent-controller-extensions")
+    expect((cm["metadata"].get("namespace"), yaml.safe_load(cm["data"]["extensions.yaml"])), ("kagent", config(ON)),
+           "the connectivity chart renders extensions.yaml in the kagent namespace")
+    expect(find(ka.connectivity(OWN), "ConfigMap", "kagent-controller-extensions"), None,
+           "with the line's own controller the connectivity chart renders no extensions.yaml")
+    ok("the connectivity chart renders the binary's extensions.yaml")
 
     refused = [
         ("the noop authorization mode", ["--set", f"{ka.AUTHZ}.mode=noop"], "kagent.controller.authorization.mode"),
@@ -180,39 +206,37 @@ def main() -> None:
     for what, flags, needle in refused:
         must_fail([*ON, *flags], needle, f"the binary with {what}")
         if needle == "components.kagent.versionRange":
-            must_fail([*OWN, *flags], "ignores controller.auth.audiences",
-                      "the native controller below its audience-validation floor")
             continue
         c = controller([*OWN, *flags])
-        expect((c["image"]["repository"], env(c)), ("giantswarm/kagent/controller", {}),
+        expect((c["image"]["repository"], config([*OWN, *flags]), c.get("volumes")), ("giantswarm/kagent/controller", {}, None),
                f"the line's own controller with {what} renders without the binary's settings")
-    ok("the native controller has its own version guard and receives no extension settings")
+    ok("the line's own controller receives no extension settings")
 
     hr = kagent_release([*ON, *WORKSPACES])
     tags = cc.registry_tags(ka.KAGENT_CHART)
-    releases = [t for t in tags if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", t)]
-    key = lambda v: tuple(int(x) for x in v.split("."))
-    chart = FLOOR if FLOOR in tags else max((r for r in releases if key(r) < key(FLOOR)), key=key)
-    if chart != FLOOR:
-        print(f"NOTE: kagent {FLOOR} is not published yet; rendering the kagent chart {chart}")
+    if KAGENT_FLOOR not in tags:
+        fail(f"kagent {KAGENT_FLOOR}, the floor of components.kagent.versionRange, is not published")
+    chart = KAGENT_FLOOR
     docs = ka.kagent_chart_render(hr["spec"]["values"], chart)
     deployment = find(docs, "Deployment", DEPLOYMENT)
     if deployment is None:
         fail(f"the kagent chart {chart} renders no Deployment {DEPLOYMENT}")
-    container = next((c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == "controller"), None)
+    pod = deployment["spec"]["template"]
+    container = next((c for c in pod["spec"]["containers"] if c["name"] == "controller"), None)
     if container is None:
         fail(f"the kagent chart {chart} renders no container controller in Deployment {DEPLOYMENT}")
     expect(container["image"], f"gsoci.azurecr.io/{REPOSITORY}:{chart}",
            f"the kagent chart {chart}'s controller runs controller-extensions of its own release")
-    names = [e["name"] for e in container.get("env") or []]
-    expect("KAGENT_NAMESPACE" in names, True, f"the kagent chart {chart}'s own variables stay")
-    expect(sorted(n for n in names if n.startswith("KAGENT_EXTENSIONS_")), sorted(env(hr["spec"]["values"]["controller"])),
-           "the binary's variables are set")
-    config = find(docs, "ConfigMap", DEPLOYMENT)
-    if config is None:
+    expect((VOLUME in pod["spec"].get("volumes", []), MOUNT in container.get("volumeMounts", [])), (True, True),
+           f"the kagent chart {chart} mounts extensions.yaml into the controller")
+    expect(pod["metadata"].get("annotations", {}).get(CHECKSUM), hr["spec"]["values"]["controller"]["podAnnotations"][CHECKSUM],
+           f"the kagent chart {chart}'s pods carry {CHECKSUM}")
+    settings = find(docs, "ConfigMap", DEPLOYMENT)
+    if settings is None:
         fail(f"the kagent chart {chart} renders no ConfigMap {DEPLOYMENT}")
-    expect(config["data"].get("IMAGE_TAG"), chart, "the controller ConfigMap's IMAGE_TAG names the chart's release")
-    ok(f"the kagent chart {chart} runs controller-extensions {chart} with the binary's settings")
+    settings = yaml.safe_load(settings["data"].get("controller.yaml") or "{}")
+    expect((settings.get("kubernetes") or {}).get("namespace"), "kagent", "the controller's controller.yaml names the namespace it runs in")
+    ok(f"the kagent chart {chart} runs controller-extensions {chart} with extensions.yaml mounted")
 
 
 if __name__ == "__main__":

@@ -23,4 +23,9 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
     application.giantswarm.io/team: {{ index .Chart.Annotations "io.giantswarm.application.team" | quote }}
+    {{- if include "agent-platform.substrate.enabled" . }}
+    # Substrate's own NetworkPolicy admits ate-api-server's clients from the
+    # namespaces with this label: the kagent controller calls it from here.
+    ate.dev/api-access: "true"
+    {{- end }}
 {{- end }}

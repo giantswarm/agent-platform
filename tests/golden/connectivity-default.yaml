@@ -10793,7 +10793,7 @@ spec:
   image:
     registry: gsoci.azurecr.io
     repository: giantswarm/agentgateway-upstream/agentgateway
-    tag: 2.6.10
+    tag: 2.7.0-rc.1
   service:
     spec:
       type: ClusterIP

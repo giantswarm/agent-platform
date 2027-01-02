@@ -50,7 +50,7 @@ FLAGS = [
     "--set", "global.identity.existingSecret=platform-oauth",
     "-f", "tests/fixtures/workspaces-values.yaml",
     "--set", "components.kagent.enabled=true",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
+    "--set", "kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db", "--set", "substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db",
     *[x for c in COMPONENTS for x in ("--set", f"components.{c}.enabled=true")],
 ]
 

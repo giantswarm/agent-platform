@@ -1,0 +1,51 @@
+{{- /*
+The BYO Harnesses of kagent.harnesses (runtime: byo, oh-my-pi from
+giantswarm/harness-images): the kagent chart renders Harnesses of its built-in
+runtimes only. Each runs its image by digest with its command on the kagent
+WorkerPool (kagent.substrateWorkerPool.name) unless it names its own, with its
+own snapshot location, and carries the ui.giantswarm.io/display-name
+annotation the Dev Portal titles it by. kagent refuses a BYO Harness without
+workload.image or workload.command.
+*/ -}}
+{{- if include "agent-platform.componentEnabled" (dict "root" $ "name" "kagent") }}
+{{- $kagent := .Values.kagent | default dict }}
+{{- range $entry := (dig "harnesses" list $kagent | default list) }}
+{{- if eq (toString $entry.runtime) "byo" }}
+{{- $name := required "every kagent.harnesses entry needs a name" $entry.name }}
+{{- if not (regexMatch "^[^[:space:]@]+@sha256:[a-f0-9]{64}$" (toString $entry.image)) }}
+{{- fail (printf "kagent.harnesses entry %q (runtime byo) needs image, pinned by digest (<repository>@sha256:<64 hex>)" $name) }}
+{{- end }}
+{{- if not $entry.command }}
+{{- fail (printf "kagent.harnesses entry %q (runtime byo) needs command, the program the image starts" $name) }}
+{{- end }}
+{{- if not $entry.displayName }}
+{{- fail (printf "kagent.harnesses entry %q (runtime byo) needs displayName, the name the Dev Portal shows" $name) }}
+{{- end }}
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $kagent.namespaceOverride | default $.Release.Namespace }}
+  labels:
+    {{- include "labels.common" $ | nindent 4 }}
+  annotations:
+    ui.giantswarm.io/display-name: {{ $entry.displayName | quote }}
+spec:
+  byo: {}
+  workload:
+    image: {{ $entry.image | quote }}
+    command:
+      {{- toYaml $entry.command | nindent 6 }}
+  {{- with $entry.env }}
+  env:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  substrate:
+    workerPoolRef:
+      name: {{ $entry.workerPoolRef | default (dig "substrateWorkerPool" "name" "kagent-default" $kagent) | quote }}
+    snapshotPolicy:
+      location: {{ required (printf "kagent.harnesses entry %q needs snapshotLocation" $name) $entry.snapshotLocation | quote }}
+{{- end }}
+{{- end }}
+{{- end }}

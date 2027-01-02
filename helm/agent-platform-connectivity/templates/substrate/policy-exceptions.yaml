@@ -7,13 +7,12 @@ that workload violates — `make verify-kyverno` computes the violations from
 the substrate chart's rendered pod specs (and from the worker pod ate-controller
 renders for a WorkerPool) and holds the lists to them:
 
-  * atelet, the per-node agent (DaemonSet, ate-system): root (runAsUser 0), all
-    capabilities dropped but DAC_OVERRIDE (beyond the restricted's
-    NET_BIND_SERVICE), hostPorts 8085 (its gRPC API for ate-api-server) and 9090
-    (metrics), hostPath mounts of /var/lib/ateom-gvisor (the sandboxes' state),
+  * atelet, the per-node agent (DaemonSet, ate-system, the substrate-atelet
+    release): root (runAsUser 0), all capabilities dropped but CHOWN,
+    DAC_OVERRIDE, FOWNER and FSETID (beyond the restricted's NET_BIND_SERVICE),
+    hostPath mounts of /var/lib/ate (the sandboxes' state),
     /var/lib/kubelet/plugins and /var/lib/kubelet/device-plugins (the CSI and
-    device plugins it registers) and /dev, no allowPrivilegeEscalation: false, no
-    seccompProfile.
+    device plugins it registers) and /dev, no seccompProfile.
   * the worker pods of every WorkerPool (Deployments ate-controller renders in
     the kagent namespace, label ate.dev/worker-pool): root, the capabilities an
     unprivileged gVisor sandbox needs (NET_ADMIN, SYS_ADMIN, SYS_CHROOT,
@@ -22,15 +21,18 @@ renders for a WorkerPool) and holds the lists to them:
     NET_BIND_SERVICE), AppArmor and seccomp Unconfined (runsc installs its own
     seccomp filters), a hostPath of /var/lib/ateom-gvisor with HostToContainer
     propagation, no allowPrivilegeEscalation: false.
-  * the control plane (Deployments in ate-system: ate-api-server, ate-controller,
-    atenet-router, atenet-egress, dns): no securityContext declared at all — no
-    runAsNonRoot, no drop ALL, no allowPrivilegeEscalation: false, no
-    seccompProfile (the images run as non-root distroless users; the fields are
-    what restricted PSS checks). atenet-egress's sysctl
-    net.ipv4.ip_unprivileged_port_start is in the safe set and violates nothing.
+  * the network control plane (Deployments in ate-system: atenet-router,
+    atenet-egress): no securityContext declared at all — no runAsNonRoot, no
+    drop ALL, no allowPrivilegeEscalation: false, no seccompProfile (the images
+    run as non-root distroless users; the fields are what restricted PSS
+    checks). atenet-egress's sysctl net.ipv4.ip_unprivileged_port_start is in
+    the safe set and violates nothing.
+  * the API control plane (Deployments in ate-system: ate-api-server,
+    ate-controller, ate-idp-server): non-root, drops ALL,
+    allowPrivilegeEscalation false — but no seccompProfile.
   * the podcertificate-controller (Deployment, podcertificate-controller-system):
-    drops ALL, adds NET_BIND_SERVICE, allowPrivilegeEscalation false, read-only
-    root — but no runAsNonRoot and no seccompProfile.
+    non-root, drops ALL, adds NET_BIND_SERVICE, allowPrivilegeEscalation false,
+    read-only root — but no seccompProfile.
   * the credential provider (Deployment k8s-credential-provider, ate-system,
     the Substrate line from 1.1.0): non-root user, drops ALL,
     allowPrivilegeEscalation false, read-only root — but no seccompProfile.
@@ -70,7 +72,7 @@ metadata:
     policy.giantswarm.io/migrated-to-cel: "true"
 spec:
   exceptions:
-  {{- include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list "host-ports-none" "host-path" "restricted-volumes" "adding-capabilities-strict" "run-as-non-root" "run-as-non-root-user" "privilege-escalation" "check-seccomp-strict")) | nindent 2 }}
+  {{- include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list "host-path" "restricted-volumes" "adding-capabilities-strict" "run-as-non-root" "run-as-non-root-user" "check-seccomp-strict")) | nindent 2 }}
   match:
     any:
     - resources:
@@ -206,11 +208,35 @@ spec:
         namespaces:
         - {{ $ns }}
         names:
-        - ate-api-server*
-        - ate-controller*
         - atenet-router*
         - atenet-egress*
-        - dns*
+---
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: substrate-api
+  namespace: {{ $polexNs }}
+  labels:
+    {{- include "labels.common" . | nindent 4 }}
+    agent-platform.giantswarm.io/substrate-workload: api
+    policy.giantswarm.io/migrated-to-cel: "true"
+spec:
+  exceptions:
+  {{- include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list "check-seccomp-strict")) | nindent 2 }}
+  # Matched by resource name, as substrate-control-plane is.
+  match:
+    any:
+    - resources:
+        kinds:
+        - Pod
+        - Deployment
+        - ReplicaSet
+        namespaces:
+        - {{ $ns }}
+        names:
+        - ate-api-server*
+        - ate-controller*
+        - ate-idp-server*
 ---
 apiVersion: kyverno.io/v2
 kind: PolicyException
@@ -223,7 +249,7 @@ metadata:
     policy.giantswarm.io/migrated-to-cel: "true"
 spec:
   exceptions:
-  {{- include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list "run-as-non-root" "check-seccomp-strict")) | nindent 2 }}
+  {{- include "agent-platform.kyverno.exceptions" (dict "root" $ "rules" (list "check-seccomp-strict")) | nindent 2 }}
   match:
     any:
     - resources:
