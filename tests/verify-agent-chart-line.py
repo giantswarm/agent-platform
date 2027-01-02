@@ -5,8 +5,8 @@ only with what makes it safe.
 This chart runs kagent 2, whose Agent only the Generic chart 4.x renders
 (spec.template.inline): the 2.x and 3.x lines are refused, so the cases of
 moving between them are gone. 4.x carries no muster.requireApproval, like 3.x:
-agent-manager's migrate rewrites it to `default: Ask` from
-agent-platform.agentManager.agentChartV3Floor, muster enforces `default: Ask`
+agent-manager's migrate rewrites it to `toolApproval: Ask` from
+agent-platform.agentManager.agentChartV3Floor, muster enforces `toolApproval: Ask`
 from agent-platform.muster.agentApprovalFloor, and the agent-manager that
 composes 4.x and migrates to it is agent-platform.agentManager.agentChartV4Floor.
 agent-manager.agentChart.semver feeds agent-manager, its migrate run and the
@@ -70,7 +70,7 @@ V4 = ">=4.0.0 <5.0.0"
 AM = ["--set", "components.agent-manager.versionRange=>={floor}-rc.1 <6.0.0-0"]
 MUSTER = ["--set", "components.muster.versionRange=>={floor} <6.0.0"]
 KAGENT2 = "this chart runs kagent 2, whose Agent only the 4.x line renders"
-UNRELEASED = "agent-platform.agentManager.agentChartV4Floor, giantswarm/agent-manager#710) is not released yet"
+UNRELEASED = "agent-platform.agentManager.agentChartV4Floor, giantswarm/agent-manager#764) is not released yet"
 
 failures: list[str] = []
 
@@ -102,11 +102,12 @@ def line(r: str) -> list[str]:
 
 
 # The releases that do not carry what the 4.x line needs: a floor at or below
-# them would let it through against a muster that ignores default: Ask or an
+# them would let it through against a muster that ignores toolApproval: Ask or an
 # agent-manager that writes 2.x values and has no hop to 4.x.
+# agentChartV4Floor: the last release whose agents get `toolset` instead of `tools`.
 LAST_WITHOUT = {"muster.agentApprovalFloor": "5.67.0-rc.60", "agentManager.agentChartV3Floor": "4.0.1",
                 "agentManager.toolApprovalFloor": "4.0.1", "muster.governanceFloor": "5.67.0-rc.60",
-                "muster.sessionBindingsPortFloor": "5.67.0-rc.60", "agentManager.agentChartV4Floor": "5.0.0-rc.83"}
+                "muster.sessionBindingsPortFloor": "5.67.0-rc.60", "agentManager.agentChartV4Floor": "5.0.0-rc.93"}
 PLACEHOLDERS = list(LAST_WITHOUT)
 # Test values for the floors in a copy of the chart, so the paths they gate
 # are exercised whatever the chart itself sets. They sit above the default
@@ -208,7 +209,7 @@ with tempfile.TemporaryDirectory() as tmp:
     refused("4.x line, agent-manager below agentChartV4Floor", f"admits a release below {TEST_FLOORS['agentManager.agentChartV4Floor']}", *hop, *muster)
     refused("4.x line, agent-manager below every floor", f"admits a release below {TEST_FLOORS['agentManager.agentChartV4Floor']}", *muster)
     refused("4.x line, muster below its floor", "admits a release below 5.89.0", *am)
-    # Without muster nothing enforces default: Ask, and an agent keeps kagent's
+    # Without muster nothing enforces toolApproval: Ask, and an agent keeps kagent's
     # own requireApproval: the approval floors do not apply.
     renders("4.x line, muster off", *am, "--set", "components.muster.enabled=false")
     renders("4.x line, muster off, muster below its floor", *am, "--set", "components.muster.enabled=false",

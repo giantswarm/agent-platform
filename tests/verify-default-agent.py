@@ -211,7 +211,7 @@ checks = {
     "displayName (defaultAgent.displayName's default)": (v["agent"]["displayName"], "General Assistant"),
     "systemMessage names the display name": (v["agent"]["systemMessage"].startswith("Your name is General Assistant. You are the default agent"), True),
     "iconUrl (the route's hostname)": (v["agent"]["iconUrl"], f"https://avatars.example.org/v1/{NAME}.png"),
-    "toolset": (v["toolset"], ["preset:full"]),
+    "tools": (v["tools"], ["preset:full"]),
     "systemMessage carries no installation name": ("this installation is" in v["agent"]["systemMessage"], False),
     "muster.url": (v["muster"]["url"], "http://muster.agent-platform.svc.cluster.local:8090/mcp"),
     "modelConfig (unset: none, agent-manager sets it)": (v.get("modelConfig"), {"name": ""}),

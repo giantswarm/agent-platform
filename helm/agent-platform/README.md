@@ -1054,9 +1054,10 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | muster.muster.oauth.server.storage.valkey.secretKeyPassword | string | `"valkey-password"` |  |
 | muster.muster.toolsetPresets.infrastructure.description | string | `"The servers for the infrastructure underneath the platform (Giant Swarm installations' management clusters) — mcp-kubernetes, mcp-capi, mcp-prometheus."` |  |
 | muster.muster.toolsetPresets.infrastructure.include[0].label | string | `"agent-platform.giantswarm.io/tool-group=infrastructure"` |  |
-| muster.muster.toolsetPresets.agent-platform.description | string | `"The platform's own management surface — agent-manager, model-manager, vm-manager, cluster-manager, kagent's session tools and muster's core tools."` |  |
+| muster.muster.toolsetPresets.agent-platform.description | string | `"The platform's own management surface — the managers of agents, models, connectors, skills, workspaces, toolchains, VMs and clusters, and kagent's session tools."` |  |
 | muster.muster.toolsetPresets.agent-platform.include[0].label | string | `"agent-platform.giantswarm.io/tool-group=agent-platform"` |  |
-| muster.muster.toolsetPresets.agent-platform.include[1].pattern | string | `"core_*"` |  |
+| muster.muster.toolsetPresets.default.description | string | `"What an agent gets when it doesn't choose its tools."` |  |
+| muster.muster.toolsetPresets.default.include[0].preset | string | `"agent-platform"` |  |
 | muster.muster.observability.otel.endpoint | string | `"auto"` |  |
 | muster.muster.observability.otel.protocol | string | `"auto"` |  |
 | muster.muster.observability.otel.headers | string | `"auto"` |  |
@@ -1120,6 +1121,7 @@ The map is merged into each component's own `nodeSelector` (`muster.nodeSelector
 | agent-platform-mcps.mcpServers | map or list | `nil` | MCP servers keyed by name on a compatible MCP chart, or supplied as a legacy list. Required per entry: cluster, group, url. See the child chart for per-entry auth. Example:   mcpServers:     - cluster: <cluster>       group: kubernetes       url: https://example.com/mcp |
 | kagent.fullnameOverride | string | `"kagent"` |  |
 | kagent.registry | string | `"gsoci.azurecr.io"` |  |
+| kagent.config.server.auth.mode | string | `"trusted-proxy"` |  |
 | kagent.config.runtimeDefaults.memory | string | `"2Gi"` |  |
 | kagent.config.sessions.automaticRecovery | bool | `true` |  |
 | kagent.config.sessions.idleTtl | string | `"1209600s"` |  |

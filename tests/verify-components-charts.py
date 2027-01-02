@@ -162,7 +162,7 @@ UNRELEASED: dict[str, str] = {
 # value the meta chart forwards. The entry goes with the release.
 RENDER_AGAINST: dict[str, str] = {
     "agent-platform-operator": "0.9.12-rfb0c2b9et20261223122158h922be4f",  # giantswarm/agent-platform-operator#121
-    "default-agent": "4.0.0-rc.2",
+    "default-agent": "4.0.0-rc.3",
 }
 # The layer every OCIRepository of the meta chart selects, and the manifest
 # types a Helm chart artifact is fetched as.

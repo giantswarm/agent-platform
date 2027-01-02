@@ -591,7 +591,7 @@ def test_agent_manager_create_agent_reaches_a_ready_helmrelease(kube: Kube, must
         assert hr["spec"].get("serviceAccountName") == KAGENT_FLUX_SA, f"the agent HelmRelease does not run as {KAGENT_FLUX_SA}: {hr['spec'].get('serviceAccountName')!r}"
         assert hr["spec"]["chartRef"]["name"] == AGENT_CHART_REPOSITORY, hr["spec"]["chartRef"]
         values = hr["spec"].get("values", {})
-        assert values.get("toolset") == TOOLSET, values.get("toolset")
+        assert values.get("tools") == TOOLSET, values.get("tools")
         assert values.get("agent", {}).get("harness") == HARNESS, f"agent-manager composed no agent.harness for the platform Harness: {values.get('agent')}"
         wait_for(f"HelmRelease {MANAGED_AGENT} Ready", lambda: is_ready(kube.get("helmreleases.helm.toolkit.fluxcd.io", MANAGED_AGENT, namespace=KAGENT_NAMESPACE)), 600)
         agent = wait_for_agent_ready(kube, MANAGED_AGENT)

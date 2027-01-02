@@ -35,7 +35,7 @@ knows (agent-platform.toolchainManager.derived). Each case below pins one proper
 - muster off: the registration off and no dependsOn on muster;
 - agent-manager's muster.toolchainsToolsPrefix is x_<the MCPServer name>_ while the component is
   on, from agent-manager 2.14.0 (none off or below the floor), an own value that differs fails;
-- kagent's controller.sessionToolImageRepositories are the sources' registries while the
+- kagent's config.sessions.toolImageRepositories are the sources' registries while the
   component is on, from kagent 1.26.0 (none off or below the floor), an own list stands;
 - with klaus-gateway on and klausGateway.reviews.enabled, from toolchain-manager 0.4.0:
   toolchain-manager's klausGateway.url (the gateway's Service) and .audience, and the manager's
@@ -329,6 +329,11 @@ def main(meta: str, connectivity: str) -> int:
     must_have(values(documents(helm(meta, [*ON, *IDENTITY, *KAGENT, "--set", "kagent.config.sessions.toolImageRepositories[0]=registry.own.example/tools"]))[("HelmRelease", "kagent")]),
               ("    toolImageRepositories:\n    - registry.own.example/tools\n",), "the kagent release values with an own list")
     ok("kagent's config.sessions.toolImageRepositories are the sources' registries while the component is on; none off; an own list stands")
+    for old, new in (("sessionToolImageRepositories", "toolImageRepositories"), ("sessionToolImageEgressOrigins", "toolImageEgressOrigins")):
+        err = helm(meta, [*KAGENT, "--set", f"kagent.controller.{old}[0]=https://own.example"], expect_fail=True)
+        if f"kagent.controller.{old} is gone from the kagent chart: set kagent.config.sessions.{new}" not in err:
+            fail(f"kagent.controller.{old} failed for the wrong reason:\n{err}")
+    ok("the kagent 1.x names of the tool image settings fail naming the new ones")
 
     # --- the notices and asks through klaus-gateway --------------------------------
     GATEWAY = ["--set", "components.klaus-gateway.enabled=true"]

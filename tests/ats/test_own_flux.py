@@ -408,7 +408,7 @@ def test_agent_deploys_through_the_clusters_flux(kube: Kube, platform_through_fl
              "spec": {"interval": "10m", "releaseName": AGENT, "serviceAccountName": KAGENT_FLUX_SA,
                       "chartRef": {"kind": "OCIRepository", "name": "agent"},
                       "values": {"agent": {"description": "ATS own-Flux agent (lab only)", "systemMessage": "You are the ATS own-Flux agent."},
-                                 "modelConfig": {"name": MODEL_CONFIG}, "toolset": TOOLSET}}},
+                                 "modelConfig": {"name": MODEL_CONFIG}, "tools": TOOLSET}}},
         ])
         wait_for(f"HelmRelease {AGENT} Ready", lambda: is_ready(kube.get("helmreleases.helm.toolkit.fluxcd.io", AGENT, namespace=KAGENT_NAMESPACE)), 600)
         agent = wait_for_agent_ready(kube, AGENT)
