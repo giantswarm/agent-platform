@@ -397,8 +397,8 @@ clients. Procedure and version prerequisites:
   fetches the grant per call (its `github.tokenExchange`), only that call asks and everything else
   works without it; a manager still pinned to its App asks at sign-in, before any call. Give the
   person the link and call again once they signed in.
-- An agent acting for a person never receives the person's GitHub grant: its commit, and its pin or
-  read of a private skill, are refused (`forbidden`). The person does it in their own session.
+- An agent acting for a person never receives the person's grant of a Git host: its commit, and its
+  pin or read of a private skill, are refused (`forbidden`). The person does it in their own session.
 - Every write except a delete in `mode: commit` is refused, also on a dry run and before the GitHub
   grant is asked for, when the Flux Kustomization of the commit target sets
   `spec.postBuild.substituteFrom`: Flux would fill each `${...}` in the written files with values

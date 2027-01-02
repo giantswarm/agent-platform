@@ -1346,7 +1346,13 @@ in-process list of URLs (agent-platform.skills.repositories). */ -}}
 {{- fail (printf "agent-manager.skills.repositories (%v) is set, but agent-manager takes its skill sources from the skill-manager (components.skill-manager): move the list to skillManager.sources" .) -}}
 {{- end -}}
 {{- $_ := set $derived "skillManager" (dict "url" (include "agent-platform.skillManager.url" .root)) -}}
+{{- with include "agent-platform.agentManager.skillsGitHosts" .root | fromJsonArray -}}
+{{- $_ := set $derived "skills" (dict "gitHosts" .) -}}
+{{- end -}}
 {{- else -}}
+{{- if dig "skills" "gitHosts" list (index .root.Values "agent-manager" | default dict) -}}
+{{- fail "agent-manager.skills.gitHosts needs the skill-manager (components.skill-manager): it confirms that a person reads a repository before an agent gets the credential of its host" -}}
+{{- end -}}
 {{- $_ := set $derived "skills" (dict "repositories" (include "agent-platform.skills.repositories" (dict "root" .root "consumer" "agent-manager") | fromJson).list) -}}
 {{- end -}}
 {{- /* The shared skills credential of the organization namespaces
@@ -8628,7 +8634,7 @@ Usage: include "agent-platform.skills.sharedCredential" $ | fromJson
 {{- if kindIs "map" . }}{{ $url = dig "url" "" . }}{{ else }}{{ $url = toString . }}{{ end -}}
 {{- $url = trimSuffix ".git" (trimSuffix "/" (lower (trim $url))) -}}
 {{- if or (not (regexMatch "^https://github\\.com/[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9_.-]+$" $url)) (has (last (splitList "/" $url)) (list "." "..")) -}}
-{{- fail "skillManager.sharedCredential.enabled: each skill source must be a canonical HTTPS github.com repository URL" -}}
+{{- fail (printf "skillManager.sharedCredential.enabled: each skill source must be a canonical HTTPS github.com repository URL, not %s: the shared credential is a GitHub token and reads no other host" $url) -}}
 {{- end -}}
 {{- $nextOwner := index (splitList "/" $url) 3 -}}
 {{- if and $owner (ne $owner $nextOwner) -}}
@@ -8808,6 +8814,40 @@ Usage: include "agent-platform.agentManager.viaSkillManager" $
 */}}
 {{- define "agent-platform.agentManager.viaSkillManager" -}}
 {{- if and (include "agent-platform.componentEnabled" (dict "root" . "name" "agent-manager")) (include "agent-platform.componentEnabled" (dict "root" . "name" "skill-manager")) (include "agent-platform.componentFloorAtLeast" (dict "root" . "name" "agent-manager" "version" (include "agent-platform.agentManager.skillManagerFloor" .))) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+agent-manager.skills.gitHosts, the GitLab instances whose private skills agents
+clone with one Secret per instance, as a JSON list: each is a host of
+skill-manager.gitHosts, which reads the same projects as the person, and takes
+that host's caSecretRef unless it names its own. The Secret must be in
+agent-manager's namespace, so the derivation needs both components in one.
+Usage: include "agent-platform.agentManager.skillsGitHosts" $ | fromJsonArray
+*/}}
+{{- define "agent-platform.agentManager.skillsGitHosts" -}}
+{{- $root := . -}}
+{{- $known := dict -}}
+{{- range (dig "gitHosts" list (index .Values "skill-manager" | default dict)) -}}
+{{- $_ := set $known (trimSuffix "/" (lower .url)) . -}}
+{{- end -}}
+{{- $out := list -}}
+{{- range (dig "skills" "gitHosts" list (index .Values "agent-manager" | default dict)) -}}
+{{- $host := deepCopy . -}}
+{{- $read := index $known (trimSuffix "/" (lower (toString .url))) -}}
+{{- if not $read -}}
+{{- fail (printf "agent-manager.skills.gitHosts: %v is no host of skill-manager.gitHosts, which reads its projects as the person who picks a skill: configure it there with the same url" .url) -}}
+{{- end -}}
+{{- if and $read.caSecretRef (not $host.caSecretRef) -}}
+{{- $ns := include "agent-platform.componentNamespace" (dict "root" $root "name" "agent-manager") -}}
+{{- $smNs := include "agent-platform.componentNamespace" (dict "root" $root "name" "skill-manager") -}}
+{{- if ne $ns $smNs -}}
+{{- fail (printf "agent-manager.skills.gitHosts: %v has a private CA in the Secret %s of %s, but agent-manager runs in %s: set caSecretRef to a copy there" .url $read.caSecretRef.name $smNs $ns) -}}
+{{- end -}}
+{{- $_ := set $host "caSecretRef" $read.caSecretRef -}}
+{{- end -}}
+{{- $out = append $out $host -}}
+{{- end -}}
+{{- toJson $out -}}
 {{- end -}}
 
 {{/*
