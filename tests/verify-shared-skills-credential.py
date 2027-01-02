@@ -88,7 +88,6 @@ def fail(msg):
 def render(chart, enabled=True, repository=LISTED):
     cmd = [HELM, "template", "t", chart, "--namespace", "agent-platform",
                         "--set", "ingress.parentRefs[0].name=x", "--set", "kagent.harness.snapshotLocation=s3://a/b",
-                        "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
                         "--set", "components.kagent.enabled=true", "--set", f"kagent.namespaceOverride={KAGENT}",
                         "--set", "agent-manager.fullnameOverride=agent-manager",
                         "--set", "agent-manager.skills.mintGitAuthSecret=true"]

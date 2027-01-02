@@ -5791,10 +5791,19 @@ kagent on needs the platform's CloudNativePG database (postgres.enabled with
 postgres.databases.kagent-v2) or an own connection
 (kagent.database.postgres.readWriteConnectionStringSecretRef); anything else
 fails the render here instead of leaving the controller without a database.
+A urlFile fails unless both logins are named: kagent 2 ignores it, and the
+derived Secret can be another database than the one it points at.
 */ -}}
 {{- define "agent-platform.validateKagentDatabase" -}}
 {{- if eq (include "agent-platform.componentEnabled" (dict "root" . "name" "kagent")) "true" -}}
 {{- $pg := dig "database" "postgres" dict (.Values.kagent | default dict) | default dict -}}
+{{- if dig "urlFile" "" $pg -}}
+{{- range $k := list "readWriteConnectionStringSecretRef" "ownerConnectionStringSecretRef" -}}
+{{- if not (dig "name" "" (get $pg $k | default dict)) -}}
+{{- fail (printf "kagent.database.postgres.urlFile is set, which kagent 2 does not read, and kagent.database.postgres.%s is not: kagent would start on the chart's default database, which can be another one than urlFile names. Name the Secret with the database's connection string ({name, key}) in readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef; on the platform's CloudNativePG Cluster it is <postgres.clusterName>-<postgres.databases key>-app, key uri" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $platform := and .Values.postgres.enabled (ne (dig "databases" "kagent-v2" "enabled" true .Values.postgres) false) -}}
 {{- if and (not $platform) (not (dig "name" "" (get $pg "readWriteConnectionStringSecretRef" | default dict))) -}}
 {{- fail "components.kagent is on without a database: the kagent chart deploys no PostgreSQL. Run kagent on the platform's CloudNativePG database, the supported shape (postgres.enabled: true with postgres.databases.kagent-v2, and the CloudNativePG operator on the cluster or components.cloudnative-pg.enabled: true), or name an own database in kagent.database.postgres.readWriteConnectionStringSecretRef and ownerConnectionStringSecretRef with kagent.config.database.readWrite.role and owner.role" -}}

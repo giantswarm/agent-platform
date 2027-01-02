@@ -4775,8 +4775,8 @@ postgres:
     # kagent-v2 is the kagent API v2 controller's database: fresh on the same
     # Cluster, the 0.10 database `kagent` kept for 30 days (UPGRADE.md). The
     # connectivity chart derives its Secret <clusterName>-kagent-v2-app in the
-    # kagent namespace; the controller mounts its `uri` as
-    # database.postgres.urlFile.
+    # kagent namespace, and the meta chart names it for both of kagent's logins
+    # unless kagent.database.postgres.*ConnectionStringSecretRef name another.
     kagent-v2:
       enabled: true
       name: kagent_v2

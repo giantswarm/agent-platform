@@ -46,7 +46,6 @@ FLAGS = [
     "--set", "components.kagent.enabled=true",
     "--set", "components.agent-manager.enabled=true",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
     # Every run that reads the chart: the preflight and the connector move's two.
     "--set", "agentManager.migration.preflightSemver=>=3.0.0 <4.0.0",
     "--set", "agentManager.migration.connectorMove.movedConnectors[0]=example",
