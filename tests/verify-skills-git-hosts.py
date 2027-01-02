@@ -47,7 +47,6 @@ FLAGS = [
     "--set", "components.kagent.enabled=true",
     "--set", "components.agent-manager.enabled=true",
     "--set", "kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents",
-    "--set", "kagent.database.postgres.urlFile=/etc/kagent-db/uri",
 ]
 GITLAB, ADDRESS = "https://gitlab.example.com", "https://192.0.2.7:9443"
 

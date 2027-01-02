@@ -74,7 +74,7 @@ NO_DATA_PLANE := --set components.muster.enabled=false --set components.agentgat
 # The installation's Dex beside kagent: the kagent controller (the kagent-extensions
 # binary) identifies people by its tokens.
 KAGENT_IDENTITY := --set global.identity.issuerUrl=https://dex.ci.example.com --set global.identity.clientId=agent-platform
-VM := --set ingress.parentRefs[0].name=x --set kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents --set kagent.database.postgres.urlFile=/etc/kagent-db/uri --set kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db --set substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db $(FLEET_APIS)
+VM := --set ingress.parentRefs[0].name=x --set kagent.harness.snapshotLocation=s3://ci-agent-snapshots/agents --set kagent.database.postgres.readWriteConnectionStringSecretRef.name=kagent-db --set substrate.postgres.readWriteConnectionStringSecretRef.name=substrate-db $(FLEET_APIS)
 # Agent Substrate on, as the meta chart forwards it (the two Substrate entries
 # follow components.kagent there; the connectivity chart reads the roster).
 SUBSTRATE_ON := --set components.substrate.enabled=true --set components.substrate-crds.enabled=true
@@ -2527,7 +2527,7 @@ verify-kagent-crds: ## Assert every api.kagent.dev object the connectivity chart
 	@echo "ok: $@"
 
 .PHONY: verify-kagent-database
-verify-kagent-database: ## Assert kagent always has a database (agent-platform.validateKagentDatabase): the kagent chart deploys no PostgreSQL, so kagent on without the platform's CloudNativePG database (postgres.enabled with postgres.databases.kagent-v2) or an own readWriteConnectionStringSecretRef fails the render naming CloudNativePG as the supported shape; the platform's database forwards its derived Secret to both logins and its user to both roles, an own reference or role stands per login, a reference set to null is derived; kagent off is admitted.
+verify-kagent-database: ## Assert kagent always has a database (agent-platform.validateKagentDatabase): the kagent chart deploys no PostgreSQL, so kagent on without the platform's CloudNativePG database (postgres.enabled with postgres.databases.kagent-v2) or an own readWriteConnectionStringSecretRef fails the render naming CloudNativePG as the supported shape; the platform's database forwards its derived Secret to both logins and its user to both roles, an own reference or role stands per login, a reference set to null is derived; a urlFile without both references is refused; kagent off is admitted.
 	@echo "====> $@ ($(CHART_DIR))"
 	@python3 -c 'import yaml' 2>/dev/null || { echo "FAIL: PyYAML is not installed (apt: python3-yaml, pip: pyyaml)"; exit 1; }
 	@python3 tests/verify-kagent-database.py $(CHART_DIR)
